@@ -64,6 +64,15 @@ public final class Syntax {
     private final Map<Lang, TSLanguage> languages = new ConcurrentHashMap<>();
     private final ThreadLocal<Map<Lang, TSParser>> parsers =
             ThreadLocal.withInitial(() -> new EnumMap<>(Lang.class));
+
+    /** The last tree a thread parsed: queries in a row over one text parse it once. */
+    private static final class Last {
+        @Nullable Lang lang;
+        @Nullable String text;
+        @Nullable TSTree tree;
+    }
+
+    private final ThreadLocal<Last> last = ThreadLocal.withInitial(Last::new);
     private final Map<Key, TSQuery> queries = new ConcurrentHashMap<>();
     private final AtomicReference<@Nullable String> off = new AtomicReference<>();
 
@@ -119,8 +128,8 @@ public final class Syntax {
             TSQuery query = queries.computeIfAbsent(new Key(lang, pattern), this::compile);
             byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
             List<Map<String, WebNode>> out = new ArrayList<>();
-            try (TSTree tree = parser.parseString(null, text);
-                    TSQueryCursor cursor = new TSQueryCursor()) {
+            TSTree tree = treeOf(parser, lang, text);
+            try (TSQueryCursor cursor = new TSQueryCursor()) {
                 // the text lets the native evaluate #eq? and #match? predicates
                 cursor.exec(query, tree.getRootNode(), text);
                 int[] lines = null;
@@ -154,6 +163,36 @@ public final class Syntax {
         } catch (RuntimeException e) {
             return List.of();
         }
+    }
+
+    /** Compiles a query for the language of {@code path} ahead of its first use; never throws. */
+    public void warm(String path, String pattern) {
+        Lang lang = langOf(path);
+        if (lang == null || off.get() != null) {
+            return;
+        }
+        try {
+            queries.computeIfAbsent(new Key(lang, pattern), this::compile);
+        } catch (LinkageError | RuntimeException e) {
+            off.compareAndSet(null, null); // the first real query reports it
+        }
+    }
+
+    private TSTree treeOf(TSParser parser, Lang lang, String text) {
+        Last l = last.get();
+        TSTree tree = l.tree;
+        if (tree != null && l.lang == lang && text.equals(l.text)) {
+            return tree;
+        }
+        if (tree != null) {
+            tree.close();
+            l.tree = null;
+        }
+        TSTree fresh = parser.parseString(null, text);
+        l.lang = lang;
+        l.text = text;
+        l.tree = fresh;
+        return fresh;
     }
 
     private TSLanguage language(Lang lang) {

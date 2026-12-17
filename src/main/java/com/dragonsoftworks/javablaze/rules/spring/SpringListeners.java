@@ -21,8 +21,8 @@ public final class SpringListeners {
     private static final Set<String> CATCH_ALL =
             Set.of("ApplicationEvent", "EventObject", "Object");
 
-    /** One listener that reaches the event and why. */
-    public record Listener(FMethod method, String how) {}
+    /** One listener that reaches the event, the line of its listener annotation and why. */
+    public record Listener(FMethod method, int line, String how) {}
 
     private final Corpus index;
 
@@ -39,12 +39,22 @@ public final class SpringListeners {
                 for (FMethod m : t.methods) {
                     String how = reason(event, supers, t, m);
                     if (how != null) {
-                        out.add(new Listener(m, how));
+                        out.add(new Listener(m, listenerLine(m), how));
                     }
                 }
             }
         }
         return out;
+    }
+
+    /** The line of the method's listener annotation, else the method line. */
+    private static int listenerLine(FMethod m) {
+        for (String a : m.annotations) {
+            if (SpringRules.LISTENERS.contains(a)) {
+                return m.annotationLine(a);
+            }
+        }
+        return m.line;
     }
 
     private String reason(FType event, Set<String> supers, FType owner, FMethod m) {

@@ -60,9 +60,18 @@ public final class Literals {
             return known.get(new String(s.token));
         }
         if (e instanceof QualifiedNameReference q) {
-            return known.get(new String(q.tokens[q.tokens.length - 1]));
+            return qualified(q, known);
         }
         return null;
+    }
+
+    /** {@code Cls.NAME} is known as that key (set by the project context); else by its last name. */
+    private static String qualified(QualifiedNameReference q, Map<String, String> known) {
+        int n = q.tokens.length;
+        String last = new String(q.tokens[n - 1]);
+        String own = new String(q.tokens[n - 2]) + "." + last;
+        String hit = known.get(own);
+        return hit != null ? hit : known.get(last);
     }
 
     /** The string constants a type declares, by name. */

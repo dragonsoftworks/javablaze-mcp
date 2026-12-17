@@ -264,12 +264,29 @@ final class Wrappers {
             if (stated != null || around == null) {
                 return new Verb(stated, -1);
             }
+            if ("call_expression".equals(options.kind())) {
+                // a call that states no verb passes on only an options parameter it is given
+                return new Verb(null, passedOptions(options, around, lead));
+            }
             int own =
                     "identifier".equals(options.kind())
                             ? around.params().indexOf(options.text())
                             : -1;
             int next = lead < 0 ? -1 : Requests.afterUrl(around.params(), lead, null);
             return new Verb(null, own >= 0 ? own : next);
+        }
+
+        /** The one options parameter (by name) among a call's arguments, or -1. */
+        private int passedOptions(WebNode call, FileInfo.Fn around, int lead) {
+            WebNode args = call.child("arguments");
+            List<Integer> found = new ArrayList<>();
+            for (WebNode a : args == null ? List.<WebNode>of() : named(args)) {
+                int at = "identifier".equals(a.kind()) ? around.params().indexOf(a.text()) : -1;
+                if (at >= 0 && at != lead && HttpRules.OPTION_PARAMS.contains(a.text())) {
+                    found.add(at);
+                }
+            }
+            return found.size() == 1 ? found.get(0) : -1;
         }
 
         /** The names an argument may use: parameters as slots, locals, objects, small functions. */

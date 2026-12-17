@@ -37,13 +37,13 @@ class ChainRootTest {
 
     @Test
     void unqualifiedCallTypesTheChainByItsDeclaredReturnType(@TempDir Path root) throws Exception {
-        String out = project(root).answer("callers Pricing.rate(String)");
-        assertTrue(out.contains("Lookup.java:5 calls Lookup.a"), out);
+        String out = project(root).answer("used_by Pricing.rate(String)");
+        assertTrue(out.contains("Lookup.java:5  Lookup.a"), out);
     }
 
     @Test
     void otherReturnTypesAreNotAttributed(@TempDir Path root) throws Exception {
-        String out = project(root).answer("callers Pricing.rate(String)");
+        String out = project(root).answer("used_by Pricing.rate(String)");
         assertFalse(out.contains("Lookup.java:6"), out);
         assertFalse(out.contains("Lookup.java:7"), out);
     }
@@ -66,7 +66,7 @@ class ChainRootTest {
                         + "  private final Cache cache = null;\n"
                         + "  int a(String n) { return cache.get(n).rate(n); }\n"
                         + "}");
-        String out = new Grammar(SourceIndex.build(root, 2)).answer("callers Pricing.rate(String)");
-        assertTrue(out.contains("User.java:3 calls User.a"), out);
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by Pricing.rate(String)");
+        assertTrue(out.contains("User.java:3  User.a"), out);
     }
 }

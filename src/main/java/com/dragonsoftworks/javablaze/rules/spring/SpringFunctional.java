@@ -6,6 +6,7 @@ import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import org.eclipse.jdt.internal.compiler.ASTVisitor;
 import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.AllocationExpression;
 import org.eclipse.jdt.internal.compiler.ast.Block;
 import org.eclipse.jdt.internal.compiler.ast.CompilationUnitDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration;
@@ -65,6 +66,12 @@ public final class SpringFunctional {
      * [factory, literal]}, or empty.
      */
     public static String[] returnedLiteralCall(AbstractMethodDeclaration md) {
+        if (md.statements != null
+                && md.statements.length == 1
+                && md.statements[0] instanceof ReturnStatement ret
+                && ret.expression instanceof AllocationExpression made) {
+            return allocation(made);
+        }
         if (md.statements == null
                 || md.statements.length != 1
                 || !(md.statements[0] instanceof ReturnStatement r)
@@ -75,6 +82,18 @@ public final class SpringFunctional {
         }
         String lit = literal(call.arguments[0]);
         return lit == null ? new String[0] : new String[] {new String(call.selector), lit};
+    }
+
+    /** {@code [new Type, a/b]} for {@code new Type("a", "b")}, else empty. */
+    private static String[] allocation(AllocationExpression made) {
+        String a =
+                made.arguments != null && made.arguments.length == 2
+                        ? literal(made.arguments[0])
+                        : null;
+        String b = a == null ? null : literal(made.arguments[1]);
+        return b == null || made.type == null
+                ? new String[0]
+                : new String[] {"new " + new String(made.type.getLastToken()), a + "/" + b};
     }
 
     private static String literal(Expression e) {

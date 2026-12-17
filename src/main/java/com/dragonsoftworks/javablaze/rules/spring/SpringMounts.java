@@ -19,9 +19,9 @@ public final class SpringMounts {
 
     /**
      * A type that implements {@code iface} mounts its routes under {@code prefix} plus the literal
-     * that {@code method} returns through {@code factory}.
+     * that {@code method} returns through one of {@code factories}.
      */
-    private record Mount(String iface, String method, String factory, String prefix) {}
+    private record Mount(String iface, String method, Set<String> factories, String prefix) {}
 
     /** Halo mounts custom endpoints under /apis/. */
     private static final List<Mount> MOUNTS =
@@ -29,7 +29,7 @@ public final class SpringMounts {
                     new Mount(
                             "run.halo.app.core.extension.endpoint.CustomEndpoint",
                             "groupVersion",
-                            "parseAPIVersion",
+                            Set.of("parseAPIVersion", "new GroupVersion"),
                             "/apis/"));
 
     private SpringMounts() {}
@@ -61,7 +61,7 @@ public final class SpringMounts {
         for (FType t : index.types(simple)) {
             if (reaches(index, t, face, new HashSet<>())) {
                 String lit = literal(index, t, row, new HashSet<>());
-                return lit == null ? r : with(r, row.prefix() + lit + r.path());
+                return lit == null || lit.isEmpty() ? r : with(r, row.prefix() + lit + r.path());
             }
         }
         return null;
@@ -97,16 +97,15 @@ public final class SpringMounts {
         return false;
     }
 
-    /** The literal of the nearest registration method on the type or above it, or null. */
+    /** The literal of the nearest registration method on the type or above it; "" when that method is
+     * not readable, null when there is none. */
     private static String literal(Corpus index, FType t, Mount row, Set<FType> seen) {
         if (!seen.add(t)) {
             return null;
         }
-        for (FMethod m : t.methods) {
-            boolean own = row.method().equals(m.name) && m.mount != null && m.mount.length == 2;
-            if (own && row.factory().equals(m.mount[0])) {
-                return m.mount[1];
-            }
+        String own = declared(t, row);
+        if (own != null) {
+            return own;
         }
         for (String s : t.supers) {
             for (FType up : index.types(s)) {
@@ -114,6 +113,18 @@ public final class SpringMounts {
                 if (lit != null) {
                     return lit;
                 }
+            }
+        }
+        return null;
+    }
+
+    /** What the type's own registration method returns, "" when it is unreadable, else null. */
+    private static String declared(FType t, Mount row) {
+        for (FMethod m : t.methods) {
+            if (row.method().equals(m.name) && m.params.isEmpty()) {
+                boolean read = m.mount != null && m.mount.length == 2;
+                // a nearer unreadable declaration must not fall back to a default above it
+                return read && row.factories().contains(m.mount[0]) ? m.mount[1] : "";
             }
         }
         return null;

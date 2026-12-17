@@ -42,9 +42,11 @@ import org.eclipse.jdt.internal.compiler.DefaultErrorHandlingPolicies;
 import org.eclipse.jdt.internal.compiler.ast.ASTNode;
 import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.AllocationExpression;
+import org.eclipse.jdt.internal.compiler.ast.Annotation;
 import org.eclipse.jdt.internal.compiler.ast.Argument;
 import org.eclipse.jdt.internal.compiler.ast.ArrayQualifiedTypeReference;
 import org.eclipse.jdt.internal.compiler.ast.ArrayTypeReference;
+import org.eclipse.jdt.internal.compiler.ast.Block;
 import org.eclipse.jdt.internal.compiler.ast.CastExpression;
 import org.eclipse.jdt.internal.compiler.ast.ClassLiteralAccess;
 import org.eclipse.jdt.internal.compiler.ast.CompilationUnitDeclaration;
@@ -52,7 +54,10 @@ import org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.Expression;
 import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.FieldReference;
+import org.eclipse.jdt.internal.compiler.ast.ForStatement;
+import org.eclipse.jdt.internal.compiler.ast.ForeachStatement;
 import org.eclipse.jdt.internal.compiler.ast.ImportReference;
+import org.eclipse.jdt.internal.compiler.ast.LambdaExpression;
 import org.eclipse.jdt.internal.compiler.ast.LocalDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.MessageSend;
 import org.eclipse.jdt.internal.compiler.ast.MethodDeclaration;
@@ -64,6 +69,8 @@ import org.eclipse.jdt.internal.compiler.ast.ReferenceExpression;
 import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
 import org.eclipse.jdt.internal.compiler.ast.SingleTypeReference;
 import org.eclipse.jdt.internal.compiler.ast.StringLiteral;
+import org.eclipse.jdt.internal.compiler.ast.SwitchStatement;
+import org.eclipse.jdt.internal.compiler.ast.TryStatement;
 import org.eclipse.jdt.internal.compiler.ast.SuperReference;
 import org.eclipse.jdt.internal.compiler.ast.ThisReference;
 import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
@@ -85,6 +92,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -322,9 +330,10 @@ public final class SourceIndex implements Corpus {
     }
 
     static Parser parser() {
+        // source 22+ reads the unnamed variable `_`; older levels drop the whole class
         Map<String, String> settings = new HashMap<>();
-        settings.put(CompilerOptions.OPTION_Source, "21");
-        settings.put(CompilerOptions.OPTION_Compliance, "21");
+        settings.put(CompilerOptions.OPTION_Source, "24");
+        settings.put(CompilerOptions.OPTION_Compliance, "24");
         CompilerOptions options = new CompilerOptions(settings);
         ProblemReporter reporter =
                 new ProblemReporter(
@@ -542,6 +551,14 @@ public final class SourceIndex implements Corpus {
             m.isStatic = md.isStatic();
             m.line = line(md.sourceStart);
             m.annotations.addAll(Names.annotationNames(md.annotations));
+            if (md.annotations != null) {
+                for (Annotation a : md.annotations) {
+                    String name = Names.annotationName(a);
+                    if (name != null) {
+                        m.annotationLines.putIfAbsent(name, line(a.sourceStart));
+                    }
+                }
+            }
             m.listens.addAll(SpringRules.listenedClasses(md.annotations));
             if (md instanceof MethodDeclaration) {
                 binder.methodKeys(t, md, m.name);
@@ -612,11 +629,13 @@ public final class SourceIndex implements Corpus {
             Ctx c = m != null ? m.ctx : new Ctx(file, typeStack.get(typeStack.size() - 1), null);
             if (md.arguments != null) {
                 for (Argument a : md.arguments) {
-                    c.locals.put(
+                    c.declare(
                             new String(a.name),
                             a.type.dimensions() > 0
                                     ? new Unknown()
-                                    : new Named(Names.typeName(a.type)));
+                                    : new Named(Names.typeName(a.type)),
+                            0,
+                            Integer.MAX_VALUE);
                 }
             }
             ctxStack.add(c);
@@ -643,12 +662,91 @@ public final class SourceIndex implements Corpus {
             ctxStack.remove(ctxStack.size() - 1);
         }
 
-        void local(String name, TExpr type) {
-            Map<String, TExpr> locals = ctx().locals;
-            TExpr old = locals.putIfAbsent(name, type);
-            if (old != null && !old.equals(type)) {
-                locals.put(name, new Unknown());
+        /** Ends of the open scopes: a name declared now is visible to the innermost one's end. */
+        final List<Integer> scopeEnds = new ArrayList<>();
+
+        final Set<Argument> catchArgs = Collections.newSetFromMap(new IdentityHashMap<>());
+
+        void local(String name, TExpr type, int from) {
+            int end = scopeEnds.isEmpty() ? Integer.MAX_VALUE : scopeEnds.get(scopeEnds.size() - 1);
+            ctx().declare(name, type, from, end);
+        }
+
+        boolean open(ASTNode n) {
+            scopeEnds.add(n.sourceEnd);
+            return true;
+        }
+
+        void close() {
+            scopeEnds.remove(scopeEnds.size() - 1);
+        }
+
+        @Override
+        public boolean visit(Block b, BlockScope s) {
+            return open(b);
+        }
+
+        @Override
+        public void endVisit(Block b, BlockScope s) {
+            close();
+        }
+
+        @Override
+        public boolean visit(LambdaExpression l, BlockScope s) {
+            return open(l);
+        }
+
+        @Override
+        public void endVisit(LambdaExpression l, BlockScope s) {
+            close();
+        }
+
+        @Override
+        public boolean visit(ForStatement f, BlockScope s) {
+            return open(f);
+        }
+
+        @Override
+        public void endVisit(ForStatement f, BlockScope s) {
+            close();
+        }
+
+        @Override
+        public boolean visit(ForeachStatement f, BlockScope s) {
+            return open(f);
+        }
+
+        @Override
+        public void endVisit(ForeachStatement f, BlockScope s) {
+            close();
+        }
+
+        @Override
+        public boolean visit(SwitchStatement f, BlockScope s) {
+            return open(f);
+        }
+
+        @Override
+        public void endVisit(SwitchStatement f, BlockScope s) {
+            close();
+        }
+
+        @Override
+        public boolean visit(TryStatement t, BlockScope s) {
+            if (t.catchArguments != null) {
+                for (int i = 0; i < t.catchArguments.length; i++) {
+                    Argument a = t.catchArguments[i];
+                    catchArgs.add(a);
+                    TExpr ty = a.type == null ? new Unknown() : new Named(Names.typeName(a.type));
+                    ctx().declare(new String(a.name), ty, a.sourceStart, t.catchBlocks[i].sourceEnd);
+                }
             }
+            return open(t);
+        }
+
+        @Override
+        public void endVisit(TryStatement t, BlockScope s) {
+            close();
         }
 
         @Override
@@ -662,16 +760,19 @@ public final class SourceIndex implements Corpus {
             } else {
                 te = new Named(t);
             }
-            local(new String(ld.name), te);
+            local(new String(ld.name), te, ld.sourceStart);
             return true;
         }
 
         @Override
         public boolean visit(Argument a, BlockScope s) {
+            if (catchArgs.contains(a)) {
+                return true;
+            }
             if (a.type == null) {
-                local(new String(a.name), new Unknown());
+                local(new String(a.name), new Unknown(), a.sourceStart);
             } else if (a.type.dimensions() == 0) {
-                local(new String(a.name), new Named(Names.typeName(a.type)));
+                local(new String(a.name), new Named(Names.typeName(a.type)), a.sourceStart);
             }
             return true;
         }
@@ -703,14 +804,14 @@ public final class SourceIndex implements Corpus {
                 return tr.isImplicitThis() ? new Implicit() : new This();
             }
             if (e instanceof SingleNameReference n) {
-                return new Name(new String(n.token));
+                return new Name(new String(n.token), n.sourceStart);
             }
             if (e instanceof QualifiedNameReference q) {
                 List<String> ids = new ArrayList<>();
                 for (char[] t : q.tokens) {
                     ids.add(new String(t));
                 }
-                return new QName(ids);
+                return new QName(ids, q.sourceStart);
             }
             return null;
         }

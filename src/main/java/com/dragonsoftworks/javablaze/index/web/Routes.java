@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -74,13 +75,35 @@ final class Routes {
         this.root = Objects.requireNonNull(root);
     }
 
+    /** Compiles the route queries of one sample file per language, to run beside other work. */
+    void warm(List<String> files) {
+        Map<Syntax.Lang, String> sample = new EnumMap<>(Syntax.Lang.class);
+        for (String f : files) {
+            Syntax.Lang lang = Syntax.langOf(f);
+            if (lang != null && lang != Syntax.Lang.HTML) {
+                sample.putIfAbsent(lang, f);
+            }
+        }
+        sample.values().parallelStream()
+                .forEach(
+                        f -> {
+                            syntax.warm(f, ReactRouter.objects());
+                            syntax.warm(f, ReactRouter.decls());
+                            syntax.warm(f, ReactRouter.calls());
+                            if (Syntax.langOf(f) != Syntax.Lang.TS) {
+                                syntax.warm(f, ReactRouter.jsx());
+                            }
+                        });
+    }
+
     /** The routes of the listed files; a file's routes join the parent that links to them. */
     List<UiRoute> all(List<String> files) {
         Map<String, Parsed> parsed = new HashMap<>();
-        for (String f : files) {
-            Parsed p = parse(f);
+        // parse per file is independent; the map is filled in file order after
+        List<@Nullable Parsed> read = files.parallelStream().map(this::parse).toList();
+        for (Parsed p : read) {
             if (p != null) {
-                parsed.put(f, p);
+                parsed.put(p.file, p);
             }
         }
         settle(parsed);

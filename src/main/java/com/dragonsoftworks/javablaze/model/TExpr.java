@@ -18,10 +18,10 @@ public sealed interface TExpr {
     record Named(String simple) implements TExpr {}
 
     /** A single identifier: a variable, field or type, not yet told apart. */
-    record Name(String id) implements TExpr {}
+    record Name(String id, int pos) implements TExpr {}
 
     /** A dotted name. */
-    record QName(List<String> ids) implements TExpr {}
+    record QName(List<String> ids, int pos) implements TExpr {}
 
     /** A field read off a receiver. */
     record FieldOf(TExpr recv, String field) implements TExpr {}

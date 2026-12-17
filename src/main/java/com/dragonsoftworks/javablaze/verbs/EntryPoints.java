@@ -13,16 +13,12 @@ import java.util.Optional;
 import java.util.SortedMap;
 import java.util.TreeMap;
 
-/** {@code entry_points}: the routes and the methods that run on their own. */
+/** {@code entry_points}: the routes, listeners and scheduled methods. */
 record EntryPoints(Lookup lookup) {
 
-    String of(String substring) {
+    String of(String substring, int page) {
         List<Route> routes = lookup.routesMatching(substring);
-        StringBuilder out =
-                new StringBuilder(
-                        "Read as: entry_points"
-                                + (substring.isEmpty() ? "" : " " + substring)
-                                + "\n");
+        StringBuilder out = new StringBuilder();
         SortedMap<String, String> listeners = new TreeMap<>();
         SortedMap<String, String> scheduled = new TreeMap<>();
         for (FFile f : lookup.index.files()) {
@@ -36,30 +32,38 @@ record EntryPoints(Lookup lookup) {
                 }
             }
         }
-        group(out, "routes", routes.stream().map(EntryPoints::routeRow).toList());
-        group(out, "listeners", List.copyOf(listeners.values()));
-        group(out, "scheduled", List.copyOf(scheduled.values()));
+        group(out, "routes", routes.stream().map(EntryPoints::routeRow).toList(), page);
+        group(out, "listeners", List.copyOf(listeners.values()), page);
+        group(out, "scheduled", List.copyOf(scheduled.values()), page);
+        group(out, "ui routes", uiRows(substring), page);
         return out.toString();
     }
 
-    private static void group(StringBuilder out, String label, List<String> rows) {
-        if (!rows.isEmpty()) {
-            out.append(label).append(" (").append(rows.size()).append(")\n");
-            rows.forEach(r -> out.append(r).append('\n'));
-        }
+    private List<String> uiRows(String substring) {
+        return lookup.index.web().uiRoutes().stream()
+                .map(
+                        u ->
+                                Lookup.row(
+                                        u.file(),
+                                        u.line(),
+                                        u.path() + " -> " + u.component()))
+                .filter(row -> row.contains(substring))
+                .toList();
     }
 
-    /** The route as an entry row; entry_points and search-free listings share it. */
+    private static void group(StringBuilder out, String label, List<String> rows, int page) {
+        Reply.section(out, label, rows, page);
+    }
+
+    /** The route as a row: its cite, the verb and path, the handler. */
     static String routeRow(Route r) {
         String handler = Lookup.handlerText(r);
-        return "  "
-                + r.verb()
-                + (r.path().isEmpty() ? "" : " " + r.path())
-                + (handler == null ? "" : " -> " + handler)
-                + "  "
-                + Lookup.rel(r.file())
-                + ":"
-                + r.line();
+        return Lookup.row(
+                r.file(),
+                r.line(),
+                r.verb()
+                        + (r.path().isEmpty() ? "" : " " + r.path())
+                        + (handler == null ? "" : " -> " + handler));
     }
 
     private record Entry(String key, String row, boolean scheduled) {}
@@ -69,35 +73,22 @@ record EntryPoints(Lookup lookup) {
             return kinds(t, m).stream()
                     .filter(a -> (m.display() + a).contains(substring))
                     .findFirst()
-                    .map(a -> entry(t, m, simple(a)));
+                    .map(a -> entry(t, m, simple(a), m.annotationLine(simple(a))));
         } catch (RuntimeException e) {
             return Optional.empty();
         }
     }
 
-    private static Entry entry(FType t, FMethod m, String name) {
+    private static Entry entry(FType t, FMethod m, String name, int line) {
         String file = Lookup.rel(t.file.path);
-        String key = file + ":" + String.format("%07d", m.line) + m.name;
-        boolean background = SpringRules.BACKGROUND.contains(name);
+        String key = file + ":" + String.format("%07d", line) + m.name;
         boolean scheduled = SpringRules.SCHEDULED.equals(name);
-        // a schedule row ends on its cite, as a listener row does; lifecycle rows keep the tag last
-        String row =
-                "  "
-                        + name
+        String subject =
+                name
                         + " -> "
                         + m.display()
-                        + (scheduled && m.schedule != null ? "  " + m.schedule : "")
-                        + (scheduled ? tag(background) : "")
-                        + "  "
-                        + file
-                        + ":"
-                        + m.line
-                        + (scheduled ? "" : tag(background));
-        return new Entry(key, row, scheduled);
-    }
-
-    private static String tag(boolean background) {
-        return background ? "  [by name; runs on its own]" : "";
+                        + (scheduled && m.schedule != null ? "  " + m.schedule : "");
+        return new Entry(key, Lookup.row(file, line, subject), scheduled);
     }
 
     private static String simple(String annotation) {
@@ -120,23 +111,5 @@ record EntryPoints(Lookup lookup) {
             kinds.add("ApplicationListener");
         }
         return kinds;
-    }
-
-    /** Entries that run on their own without an event, as overview rows. */
-    List<String> backgroundRows() {
-        SortedMap<String, String> rows = new TreeMap<>();
-        for (FFile f : lookup.index.files()) {
-            for (FType t : f.types) {
-                for (FMethod m : t.methods) {
-                    kinds(t, m).stream()
-                            .map(EntryPoints::simple)
-                            .filter(name -> !SpringRules.LISTENERS.contains(name))
-                            .findFirst()
-                            .map(name -> entry(t, m, name))
-                            .ifPresent(e -> rows.put(e.key(), e.row()));
-                }
-            }
-        }
-        return new ArrayList<>(rows.values());
     }
 }

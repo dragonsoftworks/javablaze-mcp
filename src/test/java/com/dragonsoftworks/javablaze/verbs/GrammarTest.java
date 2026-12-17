@@ -42,16 +42,16 @@ class GrammarTest {
                 "a/M.java",
                 "package a; import u.Util; import java.util.List; class M { long w(List<u.Order> l) { return l.stream().filter(Util::isDeleted).count(); } }");
         Grammar ask = new Grammar(SourceIndex.build(root, 2));
-        String out = ask.answer("callers Util.isDeleted(Order)");
-        assertTrue(out.contains("a/Q.java:1 calls Q.x"), out);
-        assertTrue(out.contains("a/S.java:1 calls S.y"), out);
-        assertTrue(out.contains("a/M.java:1 calls M.w (method reference)"), out);
+        String out = ask.answer("used_by Util.isDeleted(Order)");
+        assertTrue(out.contains("a/Q.java:1  Q.x"), out);
+        assertTrue(out.contains("a/S.java:1  S.y"), out);
+        assertTrue(out.contains("a/M.java:1  M.w"), out);
         assertFalse(out.contains("R.java"), out);
         assertFalse(out.contains("[by name"), out);
     }
 
     @Test
-    void lombokGetterIsACalleeTarget(@TempDir Path root) throws Exception {
+    void lombokGetterIsACalledTarget(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,
                 "p/Props.java",
@@ -60,8 +60,8 @@ class GrammarTest {
                 root,
                 "p/Use.java",
                 "package p; class Use { Props props; String r() { return props.getWorkDir(); } }");
-        String out = new Grammar(SourceIndex.build(root, 2)).answer("callers Props.getWorkDir");
-        assertTrue(out.contains("p/Use.java:1 calls Use.r"), out);
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by Props.getWorkDir");
+        assertTrue(out.contains("p/Use.java:1  Use.r"), out);
     }
 
     @Test
@@ -70,8 +70,8 @@ class GrammarTest {
                 root,
                 "a/E.java",
                 "package a; class E {\n void m(E e) {\n e\n .x(\n 1);\n }\n void x(int i) {} }");
-        String out = new Grammar(SourceIndex.build(root, 2)).answer("callers E.x(int)");
-        assertTrue(out.contains("a/E.java:4 calls E.m"), out);
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by E.x(int)");
+        assertTrue(out.contains("a/E.java:4  E.m"), out);
     }
 
     @Test
@@ -79,8 +79,8 @@ class GrammarTest {
         Fixtures.write(root, "a/A.java", "package a; class A { void m() { int x = ; } }");
         Fixtures.write(
                 root, "a/B.java", "package a; class B { void m(B b) { b.x(); } void x() {} }");
-        String out = new Grammar(SourceIndex.build(root, 2)).answer("callers B.x");
-        assertTrue(out.contains("a/B.java:1 calls B.m"), out);
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by B.x");
+        assertTrue(out.contains("a/B.java:1  B.m"), out);
     }
 
     private Grammar fixture(Path root) throws Exception {
@@ -102,18 +102,10 @@ class GrammarTest {
     }
 
     @Test
-    void nodeListsDeclarationMembersAndCounts(@TempDir Path root) throws Exception {
-        String out = fixture(root).answer("node Svc");
-        assertTrue(out.contains("a/Svc.java:1 interface a.Svc"), out);
-        assertTrue(out.contains("method Svc.run(String) callers 1"), out);
-        assertTrue(fixture(root).answer("node Use.get").contains("callers: 2"));
-    }
-
-    @Test
-    void impactWalksUpByName(@TempDir Path root) throws Exception {
-        String out = fixture(root).answer("impact Use.get");
-        assertTrue(out.contains("a/Top.java:1 affects Top.t(Use)  [depth 1"), out);
-        assertTrue(out.contains("affects Use.on(String)  [depth 1"), out);
+    void usedByWalksUpByName(@TempDir Path root) throws Exception {
+        String out = fixture(root).answer("used_by Use.get");
+        assertTrue(out.contains("a/Top.java:1  Top.t(Use)"), out);
+        assertTrue(out.contains("a/Use.java:1  Use.on(String)"), out);
     }
 
     @Test
@@ -124,29 +116,13 @@ class GrammarTest {
     }
 
     @Test
-    void overviewAndHelpAnswer(@TempDir Path root) throws Exception {
-        Grammar ask = fixture(root);
-        assertTrue(ask.answer("overview").startsWith("overview — 4 files"), ask.answer("overview"));
-        assertTrue(ask.answer("help").startsWith("help"), ask.answer("help"));
+    void callsOfAnInterfaceMethodListItsImplementations(@TempDir Path root) throws Exception {
+        String out = fixture(root).answer("calls Svc.run");
+        assertTrue(out.contains("a/SvcImpl.java:1  SvcImpl.run(String)"), out);
     }
 
     @Test
-    void aThrowingUnitIsLeftOutNotACrash(@TempDir Path root) throws Exception {
-        Fixtures.write(root, "b/B.java", "package b; class B { void m() {} }");
-        SourceIndex index = SourceIndex.build(root, 2);
-        index.files().get(0).types.get(0).file = null;
-        String out = new Grammar(index).answer("node B");
-        assertEquals("Read as: node B (type)\n", out);
-    }
-
-    @Test
-    void calleesOfAnInterfaceMethodListItsImplementations(@TempDir Path root) throws Exception {
-        String out = fixture(root).answer("callees Svc.run");
-        assertTrue(out.contains("a/SvcImpl.java:1 SvcImpl.run(String)  [implementation]"), out);
-    }
-
-    @Test
-    void callersPagesAtTheEnginePageSize(@TempDir Path root) throws Exception {
+    void usedByPagesAtTheEnginePageSize(@TempDir Path root) throws Exception {
         Fixtures.write(root, "shop/Target.java", "package shop; class Target { void hit() {} }");
         StringBuilder body = new StringBuilder("package shop; class Order {\n");
         for (int i = 0; i < 250; i++) {
@@ -156,23 +132,23 @@ class GrammarTest {
         }
         Fixtures.write(root, "shop/Order.java", body.append("}\n").toString());
         Grammar ask = new Grammar(SourceIndex.build(root, 2));
-        String first = ask.answer("callers Target.hit page 1");
-        assertTrue(first.contains("callers (250)"), first);
-        String second = ask.answer("callers Target.hit page 2");
-        String third = ask.answer("callers Target.hit page 3");
-        String past = ask.answer("callers Target.hit page 4");
+        String first = ask.answer("used_by Target.hit page 1");
+        assertTrue(first.contains("used_by (250)"), first);
+        String second = ask.answer("used_by Target.hit page 2");
+        String third = ask.answer("used_by Target.hit page 3");
+        String past = ask.answer("used_by Target.hit page 4");
         List<String> one = callerRows(first);
         List<String> two = callerRows(second);
         List<String> three = callerRows(third);
         assertEquals(100, one.size(), first);
         assertEquals(100, two.size(), second);
         assertEquals(50, three.size(), third);
-        assertTrue(one.get(0).contains(" calls Order.m000"));
-        assertTrue(one.get(one.size() - 1).contains(" calls Order.m099"));
-        assertTrue(two.get(0).contains(" calls Order.m100"));
-        assertTrue(two.get(two.size() - 1).contains(" calls Order.m199"));
-        assertTrue(three.get(0).contains(" calls Order.m200"));
-        assertTrue(three.get(three.size() - 1).contains(" calls Order.m249"));
+        assertTrue(one.get(0).contains("Order.m000"));
+        assertTrue(one.get(one.size() - 1).contains("Order.m099"));
+        assertTrue(two.get(0).contains("Order.m100"));
+        assertTrue(two.get(two.size() - 1).contains("Order.m199"));
+        assertTrue(three.get(0).contains("Order.m200"));
+        assertTrue(three.get(three.size() - 1).contains("Order.m249"));
         assertTrue(one.stream().noneMatch(two::contains), "pages overlap");
         assertTrue(two.stream().noneMatch(three::contains), "pages overlap");
         List<String> all = new ArrayList<>(one);
@@ -188,17 +164,17 @@ class GrammarTest {
     }
 
     private static List<String> callerRows(String out) {
-        return out.lines().filter(l -> l.contains(" calls Order.m")).toList();
+        return out.lines().filter(l -> l.contains("  Order.m")).toList();
     }
 
     @Test
-    void searchListsDeclarationMembersAndUsesLabelled(@TempDir Path root) throws Exception {
+    void searchListsDeclarationsAndMembers(@TempDir Path root) throws Exception {
         String out = fixture(root).answer("search Svc");
-        assertTrue(out.contains("declarations — 2"), out);
-        assertTrue(out.contains("a/Svc.java:1 type a.Svc"), out);
-        assertTrue(out.contains("a/SvcImpl.java:1 type a.SvcImpl"), out);
-        assertTrue(out.contains("members — 1"), out);
-        assertTrue(out.contains("Svc.run(String) [member]"), out);
-        assertTrue(out.contains("uses (by name)"), out);
+        assertTrue(out.contains("declarations (2)"), out);
+        assertTrue(out.contains("a/Svc.java:1  Svc"), out);
+        assertTrue(out.contains("a/SvcImpl.java:1  SvcImpl"), out);
+        assertTrue(out.contains("members (1)"), out);
+        assertTrue(out.contains("Svc.run(String)"), out);
+        assertFalse(out.contains("uses"), out);
     }
 }

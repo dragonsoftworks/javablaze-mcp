@@ -22,7 +22,7 @@ import java.util.stream.IntStream;
 
 /**
  * The source index against the checked-in truth of engine NDJSON on routes, listeners, callers and
- * callees; rows are keyed by call-site {@code file:line}. The check fails when an app's total is
+ * calls; rows are keyed by call-site {@code file:line}. The check fails when an app's total is
  * under 95%, or warm ask time is over 2x or build time over 1.5x the baseline; update rewrites the
  * baseline.
  */
@@ -37,9 +37,9 @@ final class Score {
 
     private static final int MAX_QUERIES = 200;
     private static final int MAX_PAGES = 100;
-    // regex: the file:line a reply row ends with, or starts with
-    private static final Pattern TAIL = Pattern.compile("(\\S+:\\d+)$");
+    // regex: the file:line a reply row starts with
     private static final Pattern HEAD = Pattern.compile("^ {2}(\\S+:\\d+) ");
+    private static final Set<String> LIFECYCLE = Set.of("PostConstruct", "PreDestroy");
     private static final Set<String> VERBS =
             Set.of("GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "TRACE", "ANY");
 
@@ -100,11 +100,20 @@ final class Score {
         Tally listeners = new Tally();
         Set<String> ourRoutes = new TreeSet<>();
         Set<String> ourListeners = new TreeSet<>();
-        for (String row : rows(source, Tool.ENTRY_POINTS, "")) {
-            Matcher m = TAIL.matcher(row);
-            if (m.find()) {
-                (VERBS.contains(row.strip().split(" ")[0]) ? ourRoutes : ourListeners)
-                        .add(m.group(1));
+        boolean inJavaGroup = true;
+        for (String row : rows(source, Tool.ENTRY_POINTS, "", 0)) {
+            if (!row.startsWith(" ") && !row.isBlank()) {
+                // web screens are no Java entry points: the truth has none
+                inJavaGroup = !row.startsWith("ui routes");
+            }
+            if (!inJavaGroup) {
+                continue;
+            }
+            Matcher m = HEAD.matcher(row);
+            String kind = m.find() ? row.strip().split(" +")[1] : "";
+            // lifecycle methods run on their own but are no event or schedule: the truth has none
+            if (m.find(0) && !LIFECYCLE.contains(kind)) {
+                (VERBS.contains(kind) ? ourRoutes : ourListeners).add(m.group(1));
             }
         }
         // the annotation line and the method line differ by one between engine and index
@@ -112,9 +121,8 @@ final class Score {
         listeners.add("listeners", pick(oracle.listeners(), ourListeners), ourListeners, 1);
         verbs.put("routes", routes);
         verbs.put("listeners", listeners);
-        verbs.put(
-                "callers", queries(source, Tool.CALLERS, oracle.callers(), oracle.tests(), false));
-        verbs.put("callees", queries(source, Tool.CALLEES, oracle.callees(), oracle.tests(), true));
+        verbs.put("callers", queries(source, Tool.USED_BY, oracle.callers(), oracle.tests()));
+        verbs.put("calls", calls(source, oracle.calls()));
         return new Result(verbs, buildMs, median(askTimes));
     }
 
@@ -139,27 +147,45 @@ final class Score {
     }
 
     private Tally queries(
-            Path source,
-            Tool tool,
-            Map<String, Set<String>> oracle,
-            Set<String> tests,
-            boolean direct) {
+            Path source, Tool tool, Map<String, Set<String>> oracle, Set<String> tests) {
         Tally tally = new Tally();
         oracle.entrySet().stream()
                 .limit(MAX_QUERIES)
                 .forEach(e -> {
                     Set<String> ours = new TreeSet<>();
-                    for (String row : rows(source, tool, e.getKey())) {
-                        // callees nest deeper callees below the direct ones: only the two-space
-                        // rows are direct
+                    for (String row : rows(source, tool, e.getKey(), 1)) {
                         Matcher m = HEAD.matcher(row);
-                        if (m.find()
-                                && !tests.contains(file(m.group(1)))
-                                && (!direct || !row.startsWith("   "))) {
+                        if (m.find() && !tests.contains(file(m.group(1)))) {
                             ours.add(m.group(1));
                         }
                     }
                     tally.add(tool.word() + " " + e.getKey(), e.getValue(), ours, 0);
+                });
+        return tally;
+    }
+
+    /** Distinct called names against distinct called names: the row's file:line is not the key. */
+    private Tally calls(Path source, Map<String, Set<String>> oracle) {
+        Tally tally = new Tally();
+        oracle.entrySet().stream()
+                .limit(MAX_QUERIES)
+                .forEach(e -> {
+                    Set<String> ours = new TreeSet<>();
+                    for (String row : rows(source, Tool.CALLS, e.getKey(), 1)) {
+                        Matcher m = HEAD.matcher(row);
+                        if (m.find()) {
+                            String what =
+                                    row.substring(m.end())
+                                            .strip()
+                                            .split("  ")[0]
+                                            .replaceAll("\\([^)]*\\)", "")
+                                            .replaceAll(" x\\d+$", "");
+                            for (String one : what.split(", ")) {
+                                ours.add(one.substring(one.lastIndexOf('.') + 1));
+                            }
+                        }
+                    }
+                    tally.addNames(Tool.CALLS.word() + " " + e.getKey(), e.getValue(), ours);
                 });
         return tally;
     }
@@ -169,11 +195,11 @@ final class Score {
     }
 
     /** Every row of a reply, over all its pages; each ask is timed. */
-    private List<String> rows(Path source, Tool tool, String target) {
+    private List<String> rows(Path source, Tool tool, String target, int depth) {
         List<String> rows = new ArrayList<>();
         for (int page = 1; page <= MAX_PAGES; page++) {
             long start = System.nanoTime();
-            String text = session.call(source, tool, target, page).text();
+            String text = session.call(source, tool, target, depth, page).text();
             askTimes.add((System.nanoTime() - start) / 1_000_000);
             rows.addAll(text.lines().toList());
             if (text.lines().noneMatch(l -> l.matches(" {2}\\+\\d+ more \\(offset \\d+\\)"))) {

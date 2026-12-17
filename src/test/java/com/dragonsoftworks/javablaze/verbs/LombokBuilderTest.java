@@ -43,17 +43,17 @@ class LombokBuilderTest {
     @Test
     void builderChainResolvesToTheGeneratedBuilderType(@TempDir Path root) throws Exception {
         Grammar g = project(root);
-        String build = g.answer("callers ItemBuilder.build");
+        String build = g.answer("used_by ItemBuilder.build");
         assertTrue(build.contains("Use.java:2") && build.contains("Use.java:3"), build);
         assertFalse(build.contains("Use.java:4"), build);
-        assertTrue(g.answer("callers ItemBuilder.size").contains("Use.java:2"));
-        assertTrue(g.answer("callers Item.toBuilder").contains("Use.java:3"));
-        assertTrue(g.answer("callers Item.builder").contains("Use.java:2"));
+        assertTrue(g.answer("used_by ItemBuilder.size").contains("Use.java:2"));
+        assertTrue(g.answer("used_by Item.toBuilder").contains("Use.java:3"));
+        assertTrue(g.answer("used_by Item.builder").contains("Use.java:2"));
     }
 
     @Test
     void aDeclaredBuilderClassIsNotDuplicated(@TempDir Path root) throws Exception {
-        String out = project(root).answer("callers OwnBuilder.name");
+        String out = project(root).answer("used_by OwnBuilder.name");
         assertFalse(out.contains("Not found"), out);
     }
 }

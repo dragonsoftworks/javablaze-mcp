@@ -65,6 +65,9 @@ public final class SpringRules {
 
         /** A file with a mapping annotation and a supertype: worth a second read with context. */
         public boolean inheritCandidate;
+
+        /** An annotation names a constant of another class: worth a second read with context. */
+        public boolean qualifiedRef;
     }
 
     /** What a type hands to its subtypes: its string constants, prefix and inherited method routes. */
@@ -94,7 +97,7 @@ public final class SpringRules {
 
     /** Whether a first read needs a second one with the project context. */
     public static boolean needsReread(Result r, Map<String, TypeFacts> ctx) {
-        if (r.inheritCandidate) {
+        if (r.inheritCandidate || r.qualifiedRef && !ctx.isEmpty()) {
             return true;
         }
         for (TypeFacts f : r.facts.values()) {
@@ -264,12 +267,15 @@ public final class SpringRules {
         List<TypeDeclaration> types = found.types;
         Map<String, String> consts = new HashMap<>();
         Map<TypeDeclaration, List<TypeFacts>> inherited = inheritConsts(types, ctx, consts);
+        projectConsts(ctx, consts);
         // a constant built from another resolves on a later pass
         for (int pass = 0; pass < 3; pass++) {
             for (TypeDeclaration td : types) {
                 consts.putAll(Literals.consts(td, src, consts));
             }
         }
+        out.qualifiedRef =
+                found.anns.stream().anyMatch(a -> QUALIFIED.matcher(text(src, a)).find());
         out.springMarker =
                 found.anns.stream()
                         .map(Names::annotationName)
@@ -296,6 +302,14 @@ public final class SpringRules {
                         .thenComparing(Route::verb)
                         .thenComparing(Route::path));
         return out;
+    }
+
+    private static final Pattern QUALIFIED =
+            Pattern.compile("\\b[A-Z]\\w*\\.[A-Z][A-Z0-9_]*\\b");
+
+    private static String text(char[] src, Annotation a) {
+        int end = Math.min(src.length, a.declarationSourceEnd + 1);
+        return new String(src, a.sourceStart, Math.max(0, end - a.sourceStart));
     }
 
     /** The types of a unit by position and its annotations by position. */
@@ -403,6 +417,11 @@ public final class SpringRules {
                 addTypeAnnotations(a.annotations, a.type, known, anns);
             }
         }
+    }
+
+    /** Every project type's constants, keyed {@code Type.NAME}; one owner for cross-class reads. */
+    private static void projectConsts(Map<String, TypeFacts> ctx, Map<String, String> consts) {
+        ctx.forEach((type, f) -> f.consts().forEach((k, v) -> consts.putIfAbsent(type + "." + k, v)));
     }
 
     /** Own constants win over inherited ones. */

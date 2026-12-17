@@ -75,4 +75,28 @@ class InheritedRoutesTest {
         assertTrue(r.contains("GET /x"), r);
         assertFalse(r.contains("/one/x") || r.contains("/two/x"), r);
     }
+
+    @Test
+    void constantsOfAnotherClassFoldIntoPaths(@TempDir Path root) throws Exception {
+        write(
+                root,
+                "Urls",
+                "public class Urls { public static final String BASE = \"/api\";\n"
+                        + "  public static final String ORDERS = BASE + \"/orders\"; }");
+        write(
+                root,
+                "Api",
+                "public interface Api { String ITEMS = \"/items\"; }");
+        write(
+                root,
+                "OrderController",
+                "@RestController\n"
+                        + "@RequestMapping(Urls.ORDERS)\n"
+                        + "public class OrderController {\n"
+                        + "  @GetMapping(Api.ITEMS + \"/{id}\") void get() {}\n"
+                        + "  @GetMapping(Urls.Missing.X) void lost() {}\n}");
+        String r = routes(root);
+        assertTrue(r.contains("GET /api/orders/items/{id}"), r);
+        assertFalse(r.contains("Missing"), r);
+    }
 }

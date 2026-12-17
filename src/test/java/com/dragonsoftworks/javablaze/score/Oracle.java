@@ -28,7 +28,7 @@ record Oracle(
         List<List<String>> routes,
         List<List<String>> listeners,
         Map<String, Set<String>> callers,
-        Map<String, Set<String>> callees,
+        Map<String, Set<String>> calls,
         Set<String> tests) {
 
     /** One query in this many is scored: keeps big apps small, the same ones every run. */
@@ -50,15 +50,15 @@ record Oracle(
         Set<String> owners = new HashSet<>();
         each(run.resolve("index/members.ndjson"), r -> owners.add((String) r.get("owner")));
         Map<String, Set<String>> callers = new TreeMap<>();
-        Map<String, Set<String>> callees = new TreeMap<>();
-        each(run.resolve("index/calls.ndjson"), r -> call(r, owners, tests, callers, callees));
+        Map<String, Set<String>> calls = new TreeMap<>();
+        each(run.resolve("index/calls.ndjson"), r -> call(r, owners, tests, callers, calls));
         List<List<String>> routes = new ArrayList<>();
         List<List<String>> listeners = new ArrayList<>();
         each(run.resolve("graph/nodes.ndjson"), r -> entry(r, routes, listeners));
         each(run.resolve("graph/edges.ndjson"), r -> consumer(r, listeners));
         routes.sort(Comparator.comparing(List::toString));
         listeners.sort(Comparator.comparing(List::toString));
-        return new Oracle(routes, listeners, cap(callers), cap(callees), tests);
+        return new Oracle(routes, listeners, cap(callers), cap(calls), tests);
     }
 
     private static Map<String, Set<String>> cap(Map<String, Set<String>> all) {
@@ -74,7 +74,7 @@ record Oracle(
         out.append(",\n\"listeners\": ").append(json.writeValueAsString(listeners));
         out.append(",\n\"tests\": ").append(json.writeValueAsString(tests));
         for (Map.Entry<String, Map<String, Set<String>>> section :
-                new TreeMap<>(Map.of("callers", callers, "callees", callees)).entrySet()) {
+                new TreeMap<>(Map.of("callers", callers, "calls", calls)).entrySet()) {
             out.append(",\n\"").append(section.getKey()).append("\": {");
             String sep = "\n";
             for (Map.Entry<String, Set<String>> q : section.getValue().entrySet()) {
@@ -98,7 +98,7 @@ record Oracle(
                 (List<List<String>>) m.get("routes"),
                 (List<List<String>>) m.get("listeners"),
                 sets((Map<String, List<String>>) m.get("callers")),
-                sets((Map<String, List<String>>) m.get("callees")),
+                sets((Map<String, List<String>>) m.get("calls")),
                 new TreeSet<>((List<String>) m.get("tests")));
     }
 
@@ -113,7 +113,7 @@ record Oracle(
             Set<String> owners,
             Set<String> tests,
             Map<String, Set<String>> callers,
-            Map<String, Set<String>> callees) {
+            Map<String, Set<String>> calls) {
         String file = (String) r.get("file");
         if (UNRESOLVED.contains(r.get("origin"))
                 || "new".equals(r.get("kind"))
@@ -122,13 +122,17 @@ record Oracle(
         }
         String site = file + ":" + ((Number) r.get("line")).intValue();
         String caller = key((String) r.get("method"), null);
-        if (caller != null) {
-            callees.computeIfAbsent(caller, k -> new TreeSet<>()).add(site);
-        }
         for (Object t : (List<?>) r.get("targets")) {
-            String callee = key((String) ((Map<?, ?>) t).get("id"), owners);
-            if (callee != null) {
-                callers.computeIfAbsent(callee, k -> new TreeSet<>()).add(site);
+            String id = (String) ((Map<?, ?>) t).get("id");
+            String called = key(id, owners);
+            if (called != null) {
+                callers.computeIfAbsent(called, k -> new TreeSet<>()).add(site);
+            }
+            // the fact is "caller calls called": distinct, and only into indexed code
+            String full = caller == null ? null : name(id, owners);
+            if (full != null) {
+                calls.computeIfAbsent(caller, k -> new TreeSet<>())
+                        .add(full.substring(full.indexOf('.') + 1));
             }
         }
     }
@@ -138,6 +142,12 @@ record Oracle(
      * project owner.
      */
     private static String key(String id, Set<String> owners) {
+        String name = name(id, owners);
+        return name != null && Math.floorMod(name.hashCode(), SAMPLE_ONE_IN) == 0 ? name : null;
+    }
+
+    /** {@code Owner.name} of a method id; null for constructors and owners outside the sources. */
+    private static String name(String id, Set<String> owners) {
         int hash = id.indexOf('#');
         int paren = id.indexOf('(', hash);
         String owner = id.substring(0, hash);
@@ -150,8 +160,7 @@ record Oracle(
         if (name.equals(simple) || name.startsWith("<")) {
             return null;
         }
-        String key = simple + "." + name;
-        return Math.floorMod(key.hashCode(), SAMPLE_ONE_IN) == 0 ? key : null;
+        return simple + "." + name;
     }
 
     private static void entry(

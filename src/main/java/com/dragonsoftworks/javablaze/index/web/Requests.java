@@ -255,6 +255,9 @@ final class Requests {
         if (options == null) {
             return "GET";
         }
+        if ("call_expression".equals(options.kind())) {
+            return statedByCall(options);
+        }
         if (!"object".equals(options.kind())) {
             return null;
         }
@@ -264,9 +267,23 @@ final class Requests {
                     options.children().stream().anyMatch(c -> "spread_element".equals(c.kind()));
             return spread ? null : "GET";
         }
-        String text = Fold.fold(method, Fold.Scope.NONE);
+        return method(Fold.fold(method, Fold.Scope.NONE));
+    }
+
+    /** The HTTP method a text names (any case), or null. */
+    private static @Nullable String method(@Nullable String text) {
         String upper = text == null ? null : text.toUpperCase(Locale.ROOT);
-        return HttpRules.METHODS.contains(upper) ? upper : null;
+        return upper != null && HttpRules.METHODS.contains(upper) ? upper : null;
+    }
+
+    /** The verb a call that builds the options states as its first argument ({@code f('POST')}). */
+    private static @Nullable String statedByCall(WebNode call) {
+        WebNode args = call.child("arguments");
+        WebNode first =
+                args == null
+                        ? null
+                        : args.children().stream().filter(WebNode::named).findFirst().orElse(null);
+        return first == null ? null : method(Fold.fold(first, Fold.Scope.NONE));
     }
 
     /** A folded string without its stand-ins: a leading base goes, any other becomes a wildcard. */

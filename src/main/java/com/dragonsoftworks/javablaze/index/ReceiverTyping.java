@@ -235,7 +235,7 @@ public final class ReceiverTyping {
             return resolveName(n.simple(), ctx);
         }
         if (e instanceof Name n) {
-            return nameType(n.id(), ctx);
+            return nameType(n.id(), n.pos(), ctx);
         }
         if (e instanceof QName q) {
             return qualifiedType(q, ctx);
@@ -250,7 +250,7 @@ public final class ReceiverTyping {
     }
 
     private List<T> qualifiedType(QName q, Ctx ctx) {
-        List<T> cur = nameType(q.ids().get(0), ctx);
+        List<T> cur = nameType(q.ids().get(0), q.pos(), ctx);
         int i = 1;
         if (cur.isEmpty()) {
             // package-qualified type: longest dotted prefix that is a source type
@@ -320,8 +320,8 @@ public final class ReceiverTyping {
         return Optional.empty();
     }
 
-    private List<T> nameType(String id, Ctx ctx) {
-        TExpr local = ctx.locals.get(id);
+    private List<T> nameType(String id, int pos, Ctx ctx) {
+        TExpr local = ctx.localAt(id, pos);
         if (local != null) {
             // a local is typed from its written type or, for `var`, from what its initializer is
             return local instanceof Unknown ? List.of() : typeOf(local, ctx);
@@ -496,7 +496,7 @@ public final class ReceiverTyping {
 
     /** Lombok's log field: its declared type is a logger outside the sources. */
     private boolean lombokLog(String id, Ctx ctx) {
-        if (!"log".equals(id) || ctx.locals.containsKey(id) || fieldOwner(id, ctx) != null) {
+        if (!"log".equals(id) || ctx.hasLocal(id) || fieldOwner(id, ctx) != null) {
             return false;
         }
         for (FType t = ctx.type; t != null; t = t.outer) {
@@ -516,7 +516,7 @@ public final class ReceiverTyping {
      * name is unrelated to the target's owner: the call cannot reach the target.
      */
     public boolean wiredElsewhere(Site s, FMethod target) {
-        if (!(s.recv instanceof Name n) || s.ctx.locals.containsKey(n.id())) {
+        if (!(s.recv instanceof Name n) || s.ctx.hasLocal(n.id())) {
             return false;
         }
         FType owner = fieldOwner(n.id(), s.ctx);

@@ -35,15 +35,10 @@ class OverloadTest {
     }
 
     @Test
-    void callersSaysWhichOverloadDecidedByArgumentType(@TempDir Path root) throws Exception {
-        String out = project(root).answer("callers Svc.read(Post)");
-        assertTrue(out.contains("Use.java:3") && out.contains("overload Svc.read(Post)"), out);
+    void usedByPicksTheOverloadByArgumentType(@TempDir Path root) throws Exception {
+        String out = project(root).answer("used_by Svc.read(Post)");
+        assertTrue(out.contains("Use.java:3"), out);
         assertFalse(out.contains("Use.java:4"), out);
-    }
-
-    @Test
-    void impactCarriesTheTag(@TempDir Path root) throws Exception {
-        String out = project(root).answer("impact Svc.read(Post)");
-        assertTrue(out.contains("overload Svc.read(Post)"), out);
+        assertFalse(out.contains("overload"), out);
     }
 }

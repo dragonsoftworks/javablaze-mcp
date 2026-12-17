@@ -1,6 +1,8 @@
 package com.dragonsoftworks.javablaze.model;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /** Lexical context of a site: file, enclosing type and the enclosing method's locals. */
@@ -8,11 +10,36 @@ public final class Ctx {
     public final FFile file;
     public final FType type;
     public final FMethod method;
-    public final Map<String, TExpr> locals = new HashMap<>();
+    private final Map<String, List<Decl>> locals = new HashMap<>();
+
+    /** A local or parameter and the source range where its name is in scope. */
+    private record Decl(TExpr type, int from, int to) {}
 
     public Ctx(FFile file, FType type, FMethod method) {
         this.file = file;
         this.type = type;
         this.method = method;
+    }
+
+    public void declare(String name, TExpr type, int from, int to) {
+        locals.computeIfAbsent(name, k -> new ArrayList<>()).add(new Decl(type, from, to));
+    }
+
+    public boolean hasLocal(String name) {
+        return locals.containsKey(name);
+    }
+
+    /** The type of the declaration covering {@code pos}; null when none; Unknown when two differ. */
+    public TExpr localAt(String name, int pos) {
+        TExpr found = null;
+        for (Decl d : locals.getOrDefault(name, List.of())) {
+            if (d.from <= pos && pos <= d.to) {
+                if (found != null && !found.equals(d.type)) {
+                    return new TExpr.Unknown();
+                }
+                found = d.type;
+            }
+        }
+        return found;
     }
 }

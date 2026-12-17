@@ -64,12 +64,47 @@ class FunctionalTest {
     }
 
     @Test
-    void impactReachesRoutesThroughHandlerAndLambda(@TempDir Path root) throws Exception {
-        String out = project(root).answer("impact UserService.update");
+    void ownGroupVersionMountsAndAnUnreadableOneDoesNotFallBackToTheDefault(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(root, "pom.xml", "<project><artifactId>spring-boot</artifactId></project>");
+        Fixtures.write(
+                root,
+                "run/halo/app/core/extension/endpoint/CustomEndpoint.java",
+                "package run.halo.app.core.extension.endpoint;\n"
+                        + "public interface CustomEndpoint {\n"
+                        + "  default GroupVersion groupVersion() {\n"
+                        + "    return GroupVersion.parseAPIVersion(\"api.console.halo.run/v1alpha1\");\n"
+                        + "  }\n}");
+        Fixtures.write(
+                root,
+                "p/Own.java",
+                "package p;\n@Component\npublic class Own implements CustomEndpoint {\n"
+                        + "  GroupVersion groupVersion() { return new GroupVersion(\"api.halo.run\", \"v2\"); }\n"
+                        + "  RouterFunction<ServerResponse> endpoint() {\n"
+                        + "    return SpringdocRouteBuilder.route().POST(\"/own\", this::go).build();\n"
+                        + "  }\n"
+                        + "  Mono<ServerResponse> go(ServerRequest r) { return null; }\n}");
+        Fixtures.write(
+                root,
+                "p/Computed.java",
+                "package p;\n@Component\npublic class Computed implements CustomEndpoint {\n"
+                        + "  GroupVersion groupVersion() { return Utils.of(new Thing()); }\n"
+                        + "  RouterFunction<ServerResponse> endpoint() {\n"
+                        + "    return SpringdocRouteBuilder.route().POST(\"/computed\", this::go).build();\n"
+                        + "  }\n"
+                        + "  Mono<ServerResponse> go(ServerRequest r) { return null; }\n}");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("entry_points");
+        assertTrue(out.contains("POST /apis/api.halo.run/v2/own"), out);
+        assertTrue(!out.contains("api.console.halo.run/v1alpha1/computed"), out);
+    }
+
+    @Test
+    void usedByReachesRoutesThroughHandlerAndLambda(@TempDir Path root) throws Exception {
+        String out = project(root).answer("used_by UserService.update depth 2");
         assertTrue(out.contains("PUT /apis/api.console.halo.run/v1alpha1/users/-/password"), out);
         assertTrue(
                 out.contains("POST /apis/api.console.halo.run/v1alpha1/users/{name}/reset"), out);
-        assertTrue(out.contains("functional route"), out);
+        assertTrue(out.contains("depth 2"), out);
     }
 
     private static Grammar builderNest(Path root) throws Exception {

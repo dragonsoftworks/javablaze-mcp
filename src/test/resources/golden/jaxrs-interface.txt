@@ -1,39 +1,20 @@
-### overview
-overview — 4 files, 4 types, 6 methods, 1 packages, 3 routes
-largest packages — 1
-  shop  4
-
 ### entry_points
-Read as: entry_points
 routes (3)
-  POST /orders -> OrderResource.create  src/main/java/shop/OrderResource.java:4
-  GET /orders/{id} -> OrderResource.get  src/main/java/shop/OrderResource.java:3
-  GET /reports/daily -> ReportResource.daily  src/main/java/shop/ReportResource.java:3
+  src/main/java/shop/OrderResource.java:4  POST /orders -> OrderResource.create
+  src/main/java/shop/OrderResource.java:3  GET /orders/{id} -> OrderResource.get
+  src/main/java/shop/ReportResource.java:3  GET /reports/daily -> ReportResource.daily
 
 ### search Orders*
-Read as: search Orders*
-declarations — 1
-  src/main/java/shop/OrdersApi.java:6 type shop.OrdersApi
-members — 2
-  src/main/java/shop/OrdersApi.java:11 OrdersApi.create(String) [member]
-  src/main/java/shop/OrdersApi.java:9 OrdersApi.get(String) [member]
-uses (by name) — 1
-  src/main/java/shop/OrderResource.java:2 in OrderResource [use]
+declarations (1)
+  src/main/java/shop/OrdersApi.java:6  OrdersApi
+members (2)
+  src/main/java/shop/OrdersApi.java:11  OrdersApi.create(String)
+  src/main/java/shop/OrdersApi.java:9  OrdersApi.get(String)
 
-### node OrdersApi
-Read as: node OrdersApi (type)
-  src/main/java/shop/OrdersApi.java:6 interface shop.OrdersApi @Path
-    uses: 1 (by name)
-    members: 2
-      src/main/java/shop/OrdersApi.java:9 method OrdersApi.get(String) callers 0
-      src/main/java/shop/OrdersApi.java:11 method OrdersApi.create(String) callers 0
+### used_by OrdersApi
+used_by (1)
+  src/main/java/shop/OrderResource.java:2  OrderResource
 
-### node OrderResource
-Read as: node OrderResource (type)
-  src/main/java/shop/OrderResource.java:2 type shop.OrderResource
-    supertypes: OrdersApi
-    uses: 0 (by name)
-    members: 2
-      src/main/java/shop/OrderResource.java:3 method OrderResource.get(String) callers 0
-      src/main/java/shop/OrderResource.java:4 method OrderResource.create(String) callers 0
+### calls OrderResource.get(String)
+
 

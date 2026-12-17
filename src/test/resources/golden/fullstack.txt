@@ -1,0 +1,21 @@
+### entry_points
+routes (3)
+  src/main/java/shop/OrderController.java:8  POST /api/orders -> OrderController.create
+  src/main/java/shop/OrderController.java:10  DELETE /api/orders/{id} -> OrderController.remove
+  src/main/java/shop/OrderController.java:6  GET /api/orders/{id} -> OrderController.get
+ui routes (1)
+  web/src/App.tsx:18  /orders -> Orders
+
+### used_by GET /api/orders/{id}
+target  OrderController.get(Long)  src/main/java/shop/OrderController.java:7
+used_by (1)
+  web/src/App.tsx:5  GET /api/orders/{}
+
+### used_by POST /api/orders
+target  OrderController.create(String)  src/main/java/shop/OrderController.java:9
+used_by (1)
+  web/src/App.tsx:8  POST /api/orders
+
+### used_by DELETE /api/orders/{id}
+target  OrderController.remove(Long)  src/main/java/shop/OrderController.java:11
+

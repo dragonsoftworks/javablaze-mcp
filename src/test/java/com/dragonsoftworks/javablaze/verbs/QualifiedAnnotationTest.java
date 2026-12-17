@@ -32,13 +32,13 @@ class QualifiedAnnotationTest {
 
     @Test
     void qualifiedAnnotationDoesNotDropTheFile(@TempDir Path root) throws Exception {
-        String out = project(root).answer("callers Ids.next()");
-        assertTrue(out.contains("p/Billing.java:3 calls Billing.invoice"), out);
+        String out = project(root).answer("used_by Ids.next()");
+        assertTrue(out.contains("p/Billing.java:3  Billing.invoice"), out);
     }
 
     @Test
     void qualifiedNonListenerAnnotationIsNotAListener(@TempDir Path root) throws Exception {
-        String out = project(root).answer("impact OrderEvent");
+        String out = project(root).answer("used_by OrderEvent");
         assertFalse(out.contains("Billing.onOrder") && out.contains("listens"), out);
     }
 }

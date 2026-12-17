@@ -23,6 +23,10 @@ public final class HttpRules {
     /** The HTTP methods a {@code method} property may state. */
     public static final Set<String> METHODS = Set.copyOf(VERBS.values());
 
+    /** Parameter names that carry a request's options object through a helper call. */
+    public static final Set<String> OPTION_PARAMS =
+            Set.of("init", "options", "opts", "config", "requestInit");
+
     /** The global request function. */
     public static final String FETCH = "fetch";
 

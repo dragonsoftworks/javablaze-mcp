@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -75,7 +77,7 @@ class ScoreTest {
         assertEquals(Set.of("T.java"), o.tests());
         // only the sampled keys are kept: whichever are, their sites are the resolved, non-test one
         o.callers().values().forEach(s -> assertEquals(Set.of("A.java:5"), s));
-        o.callees().values().forEach(s -> assertEquals(Set.of("A.java:5"), s));
+        o.calls().values().forEach(s -> assertEquals(Set.of("A.java:5"), s));
         Path file = dir.resolve("truth/app.json");
         o.save(file);
         assertEquals(o, Oracle.load(file));
@@ -96,10 +98,21 @@ class ScoreTest {
     }
 
     @Test
+    @SuppressWarnings("PMD.CloseResource")
     void timingGrowthPastTheFactorAndTheNoiseFails() {
-        assertEquals(1, Score.slower("a", "build", 1000, 500, 1.5));
-        assertEquals(0, Score.slower("a", "build", 700, 500, 1.5));
-        assertEquals(0, Score.slower("a", "warm ask", 9, 3, 2.0));
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        PrintStream saved = System.err;
+        try (PrintStream capture = new PrintStream(err)) {
+            System.setErr(capture);
+            assertEquals(1, Score.slower("a", "build", 1000, 500, 1.5));
+            assertEquals(0, Score.slower("a", "build", 700, 500, 1.5));
+            assertEquals(0, Score.slower("a", "warm ask", 9, 3, 2.0));
+        } finally {
+            System.setErr(saved);
+        }
+        assertTrue(
+                err.toString().contains("FAIL a: build 1000 ms over 1.5x of 500 ms"),
+                err.toString());
     }
 
     @Test

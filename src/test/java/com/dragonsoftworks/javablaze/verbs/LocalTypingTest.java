@@ -31,20 +31,22 @@ class LocalTypingTest {
     @Test
     void varLocalTakesTheTypeOfItsCallInitializer(@TempDir Path root) throws Exception {
         Grammar g = project(root);
-        assertTrue(g.answer("callers Spec.publish").contains("Use.java:2"));
-        assertFalse(g.answer("callers Other.publish").contains("Use.java:2"));
+        assertTrue(g.answer("used_by Spec.publish").contains("Use.java:2"));
+        assertFalse(g.answer("used_by Other.publish").contains("Use.java:2"));
     }
 
     @Test
     void singleStaticImportBeatsALibrarySupertype(@TempDir Path root) throws Exception {
         Fixtures.write(
-                root, "p/Utils.java", "package p; public class Utils { public static void check() {} }");
+                root,
+                "p/Utils.java",
+                "package p; public class Utils { public static void check() {} }");
         Fixtures.write(
                 root,
                 "q/Handler.java",
                 "package q; import static p.Utils.check;\n"
                         + "class Handler extends org.lib.Base { void run() { check(); } }");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
-        assertTrue(g.answer("callers Utils.check").contains("Handler.java:2"));
+        assertTrue(g.answer("used_by Utils.check").contains("Handler.java:2"));
     }
 }

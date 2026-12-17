@@ -1,6 +1,6 @@
 {
-  "halo": {"buildMs":392,"askMs":4,"verbs":{"callees":{"fp":12,"tp":1434,"total":99.3,"fn":8},"callers":{"fp":36,"tp":650,"total":85.6,"fn":183},"listeners":{"fp":7,"tp":61,"total":89.7,"fn":7},"routes":{"fp":16,"tp":202,"total":95.7,"fn":2}},"total":94.5},
-  "kafka-ui": {"buildMs":404,"askMs":2,"verbs":{"callees":{"fp":2,"tp":397,"total":98.8,"fn":8},"callers":{"fp":20,"tp":150,"total":68.2,"fn":120},"listeners":{"fp":0,"tp":4,"total":100.0,"fn":0},"routes":{"fp":0,"tp":99,"total":100.0,"fn":0}},"total":89.7},
-  "petclinic-ms": {"buildMs":264,"askMs":1,"verbs":{"callees":{"fp":0,"tp":33,"total":100.0,"fn":0},"callers":{"fp":0,"tp":10,"total":100.0,"fn":0},"listeners":{"fp":0,"tp":1,"total":100.0,"fn":0},"routes":{"fp":0,"tp":15,"total":100.0,"fn":0}},"total":100.0},
-  "realworld": {"buildMs":61,"askMs":0,"verbs":{"callees":{"fp":10,"tp":43,"total":89.6,"fn":0},"callers":{"fp":0,"tp":29,"total":93.5,"fn":4},"listeners":{"fp":0,"tp":0,"total":100.0,"fn":0},"routes":{"fp":0,"tp":19,"total":100.0,"fn":0}},"total":92.9}
+  "halo": {"buildMs":1683,"askMs":7,"verbs":{"callers":{"total":95.3,"tp":787,"fp":31,"fn":46},"calls":{"total":94.8,"tp":607,"fp":22,"fn":45},"listeners":{"total":100.0,"tp":68,"fp":0,"fn":0},"routes":{"total":95.7,"tp":202,"fp":16,"fn":2}},"total":95.4},
+  "kafka-ui": {"buildMs":1719,"askMs":5,"verbs":{"callers":{"total":95.6,"tp":250,"fp":3,"fn":20},"calls":{"total":93.3,"tp":133,"fp":7,"fn":12},"listeners":{"total":100.0,"tp":4,"fp":0,"fn":0},"routes":{"total":100.0,"tp":99,"fp":0,"fn":0}},"total":95.9},
+  "petclinic-ms": {"buildMs":329,"askMs":2,"verbs":{"callers":{"total":100.0,"tp":10,"fp":0,"fn":0},"calls":{"total":100.0,"tp":8,"fp":0,"fn":0},"listeners":{"total":100.0,"tp":1,"fp":0,"fn":0},"routes":{"total":100.0,"tp":15,"fp":0,"fn":0}},"total":100.0},
+  "realworld": {"buildMs":58,"askMs":1,"verbs":{"callers":{"total":95.2,"tp":30,"fp":0,"fn":3},"calls":{"total":93.0,"tp":20,"fp":3,"fn":0},"listeners":{"total":100.0,"tp":0,"fp":0,"fn":0},"routes":{"total":100.0,"tp":19,"fp":0,"fn":0}},"total":95.8}
 }

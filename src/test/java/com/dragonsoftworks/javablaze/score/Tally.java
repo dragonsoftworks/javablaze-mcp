@@ -34,6 +34,21 @@ final class Tally {
         fp += rest.size();
     }
 
+    /** Matches by exact name, no position. */
+    void addNames(String query, Set<String> oracle, Set<String> ours) {
+        for (String name : oracle) {
+            if (ours.contains(name)) {
+                tp++;
+            } else {
+                fn++;
+                if (misses.size() < MISSES_KEPT) {
+                    misses.add(query + " " + name);
+                }
+            }
+        }
+        ours.stream().filter(n -> !oracle.contains(n)).forEach(n -> fp++);
+    }
+
     private static boolean take(Set<String> rest, String key, int tol) {
         int colon = key.lastIndexOf(':');
         String file = key.substring(0, colon);

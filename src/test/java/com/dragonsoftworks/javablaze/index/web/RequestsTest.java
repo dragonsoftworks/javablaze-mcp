@@ -178,6 +178,32 @@ class RequestsTest {
     }
 
     @Test
+    void aWrapperThatBuildsItsOptionsByCallKeepsTheVerbItStates() throws Exception {
+        write(
+                "h/http.ts",
+                "function request(path: string, init?: RequestInit) { return fetch(path, init); }\n"
+                        + "function jsonRequest(method: string, data: unknown) { return { method, body: data }; }\n"
+                        + "export function post(path: string, data: unknown) {\n"
+                        + "  return request(path, jsonRequest('POST', data));\n"
+                        + "}\n"
+                        + "export function pass(path: string, init: RequestInit) {\n"
+                        + "  return request(path, defaults(path, init));\n"
+                        + "}\n"
+                        + "export function odd(path: string, data: unknown) {\n"
+                        + "  return request(path, build(data));\n"
+                        + "}\n");
+        write(
+                "h/api.ts",
+                "import { post, odd, pass } from './http';\n"
+                        + "export const stop = (id: string) => post(`/api/runs/${id}/stop`, {});\n"
+                        + "export const other = () => odd('/api/other', {});\n"
+                        + "export const put = () => pass('/api/put', { method: 'PUT' });\n");
+        assertEquals(
+                List.of("POST /api/runs/{}/stop h/api.ts:2 stop", "PUT /api/put h/api.ts:4 put"),
+                rows("h/http.ts", "h/api.ts"));
+    }
+
+    @Test
     void typedJavascriptWrappersWithAnImportedBase() throws Exception {
         write("l/config.js", "export const backend = env('BACKEND') || ''\n");
         write(
