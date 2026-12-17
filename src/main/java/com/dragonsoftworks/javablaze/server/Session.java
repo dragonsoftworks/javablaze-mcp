@@ -1,0 +1,71 @@
+package com.dragonsoftworks.javablaze.server;
+
+import com.dragonsoftworks.javablaze.index.SourceIndex;
+import com.dragonsoftworks.javablaze.verbs.Grammar;
+import com.dragonsoftworks.javablaze.verbs.Tool;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+
+/** One held index per process, replaced when the root changes or a source file does. */
+public final class Session {
+
+    private static final long MIN_HEAP_BYTES = 512L << 20;
+    private static final int THREADS = 8;
+
+    /** A reply text; failed when it is an error and not an answer. */
+    public record Answer(String text, boolean failed) {}
+
+    private SourceIndex held;
+    private Grammar grammar;
+    private Path heldRoot;
+
+    /** The reply to a question written as a call; every throw becomes one reply. */
+    public Answer ask(Path root, String question) {
+        if (Runtime.getRuntime().maxMemory() < MIN_HEAP_BYTES) {
+            return new Answer("javablaze: needs at least 512 MB of heap", true);
+        }
+        FutureTask<String> task = new FutureTask<>(() -> grammarFor(root).answer(question));
+        task.run();
+        try {
+            return new Answer(task.get(), false);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return new Answer("Check failed: interrupted", true);
+        } catch (ExecutionException e) {
+            return failure(e.getCause());
+        }
+    }
+
+    public Answer call(Path root, Tool tool, String target, int page) {
+        return ask(root, new Grammar.Call(tool, target, page).text());
+    }
+
+    /** Builds the root's index ahead of the first question. */
+    public void warm(Path root) {
+        call(root, Tool.HELP, "", 1);
+    }
+
+    private synchronized Grammar grammarFor(Path root) throws IOException, InterruptedException {
+        Path real = root.toRealPath();
+        if (grammar == null || !real.equals(heldRoot) || held.changed()) {
+            grammar = null;
+            held = SourceIndex.build(real, THREADS);
+            heldRoot = real;
+            grammar = new Grammar(held);
+        }
+        return grammar;
+    }
+
+    private synchronized Answer failure(Throwable cause) {
+        if (cause instanceof OutOfMemoryError) {
+            grammar = null;
+            held = null;
+        }
+        return new Answer(
+                "Check failed: " + cause.getClass().getSimpleName() + ": " + cause.getMessage(),
+                true);
+    }
+}

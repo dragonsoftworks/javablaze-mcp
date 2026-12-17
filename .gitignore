@@ -1,0 +1,4 @@
+target/
+.dsw/
+dsw-rules/
+.DS_Store

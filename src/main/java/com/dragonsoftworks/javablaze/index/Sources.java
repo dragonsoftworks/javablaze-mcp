@@ -1,0 +1,278 @@
+package com.dragonsoftworks.javablaze.index;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileVisitResult;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
+
+/**
+ * The one owner of what the index reads: the Java sources and configuration files under a root,
+ * relative with '/', sorted. Hidden folders, dependency folders, other checkouts and what git
+ * ignores are skipped; the generated sources of an ignored build folder are kept.
+ */
+public final class Sources {
+
+    /** The files one listing names. */
+    public record Listing(List<String> sources, List<String> configs) {}
+
+    private static final Set<String> OUTPUT_FOLDERS = Set.of("target", "build");
+    private static final List<String> BUILD_FILES =
+            List.of("pom.xml", "build.gradle", "build.gradle.kts");
+
+    /** Git's ignored names under the root: relative, a folder with a trailing '/'. */
+    private final Set<String> ignored;
+
+    private final Path root;
+
+    private Sources(Path root, Set<String> ignored) {
+        this.root = root;
+        this.ignored = ignored;
+    }
+
+    /** The Java sources and the configuration files under {@code root}. */
+    public static Listing list(Path root) throws IOException {
+        Path real = root.toRealPath();
+        Sources sources = new Sources(real, gitIgnored(real));
+        List<String> configs =
+                sources
+                        .walk(
+                                real,
+                                f -> ConfigFiles.isConfigName(lastName(f)),
+                                d -> hidden(d) || OUTPUT_FOLDERS.contains(lastName(d)),
+                                false,
+                                d -> false)
+                        .stream()
+                        .filter(r -> !isGenerated(r) && !isTest(r))
+                        .toList();
+        // a build folder with no build file beside it is listed whole: only generated/ stays
+        List<String> java =
+                sources.javaSources().stream()
+                        .filter(r -> isGenerated(r) || !inOutputFolder(r))
+                        .toList();
+        return new Listing(java, configs);
+    }
+
+    /**
+     * A folder named generated under build/ or target/ holds generated sources: read for routes and
+     * supertypes only, never listed as project code.
+     */
+    public static boolean isGenerated(String rel) {
+        String r = "/" + rel.replace('\\', '/');
+        int b = Math.max(r.indexOf("/build/"), r.indexOf("/target/"));
+        return b >= 0
+                && r.indexOf("/generated/", b) >= 0
+                && !r.contains("/node_modules/")
+                && !r.contains("/.git/");
+    }
+
+    /** Whether the path is test code. */
+    public static boolean isTest(String rel) {
+        return ("/" + rel.replace('\\', '/')).contains("/src/test/");
+    }
+
+    private static boolean inOutputFolder(String rel) {
+        return ("/" + rel).contains("/build/") || ("/" + rel).contains("/target/");
+    }
+
+    /**
+     * The checkout's sources, plus the files under the output folder of a build unit: all of them
+     * when git does not ignore the folder, else only those under a generated folder.
+     */
+    private List<String> javaSources() throws IOException {
+        List<Path> outputs = new ArrayList<>();
+        Set<String> out =
+                new TreeSet<>(
+                        walk(
+                                root,
+                                f -> f.endsWith(".java"),
+                                Sources::hidden,
+                                false,
+                                d -> unitOutput(d, outputs)));
+        for (Path output : outputs) {
+            boolean isIgnored = ignored.contains(relative(root, output) + "/");
+            String prefix = relative(root, output) + "/";
+            for (String rel :
+                    walk(
+                            output,
+                            f -> f.endsWith(".java"),
+                            Sources::generatedPrune,
+                            true,
+                            d -> false)) {
+                if (!isIgnored || ("/" + rel).contains("/generated/")) {
+                    out.add(prefix + rel);
+                }
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /** Whether {@code dir} is a build unit's output folder; one outside buildSrc joins outputs. */
+    private static boolean unitOutput(Path dir, List<Path> outputs) {
+        Path unit = dir.getParent();
+        if (unit == null
+                || !OUTPUT_FOLDERS.contains(dir.getFileName().toString())
+                || BUILD_FILES.stream().noneMatch(f -> Files.isRegularFile(unit.resolve(f)))) {
+            return false;
+        }
+        if (!"buildSrc".equals(unit.getFileName().toString())) {
+            outputs.add(dir);
+        }
+        return true;
+    }
+
+    private static boolean hidden(String folder) {
+        String name = lastName(folder);
+        return name.startsWith(".") || name.equals("node_modules");
+    }
+
+    /** Under an output folder only the classes folders are left out. */
+    private static boolean generatedPrune(String folder) {
+        return hidden(folder) || folder.equals("classes") || folder.equals("test-classes");
+    }
+
+    private static String lastName(String path) {
+        return path.substring(path.lastIndexOf('/') + 1);
+    }
+
+    /**
+     * The sorted relative paths of the files {@code file} accepts under {@code dir}; a folder
+     * {@code prune}, {@code cut}, another checkout or (unless {@code forced}) git ignores is not
+     * entered.
+     */
+    private List<String> walk(
+            Path dir,
+            Predicate<String> file,
+            Predicate<String> prune,
+            boolean forced,
+            Predicate<Path> cut)
+            throws IOException {
+        String base = dir.equals(root) ? "" : relative(root, dir) + "/";
+        List<String> out = new ArrayList<>();
+        Files.walkFileTree(
+                dir,
+                new SimpleFileVisitor<>() {
+                    @Override
+                    public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) {
+                        if (d.equals(dir)) {
+                            return FileVisitResult.CONTINUE;
+                        }
+                        String rel = relative(dir, d);
+                        boolean skip =
+                                otherCheckout(d)
+                                        || cut.test(d)
+                                        || prune.test(rel)
+                                        || (!forced && ignored.contains(base + rel + "/"));
+                        return skip ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+                    }
+
+                    @Override
+                    public FileVisitResult visitFile(Path f, BasicFileAttributes a) {
+                        String rel = relative(dir, f);
+                        if (a.isRegularFile()
+                                && file.test(rel)
+                                && (forced || !ignored.contains(base + rel))) {
+                            out.add(rel);
+                        }
+                        return FileVisitResult.CONTINUE;
+                    }
+
+                    @Override
+                    public FileVisitResult visitFileFailed(Path f, IOException e) {
+                        return FileVisitResult.CONTINUE;
+                    }
+                });
+        out.sort(null);
+        return out;
+    }
+
+    /**
+     * Whether a folder is another checkout: a clone ({@code .git} folder) or a linked worktree
+     * ({@code .git} file naming a worktrees folder). A submodule stays part of the checkout.
+     */
+    private static boolean otherCheckout(Path dir) {
+        Path git = dir.resolve(".git");
+        if (Files.isDirectory(git)) {
+            return true;
+        }
+        if (!Files.isRegularFile(git)) {
+            return false;
+        }
+        try {
+            return Files.readString(git, StandardCharsets.UTF_8).contains("/worktrees/");
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /**
+     * What the {@code .gitignore} files name under {@code real}, relative to it; empty outside a
+     * checkout. Any git failure fails the listing rather than take ignored files as input.
+     */
+    private static Set<String> gitIgnored(Path real) throws IOException {
+        Path top =
+                Stream.iterate(real, Objects::nonNull, Path::getParent)
+                        .filter(at -> Files.exists(at.resolve(".git")))
+                        .findFirst()
+                        .orElse(null);
+        if (top == null) {
+            return Set.of();
+        }
+        String spec = top.relativize(real).toString();
+        String listed =
+                git(
+                        top,
+                        "ls-files",
+                        "--others",
+                        "--ignored",
+                        "--exclude-per-directory=.gitignore",
+                        "--directory",
+                        "-z",
+                        "--",
+                        spec.isEmpty() ? "." : spec);
+        String prefix = real + "/";
+        Set<String> names = new TreeSet<>();
+        for (String name : listed.split("\0")) {
+            String abs = top.resolve(name) + (name.endsWith("/") ? "/" : "");
+            if (!name.isEmpty() && abs.startsWith(prefix)) {
+                names.add(abs.substring(prefix.length()));
+            }
+        }
+        return names;
+    }
+
+    private static String git(Path cwd, String... args) throws IOException {
+        List<String> command = new ArrayList<>(List.of("git"));
+        command.addAll(List.of(args));
+        Process git =
+                new ProcessBuilder(command)
+                        .directory(cwd.toFile())
+                        .redirectError(ProcessBuilder.Redirect.DISCARD)
+                        .start();
+        try (InputStream in = git.getInputStream()) {
+            String out = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            if (git.waitFor() != 0) {
+                throw new IOException("git " + args[0] + " failed in " + cwd);
+            }
+            return out;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            git.destroy();
+            throw new IOException("interrupted while reading the git ignore rules", e);
+        }
+    }
+
+    private static String relative(Path dir, Path p) {
+        return dir.relativize(p).toString().replace(p.getFileSystem().getSeparator(), "/");
+    }
+}

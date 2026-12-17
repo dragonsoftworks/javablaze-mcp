@@ -1,0 +1,111 @@
+package com.dragonsoftworks.javablaze.verbs;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.dragonsoftworks.javablaze.index.SourceIndex;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+class FunctionalTest {
+
+    private static void write(Path root, String rel, String text) throws Exception {
+        Path p = root.resolve(rel);
+        Files.createDirectories(p.getParent());
+        Files.writeString(p, text);
+    }
+
+    private static Grammar project(Path root) throws Exception {
+        write(root, "pom.xml", "<project><artifactId>spring-boot</artifactId></project>");
+        write(
+                root,
+                "run/halo/app/core/extension/endpoint/CustomEndpoint.java",
+                "package run.halo.app.core.extension.endpoint;\n"
+                        + "public interface CustomEndpoint {\n"
+                        + "  default GroupVersion groupVersion() {\n"
+                        + "    return GroupVersion.parseAPIVersion(\"api.console.halo.run/v1alpha1\");\n"
+                        + "  }\n}");
+        write(
+                root,
+                "p/UserService.java",
+                "package p; @Service public class UserService { void update() {} }");
+        write(
+                root,
+                "p/UserEndpoint.java",
+                "package p;\n@Component\npublic class UserEndpoint implements CustomEndpoint {\n"
+                        + "  UserService users;\n"
+                        + "  RouterFunction<ServerResponse> endpoint() {\n"
+                        + "    return SpringdocRouteBuilder.route()\n"
+                        + "        .PUT(\"/users/-/password\", this::change, b -> b.x())\n"
+                        + "        .POST(\"/users/{name}/reset\", request -> { users.update(); return null; })\n"
+                        + "        .build();\n"
+                        + "  }\n"
+                        + "  Mono<ServerResponse> change(ServerRequest r) { users.update(); return null; }\n"
+                        + "}");
+        write(
+                root,
+                "p/Reset.java",
+                "package p;\n@Component\npublic class Reset {\n"
+                        + "  RouterFunction<ServerResponse> r() {\n"
+                        + "    return RouterFunctions.nest(path(\"/password-reset\"),\n"
+                        + "        RouterFunctions.route().POST(\"/{token}\", this::go).build());\n"
+                        + "  }\n"
+                        + "  Mono<ServerResponse> go(ServerRequest r) { return null; }\n"
+                        + "}");
+        return new Grammar(SourceIndex.build(root, 2));
+    }
+
+    @Test
+    void entryPointsListFunctionalRoutesWithMountPrefix(@TempDir Path root) throws Exception {
+        String out = project(root).answer("entry_points");
+        assertTrue(
+                out.contains("PUT /apis/api.console.halo.run/v1alpha1/users/-/password -> "), out);
+        assertTrue(out.contains("UserEndpoint.change"), out);
+        assertTrue(
+                out.contains("POST /apis/api.console.halo.run/v1alpha1/users/{name}/reset"), out);
+        assertTrue(out.contains("lambda in"), out);
+        assertTrue(out.contains("POST /password-reset/{token} -> Reset.go"), out);
+    }
+
+    @Test
+    void impactReachesRoutesThroughHandlerAndLambda(@TempDir Path root) throws Exception {
+        String out = project(root).answer("impact UserService.update");
+        assertTrue(out.contains("PUT /apis/api.console.halo.run/v1alpha1/users/-/password"), out);
+        assertTrue(
+                out.contains("POST /apis/api.console.halo.run/v1alpha1/users/{name}/reset"), out);
+        assertTrue(out.contains("functional route"), out);
+    }
+
+    private static Grammar builderNest(Path root) throws Exception {
+        write(root, "pom.xml", "<project><artifactId>spring-boot</artifactId></project>");
+        write(
+                root,
+                "p/Orders.java",
+                "package p;\n@Component\npublic class Orders {\n"
+                        + "  static final String BASE = \"/orders\";\n"
+                        + "  RouterFunction<ServerResponse> r(String dyn) {\n"
+                        + "    return route()\n"
+                        + "        .nest(\"/customers/{name}\", b -> b.GET(\"/x\", this::x))\n"
+                        + "        .nest(path(\"/inv\"), () -> route().POST(this::create).GET(\"/{id}\", this::x).build())\n"
+                        + "        .nest(path(dyn), () -> route().GET(\"/y\", this::x).build())\n"
+                        + "        .build();\n"
+                        + "  }\n"
+                        + "  Mono<ServerResponse> x(ServerRequest r) { return null; }\n"
+                        + "  Mono<ServerResponse> create(ServerRequest r) { return null; }\n"
+                        + "}");
+        return new Grammar(SourceIndex.build(root, 2));
+    }
+
+    @Test
+    void builderNestComposesPrefixes(@TempDir Path root) throws Exception {
+        String out = builderNest(root).answer("entry_points");
+        assertTrue(out.contains("GET /customers/{name}/x -> Orders.x"), out);
+        assertTrue(out.contains("POST /inv -> Orders.create"), out);
+        assertTrue(out.contains("GET /inv/{id} -> Orders.x"), out);
+        assertTrue(out.contains("GET (path unknown)"), out);
+        assertTrue(!out.contains("GET /y"), out);
+    }
+}
