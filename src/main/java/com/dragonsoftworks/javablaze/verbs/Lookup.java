@@ -53,6 +53,21 @@ final class Lookup {
         return edges;
     }
 
+    /** The routes the request named by {@code VERB url} or {@code file:line} reaches. */
+    List<Route> requestRoutes(String target) {
+        int colon = target.lastIndexOf(':');
+        String file = colon > 0 ? target.substring(0, colon) : "";
+        String digits = colon > 0 ? target.substring(colon + 1) : "";
+        boolean cite = !digits.isEmpty() && digits.chars().allMatch(Character::isDigit);
+        return webEdges().stream()
+                .filter(e -> cite
+                        ? e.request().file().equals(file) && String.valueOf(e.request().line()).equals(digits)
+                        : target.equals(e.request().verb() + " " + e.request().url()))
+                .map(Join.Edge::route)
+                .distinct()
+                .toList();
+    }
+
     /** A call site that reaches a target; the tag says which overload it binds to. */
     record Hit(Site site, ReceiverTyping.Res res, String tag) {}
 
@@ -188,7 +203,11 @@ final class Lookup {
             }
             boolean near =
                     r.candidates().stream()
-                            .anyMatch(c -> typing.reaches(c, t) || typing.overloadOf(c, t));
+                            .anyMatch(
+                                    c ->
+                                            (typing.reaches(c, t)
+                                                            && typing.dispatchesTo(s, c, t))
+                                                    || typing.overloadOf(c, t));
             ReceiverTyping.Bound b = near ? typing.bindOverload(s, t) : null;
             if (b != null && b.binds()) {
                 return Optional.of(new Hit(s, r, b.tag()));

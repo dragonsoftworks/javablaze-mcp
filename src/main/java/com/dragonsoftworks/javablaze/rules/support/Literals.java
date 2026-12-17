@@ -65,13 +65,11 @@ public final class Literals {
         return null;
     }
 
-    /** {@code Cls.NAME} is known as that key (set by the project context); else by its last name. */
+    /** {@code Cls.NAME} is known as that key (set by the project context). */
     private static String qualified(QualifiedNameReference q, Map<String, String> known) {
         int n = q.tokens.length;
         String last = new String(q.tokens[n - 1]);
-        String own = new String(q.tokens[n - 2]) + "." + last;
-        String hit = known.get(own);
-        return hit != null ? hit : known.get(last);
+        return known.get(new String(q.tokens[n - 2]) + "." + last);
     }
 
     /** The string constants a type declares, by name. */
@@ -98,15 +96,42 @@ public final class Literals {
 
     private static String constOf(
             FieldDeclaration f, boolean inInterface, char[] src, Map<String, String> known) {
-        int sf = ClassFileConstants.AccStatic | ClassFileConstants.AccFinal;
-        // an interface field is implicitly static final
-        if (((f.modifiers & sf) != sf && !inInterface)
-                || !(f.type instanceof SingleTypeReference t)
-                || !"String".equals(new String(t.token))
-                || f.type.dimensions() > 0) {
+        if (!stringConst(f, inInterface)) {
             return null;
         }
         return concat(f.initialization, known, src);
+    }
+
+    private static boolean stringConst(FieldDeclaration f, boolean inInterface) {
+        int sf = ClassFileConstants.AccStatic | ClassFileConstants.AccFinal;
+        // an interface field is implicitly static final
+        return ((f.modifiers & sf) == sf || inInterface)
+                && f.type instanceof SingleTypeReference t
+                && "String".equals(new String(t.token))
+                && f.type.dimensions() == 0;
+    }
+
+    /** Whether a string constant names a value not known yet, so a later read may resolve it. */
+    public static boolean pending(TypeDeclaration td, char[] src, Map<String, String> known) {
+        if (td.fields == null) {
+            return false;
+        }
+        boolean inInterface = TypeDeclaration.kind(td.modifiers) == TypeDeclaration.INTERFACE_DECL;
+        for (FieldDeclaration f : td.fields) {
+            if (stringConst(f, inInterface)
+                    && constOf(f, inInterface, src, known) == null
+                    && namesValue(f.initialization)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean namesValue(Expression e) {
+        if (e instanceof SingleNameReference || e instanceof QualifiedNameReference) {
+            return true;
+        }
+        return e instanceof BinaryExpression b && (namesValue(b.left) || namesValue(b.right));
     }
 
     /** The strings an annotation value holds: one expression or an array of them. */

@@ -117,7 +117,7 @@ public final class Fold {
         WebNode property = node.child("property");
         if (object == null
                 || property == null
-                || !"identifier".equals(object.kind())
+                || !("identifier".equals(object.kind()) || "this".equals(object.kind()))
                 || !"property_identifier".equals(property.kind())
                 || object.text() == null
                 || property.text() == null) {

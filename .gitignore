@@ -3,3 +3,5 @@ target/
 dsw-rules/
 .DS_Store
 !src/test/resources/fixtures/**/target/
+.worktrees/
+CLAUDE.local.md

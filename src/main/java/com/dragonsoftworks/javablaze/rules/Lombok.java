@@ -39,6 +39,7 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         }
         // record members and Lombok class-level methods
         record(td, t, taken);
+        enumImplicit(td, t, taken);
         classLevel(td, t, taken);
         if (td.fields == null) {
             return;
@@ -49,6 +50,21 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         for (FieldDeclaration f : td.fields) {
             if (f.type != null && f.name != null && !f.isStatic()) {
                 field(t, f, getter, setter, taken);
+            }
+        }
+    }
+
+    /** The static values() and valueOf(String) every enum has, owned by the enum type. */
+    private void enumImplicit(TypeDeclaration td, FType t, Set<String> taken) {
+        if (TypeDeclaration.kind(td.modifiers) != TypeDeclaration.ENUM_DECL) {
+            return;
+        }
+        int nameLine = line.applyAsInt(td.sourceStart);
+        FMethod values = synth(t, "values", List.of(), t.simple + "[]", nameLine, taken);
+        FMethod valueOf = synth(t, "valueOf", List.of("String"), t.simple, nameLine, taken);
+        for (FMethod m : new FMethod[] {values, valueOf}) {
+            if (m != null) {
+                m.isStatic = true;
             }
         }
     }

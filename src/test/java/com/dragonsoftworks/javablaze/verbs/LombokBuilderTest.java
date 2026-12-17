@@ -56,4 +56,27 @@ class LombokBuilderTest {
         String out = project(root).answer("used_by OwnBuilder.name");
         assertFalse(out.contains("Not found"), out);
     }
+
+    @Test
+    void toBuilderOnAVarWithAKnownInitializerType(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Item.java",
+                "package p; @lombok.Builder(toBuilder = true) public class Item { String name; }");
+        Fixtures.write(
+                root,
+                "p/Plain.java",
+                "package p; @lombok.Builder public class Plain { String name; }");
+        Fixtures.write(
+                root,
+                "p/Use.java",
+                "package p; class Use {\n"
+                        + "  Item make() { return null; }\n"
+                        + "  void a() { var i = make(); i.toBuilder().build(); }\n"
+                        + "  void b() { var j = new Item(); j.toBuilder().build(); }\n"
+                        + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String out = g.answer("used_by Item.toBuilder");
+        assertTrue(out.contains("Use.java:3") && out.contains("Use.java:4"), out);
+    }
 }

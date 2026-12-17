@@ -1,0 +1,19 @@
+package shop;
+
+import static shop.Urls.BASE;
+import static shop.Urls.MISSING;
+
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping(BASE)
+public class ItemController {
+    @GetMapping("/a")
+    void a() {}
+
+    @GetMapping(BASE + "/b")
+    void b() {}
+
+    @GetMapping(MISSING + "/c")
+    void c() {}
+}

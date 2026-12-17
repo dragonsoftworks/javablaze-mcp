@@ -17,8 +17,17 @@ import java.util.Set;
 /** What a web file declares that its requests need: functions, axios instances, client names. */
 final class FileInfo {
 
-    /** A named function, the range it covers and its parameter names ("" for a pattern). */
-    record Fn(String name, int start, int end, List<String> params) {
+    /**
+     * A named function, the range it covers and its parameter names ("" for a pattern). A class
+     * member also names its class.
+     */
+    record Fn(
+            String name, int start, int end, List<String> params, boolean member, String owner) {
+
+        /** What callers bind to: the name, with the class in front for a member. */
+        String key() {
+            return owner.isEmpty() ? name : owner + "." + name;
+        }
 
         /** The function a query row stands for ({@code span_f}, {@code name}, {@code params}). */
         static Fn of(Map<String, WebNode> row) {
@@ -29,8 +38,40 @@ final class FileInfo {
                     name.text() == null ? "" : name.text(),
                     span.start(),
                     span.end(),
-                    params == null ? List.of() : paramNames(params));
+                    params == null ? List.of() : paramNames(params),
+                    MEMBERS.contains(span.kind()),
+                    "");
         }
+    }
+
+    private static final Set<String> MEMBERS = Set.of("method_definition", "public_field_definition");
+
+    /** A class and the range it covers. */
+    record Cls(String name, int start, int end) {}
+
+    /** A name declared with a value, or assigned one, at an offset. */
+    record Decl(String name, int at, WebNode value) {}
+
+    /** An assignment to a name: {@code =} or {@code +=}. */
+    record Assign(String name, int at, boolean plus, WebNode value) {}
+
+    /** The functions with the class of each member filled in. */
+    static List<Fn> owned(List<Fn> fns, List<Cls> classes) {
+        List<Fn> out = new ArrayList<>();
+        for (Fn f : fns) {
+            Cls inner = null;
+            for (Cls c : classes) {
+                boolean in = c.start() <= f.start() && f.end() <= c.end();
+                if (f.member() && in && (inner == null || c.end() - c.start() < inner.end() - inner.start())) {
+                    inner = c;
+                }
+            }
+            out.add(
+                    inner == null
+                            ? f
+                            : new Fn(f.name(), f.start(), f.end(), f.params(), true, inner.name()));
+        }
+        return out;
     }
 
     /** The parameter names a parameter list or a lone parameter declares, "" for a pattern. */
@@ -49,13 +90,19 @@ final class FileInfo {
         return out;
     }
 
-    private final List<Fn> fns = new ArrayList<>();
+    private List<Fn> fns = new ArrayList<>();
+    private final List<Cls> classes = new ArrayList<>();
+    private final List<Decl> decls = new ArrayList<>();
+    private final List<Assign> assigns = new ArrayList<>();
+    private final List<Decl> fields = new ArrayList<>();
+    private final Set<String> assignedFields = new HashSet<>();
     private final List<WebNode> generatedPaths = new ArrayList<>();
     private final List<WebNode> generatedVerbs = new ArrayList<>();
 
     /** Instance name to its config object (null when it has none). */
     private final Map<String, @Nullable WebNode> instances = new HashMap<>();
 
+    private boolean bodyRead;
     private final Set<String> clients = new HashSet<>();
 
     private FileInfo() {}
@@ -79,13 +126,41 @@ final class FileInfo {
                 info.generatedVerbs.add(row.get("gverb"));
             } else if (row.containsKey("span_f")) {
                 info.fns.add(Fn.of(row));
+            } else if (row.containsKey("span_c")) {
+                WebNode span = row.get("span_c");
+                info.classes.add(new Cls(row.get("cname").text(), span.start(), span.end()));
             } else if (row.containsKey("o")) {
                 info.instances.put(row.get("name").text(), row.get("config"));
             } else {
                 info.clients.add(row.get("name").text());
             }
         }
+        info.fns = owned(info.fns, info.classes);
         return new Scan(info, calls);
+    }
+
+    /** Reads what names hold in a file: the rows of {@link HttpRules#body}; once per file. */
+    synchronized void readBody(Syntax syntax, String file, String text) {
+        if (bodyRead) {
+            return;
+        }
+        bodyRead = true;
+        for (Map<String, WebNode> row : syntax.query(file, text, HttpRules.body())) {
+            if (row.containsKey("ln")) {
+                WebNode name = row.get("ln");
+                decls.add(new Decl(name.text(), name.start(), row.get("lv")));
+            } else if (row.containsKey("an")) {
+                WebNode name = row.get("an");
+                boolean plus = row.containsKey("pv");
+                assigns.add(
+                        new Assign(name.text(), name.start(), plus, row.get(plus ? "pv" : "av")));
+            } else if (row.containsKey("fd")) {
+                WebNode name = row.get("fd");
+                fields.add(new Decl(name.text(), name.start(), row.get("fv")));
+            } else if (row.containsKey("fa")) {
+                assignedFields.add(row.get("fa").text());
+            }
+        }
     }
 
     /** A generated method's path node and the verb node found in the same function. */
@@ -129,6 +204,45 @@ final class FileInfo {
     /** The name of the innermost named function around an offset, "" when none. */
     String functionAt(int offset) {
         return Optional.ofNullable(enclosing(offset)).map(Fn::name).orElse("");
+    }
+
+    /** The values declared for a name inside a function. */
+    List<WebNode> declared(String name, Fn around) {
+        return decls.stream()
+                .filter(d -> d.name().equals(name) && inside(around, d.at()))
+                .map(Decl::value)
+                .toList();
+    }
+
+    /** The assignments to a name inside a function. */
+    List<Assign> assigned(String name, Fn around) {
+        return assigns.stream()
+                .filter(a -> a.name().equals(name) && inside(around, a.at()))
+                .toList();
+    }
+
+    /** The value of the one field of the class around {@code at}, or null when not exactly one. */
+    @Nullable WebNode field(String name, int at) {
+        Cls in = null;
+        for (Cls c : classes) {
+            if (c.start() <= at && at < c.end() && (in == null || c.start() > in.start())) {
+                in = c;
+            }
+        }
+        if (in == null || assignedFields.contains(name)) {
+            return null;
+        }
+        List<WebNode> hits = new ArrayList<>();
+        for (Decl d : fields) {
+            if (d.name().equals(name) && in.start() <= d.at() && d.at() < in.end()) {
+                hits.add(d.value());
+            }
+        }
+        return hits.size() == 1 ? hits.get(0) : null;
+    }
+
+    private static boolean inside(Fn fn, int at) {
+        return fn.start() <= at && at < fn.end();
     }
 
     boolean hasAnyInstance() {

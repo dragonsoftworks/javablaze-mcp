@@ -1,0 +1,5 @@
+package shop;
+
+public class CycleB {
+    public static final String D = CycleA.C + "/b";
+}

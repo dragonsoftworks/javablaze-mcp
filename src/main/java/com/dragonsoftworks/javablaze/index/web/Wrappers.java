@@ -16,6 +16,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -101,17 +102,27 @@ final class Wrappers {
         private final Pattern called;
         private final Pattern declared;
         private final Pattern word;
+        // one query text per round and kind: the compiled query is shared by every file
+        private final String query;
+        private final String queryWithMembers;
+        private final Pattern member;
+        private final Set<String> methods;
 
         Pass(Map<Resolve.Binding, Set<Sink>> frontier, boolean grow) {
             this.frontier = frontier;
             this.grow = grow;
-            String alternatives =
+            this.methods =
                     frontier.keySet().stream()
                             .map(Resolve.Binding::name)
-                            .distinct()
-                            .sorted()
-                            .map(Pattern::quote)
-                            .collect(Collectors.joining("|"));
+                            .filter(n -> n.indexOf('.') > 0)
+                            .map(n -> n.substring(n.indexOf('.') + 1))
+                            .collect(Collectors.toCollection(TreeSet::new));
+            List<String> names = plainNames(frontier).stream().sorted().toList();
+            this.query = HttpRules.wrapperCalls(names, Set.of());
+            this.queryWithMembers = HttpRules.wrapperCalls(names, methods);
+            String alternatives = alternatives(plainNames(frontier));
+            // regex: text test before the parse for a call of a wrapper method on any receiver
+            this.member = Pattern.compile("\\.(" + alternatives(methods) + ")\\s*\\(");
             // regex: text tests before the parse, not code reading
             this.called = Pattern.compile("(?<![\\w$.])(" + alternatives + ")\\s*\\(");
             this.declared =
@@ -137,12 +148,14 @@ final class Wrappers {
             if (text == null) {
                 return Found.NONE;
             }
-            Set<String> mentioned = matches(declared, text);
+            boolean plain = !plainNames(frontier).isEmpty();
+            boolean members = !methods.isEmpty() && member.matcher(text).find();
+            Set<String> mentioned = plain ? matches(declared, text) : new HashSet<>();
             Matcher imports = IMPORT.matcher(text);
-            while (imports.find()) {
+            while (plain && imports.find()) {
                 mentioned.addAll(matches(word, imports.group()));
             }
-            mentioned.retainAll(matches(called, text));
+            mentioned.retainAll(plain ? matches(called, text) : Set.of());
             Map<String, Resolve.Binding> wanted = new TreeMap<>();
             for (String name : mentioned) {
                 Resolve.Binding b = resolve.bind(file, name);
@@ -150,8 +163,21 @@ final class Wrappers {
                     wanted.put(name, b);
                 }
             }
-            return wanted.isEmpty() ? Found.NONE : new Site(file, text, wanted, this).read();
+            return wanted.isEmpty() && !members
+                    ? Found.NONE
+                    : new Site(file, text, wanted, this, members).read();
         }
+    }
+
+    private static Set<String> plainNames(Map<Resolve.Binding, Set<Sink>> frontier) {
+        return frontier.keySet().stream()
+                .map(Resolve.Binding::name)
+                .filter(n -> n.indexOf('.') < 0)
+                .collect(Collectors.toCollection(TreeSet::new));
+    }
+
+    private static String alternatives(Set<String> names) {
+        return names.stream().map(Pattern::quote).collect(Collectors.joining("|"));
     }
 
     /** The calls of wrappers in one file, with what folds their arguments. */
@@ -160,7 +186,11 @@ final class Wrappers {
         private final String text;
         private final Map<String, Resolve.Binding> wanted;
         private final Pass pass;
-        private final List<FileInfo.Fn> fns = new ArrayList<>();
+        private final boolean members;
+        private List<FileInfo.Fn> fns = new ArrayList<>();
+        private final List<FileInfo.Cls> classes = new ArrayList<>();
+        private final List<Map<String, WebNode>> memberCalls = new ArrayList<>();
+        private final List<FileInfo.Decl> types = new ArrayList<>();
         private final List<Local> locals = new ArrayList<>();
         private final Map<String, WebNode> objects = new HashMap<>();
         private final Map<String, Template> templates = new HashMap<>();
@@ -168,7 +198,13 @@ final class Wrappers {
         private final Map<Resolve.Binding, Set<Sink>> grown = new HashMap<>();
         private final Fold.Scope top;
 
-        Site(String file, String text, Map<String, Resolve.Binding> wanted, Pass pass) {
+        Site(
+                String file,
+                String text,
+                Map<String, Resolve.Binding> wanted,
+                Pass pass,
+                boolean members) {
+            this.members = members;
             this.file = file;
             this.text = text;
             this.wanted = wanted;
@@ -176,12 +212,27 @@ final class Wrappers {
             this.top = requests.urlScope(file);
         }
 
+        private void addIfWanted(List<Map<String, WebNode>> calls, Map<String, WebNode> row) {
+            if (wanted.containsKey(row.get("fn").text())) {
+                calls.add(row);
+            }
+        }
+
         Found read() {
             List<Map<String, WebNode>> calls = new ArrayList<>();
             for (Map<String, WebNode> row :
-                    syntax.query(file, text, HttpRules.wrapperCalls(wanted.keySet()))) {
+                    syntax.query(file, text, members ? pass.queryWithMembers : pass.query)) {
                 if (row.containsKey("args")) {
-                    calls.add(row);
+                    addIfWanted(calls, row);
+                } else if (row.containsKey("margs")) {
+                    memberCalls.add(row);
+                } else if (row.containsKey("pn")) {
+                    WebNode name = row.get("pn");
+                    types.add(new FileInfo.Decl(name.text(), name.start(), row.get("pt")));
+                } else if (row.containsKey("span_c")) {
+                    WebNode span = row.get("span_c");
+                    classes.add(
+                            new FileInfo.Cls(row.get("cname").text(), span.start(), span.end()));
                 } else if (row.containsKey("span_f")) {
                     fns.add(FileInfo.Fn.of(row));
                 } else if (row.containsKey("ln")) {
@@ -193,10 +244,62 @@ final class Wrappers {
                     templates.put(row.get("tn").text(), template(row.get("tp"), row.get("tb")));
                 }
             }
+            fns = FileInfo.owned(fns, classes);
             for (Map<String, WebNode> call : calls) {
                 site(call);
             }
+            memberCalls.forEach(this::member);
             return new Found(rows, grown);
+        }
+
+        /**
+         * A call of a method on a field or name of a stated type, or on {@code this}: the method of
+         * that class, found by the type name as declared or imported.
+         */
+        private void member(Map<String, WebNode> call) {
+            WebNode method = call.get("mn");
+            String receiver = receiver(call);
+            Resolve.Binding wrapper = null;
+            if (call.containsKey("mt")) {
+                FileInfo.Fn around = FileInfo.enclosing(fns, method.start());
+                wrapper =
+                        around == null || around.owner().isEmpty()
+                                ? null
+                                : new Resolve.Binding(file, around.owner() + "." + method.text());
+            } else if (receiver != null) {
+                String type = typeOf(receiver, method.start());
+                Resolve.Binding t = type == null ? null : resolve.bind(file, type);
+                wrapper =
+                        t == null
+                                ? null
+                                : new Resolve.Binding(t.file(), t.name() + "." + method.text());
+            }
+            if (wrapper != null && pass.frontier.containsKey(wrapper)) {
+                site(method, wrapper, call.get("margs"));
+            }
+        }
+
+        /** The one type a name is declared with in the class around an offset, or null. */
+        private @Nullable String typeOf(String name, int at) {
+            FileInfo.Cls in = null;
+            for (FileInfo.Cls c : classes) {
+                if (c.start() <= at && at < c.end() && (in == null || c.start() > in.start())) {
+                    in = c;
+                }
+            }
+            Set<String> found = new HashSet<>();
+            for (FileInfo.Decl d : types) {
+                boolean same = in == null || (in.start() <= d.at() && d.at() < in.end());
+                if (same && d.name().equals(name)) {
+                    found.add(d.value().text());
+                }
+            }
+            return found.size() == 1 ? found.iterator().next() : null;
+        }
+
+        private @Nullable String receiver(Map<String, WebNode> call) {
+            WebNode named = call.containsKey("mf") ? call.get("mf") : call.get("mr");
+            return Optional.ofNullable(named).map(WebNode::text).orElse(null);
         }
 
         private Template template(WebNode params, WebNode body) {
@@ -206,10 +309,13 @@ final class Wrappers {
         private void site(Map<String, WebNode> call) {
             WebNode name = call.get("fn");
             Resolve.Binding wrapper = wanted.get(name.text());
-            if (wrapper == null) {
-                return;
+            if (wrapper != null) {
+                site(name, wrapper, call.get("args"));
             }
-            List<WebNode> args = named(call.get("args"));
+        }
+
+        private void site(WebNode name, Resolve.Binding wrapper, WebNode argList) {
+            List<WebNode> args = named(argList);
             FileInfo.Fn around = FileInfo.enclosing(fns, name.start());
             Names scope = new Names(around, Map.of(), new HashSet<>());
             List<@Nullable String> values = new ArrayList<>();
@@ -234,7 +340,7 @@ final class Wrappers {
                 boolean readable = verb.fixed() != null || verb.opts() >= 0;
                 if (pass.grow && around != null && readable) {
                     grown.computeIfAbsent(
-                                    new Resolve.Binding(file, around.name()), k -> new HashSet<>())
+                                    new Resolve.Binding(file, around.key()), k -> new HashSet<>())
                             .add(new Sink(sink.base(), rel, verb.fixed(), verb.opts()));
                 }
                 return;

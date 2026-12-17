@@ -837,6 +837,26 @@ public final class ReceiverTyping {
         return argNames;
     }
 
+    /**
+     * False when the site's candidate is an inherited declaration above the target and the known
+     * receiver types are unknown or unrelated to the target's owner: dispatch cannot be shown.
+     */
+    public boolean dispatchesTo(Site s, FMethod c, FMethod target) {
+        if (c == target || c.owner == target.owner || !isSubtype(target.owner, c.owner)) {
+            return true;
+        }
+        // super.m() is bound statically: it never dispatches to an override below
+        if (s.recv instanceof Super) {
+            return false;
+        }
+        List<FType> recv = receiverTypes(s);
+        // a type variable names no source type: its bound already led to the candidate
+        if (recv.isEmpty()) {
+            return !typeOf(s.recv, s.ctx).isEmpty();
+        }
+        return recv.stream().anyMatch(r -> isSubtype(target.owner, r));
+    }
+
     /** A candidate reaches a target: same method, or an override either way (dispatch). */
     public boolean reaches(FMethod c, FMethod target) {
         if (c == target) {

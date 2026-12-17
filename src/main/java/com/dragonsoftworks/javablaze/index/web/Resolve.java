@@ -35,7 +35,7 @@ public final class Resolve {
     private static final String FOLDABLE =
             "(string) (template_string) (binary_expression) (identifier) (member_expression)"
                     + " (parenthesized_expression) (as_expression) (satisfies_expression)"
-                    + " (non_null_expression)";
+                    + " (non_null_expression) (object)";
 
     /** A name declared in a file, or with {@code name} "*" the namespace of a whole file. */
     public record Binding(String file, String name) {}
@@ -400,10 +400,30 @@ public final class Resolve {
             return b == null ? null : constant(b, active);
         }
 
+        /** A property of a constant object literal, folded in the file that declares it. */
+        private @Nullable String objectMember(Binding object, String property) {
+            WebNode value = facts(object.file()).consts().get(object.name());
+            WebNode member =
+                    value == null || !"object".equals(value.kind())
+                            ? null
+                            : Requests.pair(value, property);
+            if (member == null || !active.add(object)) {
+                return null;
+            }
+            try {
+                return Fold.fold(member, new FileScope(object.file(), active));
+            } finally {
+                active.remove(object);
+            }
+        }
+
         @Override
         public @Nullable String member(String object, String property) {
             Binding ns = bind(file, object);
-            if (ns == null || !NAMESPACE.equals(ns.name())) {
+            if (ns != null && !NAMESPACE.equals(ns.name())) {
+                return objectMember(ns, property);
+            }
+            if (ns == null) {
                 return null;
             }
             Binding b = export(ns.file(), property);

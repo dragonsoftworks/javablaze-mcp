@@ -46,7 +46,7 @@ class ToolTest {
                 "How something works: what a method or route calls, three levels deep, down to the repository. A route starts at its handler; an interface method lists its implementations. `depth N` (1 to 3). Examples: `calls(\"Order.place()\")`, `calls(\"POST /orders\")`.",
                 Tool.CALLS.description());
         assertEquals(
-                "Where the application starts: routes, listeners, scheduled jobs. Start here in an unfamiliar repo. An optional word filters the rows. Example: `entry_points()`.",
+                "Where the application starts: routes, listeners, scheduled jobs. Start here in an unfamiliar repo. An optional word filters the rows; a group name (`routes`, `listeners`, `scheduled`, `ui routes`) shows that whole group. Example: `entry_points()`.",
                 Tool.ENTRY_POINTS.description());
         assertEquals(
                 "Facts about this Java codebase, read from its source without a build. Name a thing by its name (`Order`, `Order.total`, `Order.place()`, `GET /orders/{id}`). Rows are `file:line`: read only those lines. A row with no tag is a typed match. A missing row means not found by name, not proof there is none; use grep for string literals and non-Java files.",

@@ -1,0 +1,12 @@
+### entry_points ui routes
+ui routes (9)
+  src/app/admin/admin-routing.module.ts:5  /admin/panel -> PanelComponent
+  src/app/app.routes.ts:7  / -> HomeComponent
+  src/app/app.routes.ts:9  /about -> HomeComponent
+  src/app/app.routes.ts:13  /lazy -> LazyComponent
+  src/app/app.routes.ts:14  /sec -> HomeComponent
+  src/app/app.routes.ts:15  /** -> HomeComponent
+  src/app/extra.routes.ts:4  /sec/extra -> HomeComponent
+  src/app/users/users.routes.ts:6  /users -> ListComponent
+  src/app/users/users.routes.ts:7  /users/:id -> DetailComponent
+

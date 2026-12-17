@@ -14,6 +14,8 @@ final class Tally {
     int fp;
     int fn;
     final List<String> misses = new ArrayList<>();
+    final List<String> extras = new ArrayList<>();
+    private static final boolean ALL = Boolean.getBoolean("corpus.extras");
 
     /**
      * Matches oracle against source-index rows by {@code file:line}; a row may sit {@code tol}
@@ -26,12 +28,15 @@ final class Tally {
                 tp++;
             } else {
                 fn++;
-                if (misses.size() < MISSES_KEPT) {
+                if (ALL || misses.size() < MISSES_KEPT) {
                     misses.add(query + " " + key);
                 }
             }
         }
         fp += rest.size();
+        if (ALL) {
+            rest.forEach(k -> extras.add(query + " " + k));
+        }
     }
 
     /** Matches by exact name, no position. */
@@ -41,12 +46,20 @@ final class Tally {
                 tp++;
             } else {
                 fn++;
-                if (misses.size() < MISSES_KEPT) {
+                if (ALL || misses.size() < MISSES_KEPT) {
                     misses.add(query + " " + name);
                 }
             }
         }
-        ours.stream().filter(n -> !oracle.contains(n)).forEach(n -> fp++);
+        ours.stream()
+                .filter(n -> !oracle.contains(n))
+                .forEach(
+                        n -> {
+                            fp++;
+                            if (ALL) {
+                                extras.add(query + " " + n);
+                            }
+                        });
     }
 
     private static boolean take(Set<String> rest, String key, int tol) {

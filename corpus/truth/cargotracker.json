@@ -1,0 +1,31 @@
+{
+"routes": [["src/main/java/org/eclipse/cargotracker/interfaces/booking/sse/RealtimeCargoTrackingService.java:40","src/main/java/org/eclipse/cargotracker/interfaces/booking/sse/RealtimeCargoTrackingService.java:42"],["src/main/java/org/eclipse/cargotracker/interfaces/handling/rest/HandlingReportService.java:30","src/main/java/org/eclipse/cargotracker/interfaces/handling/rest/HandlingReportService.java:33","src/main/java/org/eclipse/cargotracker/interfaces/handling/rest/HandlingReportService.java:34"],["src/main/java/org/eclipse/pathfinder/api/GraphTraversalService.java:33","src/main/java/org/eclipse/pathfinder/api/GraphTraversalService.java:36"]],
+"listeners": [["src/main/java/org/eclipse/cargotracker/interfaces/booking/sse/RealtimeCargoTrackingService.java:55"],["src/main/java/org/eclipse/cargotracker/interfaces/handling/file/UploadDirectoryScanner.java:22"]],
+"tests": ["src/test/java/org/eclipse/cargotracker/application/BookingServiceTest.java","src/test/java/org/eclipse/cargotracker/application/BookingServiceTestDataGenerator.java","src/test/java/org/eclipse/cargotracker/domain/model/cargo/CargoTest.java","src/test/java/org/eclipse/cargotracker/domain/model/cargo/ItineraryTest.java","src/test/java/org/eclipse/cargotracker/domain/model/cargo/RouteSpecificationTest.java","src/test/java/org/eclipse/cargotracker/domain/model/handling/HandlingEventTest.java","src/test/java/org/eclipse/cargotracker/domain/model/handling/HandlingHistoryTest.java","src/test/java/org/eclipse/cargotracker/domain/model/location/UnLocodeTest.java","src/test/java/org/eclipse/cargotracker/interfaces/booking/facade/internal/assembler/LocationDtoAssemblerTest.java"],
+"callers": {
+"BookingServiceFacade.changeDeadline": ["src/main/java/org/eclipse/cargotracker/interfaces/booking/web/ChangeArrivalDeadline.java:61"],
+"CargoRepository.findAll": ["src/main/java/org/eclipse/cargotracker/interfaces/booking/facade/internal/DefaultBookingServiceFacade.java:101","src/main/java/org/eclipse/cargotracker/interfaces/booking/facade/internal/DefaultBookingServiceFacade.java:89","src/main/java/org/eclipse/cargotracker/interfaces/booking/sse/RealtimeCargoTrackingService.java:43","src/main/java/org/eclipse/cargotracker/interfaces/handling/mobile/EventLogger.java:126"],
+"CargoRoute.isClaimed": ["src/main/java/org/eclipse/cargotracker/interfaces/booking/web/ListCargo.java:38","src/main/java/org/eclipse/cargotracker/interfaces/booking/web/ListCargo.java:39"],
+"DefaultCargoInspectionService.inspectCargo": ["src/main/java/org/eclipse/cargotracker/infrastructure/messaging/jms/CargoHandledConsumer.java:42"],
+"GraphTraversalService.getRandomNumberOfCandidates": ["src/main/java/org/eclipse/pathfinder/api/GraphTraversalService.java:58"],
+"HandlingEventFactory.createHandlingEvent": ["src/main/java/org/eclipse/cargotracker/application/internal/DefaultHandlingEventService.java:41","src/main/java/org/eclipse/cargotracker/application/util/SampleDataGenerator.java:135","src/main/java/org/eclipse/cargotracker/application/util/SampleDataGenerator.java:145","src/main/java/org/eclipse/cargotracker/application/util/SampleDataGenerator.java:155","src/main/java/org/eclipse/cargotracker/application/util/SampleDataGenerator.java:208","src/main/java/org/eclipse/cargotracker/application/util/SampleDataGenerator.java:218","src/main/java/org/eclipse/cargotracker/application/util/SampleDataGenerator.java:228","src/main/java/org/eclipse/cargotracker/application/util/SampleDataGenerator.java:239","src/main/java/org/eclipse/cargotracker/application/util/SampleDataGenerator.java:290","src/main/java/org/eclipse/cargotracker/application/util/SampleDataGenerator.java:301","src/main/java/org/eclipse/cargotracker/application/util/SampleDataGenerator.java:312","src/main/java/org/eclipse/cargotracker/application/util/SampleDataGenerator.java:323","src/main/java/org/eclipse/cargotracker/application/util/SampleDataGenerator.java:334"],
+"HandlingEventRegistrationAttempt.getCompletionTime": ["src/main/java/org/eclipse/cargotracker/infrastructure/messaging/jms/HandlingEventRegistrationAttemptConsumer.java:35","src/main/java/org/eclipse/cargotracker/interfaces/handling/file/EventItemWriter.java:60"],
+"HandlingEventRegistrationAttempt.getUnLocode": ["src/main/java/org/eclipse/cargotracker/infrastructure/messaging/jms/HandlingEventRegistrationAttemptConsumer.java:38","src/main/java/org/eclipse/cargotracker/interfaces/handling/file/EventItemWriter.java:66"],
+"ItineraryCandidateDtoAssembler.fromDTO": ["src/main/java/org/eclipse/cargotracker/interfaces/booking/facade/internal/DefaultBookingServiceFacade.java:69"],
+"LoggerProducer.extractLoggerName": ["src/main/java/org/eclipse/cargotracker/infrastructure/logging/LoggerProducer.java:16"],
+"RealtimeCargoTrackingViewAdapter.getOrigin": ["src/main/java/org/eclipse/cargotracker/interfaces/booking/sse/RealtimeCargoTrackingViewAdapter.java:53"],
+"TransitEdge.getFromDate": ["src/main/java/org/eclipse/cargotracker/infrastructure/routing/ExternalRoutingService.java:95"],
+"TransitEdge.getVoyageNumber": ["src/main/java/org/eclipse/cargotracker/infrastructure/routing/ExternalRoutingService.java:92"]
+},
+"calls": {
+"CargoHandledConsumer.onMessage": ["inspectCargo"],
+"CargoTrackingViewAdapter.getLastKnownLocationCode": ["getDelivery","getIdString","getLastKnownLocation","getUnLocode"],
+"CargoTrackingViewAdapter.getOriginName": ["getName","getOrigin","getRouteSpecification"],
+"DefaultCargoInspectionService.inspectCargo": ["cargoHasArrived","cargoWasMisdirected","deriveDeliveryProgress","find","getDelivery","isMisdirected","isUnloadedAtDestination","lookupHandlingHistoryOfCargo","store"],
+"HandlingEventFactory.createHandlingEvent": ["findCargo","findLocation","findVoyage"],
+"ItineraryCandidateDtoAssembler.fromDTO": ["find","getFromUnLocode","getLegs","getLoadTime","getToUnLocode","getUnloadTime","getVoyageNumber","toDateTime"],
+"Leg.getFrom": ["toString"],
+"ListCargo.init": ["isClaimed","isRouted","listAllCargos"],
+"RealtimeCargoTrackingViewAdapter.getOrigin": ["getOrigin"]
+}
+}

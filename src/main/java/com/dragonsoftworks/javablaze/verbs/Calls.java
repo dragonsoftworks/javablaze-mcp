@@ -37,6 +37,10 @@ record Calls(Lookup lookup) {
     String of(String target, int depth, int page) {
         int max = Math.max(1, Math.min(depth == 0 ? DEPTH : depth, DEPTH));
         List<Route> routes = Grammar.isRoute(target) ? lookup.routesAt(target) : List.of();
+        if (routes.isEmpty() && lookup.findMethods(target).isEmpty()) {
+            // a request site: the join hop to its route handler does not count toward depth
+            routes = lookup.requestRoutes(target);
+        }
         List<FMethod> targets =
                 routes.isEmpty()
                         ? lookup.findMethods(target)

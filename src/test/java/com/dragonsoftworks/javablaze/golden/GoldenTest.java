@@ -1,9 +1,11 @@
 package com.dragonsoftworks.javablaze.golden;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
 import java.nio.file.Files;
@@ -37,9 +39,15 @@ class GoldenTest {
                     "fullstack",
                     List.of(
                             "entry_points",
+                            "entry_points ui routes",
                             "used_by GET /api/orders/{id}",
                             "used_by POST /api/orders",
-                            "used_by DELETE /api/orders/{id}"),
+                            "used_by DELETE /api/orders/{id}",
+                            "calls GET /api/orders/{}",
+                            "calls web/src/App.tsx:5",
+                            "used_by OrderRepository.load(Long) depth 5"),
+                    "angular-routes",
+                    List.of("entry_points ui routes"),
                     "jaxrs-billing",
                     List.of(
                             "entry_points",
@@ -84,6 +92,19 @@ class GoldenTest {
                             "used_by GET /orders",
                             "calls Handwritten.use()",
                             "used_by OrderController.list() depth 5"));
+
+    @Test
+    void entryPointsGroupNameSelectsTheWholeGroup() throws Exception {
+        try (FixtureProject project = FixtureProject.open("fullstack")) {
+            String ui = project.grammar().answer("entry_points ui routes");
+            assertTrue(ui.contains("ui routes (1)"), ui);
+            assertTrue(ui.contains("/orders -> Orders"), ui);
+            assertFalse(ui.contains("POST /api/orders"), ui);
+            String routes = project.grammar().answer("entry_points routes");
+            assertTrue(routes.contains("routes (3)"), routes);
+            assertFalse(routes.contains("/orders -> Orders"), routes);
+        }
+    }
 
     @TestFactory
     Stream<DynamicTest> everyFixtureMatchesItsStoredAnswers() throws Exception {

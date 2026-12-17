@@ -5,8 +5,10 @@ import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.TypeUse;
+import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -17,12 +19,70 @@ import java.util.Set;
  */
 public final class SpringListeners {
 
+    /** The Spring interface whose subtypes are event listeners. */
+    private static final String APPLICATION_LISTENER = "ApplicationListener";
+
     /** A listener of a catch-all class counts only when it names a marker of the event. */
     private static final Set<String> CATCH_ALL =
             Set.of("ApplicationEvent", "EventObject", "Object");
 
     /** One listener that reaches the event, the line of its listener annotation and why. */
     public record Listener(FMethod method, int line, String how) {}
+
+    /** A type that reaches {@code ApplicationListener}: its callback method, or the type itself. */
+    public record TypeListener(FType type, FMethod method, int line) {
+
+        /** The listener kind shown in an entry row. */
+        public String kind() {
+            return APPLICATION_LISTENER;
+        }
+
+        /** The owner and callback shown in the row. */
+        public String who() {
+            return method == null ? type.display() : method.display();
+        }
+
+        /** The unique tail of the entry key. */
+        public String keyTail() {
+            return method == null ? type.display() : method.name;
+        }
+    }
+
+    /** The listener rows a type declares: its {@code onApplicationEvent} methods, else its line. */
+    public List<TypeListener> types(FType type) {
+        if (!reachesApplicationListener(type, new HashSet<>())) {
+            return List.of();
+        }
+        List<TypeListener> out = new ArrayList<>();
+        for (FMethod m : type.methods) {
+            if ("onApplicationEvent".equals(m.name)) {
+                out.add(new TypeListener(type, m, m.line));
+            }
+        }
+        if (out.isEmpty()) {
+            out.add(new TypeListener(type, null, type.line));
+        }
+        return out;
+    }
+
+    /** Whether the type is, extends or implements {@code ApplicationListener} through project types. */
+    private boolean reachesApplicationListener(FType type, Set<FType> seen) {
+        if (!seen.add(type)) {
+            return false;
+        }
+        for (String s : type.supers) {
+            String simple = Names.simple(s);
+            if (APPLICATION_LISTENER.equals(simple)) {
+                return true;
+            }
+            for (FType up : index.types(simple)) {
+                if (reachesApplicationListener(up, seen)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
 
     private final Corpus index;
 

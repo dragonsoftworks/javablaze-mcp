@@ -294,4 +294,71 @@ class RequestsTest {
                         "GET /apis/content/v1/posts/{name} api/post-api.ts:10 getPost"),
                 rows("api/post-api.ts"));
     }
+
+    private List<String> angularWrap() throws Exception {
+        Path app = fixtures().resolve("angular-wrap");
+        return WebIndex.build(
+                        Syntax.standard(),
+                        app,
+                        List.of(
+                                "src/environments/environment.ts",
+                                "src/app/api.service.ts",
+                                "src/app/orders.service.ts",
+                                "src/app/local.service.ts"))
+                .requests()
+                .stream()
+                .map(RequestsTest::text)
+                .toList();
+    }
+
+    private List<String> angularWrap(String file, int from, int to) throws Exception {
+        return angularWrap().stream()
+                .filter(r -> r.contains(file))
+                .filter(
+                        r -> {
+                            int line = Integer.parseInt(r.split(" ")[2].split(":")[1]);
+                            return from <= line && line <= to;
+                        })
+                .toList();
+    }
+
+    @Test
+    void aLocalUrlThatOnlyGainsAQueryIsRead() throws Exception {
+        assertEquals(
+                List.of(
+                        "GET /api/things/{} src/app/local.service.ts:11 find",
+                        "DELETE /api/fixed/{} src/app/local.service.ts:47 fixed"),
+                angularWrap("local.service", 0, 99));
+    }
+
+    @Test
+    void aMethodOnAnInjectedTypeIsAWrapper() throws Exception {
+        assertEquals(
+                List.of(
+                        "GET /api/orders src/app/orders.service.ts:9 load",
+                        "POST /api/orders src/app/orders.service.ts:13 save",
+                        "GET /api/orders/{} src/app/orders.service.ts:17 one",
+                        "GET /api/again src/app/orders.service.ts:21 viaThis",
+                        "GET /api/ping src/app/orders.service.ts:34 ping"),
+                angularWrap("orders.service", 0, 99));
+    }
+
+    @Test
+    void aBaseFromAConstantObjectOrAFieldIsFolded() throws Exception {
+        assertEquals(
+                List.of(
+                        "GET /api/things src/app/api.service.ts:23 list",
+                        "GET /hub/items src/app/api.service.ts:27 hubbed",
+                        "GET /v2/items/{} src/app/api.service.ts:31 prefixed"),
+                angularWrap("api.service", 22, 34));
+    }
+
+    @Test
+    void theRequestMethodFormsAreRead() throws Exception {
+        assertEquals(
+                List.of(
+                        "GET /api/raw src/app/api.service.ts:39 raw",
+                        "DELETE /api/raw/{} src/app/api.service.ts:40 raw"),
+                angularWrap("api.service", 36, 99));
+    }
 }

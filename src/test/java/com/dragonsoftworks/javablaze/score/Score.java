@@ -223,6 +223,7 @@ final class Score {
                 .forEach((v, t) -> {
                     row(v, t);
                     t.misses.forEach(m -> System.out.println("      miss " + m));
+                    t.extras.forEach(m -> System.out.println("      extra " + m));
                 });
         row("all", r.all());
     }

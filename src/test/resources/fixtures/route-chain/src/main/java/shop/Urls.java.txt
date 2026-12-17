@@ -1,0 +1,6 @@
+package shop;
+
+public class Urls {
+    public static final String X = Parts.Y + "/x";
+    public static final String BROKEN = "/k" + Unknown.PART;
+}

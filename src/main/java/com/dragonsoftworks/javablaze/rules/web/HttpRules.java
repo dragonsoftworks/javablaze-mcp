@@ -53,7 +53,11 @@ public final class HttpRules {
                     + " (member_expression object: (this) property: (property_identifier) @field)]"
                     + " property: (property_identifier) @verb (#match? @verb"
                     + " \"^(get|post|put|delete|patch|head|options|request)$\")) @span_fn"
-                    + " arguments: (arguments . %1$s @url))";
+                    + " arguments: (arguments . %1$s @url))"
+                    + " (call_expression function: (member_expression object: [(identifier) @recv"
+                    + " (member_expression object: (this) property: (property_identifier) @field)]"
+                    + " property: (property_identifier) @verb (#eq? @verb \"request\")) @span_fn"
+                    + " arguments: (arguments . (string) @rm . %1$s @url))";
 
     /**
      * A generated typescript-axios method: its {@code localVarPath} and the verb in its options.
@@ -64,6 +68,12 @@ public final class HttpRules {
                     + " object: (template_string) @gurl))])"
                     + " (pair key: (property_identifier) @gkey (#eq? @gkey \"method\") value:"
                     + " (string) @gverb)";
+
+    /** A name a constant or local may stand for, in the arguments of a wrapper call. */
+    private static final String VALUES =
+            "[(string) (template_string) (binary_expression) (call_expression) (identifier)"
+                    + " (member_expression) (parenthesized_expression) (as_expression)"
+                    + " (non_null_expression)]";
 
     /** What a function value is: an arrow or function expression, with its parameters. */
     private static final String FN_VALUE =
@@ -85,7 +95,25 @@ public final class HttpRules {
                     + " @span_f)"
                     + " (public_field_definition name: (_) @name value: "
                     + FN_VALUE
-                    + " @span_f)";
+                    + " @span_f)"
+                    + " (class_declaration name: (type_identifier) @cname) @span_c";
+
+    /**
+     * What names a value inside a body: declared locals, assignments to a name, class fields and
+     * the fields assigned somewhere. Rows with {@code ln}, {@code an}, {@code fd} or {@code fa}.
+     */
+    private static final String BODY =
+            "(variable_declarator name: (identifier) @ln value: "
+                    + VALUES
+                    + " @lv)"
+                    + " (assignment_expression left: (identifier) @an right: (_) @av)"
+                    + " (augmented_assignment_expression left: (identifier) @an operator: \"+=\""
+                    + " right: (_) @pv)"
+                    + " (public_field_definition name: (property_identifier) @fd value: "
+                    + VALUES
+                    + " @fv)"
+                    + " (assignment_expression left: (member_expression object: (this) property:"
+                    + " (property_identifier) @fa))";
 
     /** {@code const x = axios.create({...})}: the instance and its config. */
     private static final String INSTANCES =
@@ -124,12 +152,6 @@ public final class HttpRules {
 
     private HttpRules() {}
 
-    /** A name a constant or local may stand for, in the arguments of a wrapper call. */
-    private static final String VALUES =
-            "[(string) (template_string) (binary_expression) (call_expression) (identifier)"
-                    + " (member_expression) (parenthesized_expression) (as_expression)"
-                    + " (non_null_expression)]";
-
     /**
      * What folds a name in a file that calls wrappers: its local constants, object constants and
      * functions with a body. Rows with {@code ln}, {@code on} or {@code tn}.
@@ -154,24 +176,63 @@ public final class HttpRules {
         String calls =
                 CALLS.replace(
                         "%1$s", ARGUMENT.replace("%s", " (as_expression) (non_null_expression)"));
-        return calls + " " + FUNCTIONS + " " + INSTANCES + " " + HTTP_CLIENTS + " " + GENERATED;
+        return calls
+                + " "
+                + FUNCTIONS
+                + " "
+                + INSTANCES
+                + " "
+                + HTTP_CLIENTS
+                + " "
+                + GENERATED;
     }
+
+    /** The values and assignments of names in a file, read only when a URL needs them. */
+    public static String body() {
+        return BODY;
+    }
+
+    /** The declared type of a field or parameter, or what {@code inject(T)} gives a field. */
+    private static final String TYPED =
+            "(required_parameter pattern: (identifier) @pn type: (type_annotation"
+                    + " (type_identifier) @pt))"
+                    + " (public_field_definition name: (property_identifier) @pn type:"
+                    + " (type_annotation (type_identifier) @pt))"
+                    + " (public_field_definition name: (property_identifier) @pn value:"
+                    + " (call_expression function: (identifier) @inj (#eq? @inj \"inject\")"
+                    + " arguments: (arguments . (identifier) @pt)))";
 
     /**
      * The query of a file that calls wrappers: the calls of the named functions with {@code fn} and
-     * {@code args}, the functions of the file, and what folds a name.
+     * {@code args}, the calls of the named methods on a field or name ({@code mr} or {@code mf},
+     * {@code mn}, {@code margs}), the declared types, the functions of the file, and what folds a
+     * name.
      */
-    public static String wrapperCalls(Collection<String> names) {
-        String alternatives =
-                names.stream()
-                        .sorted()
-                        .map(n -> n.replace("$", "\\\\$"))
-                        .collect(Collectors.joining("|"));
+    public static String wrapperCalls(Collection<String> names, Collection<String> methods) {
+        String plain = alternatives(names);
+        String members =
+                methods.isEmpty()
+                        ? ""
+                        : " (call_expression function: (member_expression object: [(identifier) @mr"
+                                + " (this) @mt (member_expression object: (this) property:"
+                                + " (property_identifier) @mf)] property: (property_identifier) @mn"
+                                + " (#match? @mn \"^("
+                                + alternatives(methods)
+                                + ")$\")) arguments: (arguments) @margs) "
+                                + TYPED;
         return "(call_expression function: (identifier) @fn (#match? @fn \"^("
-                + alternatives
+                + plain
                 + ")$\") arguments: (arguments) @args) "
                 + FUNCTIONS
                 + " "
-                + LOCALS;
+                + LOCALS
+                + members;
+    }
+
+    private static String alternatives(Collection<String> names) {
+        return names.stream()
+                .sorted()
+                .map(n -> n.replace("$", "\\\\$"))
+                .collect(Collectors.joining("|"));
     }
 }

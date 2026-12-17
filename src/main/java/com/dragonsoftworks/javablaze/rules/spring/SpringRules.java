@@ -13,6 +13,7 @@ import com.dragonsoftworks.javablaze.rules.support.Literals;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import org.eclipse.jdt.internal.compiler.ASTVisitor;
+import org.eclipse.jdt.internal.compiler.ast.ASTNode;
 import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.Annotation;
 import org.eclipse.jdt.internal.compiler.ast.Argument;
@@ -21,6 +22,7 @@ import org.eclipse.jdt.internal.compiler.ast.ClassLiteralAccess;
 import org.eclipse.jdt.internal.compiler.ast.CompilationUnitDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.Expression;
 import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.ImportReference;
 import org.eclipse.jdt.internal.compiler.ast.IntLiteral;
 import org.eclipse.jdt.internal.compiler.ast.LongLiteral;
 import org.eclipse.jdt.internal.compiler.ast.MarkerAnnotation;
@@ -68,6 +70,12 @@ public final class SpringRules {
 
         /** An annotation names a constant of another class: worth a second read with context. */
         public boolean qualifiedRef;
+
+        /** A string constant names a constant not yet known: a later read may resolve it. */
+        public boolean constRef;
+
+        /** Types named by single static imports: a constant may come from one. */
+        final Set<String> staticTypes = new HashSet<>();
     }
 
     /** What a type hands to its subtypes: its string constants, prefix and inherited method routes. */
@@ -97,8 +105,14 @@ public final class SpringRules {
 
     /** Whether a first read needs a second one with the project context. */
     public static boolean needsReread(Result r, Map<String, TypeFacts> ctx) {
-        if (r.inheritCandidate || r.qualifiedRef && !ctx.isEmpty()) {
+        if (r.inheritCandidate
+                || (r.qualifiedRef || r.constRef) && !ctx.isEmpty()) {
             return true;
+        }
+        for (String type : r.staticTypes) {
+            if (ctx.containsKey(type)) {
+                return true;
+            }
         }
         for (TypeFacts f : r.facts.values()) {
             for (TypeFacts up : ancestors(f.supers(), ctx, new HashSet<>())) {
@@ -268,10 +282,21 @@ public final class SpringRules {
         Map<String, String> consts = new HashMap<>();
         Map<TypeDeclaration, List<TypeFacts>> inherited = inheritConsts(types, ctx, consts);
         projectConsts(ctx, consts);
+        staticConsts(cu, consts, out);
         // a constant built from another resolves on a later pass
         for (int pass = 0; pass < 3; pass++) {
             for (TypeDeclaration td : types) {
-                consts.putAll(Literals.consts(td, src, consts));
+                Map<String, String> own = Literals.consts(td, src, consts);
+                consts.putAll(own);
+                if (td.name != null) {
+                    String type = new String(td.name);
+                    own.forEach((k, v) -> consts.put(type + "." + k, v));
+                }
+            }
+        }
+        for (TypeDeclaration td : types) {
+            if (Literals.pending(td, src, consts)) {
+                out.constRef = true;
             }
         }
         out.qualifiedRef =
@@ -422,6 +447,27 @@ public final class SpringRules {
     /** Every project type's constants, keyed {@code Type.NAME}; one owner for cross-class reads. */
     private static void projectConsts(Map<String, TypeFacts> ctx, Map<String, String> consts) {
         ctx.forEach((type, f) -> f.consts().forEach((k, v) -> consts.putIfAbsent(type + "." + k, v)));
+    }
+
+    /** A bare constant imported statically resolves under its own name. */
+    private static void staticConsts(
+            CompilationUnitDeclaration cu, Map<String, String> consts, Result out) {
+        if (cu.imports == null) {
+            return;
+        }
+        for (ImportReference imp : cu.imports) {
+            if (!imp.isStatic() || (imp.bits & ASTNode.OnDemand) != 0 || imp.tokens.length < 2) {
+                continue;
+            }
+            int n = imp.tokens.length;
+            String type = new String(imp.tokens[n - 2]);
+            String member = new String(imp.tokens[n - 1]);
+            out.staticTypes.add(type);
+            String value = consts.get(type + "." + member);
+            if (value != null) {
+                consts.putIfAbsent(member, value);
+            }
+        }
     }
 
     /** Own constants win over inherited ones. */

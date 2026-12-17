@@ -41,7 +41,8 @@ public enum Tool {
             false,
             "Where the application starts: routes, listeners, scheduled jobs. "
                     + "Start here in an unfamiliar repo. An optional word filters the "
-                    + "rows. Example: `entry_points()`.");
+                    + "rows; a group name (`routes`, `listeners`, `scheduled`, `ui routes`) "
+                    + "shows that whole group. Example: `entry_points()`.");
 
     /** The server instructions: how the answers are read and how to ask. */
     public static final String INSTRUCTIONS =

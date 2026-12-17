@@ -4,6 +4,7 @@ import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Route;
+import com.dragonsoftworks.javablaze.rules.spring.SpringListeners;
 import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
@@ -16,15 +17,45 @@ import java.util.TreeMap;
 /** {@code entry_points}: the routes, listeners and scheduled methods. */
 record EntryPoints(Lookup lookup) {
 
+    private static final List<String> GROUPS =
+            List.of("routes", "listeners", "scheduled", "ui routes");
+
     String of(String substring, int page) {
-        List<Route> routes = lookup.routesMatching(substring);
+        boolean named = GROUPS.contains(substring);
+        String filter = named ? "" : substring;
+        List<Route> routes = lookup.routesMatching(filter);
         StringBuilder out = new StringBuilder();
         SortedMap<String, String> listeners = new TreeMap<>();
         SortedMap<String, String> scheduled = new TreeMap<>();
+        scan(listeners, scheduled, filter);
+        if (shows(named, substring, "routes")) {
+            group(out, "routes", routes.stream().map(EntryPoints::routeRow).toList(), page);
+        }
+        if (shows(named, substring, "listeners")) {
+            group(out, "listeners", List.copyOf(listeners.values()), page);
+        }
+        if (shows(named, substring, "scheduled")) {
+            group(out, "scheduled", List.copyOf(scheduled.values()), page);
+        }
+        if (shows(named, substring, "ui routes")) {
+            group(out, "ui routes", uiRows(filter), page);
+        }
+        return out.toString();
+    }
+
+    /** Collects the listener and scheduled rows whose annotation or method matches. */
+    private void scan(
+            SortedMap<String, String> listeners,
+            SortedMap<String, String> scheduled,
+            String filter) {
         for (FFile f : lookup.index.files()) {
             for (FType t : f.types) {
+                for (SpringListeners.TypeListener l : lookup.listeners.types(t)) {
+                    entry(l, filter)
+                            .ifPresent(e -> listeners.put(e.key(), e.row()));
+                }
                 for (FMethod m : t.methods) {
-                    listener(t, m, substring)
+                    listener(t, m, filter)
                             .ifPresent(
                                     e ->
                                             (e.scheduled() ? scheduled : listeners)
@@ -32,11 +63,22 @@ record EntryPoints(Lookup lookup) {
                 }
             }
         }
-        group(out, "routes", routes.stream().map(EntryPoints::routeRow).toList(), page);
-        group(out, "listeners", List.copyOf(listeners.values()), page);
-        group(out, "scheduled", List.copyOf(scheduled.values()), page);
-        group(out, "ui routes", uiRows(substring), page);
-        return out.toString();
+    }
+
+    /** The type listener row when its kind or owner matches the filter. */
+    private Optional<Entry> entry(SpringListeners.TypeListener l, String substring) {
+        if (!(l.type().display() + l.kind()).contains(substring)) {
+            return Optional.empty();
+        }
+        String subject = l.kind() + " -> " + l.who();
+        String file = Lookup.rel(l.type().file.path);
+        String key = file + ":" + String.format("%07d", l.line()) + l.keyTail();
+        return Optional.of(new Entry(key, Lookup.row(file, l.line(), subject), false));
+    }
+
+    /** Whether the named group prints: a group-name filter prints only that group. */
+    private static boolean shows(boolean named, String filter, String label) {
+        return !named || label.equals(filter);
     }
 
     private List<String> uiRows(String substring) {
@@ -104,11 +146,6 @@ record EntryPoints(Lookup lookup) {
                     || SpringRules.backgroundAnnotation(t.file, name)) {
                 kinds.add(a);
             }
-        }
-        boolean eventListener =
-                "onApplicationEvent".equals(m.name) && t.supers.contains("ApplicationListener");
-        if (kinds.isEmpty() && eventListener) {
-            kinds.add("ApplicationListener");
         }
         return kinds;
     }

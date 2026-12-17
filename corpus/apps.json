@@ -2,5 +2,15 @@
   {"name": "halo", "remote": "https://github.com/halo-dev/halo.git", "commit": "ea3de627753c61b1bc2d2a98384438372bae5ce2"},
   {"name": "kafka-ui", "remote": "https://github.com/kafbat/kafka-ui.git", "commit": "ce0a7b244bbce542c4c0660db45a05b6e7e7ca28"},
   {"name": "petclinic-ms", "remote": "https://github.com/spring-petclinic/spring-petclinic-microservices.git", "commit": "e8b747ab522721076cacb5cf688eb8a54ba8c5c9"},
-  {"name": "realworld", "remote": "https://github.com/gothinkster/spring-boot-realworld-example-app.git", "commit": "ee17e31aafe733d98c4853c8b9a74d7f2f6c924a"}
+  {"name": "realworld", "remote": "https://github.com/gothinkster/spring-boot-realworld-example-app.git", "commit": "ee17e31aafe733d98c4853c8b9a74d7f2f6c924a"},
+  {"name": "thingsboard", "remote": "https://github.com/thingsboard/thingsboard.git", "commit": "43adee4989940b39fe78d45081d0e75c5be79371"},
+  {"name": "cargotracker", "remote": "https://github.com/eclipse-ee4j/cargotracker.git", "commit": "4d26b8fd59a7f0bac6e42d5d19a8cd1b379353b5"},
+  {"name": "piomin-kafka", "remote": "https://github.com/piomin/sample-spring-kafka-microservices.git", "commit": "ca888d18cfb14a2792e829023fa466a2e027fda1"},
+  {"name": "lakeside", "remote": "https://github.com/Microservice-API-Patterns/LakesideMutual.git", "commit": "357ca2db7e6b814fce663183f2be954b051e6be4"},
+  {"name": "ftgo", "remote": "https://github.com/microservices-patterns/ftgo-application.git", "commit": "558dfc53b11d30a5f1d995c0c6d58d5106c28189"},
+  {"name": "ecommerce-ms", "remote": "https://github.com/hoangtien2k3/ecommerce-microservices.git", "commit": "2d687821f8246f426e536641cd0503cb15465275"},
+  {"name": "openlmis-requisition", "remote": "https://github.com/OpenLMIS/openlmis-requisition.git", "commit": "e2a21683743f43257f0053779501d6a80da5928b"},
+  {"name": "hertzbeat", "remote": "https://github.com/apache/hertzbeat.git", "commit": "1c283e55909e2a11efb17b0481dd1a84f843f731"},
+  {"name": "broadleaf", "remote": "https://github.com/BroadleafCommerce/BroadleafCommerce.git", "commit": "0ffc1de7695b55771a73477b7ce0c11124748e3e"},
+  {"name": "fineract", "remote": "https://github.com/apache/fineract.git", "commit": "37ac25564468e88464d9c6191179d8bf50cf0b7e"}
 ]

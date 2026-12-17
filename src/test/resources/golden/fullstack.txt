@@ -1,21 +1,43 @@
 ### entry_points
 routes (3)
-  src/main/java/shop/OrderController.java:8  POST /api/orders -> OrderController.create
-  src/main/java/shop/OrderController.java:10  DELETE /api/orders/{id} -> OrderController.remove
-  src/main/java/shop/OrderController.java:6  GET /api/orders/{id} -> OrderController.get
+  src/main/java/shop/OrderController.java:10  POST /api/orders -> OrderController.create
+  src/main/java/shop/OrderController.java:12  DELETE /api/orders/{id} -> OrderController.remove
+  src/main/java/shop/OrderController.java:8  GET /api/orders/{id} -> OrderController.get
+ui routes (1)
+  web/src/App.tsx:18  /orders -> Orders
+
+### entry_points ui routes
 ui routes (1)
   web/src/App.tsx:18  /orders -> Orders
 
 ### used_by GET /api/orders/{id}
-target  OrderController.get(Long)  src/main/java/shop/OrderController.java:7
+target  OrderController.get(Long)  src/main/java/shop/OrderController.java:9
 used_by (1)
   web/src/App.tsx:5  GET /api/orders/{}
 
 ### used_by POST /api/orders
-target  OrderController.create(String)  src/main/java/shop/OrderController.java:9
+target  OrderController.create(String)  src/main/java/shop/OrderController.java:11
 used_by (1)
   web/src/App.tsx:8  POST /api/orders
 
 ### used_by DELETE /api/orders/{id}
-target  OrderController.remove(Long)  src/main/java/shop/OrderController.java:11
+target  OrderController.remove(Long)  src/main/java/shop/OrderController.java:13
+
+### calls GET /api/orders/{}
+target  OrderController.get(Long)  src/main/java/shop/OrderController.java:9
+calls (2)
+  src/main/java/shop/OrderController.java:9  OrderService.find(Long)
+  src/main/java/shop/OrderService.java:7  OrderRepository.load(Long)  [depth 2]
+
+### calls web/src/App.tsx:5
+target  OrderController.get(Long)  src/main/java/shop/OrderController.java:9
+calls (2)
+  src/main/java/shop/OrderController.java:9  OrderService.find(Long)
+  src/main/java/shop/OrderService.java:7  OrderRepository.load(Long)  [depth 2]
+
+### used_by OrderRepository.load(Long) depth 5
+used_by (3)
+  src/main/java/shop/OrderService.java:7  OrderService.find(Long)
+  src/main/java/shop/OrderController.java:9  OrderController.get(Long)  [depth 2]
+  web/src/App.tsx:5  GET /api/orders/{}  [depth 3]
 

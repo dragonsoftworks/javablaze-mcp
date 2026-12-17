@@ -87,6 +87,7 @@ record UsedBy(Lookup lookup) {
         w.seen.addAll(w.frontier);
         walkUp(w, max);
         requestRows(r.routes(), w);
+        r.methods().forEach(m -> handlerRequests(m, 1, max, w));
         if (r.key()) {
             lookup.config.linesOf(target).forEach(l ->
                     w.rows.add(new Reach(Lookup.rel(l.file()), l.line(), target, 1, null)));
@@ -107,6 +108,23 @@ record UsedBy(Lookup lookup) {
             if (routes.contains(e.route())) {
                 Request q = e.request();
                 w.rows.add(new Reach(q.file(), q.line(), q.verb() + " " + q.url(), 1, null));
+            }
+        }
+    }
+
+    /** Requests that reach a route handled by m; the join hop does not count toward depth. */
+    private void handlerRequests(FMethod m, int depth, int max, Walk w) {
+        if (depth > max || m.owner == null) {
+            return;
+        }
+        for (Join.Edge e : lookup.webEdges()) {
+            Route r = e.route();
+            if (r.handler() != null && Lookup.handles(r, m, 0)) {
+                Request q = e.request();
+                Reach row = new Reach(q.file(), q.line(), q.verb() + " " + q.url(), depth, null);
+                if (!w.rows.contains(row)) {
+                    w.rows.add(row);
+                }
             }
         }
     }
@@ -189,6 +207,7 @@ record UsedBy(Lookup lookup) {
                 }
                 if (depth < max) {
                     routeRows(by, h.site().line, depth + 1, w);
+                    handlerRequests(by, depth + 1, max, w);
                 }
             }
         }

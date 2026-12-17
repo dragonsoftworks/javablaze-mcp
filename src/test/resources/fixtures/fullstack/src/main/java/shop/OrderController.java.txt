@@ -3,8 +3,10 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/orders")
 public class OrderController {
+  private final OrderService service;
+  public OrderController(OrderService service) { this.service = service; }
   @GetMapping("/{id}")
-  public String get(@PathVariable Long id) { return "o" + id; }
+  public String get(@PathVariable Long id) { return service.find(id); }
   @PostMapping
   public String create(@RequestBody String o) { return o; }
   @DeleteMapping("/{id}")

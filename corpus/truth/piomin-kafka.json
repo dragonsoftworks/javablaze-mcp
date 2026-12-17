@@ -1,0 +1,12 @@
+{
+"routes": [["order-service/src/main/java/pl/piomin/order/controller/OrderController.java:37","order-service/src/main/java/pl/piomin/order/controller/OrderController.java:38"],["order-service/src/main/java/pl/piomin/order/controller/OrderController.java:45","order-service/src/main/java/pl/piomin/order/controller/OrderController.java:46"],["order-service/src/main/java/pl/piomin/order/controller/OrderController.java:51","order-service/src/main/java/pl/piomin/order/controller/OrderController.java:52"]],
+"listeners": [],
+"tests": ["order-service/src/test/java/pl/piomin/order/KafkaContainerDevMode.java","order-service/src/test/java/pl/piomin/order/OrderAppTest.java","order-service/src/test/java/pl/piomin/order/OrderControllerTests.java","payment-service/src/test/java/pl/piomin/payment/KafkaContainerDevMode.java","payment-service/src/test/java/pl/piomin/payment/PaymentAppTest.java","payment-service/src/test/java/pl/piomin/payment/PaymentComponentTests.java","stock-service/src/test/java/pl/piomin/stock/KafkaContainerDevMode.java","stock-service/src/test/java/pl/piomin/stock/StockAppTest.java","stock-service/src/test/java/pl/piomin/stock/StockComponentTests.java"],
+"callers": {
+"OrderManageService.reserve": ["payment-service/src/main/java/pl/piomin/payment/PaymentApp.java:34","stock-service/src/main/java/pl/piomin/stock/StockApp.java:33"]
+},
+"calls": {
+"OrderController.create": ["generate","getId","setId"],
+"OrderManageService.reserve": ["getAmountAvailable","getAmountReserved","getAvailableItems","getCustomerId","getId","getPrice","getProductCount","getProductId","getReservedItems","getStatus","setAmountAvailable","setAmountReserved","setAvailableItems","setReservedItems","setSource","setStatus"]
+}
+}

@@ -280,21 +280,31 @@ public final class SourceIndex implements Corpus {
 
     /** A second read of the mapped files that have a project supertype, with what it hands down. */
     private List<SpringRules.Result> inherit(List<Parsed> parsed) {
-        Map<String, SpringRules.TypeFacts> ctx =
-                SpringRules.context(
-                        parsed.stream().map(Parsed::spring).filter(Objects::nonNull)::iterator);
-        List<SpringRules.Result> out = new ArrayList<>();
+        List<SpringRules.Result> results = new ArrayList<>();
         for (Parsed p : parsed) {
-            SpringRules.Result first = p.spring();
-            if (first != null && SpringRules.needsReread(first, ctx)) {
-                first = reread(p.file(), ctx, first);
+            results.add(p.spring());
+        }
+        // a constant built from another file's constant resolves a round later; a cycle stops
+        Map<String, SpringRules.TypeFacts> ctx = Map.of();
+        for (int round = 0; round < MAX_CONST_ROUNDS; round++) {
+            Map<String, SpringRules.TypeFacts> next =
+                    SpringRules.context(results.stream().filter(Objects::nonNull)::iterator);
+            if (next.equals(ctx)) {
+                break;
             }
-            if (first != null) {
-                out.add(first);
+            ctx = next;
+            for (int i = 0; i < parsed.size(); i++) {
+                SpringRules.Result r = results.get(i);
+                if (r != null && SpringRules.needsReread(r, ctx)) {
+                    results.set(i, reread(parsed.get(i).file(), ctx, r));
+                }
             }
         }
-        return out;
+        return results.stream().filter(Objects::nonNull).toList();
     }
+
+    /** Bounds the constant rounds: a cycle never changes another round, a chain converges earlier. */
+    private static final int MAX_CONST_ROUNDS = 16;
 
     private SpringRules.Result reread(
             FFile f, Map<String, SpringRules.TypeFacts> ctx, SpringRules.Result first) {

@@ -1,0 +1,15 @@
+package shop;
+
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+public class ChainController {
+    @GetMapping(Urls.X)
+    void x() {}
+
+    @GetMapping(Urls.BROKEN)
+    void broken() {}
+
+    @GetMapping(CycleA.C)
+    void cycle() {}
+}

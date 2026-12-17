@@ -1,0 +1,22 @@
+name: corpus
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  corpus:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      # kafka-ui is left out: its routes need a built checkout (see corpus/README.md).
+      - name: Corpus run
+        run: mvn -B verify -Pcorpus -Dcorpus.apps=halo,petclinic-ms,realworld,thingsboard

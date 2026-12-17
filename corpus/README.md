@@ -22,3 +22,5 @@ The `calls` truth sections come from the facts4j engine jar 0.2.1 (code index 1)
 
 kafka-ui: its routes are declared on generated API interfaces (`contract/build/generated`), which exist only in a built
 checkout. Score it with `-Dcorpus.source=DIR` on a built checkout; the pinned clone has no generated sources (3 of 99 routes).
+
+thingsboard: truth from engine 0.2.1; no generated sources needed. Its total is under 95% (callers precision, listeners recall), so the check fails until those are fixed.

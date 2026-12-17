@@ -75,6 +75,32 @@ class BackgroundTest {
     }
 
     @Test
+    void subtypesReachingApplicationListenerAreListed(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Base.java",
+                "package p;\n"
+                        + "import org.springframework.context.ApplicationListener;\n"
+                        + "abstract class Base implements ApplicationListener<Event> {\n"
+                        + "  public void onApplicationEvent(Event e) {}\n"
+                        + "}\n");
+        Fixtures.write(root, "p/Impl.java", "package p;\nclass Impl extends Base {\n}\n");
+        Fixtures.write(
+                root,
+                "p/OnlyInterface.java",
+                "package p;\ninterface OnlyInterface extends ApplicationListener<Event> {\n}\n");
+        Fixtures.write(root, "p/Event.java", "package p; class Event {}");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("entry_points listeners");
+        assertTrue(
+                out.contains(
+                        "p/Base.java:4  ApplicationListener -> Base.onApplicationEvent(Event)"),
+                out);
+        assertTrue(out.contains("p/Impl.java:2  ApplicationListener -> Impl"), out);
+        assertTrue(
+                out.contains("p/OnlyInterface.java:2  ApplicationListener -> OnlyInterface"), out);
+    }
+
+    @Test
     void scheduledStringKeysAndConditionalKeysAreRead(@TempDir Path root) throws Exception {
         Grammar ask = project(root);
         assertTrue(ask.answer("search shop.invoice-rate").contains("Billing.sendInvoices"));

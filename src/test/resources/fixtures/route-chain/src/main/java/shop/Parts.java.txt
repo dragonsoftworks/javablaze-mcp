@@ -1,0 +1,5 @@
+package shop;
+
+public class Parts {
+    public static final String Y = More.Z + "/y";
+}
