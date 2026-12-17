@@ -1,66 +1,30 @@
-### overview
-overview — 4 files, 4 types, 4 methods, 1 packages, 3 routes
-largest packages — 1
-  gen  4
-By name; tests and framework edges not counted.
-
 ### entry_points
-Read as: entry_points
-  GET /invoices -> InvoiceController.invoices  src/main/java/gen/InvoiceController.java:5
-  GET /items -> ItemController.items  src/main/java/gen/ItemController.java:5
-  GET /orders -> OrderController.list  src/main/java/gen/OrderController.java:5
-Found 3 routes, 0 listeners, 0 scheduled.
+routes (3)
+  src/main/java/gen/InvoiceController.java:5  GET /invoices -> InvoiceController.invoices
+  src/main/java/gen/ItemController.java:5  GET /items -> ItemController.items
+  src/main/java/gen/OrderController.java:5  GET /orders -> OrderController.list
 
 ### search *Api
-Read as: search *Api
-Found 0.
+Not found: *Api
 
 ### search Mapper
-Read as: search Mapper
-Found 0.
+Not found: Mapper
 
-### node OrderController
-Read as: node OrderController (type)
-  src/main/java/gen/OrderController.java:4 type gen.OrderController @RestController
-    supertypes: OrderApi
-    uses: 0 (by name)
-    members: 1
-      src/main/java/gen/OrderController.java:5 method OrderController.list() callers 0
-Found 1.
+### used_by OrderController.list()
 
-### callers OrderController.list()
-Read as: callers OrderController.list() (method)
-targets: OrderController.list() src/main/java/gen/OrderController.java:5
-callers:
-  route GET /orders [annotation route]
-Found 1 (0 ambiguous).
 
-### callers GET /invoices
-Read as: callers GET /invoices (route)
-handler: InvoiceController.invoices src/main/java/gen/InvoiceController.java:5
-callers:
-Found 0.
+### used_by GET /invoices
+target  InvoiceController.invoices()  src/main/java/gen/InvoiceController.java:5
 
-### callers GET /items
-Read as: callers GET /items (route)
-handler: ItemController.items src/main/java/gen/ItemController.java:5
-callers:
-Found 0.
+### used_by GET /items
+target  ItemController.items()  src/main/java/gen/ItemController.java:5
 
-### callers GET /orders
-Read as: callers GET /orders (route)
-handler: OrderController.list src/main/java/gen/OrderController.java:5
-callers:
-Found 0.
+### used_by GET /orders
+target  OrderController.list()  src/main/java/gen/OrderController.java:5
 
-### callees Handwritten.use()
-Read as: callees Handwritten.use() (method)
-callees:
-  src/main/java/gen/Handwritten.java:3 map (outside sources)  [outside sources]
-Found 1.
+### calls Handwritten.use()
 
-### impact OrderController.list()
-Read as: impact OrderController.list()
-affected:
-Found 0.
+
+### used_by OrderController.list() depth 5
+
 

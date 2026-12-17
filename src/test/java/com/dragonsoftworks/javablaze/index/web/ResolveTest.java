@@ -1,0 +1,113 @@
+package com.dragonsoftworks.javablaze.index.web;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.nio.file.Path;
+
+/** Imports by path and name over the web-imports fixture. */
+class ResolveTest {
+
+    private static final String MAIN = "src/main.ts";
+    private static Resolve resolve;
+
+    @BeforeAll
+    static void open() throws Exception {
+        Path root = Path.of(ResolveTest.class.getResource("/fixtures/web-imports").toURI());
+        resolve = new Resolve(Syntax.standard(), root);
+    }
+
+    @Test
+    void relativePathsTryExtensionsAndIndex() {
+        assertEquals("src/api/paths.ts", resolve.module(MAIN, "./api/paths"));
+        assertEquals("src/api/paths.ts", resolve.module(MAIN, "./api/paths.js"));
+        assertEquals("src/shared/index.ts", resolve.module(MAIN, "./shared"));
+        assertEquals("src/api/version.ts", resolve.module("src/api/paths.ts", "./version"));
+        assertNull(resolve.module(MAIN, "./missing"));
+        assertNull(resolve.module(MAIN, "../../../outside"));
+    }
+
+    @Test
+    void tsconfigPathsAndBaseUrlComeThroughExtends() {
+        assertEquals("src/api/paths.ts", resolve.module(MAIN, "@api/paths"));
+        assertEquals("src/shared/index.ts", resolve.module(MAIN, "@shared"));
+        assertEquals("src/api/version.ts", resolve.module(MAIN, "api/version"));
+        assertNull(resolve.module(MAIN, "some-package"));
+    }
+
+    @Test
+    void aPathsPatternWithTwoHitsIsAmbiguousAndOneHitResolves() {
+        assertNull(resolve.module(MAIN, "@amb/thing"));
+        assertEquals("src/a/only.ts", resolve.module(MAIN, "@amb/only"));
+    }
+
+    @Test
+    void anAliasedImportFoldsToTheConstant() {
+        assertEquals("/api", resolve.scope(MAIN).value("ROOT"));
+        assertEquals("/orders", resolve.scope(MAIN).value("ORDERS"));
+        assertNull(resolve.scope(MAIN).value("ROOT_UNKNOWN"));
+    }
+
+    @Test
+    void aConstantFoldsThroughItsOwnImports() {
+        assertEquals("/api/v1", resolve.scope(MAIN).value("VERSIONED"));
+    }
+
+    @Test
+    void namespaceImportsFoldMembers() {
+        assertEquals("/orders", resolve.scope(MAIN).member("P", "ORDERS"));
+        assertEquals("/b", resolve.scope(MAIN).member("Barrel", "B"));
+        assertEquals("/a", resolve.scope(MAIN).member("ns", "A"));
+        assertNull(resolve.scope(MAIN).member("P", "NOPE"));
+        assertNull(resolve.scope(MAIN).member("ROOT", "x"));
+    }
+
+    @Test
+    void sameFileConstantsFoldAcrossFiles() {
+        assertEquals("/api/orders", resolve.constant(MAIN, "URL"));
+        assertEquals("/api/orders/self", resolve.constant(MAIN, "SELF"));
+    }
+
+    @Test
+    void aBarrelsLocalExportBeatsItsStar() {
+        assertEquals("/local-a", resolve.scope(MAIN).value("A"));
+    }
+
+    @Test
+    void barrelNamedReExportWithAlias() {
+        assertEquals("/items", resolve.scope(MAIN).value("ITEMS2"));
+    }
+
+    @Test
+    void aNameTwoStarsGiveDifferentlyIsNothingAndTheOtherNamesStay() {
+        assertNull(resolve.scope(MAIN).value("DUP"));
+        assertEquals("/ox", resolve.scope(MAIN).value("ONLY_X"));
+    }
+
+    @Test
+    void aCyclicBarrelEndsAndStillFindsTheNames() {
+        assertEquals("/from-a", resolve.scope(MAIN).value("FROM_A"));
+        assertEquals("/from-b", resolve.scope(MAIN).value("FROM_B"));
+        assertNull(resolve.export("src/cyc/a.ts", "MISSING"));
+    }
+
+    @Test
+    void whatCannotBeReadIsNothing() {
+        assertNull(resolve.scope(MAIN).value("MUTABLE"));
+        assertNull(resolve.scope(MAIN).value("LOOP"));
+        assertNull(resolve.scope(MAIN).value("ONE"));
+        assertNull(resolve.scope(MAIN).value("NOPE"));
+        assertNull(resolve.scope(MAIN).value("T"));
+    }
+
+    @Test
+    void barrelsAreFollowedToDepthEightOnly() {
+        assertEquals(
+                new Resolve.Binding("src/deep/d0.ts", "DEEP"),
+                resolve.export("src/deep/d8.ts", "DEEP"));
+        assertNull(resolve.export("src/deep/d9.ts", "DEEP"));
+    }
+}

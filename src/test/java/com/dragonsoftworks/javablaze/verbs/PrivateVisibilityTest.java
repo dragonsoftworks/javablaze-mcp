@@ -41,21 +41,21 @@ class PrivateVisibilityTest {
 
     @Test
     void privateMethodIsNotPickedByNameFromAnotherType(@TempDir Path root) throws Exception {
-        String out = project(root).answer("callers OrderService.save(Order)");
-        assertFalse(out.contains("OrderService.java:4 calls"), out);
-        assertFalse(out.contains("Other.java:3 calls"), out);
+        String out = project(root).answer("used_by OrderService.save(Order)");
+        assertFalse(out.contains("OrderService.java:4  "), out);
+        assertFalse(out.contains("Other.java:3  "), out);
     }
 
     @Test
     void privateMethodStaysReachableInsideItsOutermostType(@TempDir Path root) throws Exception {
-        String out = project(root).answer("callers OrderService.save(Order)");
-        assertTrue(out.contains("OrderService.java:3 calls OrderService.a"), out);
-        assertTrue(out.contains("OrderService.java:5 calls OrderService.Inner.b"), out);
+        String out = project(root).answer("used_by OrderService.save(Order)");
+        assertTrue(out.contains("OrderService.java:3  OrderService.a"), out);
+        assertTrue(out.contains("OrderService.java:5  OrderService.Inner.b"), out);
     }
 
     @Test
     void nonPrivateMethodKeepsItsByNameCallers(@TempDir Path root) throws Exception {
-        String out = project(root).answer("callers Other.save(Order)");
-        assertTrue(out.contains("Other.java:4 calls Other.d"), out);
+        String out = project(root).answer("used_by Other.save(Order)");
+        assertTrue(out.contains("Other.java:4  Other.d"), out);
     }
 }

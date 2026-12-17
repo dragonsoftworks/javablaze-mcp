@@ -198,21 +198,12 @@ public final class Sources {
                 || name.matches(".*(Test|Tests|TestCase|Tester|Spec|Specs)\\.[A-Za-z0-9]+$")) {
             return true;
         }
-        for (String d :
-                List.of(
-                        "/tests/",
-                        "/test/",
-                        "/__tests__/",
-                        "/spec/",
-                        "/specs/",
-                        "/testlib/",
-                        "/testing/",
-                        "/e2e/")) {
+        for (String d : "/tests/ /test/ /__tests__/ /spec/ /specs/ /testlib/ /testing/ /e2e/".split(" ")) {
             if (lower.contains(d)) {
                 return true;
             }
         }
-        for (String d : List.of("test/", "tests/", "spec/", "specs/", "e2e/")) {
+        for (String d : "test/ tests/ spec/ specs/ e2e/".split(" ")) {
             if (lower.startsWith(d)) {
                 return true;
             }

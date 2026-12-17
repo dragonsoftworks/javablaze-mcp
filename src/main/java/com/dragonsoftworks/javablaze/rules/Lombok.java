@@ -117,7 +117,6 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         m.name = name;
         m.params.addAll(params);
         m.ret = ret;
-        m.lombok = true;
         m.line = line;
         m.ctx = new Ctx(file, t, m);
         t.methods.add(m);

@@ -46,7 +46,6 @@ class GeneratedTest {
         assertTrue(routes.contains("OrderController.java:5"), routes);
         assertFalse(routes.contains("OrderApi.java"), routes);
         assertFalse(ask(root, "search OrderApi").contains("OrderApi.java"), "search");
-        assertTrue(ask(root, "overview").contains("1 files"), "overview");
     }
 
     @Test

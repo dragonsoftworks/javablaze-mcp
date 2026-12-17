@@ -3,24 +3,25 @@ package com.dragonsoftworks.javablaze.verbs;
 import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
-import com.dragonsoftworks.javablaze.model.TypeUse;
+import com.dragonsoftworks.javablaze.model.Route;
 
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-/** {@code search}: declarations, members, uses and listeners whose name matches a pattern. */
+/** {@code search}: declarations, members, routes and config keys whose name matches a pattern. */
 record Search(Lookup lookup) {
 
-    /** Rows each section shows; the rest is counted, never dropped silently. */
-    private static final int ROWS = 40;
-
-    String of(String pattern) {
+    String of(String pattern, int page) {
         boolean glob = pattern.contains("*") || pattern.contains("?");
         Pattern exact = glob(pattern);
         String needle = pattern.toLowerCase(Locale.ROOT);
@@ -37,25 +38,55 @@ record Search(Lookup lookup) {
         }
         near.sort(
                 Comparator.comparingInt((FType t) -> t.simple.length()).thenComparing(t -> t.fqn));
-        List<String> types = new ArrayList<>();
-        Stream.concat(named.stream(), near.stream())
-                .forEach(t -> types.add(Lookup.at(t.file.path, t.line, "type " + t.fqn)));
+        List<FType> found = Stream.concat(named.stream(), near.stream()).toList();
+        List<String> types = declarations(found);
         List<String> members = members(named, exact);
-        List<String> uses = uses(named);
-        List<String> listeners = new ArrayList<>();
-        named.forEach(t -> listeners.addAll(listenerRows(t)));
-        boolean nothing =
-                types.isEmpty() && members.isEmpty() && uses.isEmpty() && listeners.isEmpty();
+        List<String> routes = routes(glob, exact, needle);
+        boolean nothing = types.isEmpty() && members.isEmpty() && routes.isEmpty();
+        StringBuilder out = new StringBuilder();
         if (nothing && !glob && lookup.config.known(pattern)) {
-            return lookup.configKey(pattern, "search");
+            Reply.section(out, "config", lookup.configRows(pattern), page);
+            return out.toString();
         }
-        StringBuilder out = new StringBuilder("Read as: search " + pattern + "\n");
-        section(out, "declarations", new ArrayList<>(new LinkedHashSet<>(types)));
-        section(out, "members", sortedUnique(members));
-        section(out, "uses (by name)", sortedUnique(uses));
-        section(out, "listeners (by name)", sortedUnique(listeners));
-        int found = types.size() + members.size() + uses.size() + listeners.size();
-        return out.append(Reply.found(found)).toString();
+        if (nothing) {
+            return "Not found: " + pattern;
+        }
+        Reply.section(out, "declarations", types, page);
+        Reply.section(out, "members", sortedUnique(members), page);
+        Reply.section(out, "routes", routes, page);
+        return out.toString();
+    }
+
+    /** Types by simple name; the full name only where two of them share the simple one. */
+    private static List<String> declarations(List<FType> found) {
+        Map<String, Set<String>> fqns = new HashMap<>();
+        found.forEach(t -> fqns.computeIfAbsent(t.simple, k -> new HashSet<>()).add(t.fqn));
+        List<String> rows = new ArrayList<>();
+        for (FType t : found) {
+            String name = fqns.get(t.simple).size() > 1 ? t.fqn : t.simple;
+            rows.add(Lookup.row(t.file.path, t.line, name));
+        }
+        return new ArrayList<>(new LinkedHashSet<>(rows));
+    }
+
+    /** Routes whose path or handler matches: a glob whole, any other text as a part. */
+    private List<String> routes(boolean glob, Pattern exact, String needle) {
+        List<String> rows = new ArrayList<>();
+        for (Route r : lookup.routesMatching("")) {
+            String handler = Lookup.handlerText(r);
+            String full = r.verb() + " " + r.path();
+            boolean hit =
+                    glob
+                            ? matches(exact, r.path()) || matches(exact, full)
+                                    || (handler != null && matches(exact, handler))
+                            : full.toLowerCase(Locale.ROOT).contains(needle)
+                                    || (handler != null
+                                            && handler.toLowerCase(Locale.ROOT).contains(needle));
+            if (hit) {
+                rows.add(EntryPoints.routeRow(r));
+            }
+        }
+        return rows;
     }
 
     private static Pattern glob(String pattern) {
@@ -80,7 +111,7 @@ record Search(Lookup lookup) {
                                     || matches(exact, m.name)
                                     || matches(exact, t.simple + "." + m.name);
                     if (hit) {
-                        members.add(Lookup.at(f.path, m.line, m.display() + " [member]"));
+                        members.add(Lookup.row(f.path, m.line, m.display()));
                     }
                 }
             }
@@ -88,43 +119,7 @@ record Search(Lookup lookup) {
         return members;
     }
 
-    private List<String> uses(List<FType> named) {
-        List<String> uses = new ArrayList<>();
-        for (FType t : named) {
-            for (TypeUse u : lookup.typeUses(List.of(t), t.simple)) {
-                uses.add(
-                        Lookup.at(
-                                u.ctx().file.path,
-                                u.line(),
-                                "in " + Lookup.who(u.ctx()) + " [use]"));
-            }
-        }
-        return uses;
-    }
-
-    /** The listener rows of the type, shared with the entry rows' wording. */
-    private List<String> listenerRows(FType t) {
-        return lookup.listeners.of(t).stream()
-                .map(l ->
-                        Lookup.at(
-                                l.method().owner.file.path,
-                                l.method().line,
-                                l.method().display() + " [" + l.how() + "]"))
-                .toList();
-    }
-
     private static List<String> sortedUnique(List<String> rows) {
         return new ArrayList<>(new TreeSet<>(rows));
-    }
-
-    private static void section(StringBuilder out, String label, List<String> rows) {
-        if (rows.isEmpty()) {
-            return;
-        }
-        out.append(label).append(" — ").append(rows.size()).append('\n');
-        rows.stream().limit(ROWS).forEach(r -> out.append(r).append('\n'));
-        if (rows.size() > ROWS) {
-            out.append("  (+").append(rows.size() - ROWS).append(" more not shown)\n");
-        }
     }
 }

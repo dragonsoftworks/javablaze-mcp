@@ -1,0 +1,11 @@
+{
+  // comments and trailing commas are legal in tsconfig
+  "compilerOptions": {
+    "baseUrl": "./src",
+    "paths": {
+      "@api/*": ["api/*"],
+      "@shared": ["shared/index.ts"],
+      "@amb/*": ["a/*", "b/*"],
+    }
+  }
+}

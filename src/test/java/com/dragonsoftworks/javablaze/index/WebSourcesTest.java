@@ -2,8 +2,6 @@ package com.dragonsoftworks.javablaze.index;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.dragonsoftworks.javablaze.index.web.Syntax;
@@ -62,8 +60,8 @@ class WebSourcesTest {
         project();
         SourceIndex index = SourceIndex.build(root, 2);
         assertEquals(3, index.webFiles().size());
-        assertNotNull(index.web("web/src/App.tsx"));
-        assertNull(index.web("web/src/api.spec.ts"));
+        assertFalse(index.web("web/src/App.tsx", "(program) @n").isEmpty());
+        assertTrue(index.web("web/src/api.spec.ts", "(program) @n").isEmpty());
         assertFalse(index.changed());
         write("web/src/api.ts", "export const x = 22222;");
         assertTrue(index.changed());
@@ -84,7 +82,7 @@ class WebSourcesTest {
                             throw new UnsatisfiedLinkError("no native");
                         }));
         assertEquals(3, index.webFiles().size());
-        assertNull(index.web("web/src/App.tsx"));
+        assertTrue(index.web("web/src/App.tsx", "(program) @n").isEmpty());
         assertEquals(1, index.files().size());
         assertFalse(index.changed());
     }

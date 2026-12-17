@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.base.json",
+  /* the app config adds nothing to paths */
+  "compilerOptions": { "strict": true },
+}

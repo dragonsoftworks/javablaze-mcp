@@ -5,6 +5,7 @@ import org.eclipse.jdt.internal.compiler.ast.TypeReference;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /** Names read off compiler AST nodes. */
 public final class Names {
@@ -23,6 +24,11 @@ public final class Names {
         }
         char[] last = tr.getLastToken();
         return last == null ? null : new String(last);
+    }
+
+    /** The words of a space-separated list, as a set. */
+    public static Set<String> words(String spaced) {
+        return Set.of(spaced.split(" "));
     }
 
     /** The simple name of an annotation; a package-qualified one is still its last name. */

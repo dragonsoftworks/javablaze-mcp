@@ -45,17 +45,10 @@ class TypeUsersTest {
     }
 
     @Test
-    void impactListsEveryPublisherOfAType(@TempDir Path root) throws Exception {
-        String out = project(root).answer("impact CustomerEvent");
+    void usedByListsEveryPublisherOfAType(@TempDir Path root) throws Exception {
+        String out = project(root).answer("used_by CustomerEvent");
         assertTrue(out.contains("AddressListener.java:3"), out);
         assertTrue(out.contains("PhoneListener.java:3"), out);
         assertFalse(out.contains("OrderListener"), out);
-    }
-
-    @Test
-    void callersOfATypeSaysWhichVerbListsItsUsers(@TempDir Path root) throws Exception {
-        String out = project(root).answer("callers CustomerEvent");
-        assertTrue(out.contains("impact CustomerEvent"), out);
-        assertFalse(project(root).answer("callers NoSuchThing").contains("impact"));
     }
 }

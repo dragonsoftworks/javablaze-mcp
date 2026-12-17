@@ -39,13 +39,13 @@ public final class Session {
         }
     }
 
-    public Answer call(Path root, Tool tool, String target, int page) {
-        return ask(root, new Grammar.Call(tool, target, page).text());
+    public Answer call(Path root, Tool tool, String target, int depth, int page) {
+        return ask(root, new Grammar.Call(tool, target, depth, page).text());
     }
 
     /** Builds the root's index ahead of the first question. */
     public void warm(Path root) {
-        call(root, Tool.HELP, "", 1);
+        call(root, Tool.ENTRY_POINTS, "", 0, 1);
     }
 
     private synchronized Grammar grammarFor(Path root) throws IOException, InterruptedException {

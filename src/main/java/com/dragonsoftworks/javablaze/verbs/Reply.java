@@ -2,7 +2,7 @@ package com.dragonsoftworks.javablaze.verbs;
 
 import java.util.List;
 
-/** The shape every reply shares: paged rows and the closing "Found" line. */
+/** The shape every reply shares: paged rows. */
 final class Reply {
 
     /** Rows one page shows. */
@@ -40,7 +40,11 @@ final class Reply {
         }
     }
 
-    static String found(int count) {
-        return "Found " + count + ".";
+    /** A header with the row count, then the paged rows; nothing when there are no rows. */
+    static void section(StringBuilder out, String label, List<String> rows, int page) {
+        if (!rows.isEmpty()) {
+            out.append(label).append(" (").append(rows.size()).append(")\n");
+            paged(out, rows, page);
+        }
     }
 }

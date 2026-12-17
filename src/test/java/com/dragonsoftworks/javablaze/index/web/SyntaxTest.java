@@ -2,7 +2,6 @@ package com.dragonsoftworks.javablaze.index.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -13,8 +12,11 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
-/** The parser boundary: each grammar reads its fixture file with no syntax error. */
+/** The parser boundary: each grammar answers a query over its fixture file. */
 class SyntaxTest {
 
     private static String read(String rel) throws Exception {
@@ -26,54 +28,64 @@ class SyntaxTest {
         }
     }
 
-    private static WebNode parse(String rel) throws Exception {
+    private static final String ALL = "(_) @n";
+
+    /** Every named node under the root, found by a catch-all query on the top level. */
+    private static List<WebNode> top(String rel, String pattern) throws Exception {
         Syntax syntax = Syntax.standard();
-        WebNode root = syntax.parse(rel, read(rel));
-        assertNotNull(root, rel);
+        List<WebNode> out = new ArrayList<>();
+        for (Map<String, WebNode> m : syntax.query(rel, read(rel), pattern)) {
+            out.add(m.get("n"));
+        }
         assertNull(syntax.off());
-        return root;
+        return out;
     }
 
     private static boolean has(WebNode n, String kind) {
         return n.kind().equals(kind) || n.children().stream().anyMatch(c -> has(c, kind));
     }
 
+    private static boolean any(List<WebNode> nodes, String kind) {
+        return nodes.stream().anyMatch(n -> has(n, kind));
+    }
+
     @Test
-    void tsParses() throws Exception {
-        WebNode root = parse("react-shop/src/api.ts");
-        assertFalse(root.hasError());
-        assertTrue(has(root, "call_expression"));
+    void tsQueryCapturesCalls() throws Exception {
+        List<WebNode> calls = top("react-shop/src/api.ts", "(call_expression) @n");
+        assertFalse(calls.isEmpty());
+        assertFalse(calls.get(0).hasError());
     }
 
     @Test
     void tsxParsesAJsxArrowFunction() throws Exception {
-        WebNode root = parse("react-shop/src/App.tsx");
-        assertFalse(root.hasError());
-        assertTrue(has(root, "jsx_self_closing_element"));
-        assertTrue(has(root, "template_string"));
+        List<WebNode> jsx = top("react-shop/src/App.tsx", "(jsx_self_closing_element) @n");
+        assertFalse(jsx.isEmpty());
+        assertTrue(any(top("react-shop/src/App.tsx", "(template_string) @n"), "template_string"));
+        assertFalse(any(top("react-shop/src/App.tsx", "(ERROR) @n"), "ERROR"));
     }
 
     @Test
-    void jsParses() throws Exception {
-        WebNode root = parse("react-shop/src/legacy.js");
-        assertFalse(root.hasError());
-        assertTrue(has(root, "string_fragment"));
+    void jsQuery() throws Exception {
+        assertTrue(any(top("react-shop/src/legacy.js", "(string) @n"), "string_fragment"));
     }
 
     @Test
-    void htmlParsesAngularAttributes() throws Exception {
-        WebNode root = parse("angular-shop/src/app/orders.component.html");
-        assertFalse(root.hasError());
-        assertTrue(has(root, "attribute_name"));
+    void htmlQueryReadsAngularAttributes() throws Exception {
+        assertTrue(
+                any(
+                        top("angular-shop/src/app/orders.component.html", "(attribute) @n"),
+                        "attribute_name"));
     }
 
     @Test
-    void spansAreFileLinesAndLeafText() throws Exception {
-        WebNode root = Syntax.standard().parse("a.ts", "const a = 1;\nconst é = 'ü';\n");
-        WebNode second = root.children().get(1);
-        assertEquals(2, second.line());
-        assertTrue(has(second, "string_fragment"));
-        assertEquals("ü", find(second, "string_fragment").text());
+    void onlyCapturesAreConvertedWithFileLinesAndLeafText() {
+        List<Map<String, WebNode>> rows =
+                Syntax.standard()
+                        .query("a.ts", "const a = 1;\nconst é = 'ü';\n", "(string) @n");
+        assertEquals(1, rows.size());
+        WebNode str = rows.get(0).get("n");
+        assertEquals(2, str.line());
+        assertEquals("ü", find(str, "string_fragment").text());
     }
 
     private static WebNode find(WebNode n, String kind) {
@@ -90,13 +102,21 @@ class SyntaxTest {
     }
 
     @Test
-    void aBrokenFileShowsTheError() {
-        assertTrue(Syntax.standard().parse("a.ts", "const = = (").hasError());
+    void aBrokenFileStillAnswersAndShowsTheError() {
+        List<Map<String, WebNode>> rows =
+                Syntax.standard().query("a.ts", "const = = (", "(ERROR) @n");
+        assertFalse(rows.isEmpty());
+        assertTrue(rows.get(0).get("n").hasError());
+    }
+
+    @Test
+    void aQueryThatDoesNotCompileGivesNothing() {
+        assertTrue(Syntax.standard().query("a.ts", "const a = 1;", "(no_such_kind) @n").isEmpty());
     }
 
     @Test
     void aFileThatIsNotWebIsNotParsed() {
-        assertNull(Syntax.standard().parse("A.java", "class A {}"));
+        assertTrue(Syntax.standard().query("A.java", "class A {}", ALL).isEmpty());
     }
 
     @Test
@@ -105,8 +125,8 @@ class SyntaxTest {
                 new Syntax(lang -> {
                     throw new UnsatisfiedLinkError("no native");
                 });
-        assertNull(syntax.parse("a.ts", "const a = 1;"));
+        assertTrue(syntax.query("a.ts", "const a = 1;", ALL).isEmpty());
         assertTrue(syntax.off().startsWith("no native for "));
-        assertNull(syntax.parse("b.ts", "const b = 1;"));
+        assertTrue(syntax.query("b.ts", "const b = 1;", ALL).isEmpty());
     }
 }

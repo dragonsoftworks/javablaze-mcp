@@ -68,9 +68,4 @@ class ReplyTest {
         assertEquals(Reply.Page.of(1, 3), Reply.Page.of(0, 3));
         assertEquals(Reply.Page.of(1, 3), Reply.Page.of(-2, 3));
     }
-
-    @Test
-    void foundCountsRows() {
-        assertEquals("Found 3.", Reply.found(3));
-    }
 }

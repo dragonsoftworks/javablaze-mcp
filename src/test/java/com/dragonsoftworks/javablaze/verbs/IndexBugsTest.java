@@ -1,6 +1,5 @@
 package com.dragonsoftworks.javablaze.verbs;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -35,7 +34,7 @@ class IndexBugsTest {
     }
 
     @Test
-    void unresolvableQualifiedVerbIsUnknownAndCounted(@TempDir Path root) throws Exception {
+    void unresolvableQualifiedVerbGivesNoRoute(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,
                 "src/main/java/p/C.java",
@@ -45,7 +44,6 @@ class IndexBugsTest {
         SourceIndex index = SourceIndex.build(root, 2);
         String routes = new Grammar(index).answer("entry_points");
         assertFalse(routes.contains("Y /a"), routes);
-        assertEquals(1, index.ruleFailures());
     }
 
     @Test

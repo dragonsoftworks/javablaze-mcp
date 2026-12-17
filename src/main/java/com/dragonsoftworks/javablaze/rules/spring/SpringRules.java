@@ -60,9 +60,6 @@ public final class SpringRules {
         public final List<Route> routes = new ArrayList<>();
         public boolean springMarker;
 
-        /** Methods whose route reading threw: unknown, not absent. */
-        public int ruleFailures;
-
         /** Per type simple name: what a subtype inherits from it. */
         final Map<String, TypeFacts> facts = new HashMap<>();
 
@@ -121,13 +118,9 @@ public final class SpringRules {
 
     /** Listener annotations that run on their own, by simple name. */
     public static final Set<String> LISTENERS =
-            Set.of(
-                    "EventListener",
-                    "TransactionalEventListener",
-                    "KafkaListener",
-                    "RabbitListener",
-                    "JmsListener",
-                    "SqsListener");
+                Names.words(
+                        "EventListener TransactionalEventListener KafkaListener RabbitListener "
+                        + "JmsListener SqsListener");
 
     /**
      * Annotations that run a method on their own without an event: schedules and bean lifecycle.
@@ -166,15 +159,9 @@ public final class SpringRules {
 
     /** Annotations that name a bean on its class. */
     public static final Set<String> BEAN_NAMERS =
-            Set.of(
-                    "Component",
-                    "Service",
-                    "Repository",
-                    "Controller",
-                    "RestController",
-                    "Configuration",
-                    "Named",
-                    "ManagedBean");
+                Names.words(
+                        "Component Service Repository Controller RestController Configuration Named "
+                        + "ManagedBean");
 
     /** Annotations that pick a bean by name on an injected field. */
     public static final Set<String> WIRE_NAMERS = Set.of("Resource", "Qualifier", "Named");
@@ -275,8 +262,7 @@ public final class SpringRules {
         for (TypeDeclaration td : types) {
             List<String> prefixes =
                     prefixFor(filePrefix.own() ? filePrefix.paths() : null, inherited.get(td));
-            out.ruleFailures +=
-                    endpoint.routes(td, ownerName(td), prefixes, source, seen, out.routes);
+            endpoint.routes(td, ownerName(td), prefixes, source, seen, out.routes);
         }
         out.routes.addAll(SpringFunctional.extract(cu, path, line));
         out.routes.sort(
@@ -551,8 +537,8 @@ public final class SpringRules {
     }
 
     /**
-     * The first timing attribute of a {@code @Scheduled} as written, {@code name=value}; "unknown"
-     * when it is no literal or folded string constant; null when there is no {@code @Scheduled}.
+     * The first timing attribute of a {@code @Scheduled} as written, {@code name=value}; null when
+     * it is no literal or folded string constant, or there is no {@code @Scheduled}.
      */
     public static String schedule(Annotation[] anns, char[] src, Map<String, String> consts) {
         if (anns == null) {
@@ -560,7 +546,7 @@ public final class SpringRules {
         }
         for (Annotation a : anns) {
             if ("Scheduled".equals(Names.annotationName(a))) {
-                return a instanceof NormalAnnotation na ? firstTiming(na, src, consts) : "unknown";
+                return a instanceof NormalAnnotation na ? firstTiming(na, src, consts) : null;
             }
         }
         return null;
@@ -571,11 +557,11 @@ public final class SpringRules {
             for (MemberValuePair p : pairs(na)) {
                 if (attr.equals(new String(p.name))) {
                     String v = timing(p.value, consts, src);
-                    return v == null ? "unknown" : attr + "=" + v;
+                    return v == null ? null : attr + "=" + v;
                 }
             }
         }
-        return "unknown";
+        return null;
     }
 
     private static String timing(Expression e, Map<String, String> consts, char[] src) {

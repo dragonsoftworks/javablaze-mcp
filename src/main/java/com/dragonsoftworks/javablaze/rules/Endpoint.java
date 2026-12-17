@@ -130,18 +130,17 @@ public final class Endpoint {
 
     /**
      * The routes of a type's methods under the given prefixes. A method whose reading throws is
-     * skipped and counted; the result is that count.
+     * skipped.
      */
-    public int routes(
+    public void routes(
             TypeDeclaration td,
             String owner,
             List<String> prefixes,
             Source s,
             Set<String> seen,
             List<Route> out) {
-        int failed = 0;
         if (td.methods == null) {
-            return failed;
+            return;
         }
         for (AbstractMethodDeclaration md : td.methods) {
             if (md.annotations == null || md instanceof ConstructorDeclaration || md.isClinit()) {
@@ -149,11 +148,10 @@ public final class Endpoint {
             }
             try {
                 method(md, td.annotations, owner, prefixes, s, seen, out);
-            } catch (RuntimeException e) {
-                failed++;
+            } catch (RuntimeException ignored) {
+                // an unreadable method is left out; the other methods still count
             }
         }
-        return failed;
     }
 
     private void method(

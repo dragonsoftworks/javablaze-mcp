@@ -1,0 +1,152 @@
+package com.dragonsoftworks.javablaze.rules.web;
+
+import com.dragonsoftworks.javablaze.model.web.WebNode;
+
+import org.jspecify.annotations.Nullable;
+
+import java.util.List;
+
+/**
+ * Folds a web expression (string, {@code +}, template literal, constant name) to its string. Any
+ * part it cannot read makes the whole result null: no partial path is ever reported.
+ */
+public final class Fold {
+
+    /** Where names come from: the constants of a file, its imports included. */
+    public interface Scope {
+        /** Nothing is known. */
+        Scope NONE =
+                new Scope() {
+                    @Override
+                    public @Nullable String value(String name) {
+                        return null;
+                    }
+
+                    @Override
+                    public @Nullable String member(String object, String property) {
+                        return null;
+                    }
+                };
+
+        /** The string a constant name holds, or null. */
+        @Nullable String value(String name);
+
+        /** The string held by {@code object.property} (a namespace import or barrel), or null. */
+        @Nullable String member(String object, String property);
+    }
+
+    private Fold() {}
+
+    /** The string the node stands for, or null when any part is unknown. */
+    public static @Nullable String fold(WebNode node, Scope scope) {
+        switch (node.kind()) {
+            case "string":
+                return text(node.children());
+            case "template_string":
+                return template(node, scope);
+            case "binary_expression":
+                return plus(node, scope);
+            case "identifier":
+                return node.text() == null ? null : scope.value(node.text());
+            case "member_expression":
+                return member(node, scope);
+            case "parenthesized_expression", "as_expression", "satisfies_expression",
+                    "non_null_expression":
+                return inner(node, scope);
+            default:
+                return null;
+        }
+    }
+
+    private static @Nullable String inner(WebNode node, Scope scope) {
+        for (WebNode c : node.children()) {
+            if (c.named()) {
+                return fold(c, scope);
+            }
+        }
+        return null;
+    }
+
+    private static @Nullable String plus(WebNode node, Scope scope) {
+        WebNode op = node.child("operator");
+        WebNode left = node.child("left");
+        WebNode right = node.child("right");
+        if (op == null || !"+".equals(op.text()) || left == null || right == null) {
+            return null;
+        }
+        String l = fold(left, scope);
+        String r = l == null ? null : fold(right, scope);
+        return r == null ? null : l + r;
+    }
+
+    private static @Nullable String member(WebNode node, Scope scope) {
+        WebNode object = node.child("object");
+        WebNode property = node.child("property");
+        if (object == null
+                || property == null
+                || !"identifier".equals(object.kind())
+                || !"property_identifier".equals(property.kind())
+                || object.text() == null
+                || property.text() == null) {
+            return null;
+        }
+        return scope.member(object.text(), property.text());
+    }
+
+    private static @Nullable String template(WebNode node, Scope scope) {
+        StringBuilder out = new StringBuilder();
+        for (WebNode c : node.children()) {
+            if ("template_substitution".equals(c.kind())) {
+                String part = inner(c, scope);
+                if (part == null) {
+                    return null;
+                }
+                out.append(part);
+            } else if (c.named()) {
+                String part = text(List.of(c));
+                if (part == null) {
+                    return null;
+                }
+                out.append(part);
+            }
+        }
+        return out.toString();
+    }
+
+    /** The characters of the fragments and escapes among {@code parts}. */
+    private static @Nullable String text(List<WebNode> parts) {
+        StringBuilder out = new StringBuilder();
+        for (WebNode c : parts) {
+            if ("string_fragment".equals(c.kind()) && c.text() != null) {
+                out.append(c.text());
+            } else if ("escape_sequence".equals(c.kind()) && c.text() != null) {
+                String s = unescape(c.text());
+                if (s == null) {
+                    return null;
+                }
+                out.append(s);
+            }
+        }
+        return out.toString();
+    }
+
+    private static @Nullable String unescape(String esc) {
+        if (esc.length() == 2) {
+            return switch (esc.charAt(1)) {
+                case 'n' -> "\n";
+                case 't' -> "\t";
+                case 'r' -> "\r";
+                case 'b' -> "\b";
+                case 'f' -> "\f";
+                case '\\', '\'', '"', '`', '$', '/' -> esc.substring(1);
+                case '\n' -> "";
+                default -> null;
+            };
+        }
+        // regex: two-digit hex and four-digit unicode escapes only; braced and octal forms stay unread
+        if (esc.matches("\\\\u[0-9a-fA-F]{4}|\\\\x[0-9a-fA-F]{2}")) {
+            return String.valueOf((char) Integer.parseInt(esc.substring(2), 16));
+        }
+        return null;
+    }
+}

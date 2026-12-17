@@ -61,15 +61,13 @@ public final class SpringMounts {
         for (FType t : index.types(simple)) {
             if (reaches(index, t, face, new HashSet<>())) {
                 String lit = literal(index, t, row, new HashSet<>());
-                return lit == null
-                        ? with(r, r.path(), "mount prefix unknown")
-                        : with(r, row.prefix() + lit + r.path(), r.note());
+                return lit == null ? r : with(r, row.prefix() + lit + r.path());
             }
         }
         return null;
     }
 
-    private static Route with(Route r, String path, String note) {
+    private static Route with(Route r, String path) {
         return new Route(
                 r.verb(),
                 path,
@@ -79,8 +77,7 @@ public final class SpringMounts {
                 r.owner(),
                 r.recv(),
                 r.endLine(),
-                r.enclosing(),
-                note);
+                r.enclosing());
     }
 
     private static boolean reaches(Corpus index, FType t, String face, Set<FType> seen) {

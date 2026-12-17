@@ -141,7 +141,7 @@ class EndpointRulesTest {
                                 .answer("entry_points")
                                 .lines()
                                 .filter(l -> l.contains(" -> "))
-                                .map(l -> l.strip().split("  ")[0])
+                                .map(l -> l.strip().split("  ")[1])
                                 .collect(Collectors.toCollection(TreeSet::new))
                                 .stream()
                                 .collect(Collectors.joining("\n"));
@@ -242,7 +242,7 @@ class EndpointRulesTest {
     }
 
     @Test
-    void aFailingRuleReachesTheOverviewAndTheOtherRoutesStay(@TempDir Path project)
+    void aFailingRuleLeavesOutItsRouteAndTheOtherRoutesStay(@TempDir Path project)
             throws Exception {
         Path file = project.resolve("p/R.java");
         Files.createDirectories(file.getParent());
@@ -254,7 +254,6 @@ class EndpointRulesTest {
         Rule rule = Rule.endpoint(List.of("jakarta.ws.rs.GET"), "GET", null, null, new Throwing());
         Grammar grammar =
                 new Grammar(SourceIndex.build(project, 1, new Endpoint(List.of(rule), r -> false)));
-        assertTrue(grammar.answer("overview").contains("rule failures 1"));
         String entries = grammar.answer("entry_points");
         assertTrue(entries.contains("R.fine"), entries);
         assertFalse(entries.contains("R.broken"), entries);

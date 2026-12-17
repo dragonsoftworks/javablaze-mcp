@@ -72,15 +72,13 @@ class EndpointTest {
         FFile file = new FFile("A.java");
         file.single.put("GET", "jakarta.ws.rs.GET");
         List<Route> out = new ArrayList<>();
-        int failed =
-                endpoint.routes(
-                        td,
-                        "A",
-                        List.of(""),
-                        new Endpoint.Source(file, new HashMap<>(), new char[0], "A.java", p -> 1),
-                        new LinkedHashSet<>(),
-                        out);
-        assertEquals(1, failed);
+        endpoint.routes(
+                td,
+                "A",
+                List.of(""),
+                new Endpoint.Source(file, new HashMap<>(), new char[0], "A.java", p -> 1),
+                new LinkedHashSet<>(),
+                out);
         assertEquals(List.of("fine"), out.stream().map(Route::handler).toList());
     }
 }

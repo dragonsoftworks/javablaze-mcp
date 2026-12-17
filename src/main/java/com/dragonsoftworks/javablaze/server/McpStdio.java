@@ -114,22 +114,18 @@ public final class McpStdio {
     }
 
     private static String schema(Tool tool) {
-        String page = tool.takesPage() ? ",\"page\":{\"type\":\"integer\"}" : "";
-        if (tool.noArgument()) {
-            return "{\"type\":\"object\",\"properties\":{"
-                    + page.substring(1)
-                    + ROOT_PROPERTY
-                    + "},\"additionalProperties\":false}";
-        }
         String arg = tool.argument();
+        String depth = tool.takesDepth() ? ",\"depth\":{\"type\":\"integer\"}" : "";
+        String required = tool.required() ? ",\"required\":[\"" + arg + "\"]" : "";
         return "{\"type\":\"object\",\"properties\":{\""
                 + arg
                 + "\":{\"type\":\"string\"}"
-                + page
+                + depth
+                + ",\"page\":{\"type\":\"integer\"}"
                 + ROOT_PROPERTY
-                + "},\"required\":[\""
-                + arg
-                + "\"],\"additionalProperties\":false}";
+                + "}"
+                + required
+                + ",\"additionalProperties\":false}";
     }
 
     private static SyncToolSpecification spec(
@@ -154,17 +150,18 @@ public final class McpStdio {
     private static CallToolResult reply(
             Tool tool, Session session, Path fallback, Map<String, Object> args) {
         Map<String, Object> given = Optional.ofNullable(args).orElseGet(Map::of);
-        String value = tool.noArgument() ? "" : text(given.get(tool.argument()));
-        if (!tool.noArgument() && value.isBlank()) {
+        String value = text(given.get(tool.argument()));
+        if (tool.required() && value.isBlank()) {
             return result("Give " + tool.argument() + ".", true);
         }
-        int page =
-                Optional.ofNullable(given.get("page"))
-                        .map(Object::toString)
-                        .map(Integer::parseInt)
-                        .orElse(1);
-        Session.Answer answer = session.call(repoRoot(fallback, given), tool, value, page);
+        int depth = number(given.get("depth"), 0);
+        int page = number(given.get("page"), 1);
+        Session.Answer answer = session.call(repoRoot(fallback, given), tool, value, depth, page);
         return result(answer.text(), answer.failed());
+    }
+
+    private static int number(Object o, int none) {
+        return Optional.ofNullable(o).map(Object::toString).map(Integer::parseInt).orElse(none);
     }
 
     private static String text(Object o) {

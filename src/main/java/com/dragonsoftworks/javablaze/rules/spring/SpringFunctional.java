@@ -40,7 +40,6 @@ import java.util.function.IntUnaryOperator;
  */
 public final class SpringFunctional {
 
-    static final String UNKNOWN_PATH = "(path unknown)";
     static final String OUTSIDE = "(initializer)";
 
     private static final Set<String> VERBS =
@@ -257,12 +256,10 @@ public final class SpringFunctional {
             String lit = bare ? "" : literal(pathArg);
             String prefix = nested.getOrDefault(ms, "");
             boolean known = lit != null && prefix != null;
-            String path = known ? Endpoint.joinPath(prefix, lit) : UNKNOWN_PATH;
+            String path = known ? Endpoint.joinPath(prefix, lit) : "";
             int l = line.applyAsInt((int) (ms.nameSourcePosition >>> 32));
             String owner = String.join(".", types);
             String enclosing = methods.get(methods.size() - 1);
-            String note =
-                    known ? null : lit == null ? "path not a literal" : "nest prefix not a literal";
             if (handler instanceof ReferenceExpression re) {
                 out.add(
                         new Route(
@@ -274,11 +271,10 @@ public final class SpringFunctional {
                                 owner,
                                 receiver(re.lhs),
                                 0,
-                                enclosing,
-                                note));
+                                enclosing));
             } else if (handler instanceof LambdaExpression) {
                 int end = line.applyAsInt(handler.sourceEnd);
-                out.add(new Route(verb, path, file, l, null, owner, null, end, enclosing, note));
+                out.add(new Route(verb, path, file, l, null, owner, null, end, enclosing));
             } else {
                 out.add(
                         new Route(
@@ -290,8 +286,7 @@ public final class SpringFunctional {
                                 owner,
                                 null,
                                 0,
-                                enclosing,
-                                "handler not a method reference or lambda"));
+                                enclosing));
             }
         }
 

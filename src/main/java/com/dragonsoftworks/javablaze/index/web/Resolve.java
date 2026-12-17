@@ -1,0 +1,520 @@
+package com.dragonsoftworks.javablaze.index.web;
+
+import com.dragonsoftworks.javablaze.model.web.WebNode;
+import com.dragonsoftworks.javablaze.rules.web.Fold;
+
+import org.jspecify.annotations.Nullable;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Imports by path and name, no types: relative paths, tsconfig/jsconfig {@code paths},
+ * {@code baseUrl} and {@code extends}, barrels (named, {@code export *}, namespace) to
+ * {@link #BARREL_DEPTH}. A name that two sources give differently, a path that two files answer, a
+ * cycle or an unreadable part resolves to nothing.
+ */
+public final class Resolve {
+
+    /** How many re-exports are followed (codegraph's cap). */
+    public static final int BARREL_DEPTH = 8;
+
+    private static final String[] EXTENSIONS = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"};
+    private static final String[] JS_EXTENSIONS = {".js", ".jsx", ".mjs", ".cjs"};
+    private static final String NAMESPACE = "*";
+    private static final String FOLDABLE_JS =
+            "(string) (template_string) (binary_expression) (identifier) (member_expression)"
+                    + " (parenthesized_expression)";
+    private static final String FOLDABLE_TS =
+            FOLDABLE_JS + " (as_expression) (satisfies_expression) (non_null_expression)";
+
+    /** A name declared in a file, or with {@code name} "*" the namespace of a whole file. */
+    public record Binding(String file, String name) {}
+
+    private record Imp(String spec, String name) {}
+
+    /** A re-export of {@code name} from {@code spec}, or a local export when spec is null. */
+    private record Exp(@Nullable String spec, String name) {}
+
+    private record Facts(
+            Map<String, Imp> imports,
+            Map<String, Exp> exports,
+            List<String> stars,
+            Set<String> decls,
+            Map<String, WebNode> consts) {}
+
+    private record Config(@Nullable String baseUrl, Map<String, List<String>> paths, String pathsDir) {}
+
+    private final Syntax syntax;
+    private final Path root;
+    private final Map<String, Facts> facts = new ConcurrentHashMap<>();
+    private final Map<String, Config> configs = new ConcurrentHashMap<>();
+
+    public Resolve(Syntax syntax, Path root) {
+        this.syntax = Objects.requireNonNull(syntax);
+        this.root = Objects.requireNonNull(root);
+    }
+
+    // ---- modules
+
+    /** The file an import specifier names from a file, or null (external, missing, ambiguous). */
+    public @Nullable String module(String from, String spec) {
+        if (spec.startsWith("./") || spec.startsWith("../") || ".".equals(spec) || "..".equals(spec)) {
+            return file(join(dir(from), spec));
+        }
+        Config config = configFor(dir(from));
+        if (config == null) {
+            return null;
+        }
+        String viaPaths = viaPaths(config, spec);
+        if (viaPaths != null) {
+            return viaPaths;
+        }
+        return config.baseUrl() == null ? null : file(join(config.baseUrl(), spec));
+    }
+
+    private @Nullable String viaPaths(Config config, String spec) {
+        String bestKey = null;
+        String bestStar = null;
+        for (String key : config.paths().keySet()) {
+            String hit = starOf(key, spec);
+            // the longest prefix wins, as TypeScript picks it
+            if (hit != null && (bestKey == null || key.length() > bestKey.length())) {
+                bestKey = key;
+                bestStar = hit;
+            }
+        }
+        if (bestKey == null) {
+            return null;
+        }
+        String base = config.baseUrl() != null ? config.baseUrl() : config.pathsDir();
+        Set<String> found = new TreeSet<>();
+        for (String target : config.paths().get(bestKey)) {
+            String hit = file(join(base, target.replace("*", bestStar)));
+            if (hit != null) {
+                found.add(hit);
+            }
+        }
+        return found.size() == 1 ? found.iterator().next() : null;
+    }
+
+    /** What the {@code *} of a paths key matched in the specifier ("" for a key with none), or null. */
+    private static @Nullable String starOf(String key, String spec) {
+        int star = key.indexOf('*');
+        if (star < 0) {
+            return key.equals(spec) ? "" : null;
+        }
+        String tail = key.substring(star + 1);
+        if (spec.length() < key.length() - 1
+                || !spec.startsWith(key.substring(0, star))
+                || !spec.endsWith(tail)) {
+            return null;
+        }
+        return spec.substring(star, spec.length() - tail.length());
+    }
+
+    /** The repo-relative file for a path without or with extension, or null. */
+    private @Nullable String file(@Nullable String path) {
+        if (path == null) {
+            return null;
+        }
+        List<String> tries = new ArrayList<>();
+        String bare = path;
+        for (String js : JS_EXTENSIONS) {
+            if (path.endsWith(js)) {
+                // TypeScript writes the compiled extension in the specifier
+                bare = path.substring(0, path.length() - js.length());
+                for (String ext : EXTENSIONS) {
+                    tries.add(bare + ext);
+                }
+            }
+        }
+        tries.add(path);
+        for (String ext : EXTENSIONS) {
+            tries.add(path + ext);
+        }
+        for (String ext : EXTENSIONS) {
+            tries.add(path + "/index" + ext);
+        }
+        for (String t : tries) {
+            if (Files.isRegularFile(root.resolve(t)) && Syntax.langOf(t) != null) {
+                return t;
+            }
+        }
+        return null;
+    }
+
+    private static String dir(String file) {
+        int slash = file.lastIndexOf('/');
+        return slash < 0 ? "" : file.substring(0, slash);
+    }
+
+    /** A normalised repo-relative path, or null when it leaves the root. */
+    private static @Nullable String join(String dir, String rel) {
+        Path p = Path.of(dir.isEmpty() ? "." : dir).resolve(rel).normalize();
+        String s = p.toString().replace('\\', '/');
+        return s.startsWith("..") ? null : "".equals(s) || ".".equals(s) ? "" : s;
+    }
+
+    // ---- tsconfig
+
+    /** The effective config of the nearest tsconfig/jsconfig at or above a folder, or null. */
+    private @Nullable Config configFor(String dir) {
+        String d = dir;
+        while (true) {
+            for (String name : new String[] {"tsconfig.json", "jsconfig.json"}) {
+                String candidate = d.isEmpty() ? name : d + "/" + name;
+                if (Files.isRegularFile(root.resolve(candidate))) {
+                    return load(candidate, 0);
+                }
+            }
+            if (d.isEmpty()) {
+                return null;
+            }
+            d = dir(d);
+        }
+    }
+
+    private @Nullable Config load(String path, int depth) {
+        Config known = configs.get(path);
+        if (known != null) {
+            return known;
+        }
+        Object json;
+        try {
+            json = Jsonc.parse(Files.readString(root.resolve(path)));
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+        if (!(json instanceof Map<?, ?> top)) {
+            return null;
+        }
+        String here = dir(path);
+        Config inherited = new Config(null, new LinkedHashMap<>(), here);
+        for (String name : strings(top.get("extends"))) {
+            Config parent = depth < BARREL_DEPTH ? parentConfig(here, name, depth + 1) : null;
+            if (parent != null) {
+                inherited = overlay(inherited, parent);
+            }
+        }
+        Config config =
+                top.get("compilerOptions") instanceof Map<?, ?> options
+                        ? overlay(inherited, own(here, options))
+                        : inherited;
+        configs.put(path, config);
+        return config;
+    }
+
+    /** What a config file sets itself: a base URL and a whole paths table, each only if present. */
+    private static Config own(String here, Map<?, ?> options) {
+        String baseUrl = options.get("baseUrl") instanceof String b ? join(here, b) : null;
+        Map<String, List<String>> paths = new LinkedHashMap<>();
+        if (options.get("paths") instanceof Map<?, ?> given) {
+            for (var e : given.entrySet()) {
+                paths.put(String.valueOf(e.getKey()), strings(e.getValue()));
+            }
+        }
+        return new Config(baseUrl, paths, here);
+    }
+
+    /** The base with what the over config sets: its base URL, and its paths table whole. */
+    private static Config overlay(Config base, Config over) {
+        boolean paths = !over.paths().isEmpty();
+        return new Config(
+                over.baseUrl() != null ? over.baseUrl() : base.baseUrl(),
+                paths ? over.paths() : base.paths(),
+                paths ? over.pathsDir() : base.pathsDir());
+    }
+
+    /** A string or a list of strings as a list. */
+    private static List<String> strings(@Nullable Object value) {
+        List<String> out = new ArrayList<>();
+        if (value instanceof String one) {
+            out.add(one);
+        } else if (value instanceof List<?> many) {
+            for (Object o : many) {
+                if (o instanceof String str) {
+                    out.add(str);
+                }
+            }
+        }
+        return out;
+    }
+
+    private @Nullable Config parentConfig(String here, String name, int depth) {
+        // a package name (no leading dot) is not read: it lives in node_modules
+        if (!name.startsWith(".")) {
+            return null;
+        }
+        String joined = join(here, name);
+        if (joined == null) {
+            return null;
+        }
+        String path = joined.endsWith(".json") ? joined : joined + ".json";
+        return Files.isRegularFile(root.resolve(path)) ? load(path, depth) : null;
+    }
+
+    // ---- names
+
+    /** What a name used at the top level of a file refers to, or null. */
+    public @Nullable Binding bind(String file, String name) {
+        return bind(file, name, 0);
+    }
+
+    private @Nullable Binding bind(String file, String name, int depth) {
+        Facts f = facts(file);
+        if (f.decls().contains(name)) {
+            return new Binding(file, name);
+        }
+        Imp imp = f.imports().get(name);
+        if (imp == null) {
+            return null;
+        }
+        String target = module(file, imp.spec());
+        if (target == null) {
+            return null;
+        }
+        return NAMESPACE.equals(imp.name())
+                ? new Binding(target, NAMESPACE)
+                : export(target, imp.name(), depth);
+    }
+
+    /** What a file exports as {@code name}, or null. */
+    public @Nullable Binding export(String file, String name) {
+        return export(file, name, 0);
+    }
+
+    private @Nullable Binding export(String file, String name, int depth) {
+        if (depth > BARREL_DEPTH) {
+            return null;
+        }
+        Facts f = facts(file);
+        Exp own = f.exports().get(name);
+        if (own != null) {
+            return own(file, own, depth);
+        }
+        if ("default".equals(name)) {
+            return null;
+        }
+        Set<Binding> found = new HashSet<>();
+        for (String star : f.stars()) {
+            String target = module(file, star);
+            Binding b = target == null ? null : export(target, name, depth + 1);
+            if (b != null) {
+                found.add(b);
+            }
+        }
+        return found.size() == 1 ? found.iterator().next() : null;
+    }
+
+    private @Nullable Binding own(String file, Exp exp, int depth) {
+        if (exp.spec() == null) {
+            return bind(file, exp.name(), depth + 1);
+        }
+        String target = module(file, exp.spec());
+        if (target == null) {
+            return null;
+        }
+        return NAMESPACE.equals(exp.name())
+                ? new Binding(target, NAMESPACE)
+                : export(target, exp.name(), depth + 1);
+    }
+
+    /** The string a top-level constant holds, folded through its own imports, or null. */
+    public @Nullable String constant(String file, String name) {
+        Binding b = bind(file, name);
+        return b == null ? null : constant(b, new HashSet<>());
+    }
+
+    private @Nullable String constant(Binding b, Set<Binding> active) {
+        WebNode value = facts(b.file()).consts().get(b.name());
+        if (value == null || !active.add(b)) {
+            return null;
+        }
+        try {
+            return Fold.fold(value, new FileScope(b.file(), active));
+        } finally {
+            active.remove(b);
+        }
+    }
+
+    /** The names visible at the top level of a file, for {@link Fold}. */
+    public Fold.Scope scope(String file) {
+        return new FileScope(file, new HashSet<>());
+    }
+
+    private final class FileScope implements Fold.Scope {
+        private final String file;
+        private final Set<Binding> active;
+
+        FileScope(String file, Set<Binding> active) {
+            this.file = Objects.requireNonNull(file);
+            this.active = Objects.requireNonNull(active);
+        }
+
+        @Override
+        public @Nullable String value(String name) {
+            Binding b = bind(file, name);
+            return b == null ? null : constant(b, active);
+        }
+
+        @Override
+        public @Nullable String member(String object, String property) {
+            Binding ns = bind(file, object);
+            if (ns == null || !NAMESPACE.equals(ns.name())) {
+                return null;
+            }
+            Binding b = export(ns.file(), property);
+            return b == null ? null : constant(b, active);
+        }
+    }
+
+    // ---- facts of one file
+
+    private Facts facts(String file) {
+        Facts known = facts.get(file);
+        if (known != null) {
+            return known;
+        }
+        Facts read = read(file);
+        facts.put(file, read);
+        return read;
+    }
+
+    private static String patterns(Syntax.Lang lang) {
+        String foldable = lang == Syntax.Lang.JS ? FOLDABLE_JS : FOLDABLE_TS;
+        return "(program (import_statement) @i)"
+                // what is exported without a declaration or a value (those carry bodies)
+                + " (program (export_statement !declaration !value) @e)"
+                + " (program (export_statement declaration: (lexical_declaration"
+                + " (variable_declarator name: (identifier) @xn))))"
+                + " (program (export_statement declaration: [(function_declaration name: (_) @xn)"
+                + " (class_declaration name: (_) @xn)]))"
+                + " (program (lexical_declaration (variable_declarator name: (identifier) @n)))"
+                + " (program [(function_declaration name: (_) @n) (class_declaration name: (_) @n)])"
+                + " (program (lexical_declaration kind: \"const\" (variable_declarator"
+                + " name: (identifier) @cn value: ["
+                + foldable
+                + "] @cv)))"
+                + " (program (export_statement declaration: (lexical_declaration kind: \"const\""
+                + " (variable_declarator name: (identifier) @xcn value: ["
+                + foldable
+                + "] @xcv))))";
+    }
+
+    private Facts read(String file) {
+        Map<String, Imp> imports = new LinkedHashMap<>();
+        Map<String, Exp> exports = new LinkedHashMap<>();
+        List<String> stars = new ArrayList<>();
+        Set<String> decls = new HashSet<>();
+        Map<String, WebNode> consts = new LinkedHashMap<>();
+        Syntax.Lang lang = Syntax.langOf(file);
+        String text;
+        try {
+            text = Files.readString(root.resolve(file));
+        } catch (IOException | RuntimeException e) {
+            return new Facts(imports, exports, stars, decls, consts);
+        }
+        if (lang == null || lang == Syntax.Lang.HTML) {
+            return new Facts(imports, exports, stars, decls, consts);
+        }
+        for (Map<String, WebNode> row : syntax.query(file, text, patterns(lang))) {
+            if (row.containsKey("i")) {
+                readImport(row.get("i"), imports);
+            } else if (row.containsKey("e")) {
+                readExport(row.get("e"), exports, stars);
+            } else if (row.containsKey("xcn")) {
+                String name = row.get("xcn").text();
+                exports.put(name, new Exp(null, name));
+                decls.add(name);
+                consts.put(name, row.get("xcv"));
+            } else if (row.containsKey("xn")) {
+                String name = row.get("xn").text();
+                exports.put(name, new Exp(null, name));
+                decls.add(name);
+            } else if (row.containsKey("cn")) {
+                decls.add(row.get("cn").text());
+                consts.put(row.get("cn").text(), row.get("cv"));
+            } else if (row.containsKey("n")) {
+                decls.add(row.get("n").text());
+            }
+        }
+        return new Facts(imports, exports, stars, decls, consts);
+    }
+
+    private static @Nullable String source(WebNode statement) {
+        WebNode source = statement.child("source");
+        return source == null ? null : Fold.fold(source, Fold.Scope.NONE);
+    }
+
+    private static void readImport(WebNode statement, Map<String, Imp> imports) {
+        String spec = source(statement);
+        if (spec == null) {
+            return;
+        }
+        for (WebNode clause : statement.children()) {
+            if ("import_clause".equals(clause.kind())) {
+                clause.children().forEach(part -> importPart(part, spec, imports));
+            }
+        }
+    }
+
+    private static void importPart(WebNode part, String spec, Map<String, Imp> imports) {
+        switch (part.kind()) {
+            case "identifier" -> imports.put(part.text(), new Imp(spec, "default"));
+            case "namespace_import" -> {
+                for (WebNode id : part.children()) {
+                    if ("identifier".equals(id.kind())) {
+                        imports.put(id.text(), new Imp(spec, NAMESPACE));
+                    }
+                }
+            }
+            case "named_imports" -> part.children().forEach(s -> importSpecifier(s, spec, imports));
+            default -> { }
+        }
+    }
+
+    private static void importSpecifier(WebNode s, String spec, Map<String, Imp> imports) {
+        WebNode name = s.child("name");
+        WebNode alias = s.child("alias");
+        if ("import_specifier".equals(s.kind()) && name != null && "identifier".equals(name.kind())) {
+            imports.put(alias == null ? name.text() : alias.text(), new Imp(spec, name.text()));
+        }
+    }
+
+    private static void readExport(
+            WebNode statement, Map<String, Exp> exports, List<String> stars) {
+        String spec = source(statement);
+        for (WebNode part : statement.children()) {
+            if ("*".equals(part.kind()) && spec != null) {
+                stars.add(spec);
+            } else if ("namespace_export".equals(part.kind()) && spec != null) {
+                for (WebNode id : part.children()) {
+                    if ("identifier".equals(id.kind())) {
+                        exports.put(id.text(), new Exp(spec, NAMESPACE));
+                    }
+                }
+            } else if ("export_clause".equals(part.kind())) {
+                part.children().forEach(s -> exportSpecifier(s, spec, exports));
+            }
+        }
+    }
+
+    private static void exportSpecifier(WebNode s, @Nullable String spec, Map<String, Exp> exports) {
+        WebNode name = s.child("name");
+        WebNode alias = s.child("alias");
+        if ("export_specifier".equals(s.kind()) && name != null && name.text() != null) {
+            exports.put(alias == null ? name.text() : alias.text(), new Exp(spec, name.text()));
+        }
+    }
+}

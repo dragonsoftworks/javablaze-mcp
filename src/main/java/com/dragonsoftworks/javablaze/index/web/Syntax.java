@@ -6,6 +6,10 @@ import org.jspecify.annotations.Nullable;
 import org.treesitter.TSLanguage;
 import org.treesitter.TSNode;
 import org.treesitter.TSParser;
+import org.treesitter.TSQuery;
+import org.treesitter.TSQueryCapture;
+import org.treesitter.TSQueryCursor;
+import org.treesitter.TSQueryMatch;
 import org.treesitter.TSTree;
 import org.treesitter.TreeSitterHtml;
 import org.treesitter.TreeSitterJavascript;
@@ -16,6 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -25,7 +30,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * The one importer of tree-sitter. Natives load on the first web file; one parser per thread; the
- * native tree is converted to {@link WebNode} and closed before the call returns. A platform with
+ * native tree is queried natively, only captures become {@link WebNode}, and the tree is closed
+ * before the call returns. A platform with
  * no native turns the frontend off once, and Java facts are unaffected.
  */
 public final class Syntax {
@@ -52,10 +58,13 @@ public final class Syntax {
                         case HTML -> new TreeSitterHtml();
                     };
 
+    private record Key(Lang lang, String pattern) {}
+
     private final Loader loader;
     private final Map<Lang, TSLanguage> languages = new ConcurrentHashMap<>();
     private final ThreadLocal<Map<Lang, TSParser>> parsers =
             ThreadLocal.withInitial(() -> new EnumMap<>(Lang.class));
+    private final Map<Key, TSQuery> queries = new ConcurrentHashMap<>();
     private final AtomicReference<@Nullable String> off = new AtomicReference<>();
 
     /** The syntax reader over the bundled grammars. */
@@ -87,25 +96,45 @@ public final class Syntax {
         return off.get();
     }
 
-    /** The tree of one file, or null when the frontend is off or the file cannot be read. */
-    public @Nullable WebNode parse(String path, String text) {
+    /**
+     * Runs a tree-sitter query over one file natively and converts only the captured nodes (each
+     * with its subtree). One map per match, capture name to its first node; empty when the
+     * frontend is off, the file is not web, or the query does not compile.
+     */
+    public List<Map<String, WebNode>> query(String path, String text, String pattern) {
         Lang lang = langOf(path);
         if (lang == null || off.get() != null) {
-            return null;
+            return List.of();
         }
         try {
             TSParser parser = parsers.get().get(lang);
             if (parser == null) {
                 parser = new TSParser();
-                parser.setLanguage(languages.computeIfAbsent(lang, loader::load));
+                parser.setLanguage(language(lang));
                 parsers.get().put(lang, parser);
             }
+            TSQuery query = queries.computeIfAbsent(new Key(lang, pattern), this::compile);
             byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
-            try (TSTree tree = parser.parseString(null, text)) {
-                TSNode root = tree.getRootNode();
-                WebNode out = convert(root, "", bytes, lineStarts(bytes));
-                return root.hasError() ? withError(out) : out;
+            List<Map<String, WebNode>> out = new ArrayList<>();
+            try (TSTree tree = parser.parseString(null, text);
+                    TSQueryCursor cursor = new TSQueryCursor()) {
+                cursor.exec(query, tree.getRootNode());
+                int[] lines = null;
+                TSQueryMatch match = new TSQueryMatch();
+                while (cursor.nextMatch(match)) {
+                    if (lines == null) {
+                        lines = lineStarts(bytes);
+                    }
+                    Map<String, WebNode> row = new LinkedHashMap<>();
+                    for (TSQueryCapture c : match.getCaptures()) {
+                        row.putIfAbsent(
+                                query.getCaptureNameForId(c.getIndex()),
+                                convert(c.getNode(), bytes, lines));
+                    }
+                    out.add(row);
+                }
             }
+            return out;
         } catch (LinkageError e) {
             // UnsatisfiedLinkError, or the class-init error after it: no native on this platform
             off.compareAndSet(
@@ -114,10 +143,18 @@ public final class Syntax {
                             + System.getProperty("os.name").toLowerCase(Locale.ROOT)
                             + "-"
                             + System.getProperty("os.arch"));
-            return null;
+            return List.of();
         } catch (RuntimeException e) {
-            return null;
+            return List.of();
         }
+    }
+
+    private TSLanguage language(Lang lang) {
+        return languages.computeIfAbsent(lang, loader::load);
+    }
+
+    private TSQuery compile(Key key) {
+        return new TSQuery(language(key.lang()), key.pattern());
     }
 
     /**
@@ -139,17 +176,8 @@ public final class Syntax {
         return (at >= 0 ? at : -at - 2) + 1;
     }
 
-    private static WebNode withError(WebNode n) {
-        return new WebNode(
-                n.kind(),
-                n.field(),
-                n.named(),
-                true,
-                n.start(),
-                n.end(),
-                n.line(),
-                n.text(),
-                n.children());
+    private static WebNode convert(TSNode n, byte[] bytes, int[] lines) {
+        return convert(n, "", bytes, lines);
     }
 
     private static WebNode convert(TSNode n, String field, byte[] bytes, int[] lines) {

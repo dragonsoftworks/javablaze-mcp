@@ -24,9 +24,7 @@ import com.dragonsoftworks.javablaze.rules.support.Names;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -48,6 +46,9 @@ public final class ReceiverTyping {
 
     /** Candidates of a site and how they were found. */
     public record Res(List<FMethod> candidates, String how) {}
+
+    /** The how of a by-name guess: it carries no tag. */
+    static final String GUESS = "";
 
     private final SourceIndex index;
     private final Map<Site, Res> memo = new IdentityHashMap<>();
@@ -362,7 +363,7 @@ public final class ReceiverTyping {
         }
         Res r;
         try {
-            r = guessedAccessor(s, narrow(s, visible(s, compute(s))));
+            r = guessedAccessor(s, compute(s));
         } finally {
             active.remove(s);
         }
@@ -371,32 +372,12 @@ public final class ReceiverTyping {
     }
 
     /**
-     * A private method is reachable only from inside its outermost type; no strategy may pick it
-     * elsewhere.
-     */
-    private static Res visible(Site s, Res r) {
-        List<FMethod> kept =
-                r.candidates().stream()
-                        .filter(m -> !m.isPrivate || outermost(m.owner) == outermost(s.ctx.type))
-                        .toList();
-        return kept.size() == r.candidates().size() ? r : new Res(kept, r.how());
-    }
-
-    private static FType outermost(FType t) {
-        FType o = t;
-        while (o.outer != null) {
-            o = o.outer;
-        }
-        return o;
-    }
-
-    /**
      * isGuessedRecordAccessor: a by-name or nearest-owner guess that lands on an implicit record
      * accessor counts only inside that record.
      */
     private static Res guessedAccessor(Site s, Res r) {
         if (r.candidates().size() != 1
-                || !("receiver unknown".equals(r.how()) || "exact-match".equals(r.how()))) {
+                || !(r.how().isEmpty() || "exact-match".equals(r.how()))) {
             return r;
         }
         FMethod m = r.candidates().get(0);
@@ -406,17 +387,13 @@ public final class ReceiverTyping {
         FType rec = m.owner;
         boolean inside =
                 rec.file == s.ctx.file && rec.firstLine <= s.line && rec.lastLine >= s.line;
-        return inside ? r : new Res(List.of(), "receiver unknown");
+        return inside ? r : new Res(List.of(), GUESS);
     }
 
     private Res compute(Site s) {
         Ctx ctx = s.ctx;
         if (s.recv instanceof Implicit) {
             return computeImplicit(s);
-        }
-        if (s.recv instanceof CallOf c && !chainRoot(c.site())) {
-            // a chain stays unresolved unless rooted at a type
-            return new Res(List.of(), "outside sources");
         }
         if (s.recv instanceof Name n && lombokLog(n.id(), ctx)) {
             return new Res(List.of(), "outside sources");
@@ -508,16 +485,8 @@ public final class ReceiverTyping {
     }
 
     private static final Set<String> LOMBOK_LOG =
-            Set.of(
-                    "Slf4j",
-                    "XSlf4j",
-                    "Log",
-                    "Log4j",
-                    "Log4j2",
-                    "CommonsLog",
-                    "JBossLog",
-                    "Flogger",
-                    "CustomLog");
+                Names.words(
+                        "Slf4j XSlf4j Log Log4j Log4j2 CommonsLog JBossLog Flogger CustomLog");
 
     /** Lombok's log field: its declared type is a logger outside the sources. */
     private boolean lombokLog(String id, Ctx ctx) {
@@ -534,27 +503,6 @@ public final class ReceiverTyping {
 
     private static Res one(FMethod m, String how) {
         return new Res(List.of(m), how);
-    }
-
-    /** One link only: `Type.m().n`, or `m().n` on the enclosing type. */
-    private boolean chainRoot(Site inner) {
-        TExpr r = inner.recv;
-        // an unqualified call names a method of the enclosing type: its declared return type is
-        // exact
-        if (r instanceof Named || r instanceof Implicit || r instanceof This) {
-            return true;
-        }
-        if (r instanceof Name n) {
-            boolean variable =
-                    inner.ctx.locals.get(n.id()) != null || fieldOwner(n.id(), inner.ctx) != null;
-            if (variable) {
-                // a typed variable: the link is exact when its one method is found on that type
-                Res res = resolve(inner);
-                return "receiver type".equals(res.how()) && res.candidates().size() == 1;
-            }
-            return !n.id().isEmpty() && Character.isUpperCase(n.id().charAt(0));
-        }
-        return false;
     }
 
     /**
@@ -664,71 +612,15 @@ public final class ReceiverTyping {
     }
 
     private static final Set<String> JAVA_STD_METHODS =
-            Set.of(
-                    "equals",
-                    "hashCode",
-                    "toString",
-                    "getClass",
-                    "compareTo",
-                    "get",
-                    "put",
-                    "add",
-                    "remove",
-                    "contains",
-                    "containsKey",
-                    "containsValue",
-                    "size",
-                    "isEmpty",
-                    "clear",
-                    "iterator",
-                    "hasNext",
-                    "next",
-                    "stream",
-                    "forEach",
-                    "keySet",
-                    "values",
-                    "entrySet",
-                    "addAll",
-                    "removeAll",
-                    "putAll",
-                    "putIfAbsent",
-                    "getOrDefault",
-                    "computeIfAbsent",
-                    "indexOf",
-                    "toArray",
-                    "subList",
-                    "length",
-                    "charAt",
-                    "substring",
-                    "trim",
-                    "split",
-                    "startsWith",
-                    "endsWith",
-                    "equalsIgnoreCase",
-                    "toLowerCase",
-                    "toUpperCase",
-                    "replace",
-                    "format",
-                    "valueOf",
-                    "map",
-                    "filter",
-                    "orElse",
-                    "orElseGet",
-                    "orElseThrow",
-                    "ifPresent",
-                    "isPresent",
-                    "collect",
-                    "findFirst",
-                    "anyMatch",
-                    "allMatch",
-                    "postDelayed",
-                    "removeCallbacks",
-                    "obtainMessage",
-                    "getResources",
-                    "getSystemService",
-                    "findViewById",
-                    "setVisibility",
-                    "startActivity");
+                Names.words(
+                        "equals hashCode toString getClass compareTo get put add remove contains "
+                        + "containsKey containsValue size isEmpty clear iterator hasNext next stream "
+                        + "forEach keySet values entrySet addAll removeAll putAll putIfAbsent getOrDefault "
+                        + "computeIfAbsent indexOf toArray subList length charAt substring trim split "
+                        + "startsWith endsWith equalsIgnoreCase toLowerCase toUpperCase replace format "
+                        + "valueOf map filter orElse orElseGet orElseThrow ifPresent isPresent collect "
+                        + "findFirst anyMatch allMatch postDelayed removeCallbacks obtainMessage "
+                        + "getResources getSystemService findViewById setVisibility startActivity");
 
     private static String recvText(TExpr e) {
         if (e instanceof Name n) {
@@ -822,34 +714,30 @@ public final class ReceiverTyping {
     }
 
     /**
-     * Receiver unknown: a class named like the receiver, else the one reachable method of that
-     * name, else the best camel-case word score.
+     * Receiver not typed: a class named like the receiver, else the one reachable method of that
+     * name.
      */
     private Res byNameOnly(Site s, String recv) {
         FMethod viaType = recvNamedType(s, recv);
         if (viaType != null) {
-            return one(viaType, "receiver unknown");
+            return one(viaType, GUESS);
         }
-        Res none = new Res(List.of(), "receiver unknown");
-        List<FMethod> all = byPath(index.methodsByName.getOrDefault(s.name, List.of()));
-        if (recv == null || all.isEmpty() || all.size() > 500) {
+        Res none = new Res(List.of(), GUESS);
+        List<FMethod> all = index.methodsByName.getOrDefault(s.name, List.of());
+        if (recv == null) {
             return none;
         }
         if (!testFile(s.ctx.file)) {
             all = all.stream().filter(m -> !testFile(m.owner.file)).toList();
         }
-        List<FMethod> reach =
-                all.stream().filter(m -> !anon(m.owner) || m.owner.file == s.ctx.file).toList();
-        boolean scopedOut = reach.size() != all.size();
-        boolean std = JAVA_STD_METHODS.contains(s.name) && !"this".equals(recv);
-        if (reach.size() == 1 && !scopedOut && !(std && !namesOwner(link(recv), reach.get(0)))) {
-            return reach.get(0) == s.ctx.method ? none : one(reach.get(0), "receiver unknown");
-        }
-        if (reach.isEmpty()) {
+        if (all.size() != 1) {
             return none;
         }
-        FMethod best = bestByWords(s, link(recv), reach, std);
-        return best != null && best != s.ctx.method ? one(best, "receiver unknown") : none;
+        FMethod only = all.get(0);
+        boolean std = JAVA_STD_METHODS.contains(s.name) && !"this".equals(recv);
+        boolean hidden = anon(only.owner) && only.owner.file != s.ctx.file;
+        boolean unrelated = std && !namesOwner(link(recv), only);
+        return hidden || unrelated || only == s.ctx.method ? none : one(only, GUESS);
     }
 
     /** A class named like the receiver (its first letter upper-cased) that has the method. */
@@ -874,79 +762,10 @@ public final class ReceiverTyping {
         return null;
     }
 
-    /** The method whose owner name shares most camel-case words with the receiver; null under 2. */
-    private FMethod bestByWords(Site s, String lk, List<FMethod> reach, boolean std) {
-        List<String> rw = camel(lk);
-        String head = rw.isEmpty() ? null : rw.get(rw.size() - 1).toLowerCase(Locale.ROOT);
-        String whole = lk.replace("_", "").toLowerCase(Locale.ROOT);
-        FMethod best = null;
-        int bestScore = 0;
-        for (FMethod m : preferFileM(reach, s.ctx.file)) {
-            if (std && !namesOwner(lk, m)) {
-                continue;
-            }
-            int score = wordScore(rw, head, whole, camel(m.owner.simple));
-            if (score > bestScore) {
-                bestScore = score;
-                best = m;
-            }
-        }
-        return bestScore >= 2 ? best : null;
-    }
-
-    private static int wordScore(List<String> rw, String head, String whole, List<String> cw) {
-        int score = 1;
-        for (String w : rw) {
-            if (cw.stream().anyMatch(c -> c.equalsIgnoreCase(w))) {
-                score++;
-            }
-        }
-        if (head != null && !cw.isEmpty() && head.equalsIgnoreCase(cw.get(cw.size() - 1))) {
-            score++;
-        }
-        if (!cw.isEmpty() && whole.equals(String.join("", cw).toLowerCase(Locale.ROOT))) {
-            score += 2;
-        }
-        return score;
-    }
-
-    private final Map<String, List<FMethod>> byPathMemo = new HashMap<>();
-
-    /** Node order: by file path, then line. */
-    private List<FMethod> byPath(List<FMethod> ms) {
-        if (ms.isEmpty()) {
-            return ms;
-        }
-        return byPathMemo.computeIfAbsent(
-                ms.get(0).name,
-                k ->
-                        ms.stream()
-                                .sorted(
-                                        Comparator.comparing((FMethod m) -> m.owner.file.path)
-                                                .thenComparingInt(m -> m.line))
-                                .toList());
-    }
-
     private static List<FType> preferFile(List<FType> ts, FFile f) {
         List<FType> out = new ArrayList<>(ts.stream().filter(t -> t.file == f).toList());
         out.addAll(ts.stream().filter(t -> t.file != f).toList());
         return out;
-    }
-
-    private static List<FMethod> preferFileM(List<FMethod> ms, FFile f) {
-        List<FMethod> out = new ArrayList<>(ms.stream().filter(m -> m.owner.file == f).toList());
-        out.addAll(ms.stream().filter(m -> m.owner.file != f).toList());
-        return out;
-    }
-
-    /** Overloads: drop candidates whose parameter type contradicts a known argument type. */
-    private Res narrow(Site s, Res r) {
-        if (r.candidates().size() < 2 || s.args.isEmpty()) {
-            return r;
-        }
-        List<List<String>> argNames = argNames(s);
-        List<FMethod> kept = r.candidates().stream().filter(m -> fits(m, argNames)).toList();
-        return kept.isEmpty() ? r : new Res(kept, r.how());
     }
 
     private static boolean fits(FMethod m, List<List<String>> args) {
@@ -979,7 +798,7 @@ public final class ReceiverTyping {
 
     /**
      * Which overload a site binds to, by the argument types known by name: one fitting overload is
-     * decided, anything else is unknown. Null tag: the target has no overloads at this arity.
+     * decided, anything else gets no tag. Null tag: the target has no overloads at this arity.
      */
     public Bound bindOverload(Site s, FMethod target) {
         List<FMethod> siblings = methodsIn(target.owner, target.name, s.argc);
@@ -987,11 +806,11 @@ public final class ReceiverTyping {
             return new Bound(true, null);
         }
         if (s.methodRef || s.args.isEmpty()) {
-            return new Bound(true, "overload unknown");
+            return new Bound(true, null);
         }
         List<FMethod> kept = siblings.stream().filter(m -> fits(m, argNames(s))).toList();
         if (kept.size() != 1) {
-            return new Bound(true, "overload unknown");
+            return new Bound(true, null);
         }
         boolean same = kept.get(0).params.equals(target.params);
         return new Bound(same, "overload " + kept.get(0).display());

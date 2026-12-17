@@ -54,23 +54,13 @@ class ListenersTest {
     }
 
     @Test
-    void impactListsSupertypeAndMarkerForwardingListeners(@TempDir Path root) throws Exception {
+    void usedByListsSupertypeAndMarkerForwardingListeners(@TempDir Path root) throws Exception {
         Grammar ask = project(root);
-        String out = ask.answer("impact PostUpdatedEvent");
-        assertTrue(out.contains("p/Dispatcher.java:3 affects Dispatcher.onApplicationEvent"), out);
-        assertTrue(out.contains("forwards @SharedEvent"), out);
-        assertTrue(out.contains("p/Counter.java:3 affects Counter.onPost(PostEvent)"), out);
-        assertTrue(out.contains("listens to supertype PostEvent"), out);
+        String out = ask.answer("used_by PostUpdatedEvent");
+        assertTrue(out.contains("p/Dispatcher.java:3  Dispatcher.onApplicationEvent"), out);
+        assertTrue(out.contains("p/Counter.java:3  Counter.onPost(PostEvent)"), out);
         assertTrue(out.contains("Own.onUpdated"), out);
-        String other = ask.answer("impact OtherEvent");
+        String other = ask.answer("used_by OtherEvent");
         assertFalse(other.contains("Dispatcher"), other);
-    }
-
-    @Test
-    void searchListsTheSameListeners(@TempDir Path root) throws Exception {
-        String out = project(root).answer("search PostUpdatedEvent");
-        assertTrue(out.contains("listeners (by name)"), out);
-        assertTrue(out.contains("Dispatcher.onApplicationEvent"), out);
-        assertTrue(out.contains("Counter.onPost"), out);
     }
 }

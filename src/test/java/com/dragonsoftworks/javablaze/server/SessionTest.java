@@ -30,7 +30,7 @@ class SessionTest {
 
     @Test
     void aCallByToolIsAnswered() throws Exception {
-        Session.Answer a = session().call(dir, Tool.SEARCH, "Alpha", 1);
+        Session.Answer a = session().call(dir, Tool.SEARCH, "Alpha", 0, 1);
         assertTrue(a.text().contains("Alpha"), a.text());
     }
 
@@ -50,7 +50,7 @@ class SessionTest {
     @Test
     void aChangedFileIsReadOnTheNextAsk() throws Exception {
         Session s = session();
-        assertTrue(s.ask(dir, "search Beta").text().contains("Found 0"));
+        assertFalse(s.ask(dir, "search Beta").text().contains("Beta ("));
         Files.writeString(dir.resolve("B.java"), "class Beta {}");
         Files.setLastModifiedTime(dir, FileTime.fromMillis(System.currentTimeMillis() + 5000));
         assertTrue(s.ask(dir, "search Beta").text().contains("Beta"));

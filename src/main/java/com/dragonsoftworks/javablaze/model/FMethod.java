@@ -13,8 +13,6 @@ public final class FMethod {
     public String ret;
     public boolean varargs;
     public boolean isStatic;
-    public boolean isPrivate;
-    public boolean lombok;
     public boolean recordAccessor;
     public int line;
     public final Set<String> annotations = new LinkedHashSet<>();
@@ -22,7 +20,7 @@ public final class FMethod {
     /** The event classes a listener annotation names ({@code @EventListener(X.class)}). */
     public final List<String> listens = new ArrayList<>();
 
-    /** The {@code @Scheduled} timing as written ({@code cron=...}), "unknown" if not literal; null if none. */
+    /** The {@code @Scheduled} timing as written ({@code cron=...}), null if not literal or none. */
     public String schedule;
 
     /** For a method without parameters that only returns {@code f("lit")}: [f, lit]. */

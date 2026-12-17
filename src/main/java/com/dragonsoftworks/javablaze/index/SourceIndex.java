@@ -68,7 +68,6 @@ import org.eclipse.jdt.internal.compiler.ast.ThisReference;
 import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.TypeReference;
 import org.eclipse.jdt.internal.compiler.batch.CompilationUnit;
-import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
 import org.eclipse.jdt.internal.compiler.lookup.ClassScope;
@@ -93,7 +92,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -130,12 +128,6 @@ public final class SourceIndex implements Corpus {
     final Map<String, List<Site>> testSitesByName = new HashMap<>();
     final Map<String, List<TypeUse>> typeUses = new HashMap<>();
     final Set<String> packages = new TreeSet<>();
-
-    /** Files not indexed: relative path to exception class name, sorted by path. */
-    final Map<String, String> notIndexed = new ConcurrentSkipListMap<>();
-
-    /** Methods whose route reading threw, over the project files. */
-    private int ruleFailures;
 
     /** The endpoint interpreter every file is read with. */
     private final Endpoint endpoint;
@@ -206,15 +198,18 @@ public final class SourceIndex implements Corpus {
         (Sources.isGenerated(p.file().path) ? generated : parsed).add(p);
     }
 
-    /** The tree of a listed web file, parsed now (the natives load here, on the first one). */
-    public WebNode web(String rel) {
+    /**
+     * The query matches of a listed web file, parsed now (the natives load here, on the first
+     * one); empty when the file is not listed or cannot be read.
+     */
+    public List<Map<String, WebNode>> web(String rel, String pattern) {
         if (!webFiles.contains(rel)) {
-            return null;
+            return List.of();
         }
         try {
-            return syntax.parse(rel, Files.readString(rootPath.resolve(rel)));
+            return syntax.query(rel, Files.readString(rootPath.resolve(rel)), pattern);
         } catch (IOException | RuntimeException e) {
-            return null;
+            return List.of();
         }
     }
 
@@ -232,7 +227,7 @@ public final class SourceIndex implements Corpus {
                     StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
             return extract(parser(), rel, text, endpoint);
         } catch (RuntimeException | IOException e) {
-            notIndexed.put(rel, e.getClass().getSimpleName());
+            // an unreadable file is left out; the other files still count
             return null;
         }
     }
@@ -250,7 +245,6 @@ public final class SourceIndex implements Corpus {
         List<SpringRules.Result> results = inherit(project);
         for (SpringRules.Result r : results) {
             // a functional route is Spring's: it counts only in a Spring project
-            ruleFailures += r.ruleFailures;
             r.routes.stream().filter(x -> spring || !x.functional()).forEach(routes::add);
         }
         if (!spring) {
@@ -535,7 +529,6 @@ public final class SourceIndex implements Corpus {
             }
             addParams(m, md);
             m.isStatic = md.isStatic();
-            m.isPrivate = (md.modifiers & ClassFileConstants.AccPrivate) != 0;
             m.line = line(md.sourceStart);
             m.annotations.addAll(Names.annotationNames(md.annotations));
             m.listens.addAll(SpringRules.listenedClasses(md.annotations));
@@ -903,14 +896,5 @@ public final class SourceIndex implements Corpus {
 
     public List<String> configFiles() {
         return configFiles;
-    }
-
-    public int ruleFailures() {
-        return ruleFailures;
-    }
-
-    /** Files not indexed: relative path to exception class name, sorted by path. */
-    public Map<String, String> notIndexed() {
-        return notIndexed;
     }
 }
