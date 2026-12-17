@@ -1,0 +1,366 @@
+package com.dragonsoftworks.javablaze.index.web;
+
+import com.dragonsoftworks.javablaze.model.web.Request;
+import com.dragonsoftworks.javablaze.model.web.WebNode;
+import com.dragonsoftworks.javablaze.rules.web.Fold;
+import com.dragonsoftworks.javablaze.rules.web.HttpRules;
+
+import org.jspecify.annotations.Nullable;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
+
+/**
+ * The requests a web file sends: {@code fetch}, axios and angular client calls with a path that
+ * folds. A call whose verb or path cannot be read gives no row.
+ */
+final class Requests {
+
+    /** Stands for a constant that is declared but not known (an environment base URL). */
+    static final String BASE = "\u0004";
+
+    private final Syntax syntax;
+    private final Resolve resolve;
+    private final Path root;
+    private final Map<String, FileInfo> infos = new ConcurrentHashMap<>();
+    private final Set<String> instanceFiles = ConcurrentHashMap.newKeySet();
+    private final Set<String> instanceNames = ConcurrentHashMap.newKeySet();
+    private final Wrappers wrappers;
+    private final AtomicReference<Pattern> hint = new AtomicReference<>(HttpRules.hint(Set.of()));
+
+    Requests(Syntax syntax, Resolve resolve, Path root) {
+        this.syntax = Objects.requireNonNull(syntax);
+        this.resolve = Objects.requireNonNull(resolve);
+        this.root = Objects.requireNonNull(root);
+        this.wrappers = new Wrappers(syntax, resolve, this);
+    }
+
+    /** Finds the files that declare an axios instance, before any request is read. */
+    void prepare(List<String> files) {
+        files.parallelStream()
+                .filter(f -> Syntax.langOf(f) != Syntax.Lang.HTML)
+                .filter(f ->
+                        Optional.ofNullable(text(f)).orElse("").contains(HttpRules.INSTANCE_HINT))
+                .filter(f -> info(f).hasAnyInstance())
+                .forEach(f -> {
+                    instanceFiles.add(f);
+                    instanceNames.addAll(info(f).instanceNames());
+                });
+        hint.set(HttpRules.hint(instanceNames));
+    }
+
+    /** The requests one file sends. */
+    List<Request> of(String file) {
+        String text = text(file);
+        Syntax.Lang lang = Syntax.langOf(file);
+        if (text == null
+                || lang == null
+                || lang == Syntax.Lang.HTML
+                || !hint.get().matcher(text).find()) {
+            return List.of();
+        }
+        FileInfo.Scan scan = FileInfo.read(syntax, file, text);
+        infos.put(file, scan.info());
+        List<Request> out = new ArrayList<>();
+        for (Map<String, WebNode> call : scan.calls()) {
+            Request r = request(file, scan.info(), call);
+            if (r != null) {
+                out.add(r);
+            }
+        }
+        for (FileInfo.Generated g : scan.info().generated()) {
+            Request r = generated(file, scan.info(), g);
+            if (r != null) {
+                out.add(r);
+            }
+        }
+        return out;
+    }
+
+    /** A generated client method: its path literal and verb are the request, with no caller. */
+    private @Nullable Request generated(String file, FileInfo info, FileInfo.Generated g) {
+        String folded = Fold.foldOpen(g.path(), new UrlScope(file));
+        String verb = Fold.fold(g.verb(), Fold.Scope.NONE);
+        String upper = verb == null ? null : verb.toUpperCase(Locale.ROOT);
+        String url = folded == null ? null : full("", Slots.open(tidy(folded)));
+        if (url == null || !HttpRules.METHODS.contains(upper)) {
+            return null;
+        }
+        return new Request(upper, url, file, g.path().line(), info.functionAt(g.path().start()));
+    }
+
+    @Nullable String text(String file) {
+        try {
+            return Files.readString(root.resolve(file));
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** What an imported file declares: read once, whether or not it sends requests itself. */
+    private FileInfo info(String file) {
+        return infos.computeIfAbsent(
+                file,
+                f -> {
+                    String text = text(f);
+                    return FileInfo.read(syntax, text == null ? "" : f, text == null ? "" : text)
+                            .info();
+                });
+    }
+
+    private @Nullable Request request(String file, FileInfo info, Map<String, WebNode> call) {
+        WebNode fn = call.containsKey("fn") ? call.get("fn") : call.get("span_fn");
+        WebNode word = call.get("verb");
+        WebNode arg = call.get("url");
+        Receiver recv = word == null ? global(fn) : receiver(file, info, call);
+        boolean config = "object".equals(arg.kind());
+        String verb =
+                verb(
+                        Optional.ofNullable(word).map(WebNode::text).orElse(null),
+                        config ? arg : null,
+                        call.get("opts"));
+        WebNode urlNode = config ? pair(arg, "url") : arg;
+        if (recv == null || urlNode == null) {
+            return null;
+        }
+        FileInfo.Fn around = info.enclosing(fn.start());
+        List<String> params = around == null ? List.of() : around.params();
+        Fold.Scope names = new UrlScope(file);
+        String folded =
+                Fold.foldOpen(urlNode, params.isEmpty() ? names : new ParamScope(params, names));
+        if (folded == null) {
+            return null;
+        }
+        String rel = tidy(folded);
+        int lead = Slots.leading(rel);
+        if (lead >= 0) {
+            wrapper(
+                    file,
+                    around,
+                    new Wrappers.Sink(recv.base(), rel, verb, afterUrl(params, lead, verb)));
+            return null;
+        }
+        String url = verb == null ? null : full(recv.base(), Slots.open(rel));
+        if (url == null) {
+            return null;
+        }
+        return new Request(
+                verb, url, file, (word == null ? fn : word).line(), info.functionAt(fn.start()));
+    }
+
+    /** A function that sends its parameter as the URL: its calls are requests. */
+    private void wrapper(String file, FileInfo.@Nullable Fn fn, Wrappers.Sink sink) {
+        boolean readable = sink.verb() != null || sink.opts() >= 0;
+        if (fn != null && readable) {
+            wrappers.add(new Resolve.Binding(file, fn.name()), sink);
+        }
+    }
+
+    /**
+     * Where a wrapper's verb comes from when its call does not state it: the parameter after the
+     * URL.
+     */
+    static int afterUrl(List<String> params, int url, @Nullable String verb) {
+        return verb == null && url + 1 < params.size() ? url + 1 : -1;
+    }
+
+    /** {@code fetch} and {@code axios} called by name. */
+    private static @Nullable Receiver global(WebNode fn) {
+        boolean named = HttpRules.FETCH.equals(fn.text()) || HttpRules.AXIOS.equals(fn.text());
+        return named ? new Receiver("") : null;
+    }
+
+    /**
+     * The verb of a call: a verb method states it; fetch, axios and {@code request} read it from
+     * the config object (the call's own, or its second argument); null when it cannot be read.
+     */
+    private @Nullable String verb(
+            @Nullable String word, @Nullable WebNode config, @Nullable WebNode options) {
+        if (word == null || HttpRules.REQUEST.equals(word)) {
+            return word != null && config == null
+                    ? null
+                    : verbOf(config == null ? options : config);
+        }
+        return config == null ? HttpRules.VERBS.get(word) : null;
+    }
+
+    /** What a call's receiver is: an axios default or instance, or an angular client. */
+    private record Receiver(String base) {}
+
+    private @Nullable Receiver receiver(String file, FileInfo info, Map<String, WebNode> call) {
+        WebNode field = call.get("field");
+        if (field != null) {
+            return info.isClient(field.text()) ? new Receiver("") : null;
+        }
+        String name = call.get("recv").text();
+        if (HttpRules.AXIOS.equals(name) || info.isClient(name)) {
+            return new Receiver("");
+        }
+        return instance(file, info, name);
+    }
+
+    /** An axios instance by name, here or imported; its base URL is the string it folds to. */
+    private @Nullable Receiver instance(String file, FileInfo info, String name) {
+        String where = file;
+        String declared = name;
+        FileInfo owner = info;
+        if (!info.hasInstance(name)) {
+            Resolve.Binding b = instanceFiles.isEmpty() ? null : resolve.bind(file, name);
+            if (b == null
+                    || !instanceFiles.contains(b.file())
+                    || !info(b.file()).hasInstance(b.name())) {
+                return null;
+            }
+            where = b.file();
+            declared = b.name();
+            owner = info(where);
+        }
+        WebNode config = owner.instanceConfig(declared);
+        WebNode value = config == null ? null : pair(config, "baseURL");
+        String folded = value == null ? "" : Fold.foldOpen(value, new UrlScope(where));
+        String base = folded == null ? "" : tidy(folded);
+        return new Receiver(base);
+    }
+
+    /** The value node of the property {@code key} of an object literal, or null. */
+    static @Nullable WebNode pair(WebNode object, String key) {
+        for (WebNode c : object.children()) {
+            if ("pair".equals(c.kind())) {
+                WebNode k = c.child("key");
+                String name = k == null ? null : Fold.fold(k, Fold.Scope.NONE);
+                if (name == null && k != null && "property_identifier".equals(k.kind())) {
+                    name = k.text();
+                }
+                if (key.equals(name)) {
+                    return c.child("value");
+                }
+            }
+        }
+        return null;
+    }
+
+    /** The verb an options or config object states: none stated is GET, an unreadable one null. */
+    static @Nullable String verbOf(@Nullable WebNode options) {
+        if (options == null) {
+            return "GET";
+        }
+        if (!"object".equals(options.kind())) {
+            return null;
+        }
+        WebNode method = pair(options, "method");
+        if (method == null) {
+            boolean spread =
+                    options.children().stream().anyMatch(c -> "spread_element".equals(c.kind()));
+            return spread ? null : "GET";
+        }
+        String text = Fold.fold(method, Fold.Scope.NONE);
+        String upper = text == null ? null : text.toUpperCase(Locale.ROOT);
+        return HttpRules.METHODS.contains(upper) ? upper : null;
+    }
+
+    /** A folded string without its stand-ins: a leading base goes, any other becomes a wildcard. */
+    static String tidy(String folded) {
+        int i = 0;
+        while (i < folded.length() && folded.startsWith(BASE, i)) {
+            i += BASE.length();
+        }
+        return folded.substring(i).replace(BASE, Fold.ANY);
+    }
+
+    /** The same-origin path of a base and a url, or null when it leaves the origin. */
+    static @Nullable String full(String base, String folded) {
+        String rel = tidy(folded);
+        String joined = base.isEmpty() || isAbsolute(rel) ? rel : join(base, rel);
+        String path = sameOrigin(joined);
+        return path != null && path.startsWith("/") ? path : null;
+    }
+
+    private static boolean isAbsolute(String url) {
+        return url.startsWith("http://") || url.startsWith("https://");
+    }
+
+    private static String join(String base, String rel) {
+        String head = base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
+        return head + (rel.startsWith("/") ? rel : "/" + rel);
+    }
+
+    /** The path of an absolute URL on this machine, the string itself when not absolute. */
+    private static @Nullable String sameOrigin(String url) {
+        if (!isAbsolute(url)) {
+            return url;
+        }
+        int hostStart = url.indexOf("//") + 2;
+        int slash = url.indexOf('/', hostStart);
+        String host = slash < 0 ? url.substring(hostStart) : url.substring(hostStart, slash);
+        int colon = host.indexOf(':');
+        String name = colon < 0 ? host : host.substring(0, colon);
+        return HttpRules.LOCAL_HOSTS.contains(name)
+                ? (slash < 0 ? "/" : url.substring(slash))
+                : null;
+    }
+
+    /** The wrappers found so far and what finds the rest. */
+    Wrappers wrappers() {
+        return wrappers;
+    }
+
+    /** The names visible at the top of a file; a declared constant it cannot fold is a base. */
+    Fold.Scope urlScope(String file) {
+        return new UrlScope(file);
+    }
+
+    /** A function's parameters read as stand-ins; any other name is the scope's. */
+    private record ParamScope(List<String> params, Fold.Scope names) implements Fold.Scope {
+        @Override
+        public @Nullable String value(String name) {
+            int at = params.indexOf(name);
+            return at < 0 ? names.value(name) : Slots.of(at);
+        }
+
+        @Override
+        public @Nullable String member(String object, String property) {
+            return names.member(object, property);
+        }
+    }
+
+    private final class UrlScope implements Fold.Scope {
+        private final String file;
+        private final Fold.Scope constants;
+
+        UrlScope(String file) {
+            this.file = file;
+            this.constants = resolve.scope(file);
+        }
+
+        @Override
+        public @Nullable String value(String name) {
+            String v = constants.value(name);
+            return v != null || resolve.bind(file, name) == null ? v : BASE;
+        }
+
+        @Override
+        public @Nullable String member(String object, String property) {
+            String v = constants.member(object, property);
+            if (v != null) {
+                return v;
+            }
+            Resolve.Binding ns = resolve.bind(file, object);
+            boolean known =
+                    ns != null
+                            && "*".equals(ns.name())
+                            && resolve.export(ns.file(), property) != null;
+            return known ? BASE : null;
+        }
+    }
+}

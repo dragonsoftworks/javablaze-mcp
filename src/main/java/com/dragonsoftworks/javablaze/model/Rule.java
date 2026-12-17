@@ -13,7 +13,8 @@ public record Rule(
         String httpMethod,
         String httpMethodArg,
         List<String> pathArgs,
-        List<String> unlessOwnerHas) {
+        List<String> unlessOwnerHas,
+        boolean inherited) {
 
     /** Where the annotation may stand. */
     public enum On {
@@ -35,6 +36,17 @@ public record Rule(
             String httpMethodArg,
             List<String> pathArgs,
             List<String> unlessOwnerHas) {
+        return endpoint(fqns, httpMethod, httpMethodArg, pathArgs, unlessOwnerHas, false);
+    }
+
+    /** A method annotation that makes a route, inherited by an overriding method when flagged. */
+    public static Rule endpoint(
+            List<String> fqns,
+            String httpMethod,
+            String httpMethodArg,
+            List<String> pathArgs,
+            List<String> unlessOwnerHas,
+            boolean inherited) {
         return new Rule(
                 ENDPOINT,
                 fqns,
@@ -42,16 +54,23 @@ public record Rule(
                 httpMethod,
                 httpMethodArg,
                 pathArgs,
-                unlessOwnerHas);
+                unlessOwnerHas,
+                inherited);
     }
 
     /** A type annotation whose path starts every route of the type. */
     public static Rule base(List<String> fqns, List<String> pathArgs) {
-        return new Rule(ENDPOINT_BASE, fqns, Set.of(On.TYPE), null, null, pathArgs, List.of());
+        return new Rule(ENDPOINT_BASE, fqns, Set.of(On.TYPE), null, null, pathArgs, List.of(), false);
     }
 
     /** A method annotation that adds a path to the verb annotation next to it. */
     public static Rule subPath(List<String> fqns, List<String> pathArgs) {
-        return new Rule(ENDPOINT_PATH, fqns, Set.of(On.METHOD), null, null, pathArgs, List.of());
+        return subPath(fqns, pathArgs, false);
+    }
+
+    /** A path annotation inherited by an overriding method when flagged. */
+    public static Rule subPath(List<String> fqns, List<String> pathArgs, boolean inherited) {
+        return new Rule(
+                ENDPOINT_PATH, fqns, Set.of(On.METHOD), null, null, pathArgs, List.of(), inherited);
     }
 }

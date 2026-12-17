@@ -45,15 +45,15 @@ class WiredBeanTest {
 
     @Test
     void aFieldWiredToAnotherBeanDoesNotReachTheTarget(@TempDir Path root) throws Exception {
-        String out = project(root).answer("used_by CartProcessor.process(String)");
-        assertTrue(out.contains("Login.java:8  "), out);
-        assertFalse(out.contains("Login.java:7  "), out);
+        String out = project(root).answer("callers CartProcessor.process(String)");
+        assertTrue(out.contains("Login.java:8 calls"), out);
+        assertFalse(out.contains("Login.java:7 calls"), out);
     }
 
     @Test
     void unknownOrUnwiredBeansStayCallers(@TempDir Path root) throws Exception {
-        String out = project(root).answer("used_by CartProcessor.process(String)");
-        assertTrue(out.contains("Login.java:9  "), out);
-        assertTrue(out.contains("Login.java:10  "), out);
+        String out = project(root).answer("callers CartProcessor.process(String)");
+        assertTrue(out.contains("Login.java:9 calls"), out);
+        assertTrue(out.contains("Login.java:10 calls"), out);
     }
 }

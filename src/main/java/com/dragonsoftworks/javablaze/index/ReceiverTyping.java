@@ -19,6 +19,7 @@ import com.dragonsoftworks.javablaze.model.TExpr.Named;
 import com.dragonsoftworks.javablaze.model.TExpr.QName;
 import com.dragonsoftworks.javablaze.model.TExpr.Super;
 import com.dragonsoftworks.javablaze.model.TExpr.This;
+import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import java.util.ArrayDeque;
@@ -322,8 +323,8 @@ public final class ReceiverTyping {
     private List<T> nameType(String id, Ctx ctx) {
         TExpr local = ctx.locals.get(id);
         if (local != null) {
-            // a local is typed only from its written type or `var x = new X(..)`
-            return local instanceof Named ? typeOf(local, ctx) : List.of();
+            // a local is typed from its written type or, for `var`, from what its initializer is
+            return local instanceof Unknown ? List.of() : typeOf(local, ctx);
         }
         for (FType t = ctx.type; t != null; t = t.outer) {
             Optional<List<T>> f = fieldTypeIn(t, id);
@@ -415,10 +416,15 @@ public final class ReceiverTyping {
             }
             library |= librarySupertypeCall(t, s.name);
         }
-        if (library) {
+        // a single-member static import names the method: a library supertype guess does not override it
+        boolean single = s.ctx.file.staticMembers.containsKey(s.name);
+        if (library && !single) {
             return new Res(List.of(), "library");
         }
         FMethod imported = staticImportTarget(s);
+        if (library && imported == null) {
+            return new Res(List.of(), "library");
+        }
         return imported != null ? one(imported, "import") : byNameOnly(s, null);
     }
 

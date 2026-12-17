@@ -1,0 +1,54 @@
+package com.dragonsoftworks.javablaze.index.web;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import org.junit.jupiter.api.Test;
+
+import java.nio.file.Path;
+import java.util.List;
+
+/** React Router routes: elements, objects, nesting, index and lazy routes. */
+class RoutesTest {
+
+    @Test
+    void fixtureRows() throws Exception {
+        Path root = Path.of(RoutesTest.class.getResource("/fixtures/react-router").toURI());
+        List<String> rows =
+                WebIndex.build(
+                                Syntax.standard(),
+                                root,
+                                List.of(
+                                        "src/App.tsx",
+                                        "src/router.tsx",
+                                        "src/pages/Home.tsx",
+                                        "src/cross.tsx",
+                                        "src/notroute.tsx",
+                                        "src/admin/Admin.tsx",
+                                        "src/admin/settings.tsx",
+                                        "src/admin/dyn.tsx"))
+                        .uiRoutes()
+                        .stream()
+                        .map(r -> r.path() + " " + r.component() + "@" + r.componentFile() + " " + r.file() + ":" + r.line())
+                        .toList();
+        assertEquals(
+                List.of(
+                        "/ Layout@null src/App.tsx:7",
+                        "/ Home@src/pages/Home.tsx src/App.tsx:8",
+                        "/orders Orders@null src/App.tsx:9",
+                        "/orders/:id OrderView@null src/App.tsx:10",
+                        "/reports Home@src/pages/Home.tsx src/App.tsx:21",
+                        "/old Orders@null src/App.tsx:22",
+                        "/panel/members Members@null src/admin/Admin.tsx:5",
+                        "/loose Loose@null src/admin/dyn.tsx:2",
+                        "/cfg/general General@null src/admin/settings.tsx:3",
+                        "/panel Admin@src/admin/Admin.tsx src/cross.tsx:8",
+                        "/panel/inline Panel@null src/cross.tsx:9",
+                        "/conf Panel@null src/cross.tsx:11",
+                        "/dyn Panel@null src/cross.tsx:12",
+                        "/cfg Cfg@null src/cross.tsx:17",
+                        "/admin Shell@null src/router.tsx:4",
+                        "/admin Dash@null src/router.tsx:8",
+                        "/admin/users Users@src/pages/Users.tsx src/router.tsx:9"),
+                rows);
+    }
+}

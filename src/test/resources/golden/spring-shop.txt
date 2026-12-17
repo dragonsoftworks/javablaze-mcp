@@ -1,64 +1,111 @@
+### overview
+overview — 9 files, 9 types, 19 methods, 1 packages, 2 routes
+largest packages — 1
+  shop  9
+background entries — 3
+  Scheduled -> PurgeJob.run()  cron=0 0 * * * *  [by name; runs on its own]  src/main/java/shop/PurgeJob.java:9
+  Scheduled -> RateJob.poll()  [by name; runs on its own]  src/main/java/shop/RateJob.java:8
+  Scheduled -> RateJob.sweep()  fixedDelayString=${shop.delay:10}  [by name; runs on its own]  src/main/java/shop/RateJob.java:10
+
 ### entry_points
+Read as: entry_points
 routes (2)
-  src/main/java/shop/OrderController.java:10  POST /orders -> OrderController.create
-  src/main/java/shop/OrderController.java:8  GET /orders/{id} -> OrderController.get
+  POST /orders -> OrderController.create  src/main/java/shop/OrderController.java:10
+  GET /orders/{id} -> OrderController.get  src/main/java/shop/OrderController.java:8
 listeners (1)
-  src/main/java/shop/OrderListener.java:9  KafkaListener -> OrderListener.onOrder(Order)
+  KafkaListener -> OrderListener.onOrder(Order)  src/main/java/shop/OrderListener.java:9
 scheduled (3)
-  src/main/java/shop/PurgeJob.java:9  Scheduled -> PurgeJob.run()  cron=0 0 * * * *
-  src/main/java/shop/RateJob.java:8  Scheduled -> RateJob.poll()
-  src/main/java/shop/RateJob.java:10  Scheduled -> RateJob.sweep()  fixedDelayString=${shop.delay:10}
+  Scheduled -> PurgeJob.run()  cron=0 0 * * * *  [by name; runs on its own]  src/main/java/shop/PurgeJob.java:9
+  Scheduled -> RateJob.poll()  [by name; runs on its own]  src/main/java/shop/RateJob.java:8
+  Scheduled -> RateJob.sweep()  fixedDelayString=${shop.delay:10}  [by name; runs on its own]  src/main/java/shop/RateJob.java:10
 
 ### search Order*
-declarations (5)
-  src/main/java/shop/Order.java:5  Order
-  src/main/java/shop/OrderController.java:5  OrderController
-  src/main/java/shop/OrderListener.java:5  OrderListener
-  src/main/java/shop/OrderRepository.java:3  OrderRepository
-  src/main/java/shop/OrderService.java:5  OrderService
-members (13)
-  src/main/java/shop/Order.java:10  Order.setStatus(String)
-  src/main/java/shop/Order.java:8  Order.getId()
-  src/main/java/shop/Order.java:9  Order.getStatus()
-  src/main/java/shop/OrderController.java:11  OrderController.create(Order)
-  src/main/java/shop/OrderController.java:7  OrderController.<init>(OrderService)
-  src/main/java/shop/OrderController.java:9  OrderController.get(Long)
-  src/main/java/shop/OrderListener.java:7  OrderListener.<init>(OrderService)
-  src/main/java/shop/OrderListener.java:9  OrderListener.onOrder(Order)
-  src/main/java/shop/OrderRepository.java:4  OrderRepository.findByStatus(String)
-  src/main/java/shop/OrderService.java:10  OrderService.find(Long)
-  src/main/java/shop/OrderService.java:11  OrderService.purge()
-  src/main/java/shop/OrderService.java:8  OrderService.<init>(OrderRepository)
-  src/main/java/shop/OrderService.java:9  OrderService.place(Order)
-routes (2)
-  src/main/java/shop/OrderController.java:10  POST /orders -> OrderController.create
-  src/main/java/shop/OrderController.java:8  GET /orders/{id} -> OrderController.get
+Read as: search Order*
+declarations — 5
+  src/main/java/shop/Order.java:5 type shop.Order
+  src/main/java/shop/OrderController.java:5 type shop.OrderController
+  src/main/java/shop/OrderListener.java:5 type shop.OrderListener
+  src/main/java/shop/OrderRepository.java:3 type shop.OrderRepository
+  src/main/java/shop/OrderService.java:5 type shop.OrderService
+members — 13
+  src/main/java/shop/Order.java:10 Order.setStatus(String) [member]
+  src/main/java/shop/Order.java:8 Order.getId() [member]
+  src/main/java/shop/Order.java:9 Order.getStatus() [member]
+  src/main/java/shop/OrderController.java:11 OrderController.create(Order) [member]
+  src/main/java/shop/OrderController.java:7 OrderController.<init>(OrderService) [member]
+  src/main/java/shop/OrderController.java:9 OrderController.get(Long) [member]
+  src/main/java/shop/OrderListener.java:7 OrderListener.<init>(OrderService) [member]
+  src/main/java/shop/OrderListener.java:9 OrderListener.onOrder(Order) [member]
+  src/main/java/shop/OrderRepository.java:4 OrderRepository.findByStatus(String) [member]
+  src/main/java/shop/OrderService.java:10 OrderService.find(Long) [member]
+  src/main/java/shop/OrderService.java:11 OrderService.purge() [member]
+  src/main/java/shop/OrderService.java:8 OrderService.<init>(OrderRepository) [member]
+  src/main/java/shop/OrderService.java:9 OrderService.place(Order) [member]
+uses (by name) — 15
+  src/main/java/shop/OrderController.java:11 in OrderController.create(Order) [use]
+  src/main/java/shop/OrderController.java:6 in OrderController [use]
+  src/main/java/shop/OrderController.java:7 in OrderController.<init>(OrderService) [use]
+  src/main/java/shop/OrderController.java:9 in OrderController.get(Long) [use]
+  src/main/java/shop/OrderListener.java:6 in OrderListener [use]
+  src/main/java/shop/OrderListener.java:7 in OrderListener.<init>(OrderService) [use]
+  src/main/java/shop/OrderListener.java:9 in OrderListener.onOrder(Order) [use]
+  src/main/java/shop/OrderRepository.java:3 in OrderRepository [use]
+  src/main/java/shop/OrderRepository.java:4 in OrderRepository.findByStatus(String) [use]
+  src/main/java/shop/OrderService.java:10 in OrderService.find(Long) [use]
+  src/main/java/shop/OrderService.java:6 in OrderService [use]
+  src/main/java/shop/OrderService.java:8 in OrderService.<init>(OrderRepository) [use]
+  src/main/java/shop/OrderService.java:9 in OrderService.place(Order) [use]
+  src/main/java/shop/PurgeJob.java:6 in PurgeJob [use]
+  src/main/java/shop/PurgeJob.java:7 in PurgeJob.<init>(OrderService) [use]
 
-### used_by OrderService.place(Order)
-used_by (3)
-  src/main/java/shop/OrderController.java:11  OrderController.create(Order)
-  src/main/java/shop/OrderListener.java:9  OrderListener.onOrder(Order)
-  src/test/java/shop/OrderServiceTest.java:3  OrderServiceTest.places()  [test]
+### node OrderService.place(Order)
+Read as: node OrderService.place(Order) (method)
+  src/main/java/shop/OrderService.java:9 method OrderService.place(Order) returns Order
+    callers: 2 (by name)
 
-### used_by GET /orders/{id}
-target  OrderController.get(Long)  src/main/java/shop/OrderController.java:9
+### node OrderController
+Read as: node OrderController (type)
+  src/main/java/shop/OrderController.java:5 type shop.OrderController @RestController @RequestMapping
+    uses: 0 (by name)
+    members: 3
+      src/main/java/shop/OrderController.java:7 method OrderController.<init>(OrderService) callers 0
+      src/main/java/shop/OrderController.java:9 method OrderController.get(Long) callers 0
+      src/main/java/shop/OrderController.java:11 method OrderController.create(Order) callers 0
 
-### calls OrderController.create(Order)
-calls (2)
-  src/main/java/shop/OrderController.java:11  OrderService.place(Order)
-  src/main/java/shop/OrderService.java:9  Order.setStatus(String)  [depth 2]
+### callers OrderService.place(Order)
+Read as: callers OrderService.place(Order) (method)
+targets: OrderService.place(Order) src/main/java/shop/OrderService.java:9
+callers (3)
+  src/main/java/shop/OrderController.java:11 calls OrderController.create  [receiver type]
+  src/main/java/shop/OrderListener.java:9 calls OrderListener.onOrder  [receiver type]
+  src/test/java/shop/OrderServiceTest.java:3 calls OrderServiceTest.places  [receiver type; test]
 
-### calls OrderService.place(Order)
-calls (1)
-  src/main/java/shop/OrderService.java:9  Order.setStatus(String)
+### callers GET /orders/{id}
+Read as: callers GET /orders/{id} (route)
+handler: OrderController.get src/main/java/shop/OrderController.java:9
 
-### used_by OrderService.purge() depth 5
-used_by (1)
-  src/main/java/shop/PurgeJob.java:9  PurgeJob.run()
+### callees OrderController.create(Order)
+Read as: callees OrderController.create(Order) (method)
+callees (3)
+  src/main/java/shop/OrderController.java:11 OrderService.place(Order)  [receiver type]
+    src/main/java/shop/OrderService.java:9 Order.setStatus(String)  [receiver type]
+    src/main/java/shop/OrderService.java:9 save (library)  [library]
 
-### used_by Order.setStatus depth 5
-used_by (3)
-  src/main/java/shop/OrderService.java:9  OrderService.place(Order)
-  src/main/java/shop/OrderController.java:11  OrderController.create(Order)  [depth 2]
-  src/main/java/shop/OrderListener.java:9  OrderListener.onOrder(Order)  [depth 2]
+### callees OrderService.place(Order)
+Read as: callees OrderService.place(Order) (method)
+callees (2)
+  src/main/java/shop/OrderService.java:9 Order.setStatus(String)  [receiver type]
+  src/main/java/shop/OrderService.java:9 save (library)  [library]
+
+### impact OrderService.purge()
+Read as: impact OrderService.purge()
+affected (1)
+  src/main/java/shop/PurgeJob.java:9 affects PurgeJob.run()  [depth 1; receiver type]
+
+### impact Order.setStatus
+Read as: impact Order.setStatus
+affected (3)
+  src/main/java/shop/OrderService.java:9 affects OrderService.place(Order)  [depth 1; receiver type]
+  src/main/java/shop/OrderController.java:11 affects OrderController.create(Order)  [depth 2; receiver type]
+  src/main/java/shop/OrderListener.java:9 affects OrderListener.onOrder(Order)  [depth 2; receiver type]
 

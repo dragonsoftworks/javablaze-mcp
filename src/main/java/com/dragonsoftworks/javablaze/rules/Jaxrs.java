@@ -21,10 +21,10 @@ public final class Jaxrs {
     private static List<Rule> table() {
         List<Rule> out = new ArrayList<>();
         for (String verb : List.of("GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS")) {
-            out.add(Rule.endpoint(fqns(verb), verb, null, null, ClientOwners.FQNS));
+            out.add(Rule.endpoint(fqns(verb), verb, null, null, ClientOwners.FQNS, true));
         }
         out.add(Rule.base(fqns("Path"), PATH_ARGS));
-        out.add(Rule.subPath(fqns("Path"), PATH_ARGS));
+        out.add(Rule.subPath(fqns("Path"), PATH_ARGS, true));
         return List.copyOf(out);
     }
 }

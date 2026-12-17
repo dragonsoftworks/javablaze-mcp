@@ -1,0 +1,5 @@
+package shop;
+public class OrderResource implements OrdersApi {
+  public String get(String id) { return id; }
+  public String create(String body) { return body; }
+}

@@ -13,12 +13,16 @@ import java.util.Optional;
 import java.util.SortedMap;
 import java.util.TreeMap;
 
-/** {@code entry_points}: the routes, listeners and scheduled methods. */
+/** {@code entry_points}: the routes and the methods that run on their own. */
 record EntryPoints(Lookup lookup) {
 
-    String of(String substring, int page) {
+    String of(String substring) {
         List<Route> routes = lookup.routesMatching(substring);
-        StringBuilder out = new StringBuilder();
+        StringBuilder out =
+                new StringBuilder(
+                        "Read as: entry_points"
+                                + (substring.isEmpty() ? "" : " " + substring)
+                                + "\n");
         SortedMap<String, String> listeners = new TreeMap<>();
         SortedMap<String, String> scheduled = new TreeMap<>();
         for (FFile f : lookup.index.files()) {
@@ -32,25 +36,30 @@ record EntryPoints(Lookup lookup) {
                 }
             }
         }
-        group(out, "routes", routes.stream().map(EntryPoints::routeRow).toList(), page);
-        group(out, "listeners", List.copyOf(listeners.values()), page);
-        group(out, "scheduled", List.copyOf(scheduled.values()), page);
+        group(out, "routes", routes.stream().map(EntryPoints::routeRow).toList());
+        group(out, "listeners", List.copyOf(listeners.values()));
+        group(out, "scheduled", List.copyOf(scheduled.values()));
         return out.toString();
     }
 
-    private static void group(StringBuilder out, String label, List<String> rows, int page) {
-        Reply.section(out, label, rows, page);
+    private static void group(StringBuilder out, String label, List<String> rows) {
+        if (!rows.isEmpty()) {
+            out.append(label).append(" (").append(rows.size()).append(")\n");
+            rows.forEach(r -> out.append(r).append('\n'));
+        }
     }
 
-    /** The route as a row: its cite, the verb and path, the handler. */
+    /** The route as an entry row; entry_points and search-free listings share it. */
     static String routeRow(Route r) {
         String handler = Lookup.handlerText(r);
-        return Lookup.row(
-                r.file(),
-                r.line(),
-                r.verb()
-                        + (r.path().isEmpty() ? "" : " " + r.path())
-                        + (handler == null ? "" : " -> " + handler));
+        return "  "
+                + r.verb()
+                + (r.path().isEmpty() ? "" : " " + r.path())
+                + (handler == null ? "" : " -> " + handler)
+                + "  "
+                + Lookup.rel(r.file())
+                + ":"
+                + r.line();
     }
 
     private record Entry(String key, String row, boolean scheduled) {}
@@ -69,13 +78,26 @@ record EntryPoints(Lookup lookup) {
     private static Entry entry(FType t, FMethod m, String name) {
         String file = Lookup.rel(t.file.path);
         String key = file + ":" + String.format("%07d", m.line) + m.name;
+        boolean background = SpringRules.BACKGROUND.contains(name);
         boolean scheduled = SpringRules.SCHEDULED.equals(name);
-        String subject =
-                name
+        // a schedule row ends on its cite, as a listener row does; lifecycle rows keep the tag last
+        String row =
+                "  "
+                        + name
                         + " -> "
                         + m.display()
-                        + (scheduled && m.schedule != null ? "  " + m.schedule : "");
-        return new Entry(key, Lookup.row(file, m.line, subject), scheduled);
+                        + (scheduled && m.schedule != null ? "  " + m.schedule : "")
+                        + (scheduled ? tag(background) : "")
+                        + "  "
+                        + file
+                        + ":"
+                        + m.line
+                        + (scheduled ? "" : tag(background));
+        return new Entry(key, row, scheduled);
+    }
+
+    private static String tag(boolean background) {
+        return background ? "  [by name; runs on its own]" : "";
     }
 
     private static String simple(String annotation) {
@@ -98,5 +120,23 @@ record EntryPoints(Lookup lookup) {
             kinds.add("ApplicationListener");
         }
         return kinds;
+    }
+
+    /** Entries that run on their own without an event, as overview rows. */
+    List<String> backgroundRows() {
+        SortedMap<String, String> rows = new TreeMap<>();
+        for (FFile f : lookup.index.files()) {
+            for (FType t : f.types) {
+                for (FMethod m : t.methods) {
+                    kinds(t, m).stream()
+                            .map(EntryPoints::simple)
+                            .filter(name -> !SpringRules.LISTENERS.contains(name))
+                            .findFirst()
+                            .map(name -> entry(t, m, name))
+                            .ifPresent(e -> rows.put(e.key(), e.row()));
+                }
+            }
+        }
+        return new ArrayList<>(rows.values());
     }
 }

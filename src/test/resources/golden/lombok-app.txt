@@ -1,50 +1,94 @@
-### entry_points
+### overview
+overview — 5 files, 6 types, 17 methods, 1 packages
+largest packages — 1
+  app  6
 
+### entry_points
+Read as: entry_points
 
 ### search Customer*
-declarations (2)
-  src/main/java/app/Customer.java:6  Customer
-  src/main/java/app/CustomerService.java:4  CustomerService
-members (10)
-  src/main/java/app/Customer.java:6  Customer.builder()
-  src/main/java/app/Customer.java:6  Customer.equals(Object)
-  src/main/java/app/Customer.java:6  Customer.hashCode()
-  src/main/java/app/Customer.java:6  Customer.toString()
-  src/main/java/app/Customer.java:7  Customer.getName()
-  src/main/java/app/Customer.java:7  Customer.setName(String)
-  src/main/java/app/Customer.java:8  Customer.getAge()
-  src/main/java/app/Customer.java:8  Customer.setAge(int)
-  src/main/java/app/CustomerService.java:5  CustomerService.describe(Customer)
-  src/main/java/app/CustomerService.java:9  CustomerService.rename(Customer,String)
+Read as: search Customer*
+declarations — 3
+  src/main/java/app/Customer.java:6 type app.Customer
+  src/main/java/app/Customer.java:6 type app.Customer.CustomerBuilder
+  src/main/java/app/CustomerService.java:4 type app.CustomerService
+members — 13
+  src/main/java/app/Customer.java:6 Customer.CustomerBuilder.age(int) [member]
+  src/main/java/app/Customer.java:6 Customer.CustomerBuilder.build() [member]
+  src/main/java/app/Customer.java:6 Customer.CustomerBuilder.name(String) [member]
+  src/main/java/app/Customer.java:6 Customer.builder() [member]
+  src/main/java/app/Customer.java:6 Customer.equals(Object) [member]
+  src/main/java/app/Customer.java:6 Customer.hashCode() [member]
+  src/main/java/app/Customer.java:6 Customer.toString() [member]
+  src/main/java/app/Customer.java:7 Customer.getName() [member]
+  src/main/java/app/Customer.java:7 Customer.setName(String) [member]
+  src/main/java/app/Customer.java:8 Customer.getAge() [member]
+  src/main/java/app/Customer.java:8 Customer.setAge(int) [member]
+  src/main/java/app/CustomerService.java:5 CustomerService.describe(Customer) [member]
+  src/main/java/app/CustomerService.java:9 CustomerService.rename(Customer,String) [member]
+uses (by name) — 4
+  src/main/java/app/CustomerService.java:5 in CustomerService.describe(Customer) [use]
+  src/main/java/app/CustomerService.java:9 in CustomerService.rename(Customer,String) [use]
+  src/main/java/app/Registry.java:5 in Registry [use]
+  src/main/java/app/Registry.java:7 in Registry.run() [use]
 
-### used_by Customer.getName()
-used_by (1)
-  src/main/java/app/CustomerService.java:7  CustomerService.describe(Customer)
+### node Customer
+Read as: node Customer (type)
+  src/main/java/app/Customer.java:6 type app.Customer @Data @Builder
+    uses: 3 (by name)
+    members: 8
+      src/main/java/app/Customer.java:6 method Customer.builder() callers 1
+      src/main/java/app/Customer.java:6 method Customer.toString() callers 0
+      src/main/java/app/Customer.java:6 method Customer.equals(Object) callers 0
+      src/main/java/app/Customer.java:6 method Customer.hashCode() callers 0
+      src/main/java/app/Customer.java:7 method Customer.getName() callers 1
+      src/main/java/app/Customer.java:7 method Customer.setName(String) callers 1
+      src/main/java/app/Customer.java:8 method Customer.getAge() callers 1
+      src/main/java/app/Customer.java:8 method Customer.setAge(int) callers 0
 
-### used_by Address.getCity()
-used_by (1)
-  src/main/java/app/Registry.java:10  Registry.run()
+### callers Customer.getName()
+Read as: callers Customer.getName() (method)
+targets: Customer.getName() src/main/java/app/Customer.java:7
+callers (1)
+  src/main/java/app/CustomerService.java:7 calls CustomerService.describe  [receiver type]
 
-### used_by Customer.setName(String)
-used_by (1)
-  src/main/java/app/CustomerService.java:10  CustomerService.rename(Customer,String)
+### callers Address.getCity()
+Read as: callers Address.getCity() (method)
+targets: Address.getCity() src/main/java/app/Address.java:7
+callers (1)
+  src/main/java/app/Registry.java:10 calls Registry.run  [receiver type]
 
-### calls Registry.run()
-calls (6)
-  src/main/java/app/Registry.java:7  Customer.builder()
-  src/main/java/app/Registry.java:9  Address.setCity(String)
-  src/main/java/app/Registry.java:10  Address.getCity()
-  src/main/java/app/Registry.java:11  CustomerService.describe(Customer)
-  src/main/java/app/CustomerService.java:7  Customer.getAge()  [depth 2]
-  src/main/java/app/CustomerService.java:7  Customer.getName()  [depth 2]
+### callers Customer.setName(String)
+Read as: callers Customer.setName(String) (method)
+targets: Customer.setName(String) src/main/java/app/Customer.java:7
+callers (1)
+  src/main/java/app/CustomerService.java:10 calls CustomerService.rename  [receiver type]
 
-### calls CustomerService.describe(Customer)
-calls (2)
-  src/main/java/app/CustomerService.java:7  Customer.getAge()
-  src/main/java/app/CustomerService.java:7  Customer.getName()
+### callees Registry.run()
+Read as: callees Registry.run() (method)
+callees (11)
+  src/main/java/app/Registry.java:7 Customer.CustomerBuilder.age(int)  [receiver type]
+  src/main/java/app/Registry.java:7 Customer.CustomerBuilder.build()  [receiver type]
+  src/main/java/app/Registry.java:7 Customer.CustomerBuilder.name(String)  [receiver type]
+  src/main/java/app/Registry.java:7 Customer.builder()  [receiver type]
+  src/main/java/app/Registry.java:9 Address.setCity(String)  [receiver type]
+  src/main/java/app/Registry.java:10 Address.getCity()  [receiver type]
+  src/main/java/app/Registry.java:10 debug (outside sources)  [outside sources]
+  src/main/java/app/Registry.java:11 CustomerService.describe(Customer)  [receiver type]
+    src/main/java/app/CustomerService.java:6 info (outside sources)  [outside sources]
+    src/main/java/app/CustomerService.java:7 Customer.getAge()  [receiver type]
+    src/main/java/app/CustomerService.java:7 Customer.getName()  [receiver type]
 
-### used_by Customer.getAge() depth 5
-used_by (2)
-  src/main/java/app/CustomerService.java:7  CustomerService.describe(Customer)
-  src/main/java/app/Registry.java:11  Registry.run()  [depth 2]
+### callees CustomerService.describe(Customer)
+Read as: callees CustomerService.describe(Customer) (method)
+callees (3)
+  src/main/java/app/CustomerService.java:6 info (outside sources)  [outside sources]
+  src/main/java/app/CustomerService.java:7 Customer.getAge()  [receiver type]
+  src/main/java/app/CustomerService.java:7 Customer.getName()  [receiver type]
+
+### impact Customer.getAge()
+Read as: impact Customer.getAge()
+affected (2)
+  src/main/java/app/CustomerService.java:7 affects CustomerService.describe(Customer)  [depth 1; receiver type]
+  src/main/java/app/Registry.java:11 affects Registry.run()  [depth 2; receiver type]
 

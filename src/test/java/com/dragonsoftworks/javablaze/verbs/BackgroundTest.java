@@ -53,19 +53,26 @@ class BackgroundTest {
     }
 
     @Test
-    void entryPointsShowBackgroundEntries(@TempDir Path root) throws Exception {
-        String entries = project(root).answer("entry_points");
+    void overviewAndEntryPointsShowBackgroundEntriesTagged(@TempDir Path root) throws Exception {
+        Grammar ask = project(root);
+        String overview = ask.answer("overview");
+        assertTrue(overview.contains("background entries"), overview);
+        assertTrue(overview.contains("Scheduled -> Billing.sendInvoices"), overview);
+        assertTrue(overview.contains("PostConstruct -> Billing.init"), overview);
+        assertTrue(overview.contains("ApplicationListener -> OrderWatcher"), overview);
+        assertTrue(overview.contains("[by name; runs on its own]"), overview);
+        String entries = ask.answer("entry_points");
         assertTrue(entries.contains("Scheduled -> Billing.sendInvoices"), entries);
-        assertTrue(entries.contains("PostConstruct -> Billing.init"), entries);
-        assertTrue(entries.contains("ApplicationListener -> OrderWatcher"), entries);
-        assertFalse(entries.contains("by name"), entries);
     }
 
     @Test
-    void scheduledRowsAreCountedApart(@TempDir Path root) throws Exception {
+    void scheduledRowsAreCountedApartAndEndOnTheirCite(@TempDir Path root) throws Exception {
         String out = project(root).answer("entry_points");
         assertTrue(out.contains("listeners (2)") && out.contains("scheduled (1)"), out);
-        assertTrue(out.contains("fixedRateString=${shop.invoice-rate:1000}"), out);
+        assertTrue(
+                out.contains(
+                        "fixedRateString=${shop.invoice-rate:1000}  [by name; runs on its own]  p/Billing.java:"),
+                out);
     }
 
     @Test
@@ -77,15 +84,15 @@ class BackgroundTest {
     @Test
     void scheduledStringKeysAndConditionalKeysAreRead(@TempDir Path root) throws Exception {
         Grammar ask = project(root);
-        assertTrue(ask.answer("search shop.invoice-rate").contains("Billing.sendInvoices"));
-        assertTrue(ask.answer("search shop.invoice-on").contains("Billing"));
+        assertTrue(ask.answer("callers shop.invoice-rate").contains("Billing.sendInvoices"));
+        assertTrue(ask.answer("callers shop.invoice-on").contains("Billing"));
     }
 
     @Test
     void aConstantFoldsAndANonLiteralStaysUnknown(@TempDir Path root) throws Exception {
         Grammar ask = project(root);
-        assertTrue(ask.answer("search shop.customer-limit").contains("Billing.limit"));
-        assertTrue(ask.answer("search shop.order-limit").startsWith("Not found"));
-        assertTrue(ask.answer("search shop.fake-rate").startsWith("Not found"));
+        assertTrue(ask.answer("callers shop.customer-limit").contains("Billing.limit"));
+        assertTrue(ask.answer("callers shop.order-limit").startsWith("Not found"));
+        assertTrue(ask.answer("callers shop.fake-rate").startsWith("Not found"));
     }
 }

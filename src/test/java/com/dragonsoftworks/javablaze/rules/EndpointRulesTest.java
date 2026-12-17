@@ -141,7 +141,7 @@ class EndpointRulesTest {
                                 .answer("entry_points")
                                 .lines()
                                 .filter(l -> l.contains(" -> "))
-                                .map(l -> l.strip().split("  ")[1])
+                                .map(l -> l.strip().split("  ")[0])
                                 .collect(Collectors.toCollection(TreeSet::new))
                                 .stream()
                                 .collect(Collectors.joining("\n"));

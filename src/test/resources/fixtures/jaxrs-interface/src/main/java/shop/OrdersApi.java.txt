@@ -1,0 +1,12 @@
+package shop;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.POST;
+import jakarta.ws.rs.Path;
+@Path("/orders")
+public interface OrdersApi {
+  @GET
+  @Path("/{id}")
+  String get(String id);
+  @POST
+  String create(String body);
+}

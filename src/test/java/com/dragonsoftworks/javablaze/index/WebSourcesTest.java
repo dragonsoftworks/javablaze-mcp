@@ -56,6 +56,18 @@ class WebSourcesTest {
     }
 
     @Test
+    void aBuildFileWithoutJavaSourcesOnlyWrapsTheFrontend() throws Exception {
+        write("ui/pom.xml", "<project/>");
+        write("ui/package.json", "{}");
+        write("ui/src/app.ts", "export const a = 1;");
+        write("svc/pom.xml", "<project/>");
+        write("svc/package.json", "{}");
+        write("svc/src/main/java/Order.java", "class Order { void place() {} }");
+        write("svc/src/ui.ts", "export const b = 1;");
+        assertEquals(List.of("ui/src/app.ts"), Sources.list(root).web());
+    }
+
+    @Test
     void aWebEditAndANewWebFileMakeTheIndexStale() throws Exception {
         project();
         SourceIndex index = SourceIndex.build(root, 2);

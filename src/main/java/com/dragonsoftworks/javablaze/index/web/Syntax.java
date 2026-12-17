@@ -12,7 +12,6 @@ import org.treesitter.TSQueryCursor;
 import org.treesitter.TSQueryMatch;
 import org.treesitter.TSTree;
 import org.treesitter.TreeSitterHtml;
-import org.treesitter.TreeSitterJavascript;
 import org.treesitter.TreeSitterTsx;
 import org.treesitter.TreeSitterTypescript;
 
@@ -31,8 +30,8 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * The one importer of tree-sitter. Natives load on the first web file; one parser per thread; the
  * native tree is queried natively, only captures become {@link WebNode}, and the tree is closed
- * before the call returns. A platform with
- * no native turns the frontend off once, and Java facts are unaffected.
+ * before the call returns. A platform with no native turns the frontend off once, and Java facts
+ * are unaffected.
  */
 public final class Syntax {
 
@@ -40,7 +39,6 @@ public final class Syntax {
     public enum Lang {
         TS,
         TSX,
-        JS,
         HTML
     }
 
@@ -54,9 +52,11 @@ public final class Syntax {
                     switch (lang) {
                         case TS -> new TreeSitterTypescript();
                         case TSX -> new TreeSitterTsx();
-                        case JS -> new TreeSitterJavascript();
                         case HTML -> new TreeSitterHtml();
                     };
+
+    /** A capture named with this prefix comes back as its range only, with no children. */
+    public static final String SPAN = "span_";
 
     private record Key(Lang lang, String pattern) {}
 
@@ -85,8 +85,11 @@ public final class Syntax {
         if (p.endsWith(".ts")) {
             return Lang.TS;
         }
+        // the tsx grammar also reads plain javascript, and typed javascript (flow) that the
+        // javascript
+        // grammar breaks on
         if (p.endsWith(".js") || p.endsWith(".jsx") || p.endsWith(".mjs") || p.endsWith(".cjs")) {
-            return Lang.JS;
+            return Lang.TSX;
         }
         return p.endsWith(".html") ? Lang.HTML : null;
     }
@@ -98,8 +101,8 @@ public final class Syntax {
 
     /**
      * Runs a tree-sitter query over one file natively and converts only the captured nodes (each
-     * with its subtree). One map per match, capture name to its first node; empty when the
-     * frontend is off, the file is not web, or the query does not compile.
+     * with its subtree). One map per match, capture name to its first node; empty when the frontend
+     * is off, the file is not web, or the query does not compile.
      */
     public List<Map<String, WebNode>> query(String path, String text, String pattern) {
         Lang lang = langOf(path);
@@ -118,7 +121,8 @@ public final class Syntax {
             List<Map<String, WebNode>> out = new ArrayList<>();
             try (TSTree tree = parser.parseString(null, text);
                     TSQueryCursor cursor = new TSQueryCursor()) {
-                cursor.exec(query, tree.getRootNode());
+                // the text lets the native evaluate #eq? and #match? predicates
+                cursor.exec(query, tree.getRootNode(), text);
                 int[] lines = null;
                 TSQueryMatch match = new TSQueryMatch();
                 while (cursor.nextMatch(match)) {
@@ -127,9 +131,12 @@ public final class Syntax {
                     }
                     Map<String, WebNode> row = new LinkedHashMap<>();
                     for (TSQueryCapture c : match.getCaptures()) {
+                        String name = query.getCaptureNameForId(c.getIndex());
                         row.putIfAbsent(
-                                query.getCaptureNameForId(c.getIndex()),
-                                convert(c.getNode(), bytes, lines));
+                                name,
+                                name.startsWith(SPAN)
+                                        ? span(c.getNode(), lines)
+                                        : convert(c.getNode(), bytes, lines));
                     }
                     out.add(row);
                 }
@@ -174,6 +181,20 @@ public final class Syntax {
     private static int lineOf(int[] starts, int offset) {
         int at = Arrays.binarySearch(starts, offset);
         return (at >= 0 ? at : -at - 2) + 1;
+    }
+
+    private static WebNode span(TSNode n, int[] lines) {
+        int s = n.getStartByte();
+        return new WebNode(
+                n.getType(),
+                "",
+                n.isNamed(),
+                false,
+                s,
+                n.getEndByte(),
+                lineOf(lines, s),
+                null,
+                List.of());
     }
 
     private static WebNode convert(TSNode n, byte[] bytes, int[] lines) {

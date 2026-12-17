@@ -99,8 +99,12 @@ public final class Sources {
         for (String m : manifests) {
             String dir = m.contains("/") ? m.substring(0, m.lastIndexOf('/')) : "";
             Path abs = dir.isEmpty() ? root : root.resolve(dir);
+            // a build file only wraps the frontend (a node plugin) unless the folder has Java
+            // sources
             boolean service =
-                    BUILD_FILES.stream().anyMatch(b -> Files.isRegularFile(abs.resolve(b)));
+                    Files.isDirectory(abs.resolve("src/main"))
+                            && BUILD_FILES.stream()
+                                    .anyMatch(b -> Files.isRegularFile(abs.resolve(b)));
             if (!service && roots.stream().noneMatch(r -> within(dir, r))) {
                 roots.add(dir);
             }
@@ -198,7 +202,8 @@ public final class Sources {
                 || name.matches(".*(Test|Tests|TestCase|Tester|Spec|Specs)\\.[A-Za-z0-9]+$")) {
             return true;
         }
-        for (String d : "/tests/ /test/ /__tests__/ /spec/ /specs/ /testlib/ /testing/ /e2e/".split(" ")) {
+        for (String d :
+                "/tests/ /test/ /__tests__/ /spec/ /specs/ /testlib/ /testing/ /e2e/".split(" ")) {
             if (lower.contains(d)) {
                 return true;
             }

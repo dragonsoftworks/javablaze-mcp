@@ -30,7 +30,7 @@ class SessionTest {
 
     @Test
     void aCallByToolIsAnswered() throws Exception {
-        Session.Answer a = session().call(dir, Tool.SEARCH, "Alpha", 0, 1);
+        Session.Answer a = session().call(dir, Tool.SEARCH, "Alpha", 1);
         assertTrue(a.text().contains("Alpha"), a.text());
     }
 

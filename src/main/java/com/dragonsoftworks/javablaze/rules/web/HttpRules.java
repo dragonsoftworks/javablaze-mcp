@@ -1,0 +1,173 @@
+package com.dragonsoftworks.javablaze.rules.web;
+
+import java.util.Collection;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+
+/** What a web file calls to send a request: the names and the queries that find the calls. */
+public final class HttpRules {
+
+    /** The method names of an HTTP client and the verb each sends. */
+    public static final Map<String, String> VERBS =
+            Map.of(
+                    "get", "GET",
+                    "post", "POST",
+                    "put", "PUT",
+                    "delete", "DELETE",
+                    "patch", "PATCH",
+                    "head", "HEAD",
+                    "options", "OPTIONS");
+
+    /** The HTTP methods a {@code method} property may state. */
+    public static final Set<String> METHODS = Set.copyOf(VERBS.values());
+
+    /** The global request function. */
+    public static final String FETCH = "fetch";
+
+    /** The axios default export: a call, and the receiver of the verb methods. */
+    public static final String AXIOS = "axios";
+
+    /** The angular client type, found by the type a field or parameter states. */
+    public static final String HTTP_CLIENT = "HttpClient";
+
+    /** A request given as one config object: {@code axios({url, method})}, {@code x.request}. */
+    public static final String REQUEST = "request";
+
+    /** The hosts that mean the same machine as the page: their scheme and host are dropped. */
+    public static final Set<String> LOCAL_HOSTS = Set.of("localhost");
+
+    private static final String ARGUMENT =
+            "[(string) (template_string) (binary_expression) (identifier) (member_expression)"
+                    + " (parenthesized_expression) (call_expression) (object)%s]";
+
+    private static final String CALLS =
+            "(call_expression function: (identifier) @fn (#match? @fn \"^(fetch|axios)$\")"
+                    + " arguments: (arguments . %1$s @url . (_)? @opts))"
+                    + " (call_expression function: (member_expression object: [(identifier) @recv"
+                    + " (member_expression object: (this) property: (property_identifier) @field)]"
+                    + " property: (property_identifier) @verb (#match? @verb"
+                    + " \"^(get|post|put|delete|patch|head|options|request)$\")) @span_fn"
+                    + " arguments: (arguments . %1$s @url))";
+
+    /**
+     * A generated typescript-axios method: its {@code localVarPath} and the verb in its options.
+     */
+    private static final String GENERATED =
+            "(variable_declarator name: (identifier) @gname (#eq? @gname \"localVarPath\") value:"
+                    + " [(string) @gurl (template_string) @gurl (call_expression function: (member_expression"
+                    + " object: (template_string) @gurl))])"
+                    + " (pair key: (property_identifier) @gkey (#eq? @gkey \"method\") value:"
+                    + " (string) @gverb)";
+
+    /** What a function value is: an arrow or function expression, with its parameters. */
+    private static final String FN_VALUE =
+            "[(arrow_function parameters: (formal_parameters) @params) (arrow_function parameter:"
+                    + " (identifier) @params) (function_expression parameters: (formal_parameters)"
+                    + " @params)]";
+
+    /** The named functions of a file with range, name and parameters. */
+    private static final String FUNCTIONS =
+            "(function_declaration name: (identifier) @name parameters: (formal_parameters)"
+                    + " @params) @span_f"
+                    + " (method_definition name: (_) @name parameters: (formal_parameters) @params)"
+                    + " @span_f"
+                    + " (variable_declarator name: (identifier) @name value: "
+                    + FN_VALUE
+                    + " @span_f)"
+                    + " (pair key: (_) @name value: "
+                    + FN_VALUE
+                    + " @span_f)"
+                    + " (public_field_definition name: (_) @name value: "
+                    + FN_VALUE
+                    + " @span_f)";
+
+    /** {@code const x = axios.create({...})}: the instance and its config. */
+    private static final String INSTANCES =
+            "(variable_declarator name: (identifier) @name value: (call_expression function:"
+                    + " (member_expression object: (identifier) @o property: (property_identifier)"
+                    + " @p) (#eq? @o \"axios\") (#eq? @p \"create\") arguments: (arguments"
+                    + " (object)? @config)))";
+
+    /** Fields and parameters whose stated type is the angular client (typescript only). */
+    private static final String HTTP_CLIENTS =
+            "(required_parameter pattern: (identifier) @name type: (type_annotation"
+                    + " (type_identifier) @t (#eq? @t \"HttpClient\")))"
+                    + " (public_field_definition name: (property_identifier) @name type:"
+                    + " (type_annotation (type_identifier) @t (#eq? @t \"HttpClient\")))"
+                    + " (public_field_definition name: (property_identifier) @name value:"
+                    + " (call_expression function: (identifier) @inj (#eq? @inj \"inject\")"
+                    + " arguments: (arguments (identifier) @t (#eq? @t \"HttpClient\"))))";
+
+    /**
+     * A text a file must hold to send a request: a client word or the name of an axios instance. No
+     * parse is spent on a file without it.
+     */
+    public static Pattern hint(Collection<String> instanceNames) {
+        String names =
+                instanceNames.stream()
+                        .sorted()
+                        .map(Pattern::quote)
+                        .collect(Collectors.joining("|"));
+        // regex: a text test before the parse, not code reading
+        return Pattern.compile(
+                "fetch|axios|" + HTTP_CLIENT + (names.isEmpty() ? "" : "|\\b(?:" + names + ")\\b"));
+    }
+
+    /** A text an axios instance is declared with. */
+    public static final String INSTANCE_HINT = "axios.create";
+
+    private HttpRules() {}
+
+    /** A name a constant or local may stand for, in the arguments of a wrapper call. */
+    private static final String VALUES =
+            "[(string) (template_string) (binary_expression) (call_expression) (identifier)"
+                    + " (member_expression) (parenthesized_expression) (as_expression)"
+                    + " (non_null_expression)]";
+
+    /**
+     * What folds a name in a file that calls wrappers: its local constants, object constants and
+     * functions with a body. Rows with {@code ln}, {@code on} or {@code tn}.
+     */
+    private static final String LOCALS =
+            "(variable_declarator name: (identifier) @ln value: "
+                    + VALUES
+                    + " @lv)"
+                    + " (variable_declarator name: (identifier) @on value: (object) @ov)"
+                    + " (function_declaration name: (identifier) @tn parameters:"
+                    + " (formal_parameters) @tp body: (statement_block) @tb)"
+                    + " (variable_declarator name: (identifier) @tn value: (arrow_function"
+                    + " parameters: (formal_parameters) @tp body: (_) @tb))";
+
+    /**
+     * The one query a web file is read with: its calls that may send a request, its functions,
+     * axios instances and angular client names. A row with {@code url} is a call, with {@code
+     * span_f} a function, with {@code config} or {@code o} an instance, with {@code gurl} or {@code
+     * gverb} a generated method, else a client.
+     */
+    public static String scan() {
+        String calls =
+                CALLS.replace(
+                        "%1$s", ARGUMENT.replace("%s", " (as_expression) (non_null_expression)"));
+        return calls + " " + FUNCTIONS + " " + INSTANCES + " " + HTTP_CLIENTS + " " + GENERATED;
+    }
+
+    /**
+     * The query of a file that calls wrappers: the calls of the named functions with {@code fn} and
+     * {@code args}, the functions of the file, and what folds a name.
+     */
+    public static String wrapperCalls(Collection<String> names) {
+        String alternatives =
+                names.stream()
+                        .sorted()
+                        .map(n -> n.replace("$", "\\\\$"))
+                        .collect(Collectors.joining("|"));
+        return "(call_expression function: (identifier) @fn (#match? @fn \"^("
+                + alternatives
+                + ")$\") arguments: (arguments) @args) "
+                + FUNCTIONS
+                + " "
+                + LOCALS;
+    }
+}

@@ -20,33 +20,34 @@ class CallParseTest {
 
     @Test
     void aToolWithATargetIsParsed() {
-        Grammar.Call c = parse("  used_by Order.place(Order)  ");
-        assertEquals(Tool.USED_BY, c.tool());
+        Grammar.Call c = parse("  callers Order.place(Order)  ");
+        assertEquals(Tool.CALLERS, c.tool());
         assertEquals("Order.place(Order)", c.target());
         assertEquals(1, c.page());
     }
 
     @Test
     void aPageSuffixIsReadOnlyWhenItIsAPositiveNumber() {
-        assertEquals(3, parse("used_by Order page 3").page());
-        assertEquals("Order", parse("used_by Order page 3").target());
-        assertEquals("Order page 0", parse("used_by Order page 0").target());
-        assertEquals("Order page x", parse("used_by Order page x").target());
-        assertEquals("Order page 12345678901", parse("used_by Order page 12345678901").target());
+        assertEquals(3, parse("callers Order page 3").page());
+        assertEquals("Order", parse("callers Order page 3").target());
+        assertEquals("Order page 0", parse("callers Order page 0").target());
+        assertEquals("Order page x", parse("callers Order page x").target());
+        assertEquals("Order page 12345678901", parse("callers Order page 12345678901").target());
     }
 
     @Test
     void theTextWritesThePageOnlyWhenItIsNotTheFirst() {
-        assertEquals("used_by Order page 2", parse("used_by Order page 2").text());
-        assertEquals("used_by Order", parse("used_by Order page 1").text());
-        assertEquals("entry_points", parse("entry_points").text());
-        assertEquals("calls Order depth 2", parse("calls Order depth 2 page 1").text());
+        assertEquals("callers Order page 2", parse("callers Order page 2").text());
+        assertEquals("callers Order", parse("callers Order page 1").text());
+        assertEquals("overview", parse("overview").text());
     }
 
     @Test
     void aToolWithTheWrongArgumentIsNoCall() {
-        assertEquals(Optional.empty(), Grammar.Call.parse("used_by"));
+        assertEquals(Optional.empty(), Grammar.Call.parse("callers"));
         assertEquals(Optional.empty(), Grammar.Call.parse("search page 2"));
+        assertEquals(Optional.empty(), Grammar.Call.parse("overview Order"));
+        assertEquals(Optional.empty(), Grammar.Call.parse("help me"));
         assertEquals(Optional.empty(), Grammar.Call.parse("frobnicate Order"));
         assertEquals(Optional.empty(), Grammar.Call.parse(""));
     }
@@ -62,11 +63,12 @@ class CallParseTest {
         Fixtures.write(root, "Order.java", "class Order { void place() {} }");
         Grammar g = new Grammar(SourceIndex.build(root, 1));
         assertEquals("Unknown question: frobnicate x", g.answer("  frobnicate x "));
-        assertEquals("Unknown question: used_by", g.answer("used_by"));
-        assertTrue(g.answer("used_by Order.place(").startsWith("Not found"), "open paren");
-        assertTrue(g.answer("used_by GET orders").startsWith("Not found"), "route without slash");
-        assertTrue(g.answer("used_by Missing").startsWith("Not found"), "missing type");
-        assertTrue(g.answer("used_by GET /missing").contains("Not found"), "missing route");
-        assertTrue(g.answer("used_by Order.place() page 9").isEmpty(), "late page");
+        assertEquals("Unknown question: callers", g.answer("callers"));
+        assertTrue(g.answer("callers Order.place(").startsWith("Not found"), "open paren");
+        assertTrue(g.answer("callers GET orders").startsWith("Not found"), "route without slash");
+        assertTrue(g.answer("callers Missing").startsWith("Not found"), "missing type");
+        assertTrue(g.answer("node GET /missing").contains("Not found"), "missing route");
+        assertTrue(g.answer("callers Order.place() page 9").contains("Order.place"), "late page");
+        assertTrue(g.answer("help").contains("callers"), "help");
     }
 }

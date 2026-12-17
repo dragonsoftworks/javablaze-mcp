@@ -1,31 +1,59 @@
+### overview
+overview — 4 files, 4 types, 5 methods, 2 packages, 1 routes
+largest packages — 2
+  core  2
+  web  2
+
 ### entry_points
+Read as: entry_points
 routes (1)
-  web/src/main/java/web/GreetController.java:8  GET /greet -> GreetController.greet
+  GET /greet -> GreetController.greet  web/src/main/java/web/GreetController.java:8
 
 ### search Greet*
-declarations (2)
-  core/src/main/java/core/Greeter.java:2  Greeter
-  web/src/main/java/web/GreetController.java:6  GreetController
-members (2)
-  core/src/main/java/core/Greeter.java:3  Greeter.greet(String)
-  web/src/main/java/web/GreetController.java:9  GreetController.greet()
-routes (1)
-  web/src/main/java/web/GreetController.java:8  GET /greet -> GreetController.greet
+Read as: search Greet*
+declarations — 2
+  core/src/main/java/core/Greeter.java:2 type core.Greeter
+  web/src/main/java/web/GreetController.java:6 type web.GreetController
+members — 2
+  core/src/main/java/core/Greeter.java:3 Greeter.greet(String) [member]
+  web/src/main/java/web/GreetController.java:9 GreetController.greet() [member]
+uses (by name) — 1
+  web/src/main/java/web/GreetController.java:7 in GreetController [use]
 
-### used_by Greeter.greet(String)
-used_by (1)
-  web/src/main/java/web/GreetController.java:9  GreetController.greet()
+### node Greeter
+Read as: node Greeter (type)
+  core/src/main/java/core/Greeter.java:2 type core.Greeter
+    uses: 1 (by name)
+    members: 1
+      core/src/main/java/core/Greeter.java:3 method Greeter.greet(String) callers 1
 
-### calls GreetController.greet()
-calls (1)
-  web/src/main/java/web/GreetController.java:9  Greeter.greet(String)
+### node Settings
+Read as: node Settings (type)
+  core/src/main/java/core/Settings.java:4 type core.Settings @ConfigurationProperties
+    uses: 0 (by name)
+    members: 2
+      core/src/main/java/core/Settings.java:6 method Settings.getPrefix() callers 0
+      core/src/main/java/core/Settings.java:7 method Settings.setPrefix(String) callers 0
 
-### used_by Greeter.greet(String) depth 5
-used_by (1)
-  web/src/main/java/web/GreetController.java:9  GreetController.greet()
+### callers Greeter.greet(String)
+Read as: callers Greeter.greet(String) (method)
+targets: Greeter.greet(String) core/src/main/java/core/Greeter.java:3
+callers (1)
+  web/src/main/java/web/GreetController.java:9 calls GreetController.greet  [receiver type]
 
-### search greeter.prefix
-config (2)
-  core/src/main/java/core/Settings.java:5  Settings.prefix
-  core/src/main/resources/application.properties:1  greeter.prefix
+### callees GreetController.greet()
+Read as: callees GreetController.greet() (method)
+callees (1)
+  web/src/main/java/web/GreetController.java:9 Greeter.greet(String)  [receiver type]
+
+### impact Greeter.greet(String)
+Read as: impact Greeter.greet(String)
+affected (1)
+  web/src/main/java/web/GreetController.java:9 affects GreetController.greet()  [depth 1; receiver type]
+
+### node greeter.prefix
+Read as: node greeter.prefix (config key)
+bound to: Settings.prefix core/src/main/java/core/Settings.java:5 (by name)
+  set in:
+    core/src/main/resources/application.properties:1
 

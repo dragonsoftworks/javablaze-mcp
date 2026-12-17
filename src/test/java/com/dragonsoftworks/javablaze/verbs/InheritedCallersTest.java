@@ -33,13 +33,13 @@ class InheritedCallersTest {
                         + "  void a(int id) { orders.findById(id); }\n"
                         + "  void b(int id) { invoices.findById(id); }\n"
                         + "}");
-        String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by OrderRepo.findById");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("callers OrderRepo.findById");
         assertTrue(out.contains("Use.java:4"), out);
         assertFalse(out.contains("Use.java:5"), out);
     }
 
     @Test
-    void inheritedCallsAreTaggedLibrarySupertype(@TempDir Path root) throws Exception {
+    void impactAndReferencesListTheSameSites(@TempDir Path root) throws Exception {
         Fixtures.write(root, "p/Order.java", "package p; public class Order {}");
         Fixtures.write(
                 root,
@@ -59,9 +59,11 @@ class InheritedCallersTest {
                         + "  void b(int id) { invoices.findById(id); }\n"
                         + "}");
         Grammar ask = new Grammar(SourceIndex.build(root, 2));
-        String out = ask.answer("used_by OrderRepo.findById");
-        assertTrue(out.contains("Use.java:4"), out);
-        assertTrue(out.contains("library supertype"), out);
-        assertFalse(out.contains("Use.java:5"), out);
+        for (String verb : new String[] {"impact", "callers"}) {
+            String out = ask.answer(verb + " OrderRepo.findById");
+            assertTrue(out.contains("Use.java:4"), out);
+            assertTrue(out.contains("library supertype"), out);
+            assertFalse(out.contains("Use.java:5"), out);
+        }
     }
 }

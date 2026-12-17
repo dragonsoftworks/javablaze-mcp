@@ -19,10 +19,10 @@ import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Imports by path and name, no types: relative paths, tsconfig/jsconfig {@code paths},
- * {@code baseUrl} and {@code extends}, barrels (named, {@code export *}, namespace) to
- * {@link #BARREL_DEPTH}. A name that two sources give differently, a path that two files answer, a
- * cycle or an unreadable part resolves to nothing.
+ * Imports by path and name, no types: relative paths, tsconfig/jsconfig {@code paths}, {@code
+ * baseUrl} and {@code extends}, barrels (named, {@code export *}, namespace) to {@link
+ * #BARREL_DEPTH}. A name that two sources give differently, a path that two files answer, a cycle
+ * or an unreadable part resolves to nothing.
  */
 public final class Resolve {
 
@@ -32,11 +32,10 @@ public final class Resolve {
     private static final String[] EXTENSIONS = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"};
     private static final String[] JS_EXTENSIONS = {".js", ".jsx", ".mjs", ".cjs"};
     private static final String NAMESPACE = "*";
-    private static final String FOLDABLE_JS =
+    private static final String FOLDABLE =
             "(string) (template_string) (binary_expression) (identifier) (member_expression)"
-                    + " (parenthesized_expression)";
-    private static final String FOLDABLE_TS =
-            FOLDABLE_JS + " (as_expression) (satisfies_expression) (non_null_expression)";
+                    + " (parenthesized_expression) (as_expression) (satisfies_expression)"
+                    + " (non_null_expression)";
 
     /** A name declared in a file, or with {@code name} "*" the namespace of a whole file. */
     public record Binding(String file, String name) {}
@@ -53,7 +52,8 @@ public final class Resolve {
             Set<String> decls,
             Map<String, WebNode> consts) {}
 
-    private record Config(@Nullable String baseUrl, Map<String, List<String>> paths, String pathsDir) {}
+    private record Config(
+            @Nullable String baseUrl, Map<String, List<String>> paths, String pathsDir) {}
 
     private final Syntax syntax;
     private final Path root;
@@ -69,7 +69,10 @@ public final class Resolve {
 
     /** The file an import specifier names from a file, or null (external, missing, ambiguous). */
     public @Nullable String module(String from, String spec) {
-        if (spec.startsWith("./") || spec.startsWith("../") || ".".equals(spec) || "..".equals(spec)) {
+        if (spec.startsWith("./")
+                || spec.startsWith("../")
+                || ".".equals(spec)
+                || "..".equals(spec)) {
             return file(join(dir(from), spec));
         }
         Config config = configFor(dir(from));
@@ -108,7 +111,9 @@ public final class Resolve {
         return found.size() == 1 ? found.iterator().next() : null;
     }
 
-    /** What the {@code *} of a paths key matched in the specifier ("" for a key with none), or null. */
+    /**
+     * What the {@code *} of a paths key matched in the specifier ("" for a key with none), or null.
+     */
     private static @Nullable String starOf(String key, String spec) {
         int star = key.indexOf('*');
         if (star < 0) {
@@ -200,19 +205,46 @@ public final class Resolve {
             return null;
         }
         String here = dir(path);
-        Config inherited = new Config(null, new LinkedHashMap<>(), here);
-        for (String name : strings(top.get("extends"))) {
-            Config parent = depth < BARREL_DEPTH ? parentConfig(here, name, depth + 1) : null;
-            if (parent != null) {
-                inherited = overlay(inherited, parent);
-            }
-        }
+        Config inherited = inherited(here, top, depth);
         Config config =
                 top.get("compilerOptions") instanceof Map<?, ?> options
                         ? overlay(inherited, own(here, options))
                         : inherited;
         configs.put(path, config);
         return config;
+    }
+
+    /** What a config takes from the configs it extends, and from the projects it references. */
+    private Config inherited(String here, Map<?, ?> top, int depth) {
+        Config inherited = new Config(null, new LinkedHashMap<>(), here);
+        if (depth >= BARREL_DEPTH) {
+            return inherited;
+        }
+        for (String name : strings(top.get("extends"))) {
+            Config parent = parentConfig(here, name, depth + 1);
+            if (parent != null) {
+                inherited = overlay(inherited, parent);
+            }
+        }
+        // a solution-style config (files: [], references) keeps its paths in the project it points
+        // to
+        if (top.get("references") instanceof List<?> refs) {
+            for (Object ref : refs) {
+                Config referenced = ref instanceof Map<?, ?> r ? referenced(here, r, depth) : null;
+                if (referenced != null && inherited.paths().isEmpty()) {
+                    inherited = overlay(inherited, referenced);
+                }
+            }
+        }
+        return inherited;
+    }
+
+    private @Nullable Config referenced(String here, Map<?, ?> ref, int depth) {
+        if (!(ref.get("path") instanceof String path)) {
+            return null;
+        }
+        String target = join(here, path);
+        return load(target.endsWith(".json") ? target : target + "/tsconfig.json", depth + 1);
     }
 
     /** What a config file sets itself: a base URL and a whole paths table, each only if present. */
@@ -391,8 +423,7 @@ public final class Resolve {
         return read;
     }
 
-    private static String patterns(Syntax.Lang lang) {
-        String foldable = lang == Syntax.Lang.JS ? FOLDABLE_JS : FOLDABLE_TS;
+    private static String patterns() {
         return "(program (import_statement) @i)"
                 // what is exported without a declaration or a value (those carry bodies)
                 + " (program (export_statement !declaration !value) @e)"
@@ -404,11 +435,11 @@ public final class Resolve {
                 + " (program [(function_declaration name: (_) @n) (class_declaration name: (_) @n)])"
                 + " (program (lexical_declaration kind: \"const\" (variable_declarator"
                 + " name: (identifier) @cn value: ["
-                + foldable
+                + FOLDABLE
                 + "] @cv)))"
                 + " (program (export_statement declaration: (lexical_declaration kind: \"const\""
                 + " (variable_declarator name: (identifier) @xcn value: ["
-                + foldable
+                + FOLDABLE
                 + "] @xcv))))";
     }
 
@@ -428,7 +459,7 @@ public final class Resolve {
         if (lang == null || lang == Syntax.Lang.HTML) {
             return new Facts(imports, exports, stars, decls, consts);
         }
-        for (Map<String, WebNode> row : syntax.query(file, text, patterns(lang))) {
+        for (Map<String, WebNode> row : syntax.query(file, text, patterns())) {
             if (row.containsKey("i")) {
                 readImport(row.get("i"), imports);
             } else if (row.containsKey("e")) {
@@ -480,14 +511,16 @@ public final class Resolve {
                 }
             }
             case "named_imports" -> part.children().forEach(s -> importSpecifier(s, spec, imports));
-            default -> { }
+            default -> {}
         }
     }
 
     private static void importSpecifier(WebNode s, String spec, Map<String, Imp> imports) {
         WebNode name = s.child("name");
         WebNode alias = s.child("alias");
-        if ("import_specifier".equals(s.kind()) && name != null && "identifier".equals(name.kind())) {
+        if ("import_specifier".equals(s.kind())
+                && name != null
+                && "identifier".equals(name.kind())) {
             imports.put(alias == null ? name.text() : alias.text(), new Imp(spec, name.text()));
         }
     }
@@ -510,7 +543,8 @@ public final class Resolve {
         }
     }
 
-    private static void exportSpecifier(WebNode s, @Nullable String spec, Map<String, Exp> exports) {
+    private static void exportSpecifier(
+            WebNode s, @Nullable String spec, Map<String, Exp> exports) {
         WebNode name = s.child("name");
         WebNode alias = s.child("alias");
         if ("export_specifier".equals(s.kind()) && name != null && name.text() != null) {

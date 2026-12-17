@@ -1,0 +1,1 @@
+# JAX-RS on an interface and an abstract class

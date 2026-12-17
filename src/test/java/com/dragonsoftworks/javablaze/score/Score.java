@@ -37,7 +37,8 @@ final class Score {
 
     private static final int MAX_QUERIES = 200;
     private static final int MAX_PAGES = 100;
-    // regex: the file:line a reply row starts with
+    // regex: the file:line a reply row ends with, or starts with
+    private static final Pattern TAIL = Pattern.compile("(\\S+:\\d+)$");
     private static final Pattern HEAD = Pattern.compile("^ {2}(\\S+:\\d+) ");
     private static final Set<String> VERBS =
             Set.of("GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "TRACE", "ANY");
@@ -99,10 +100,10 @@ final class Score {
         Tally listeners = new Tally();
         Set<String> ourRoutes = new TreeSet<>();
         Set<String> ourListeners = new TreeSet<>();
-        for (String row : rows(source, Tool.ENTRY_POINTS, "", 0)) {
-            Matcher m = HEAD.matcher(row);
+        for (String row : rows(source, Tool.ENTRY_POINTS, "")) {
+            Matcher m = TAIL.matcher(row);
             if (m.find()) {
-                (VERBS.contains(row.strip().split(" +")[1]) ? ourRoutes : ourListeners)
+                (VERBS.contains(row.strip().split(" ")[0]) ? ourRoutes : ourListeners)
                         .add(m.group(1));
             }
         }
@@ -111,8 +112,9 @@ final class Score {
         listeners.add("listeners", pick(oracle.listeners(), ourListeners), ourListeners, 1);
         verbs.put("routes", routes);
         verbs.put("listeners", listeners);
-        verbs.put("callers", queries(source, Tool.USED_BY, oracle.callers(), oracle.tests()));
-        verbs.put("callees", queries(source, Tool.CALLS, oracle.callees(), oracle.tests()));
+        verbs.put(
+                "callers", queries(source, Tool.CALLERS, oracle.callers(), oracle.tests(), false));
+        verbs.put("callees", queries(source, Tool.CALLEES, oracle.callees(), oracle.tests(), true));
         return new Result(verbs, buildMs, median(askTimes));
     }
 
@@ -140,15 +142,20 @@ final class Score {
             Path source,
             Tool tool,
             Map<String, Set<String>> oracle,
-            Set<String> tests) {
+            Set<String> tests,
+            boolean direct) {
         Tally tally = new Tally();
         oracle.entrySet().stream()
                 .limit(MAX_QUERIES)
                 .forEach(e -> {
                     Set<String> ours = new TreeSet<>();
-                    for (String row : rows(source, tool, e.getKey(), 1)) {
+                    for (String row : rows(source, tool, e.getKey())) {
+                        // callees nest deeper callees below the direct ones: only the two-space
+                        // rows are direct
                         Matcher m = HEAD.matcher(row);
-                        if (m.find() && !tests.contains(file(m.group(1)))) {
+                        if (m.find()
+                                && !tests.contains(file(m.group(1)))
+                                && (!direct || !row.startsWith("   "))) {
                             ours.add(m.group(1));
                         }
                     }
@@ -162,11 +169,11 @@ final class Score {
     }
 
     /** Every row of a reply, over all its pages; each ask is timed. */
-    private List<String> rows(Path source, Tool tool, String target, int depth) {
+    private List<String> rows(Path source, Tool tool, String target) {
         List<String> rows = new ArrayList<>();
         for (int page = 1; page <= MAX_PAGES; page++) {
             long start = System.nanoTime();
-            String text = session.call(source, tool, target, depth, page).text();
+            String text = session.call(source, tool, target, page).text();
             askTimes.add((System.nanoTime() - start) / 1_000_000);
             rows.addAll(text.lines().toList());
             if (text.lines().noneMatch(l -> l.matches(" {2}\\+\\d+ more \\(offset \\d+\\)"))) {

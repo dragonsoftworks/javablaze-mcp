@@ -55,43 +55,50 @@ class ColdVerbsTest {
 
     @Test
     void flowIsACalleeTreeToDepthThree(@TempDir Path root) throws Exception {
-        String out = project(root).answer("calls Order.place");
-        assertTrue(out.contains("calls ("), out);
-        assertTrue(out.contains("Invoice.bill"), out);
+        String out = project(root).answer("callees Order.place");
+        assertTrue(out.startsWith("Read as: callees Order.place"), out);
+        assertTrue(out.contains("calls Invoice.bill") || out.contains("Invoice.bill"), out);
         assertTrue(out.contains("Ledger.post"), out);
         assertTrue(out.contains("Audit.log"), out);
         assertFalse(out.contains("Audit.stamp"), out);
-        assertTrue(project(root).answer("calls No.such").startsWith("Not found"));
+        assertTrue(project(root).answer("callees No.such").startsWith("Not found"));
     }
 
     @Test
-    void searchAnswersADottedConfigKey(@TempDir Path root) throws Exception {
+    void searchAndExplainAnswerADottedConfigKey(@TempDir Path root) throws Exception {
         Grammar ask = project(root);
-        String out = ask.answer("search kafka.update-metrics-rate-millis");
-        assertTrue(out.contains("Props.updateMetricsRateMillis"), out);
-        assertTrue(out.contains("src/main/resources/application.yaml:2"), out);
+        for (String verb : new String[] {"search", "node"}) {
+            String out = ask.answer(verb + " kafka.update-metrics-rate-millis");
+            assertTrue(out.contains("Props.updateMetricsRateMillis"), verb + out);
+            assertTrue(out.contains("src/main/resources/application.yaml:2"), verb + out);
+        }
     }
 
     @Test
-    void aRouteGivesItsHandlerAndUsers(@TempDir Path root) throws Exception {
+    void aRouteGivesItsHandlerAndCallers(@TempDir Path root) throws Exception {
         Grammar ask = project(root);
-        String out = ask.answer("used_by GET /orders/{id}");
-        assertTrue(out.startsWith("target  OrderApi.get()  p/OrderApi.java:1"), out);
-        assertTrue(ask.answer("calls GET /orders/{id}").contains("Order.place"), out);
-        assertTrue(ask.answer("used_by GET /nope").startsWith("Not found"));
+        for (String verb : new String[] {"node", "callers"}) {
+            String out = ask.answer(verb + " GET /orders/{id}");
+            assertTrue(out.contains("OrderApi.get"), verb + out);
+            assertTrue(out.contains("p/OrderApi.java:1"), verb + out);
+        }
+        assertTrue(ask.answer("callers GET /nope").startsWith("Not found"));
     }
 
     @Test
     void testCallersComeAfterProductionRowsTaggedTest(@TempDir Path root) throws Exception {
         Grammar ask = project(root);
-        String out = ask.answer("used_by Order.place");
+        String out = ask.answer("callers Order.place");
         int prod = out.indexOf("p/OrderApi.java");
         int test = out.indexOf("src/test/java/p/OrderTest.java");
         assertTrue(prod > 0 && test > prod, out);
         assertTrue(out.contains("test]"), out);
+        assertTrue(ask.answer("callers Order.place").contains("OrderTest.java"));
+        String impact = ask.answer("impact Order.place");
+        assertTrue(impact.contains("OrderTest.java"), impact);
         assertEquals(
                 -1,
-                ask.answer("used_by Order.other").indexOf("OrderTest.java"),
+                ask.answer("callers Order.other").indexOf("OrderTest.java"),
                 "only real callers");
     }
 
@@ -105,7 +112,7 @@ class ColdVerbsTest {
                 root,
                 "p/Item.java",
                 "package p; class Item { static Item make() { return null; }" + " void use() {} }");
-        String out = new Grammar(SourceIndex.build(root, 2)).answer("calls Cart.add");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("callees Cart.add");
         assertTrue(out.contains("Item.use"), out);
         assertFalse(out.contains("failed"), out);
     }

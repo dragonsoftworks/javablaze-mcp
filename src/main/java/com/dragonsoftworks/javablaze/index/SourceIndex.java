@@ -7,6 +7,7 @@
 package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.index.web.Syntax;
+import com.dragonsoftworks.javablaze.index.web.WebIndex;
 import com.dragonsoftworks.javablaze.model.Corpus;
 import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FFile;
@@ -116,6 +117,8 @@ public final class SourceIndex implements Corpus {
     /** Web files listed: parsed on ask by {@link #web}, never held. */
     private final List<String> webFiles = new ArrayList<>();
 
+    private WebIndex web;
+
     final List<FFile> files = new ArrayList<>();
 
     /** Application and bootstrap config files outside test folders, relative to the root. */
@@ -199,8 +202,8 @@ public final class SourceIndex implements Corpus {
     }
 
     /**
-     * The query matches of a listed web file, parsed now (the natives load here, on the first
-     * one); empty when the file is not listed or cannot be read.
+     * The query matches of a listed web file, parsed now (the natives load here, on the first one);
+     * empty when the file is not listed or cannot be read.
      */
     public List<Map<String, WebNode>> web(String rel, String pattern) {
         if (!webFiles.contains(rel)) {
@@ -211,6 +214,14 @@ public final class SourceIndex implements Corpus {
         } catch (IOException | RuntimeException e) {
             return List.of();
         }
+    }
+
+    /** The web facts, read on the first ask for them and kept until the index is rebuilt. */
+    public synchronized WebIndex web() {
+        if (web == null) {
+            web = WebIndex.build(syntax, rootPath, webFiles);
+        }
+        return web;
     }
 
     /** The web files listed, relative to the root. */
@@ -267,7 +278,7 @@ public final class SourceIndex implements Corpus {
         List<SpringRules.Result> out = new ArrayList<>();
         for (Parsed p : parsed) {
             SpringRules.Result first = p.spring();
-            if (first != null && first.inheritCandidate) {
+            if (first != null && SpringRules.needsReread(first, ctx)) {
                 first = reread(p.file(), ctx, first);
             }
             if (first != null) {

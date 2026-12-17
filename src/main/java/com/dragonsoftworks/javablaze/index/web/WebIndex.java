@@ -1,0 +1,40 @@
+package com.dragonsoftworks.javablaze.index.web;
+
+import com.dragonsoftworks.javablaze.model.web.Request;
+import com.dragonsoftworks.javablaze.model.web.UiRoute;
+
+import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.List;
+import java.util.stream.Stream;
+
+/** The web facts of a project: built once from the listed web files, on demand. */
+public record WebIndex(List<Request> requests, List<UiRoute> uiRoutes) {
+
+    /** Reads the web files and gathers what they say; empty when there are none. */
+    public static WebIndex build(Syntax syntax, Path root, List<String> files) {
+        Resolve resolve = new Resolve(syntax, root);
+        Requests reader = new Requests(syntax, resolve, root);
+        reader.prepare(files);
+        List<Request> literal = files.parallelStream().flatMap(f -> reader.of(f).stream()).toList();
+        List<Request> found =
+                Stream.concat(literal.stream(), reader.wrappers().rows(files).stream())
+                        .distinct()
+                        .sorted(
+                                Comparator.comparing(Request::file)
+                                        .thenComparingInt(Request::line)
+                                        .thenComparing(Request::verb)
+                                        .thenComparing(Request::url))
+                        .toList();
+        Routes routes = new Routes(syntax, resolve, root);
+        List<UiRoute> screens =
+                routes.all(files).stream()
+                        .distinct()
+                        .sorted(
+                                Comparator.comparing(UiRoute::file)
+                                        .thenComparingInt(UiRoute::line)
+                                        .thenComparing(UiRoute::path))
+                        .toList();
+        return new WebIndex(found, screens);
+    }
+}

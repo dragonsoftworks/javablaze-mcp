@@ -64,12 +64,12 @@ class FunctionalTest {
     }
 
     @Test
-    void usedByReachesRoutesThroughHandlerAndLambda(@TempDir Path root) throws Exception {
-        String out = project(root).answer("used_by UserService.update depth 2");
+    void impactReachesRoutesThroughHandlerAndLambda(@TempDir Path root) throws Exception {
+        String out = project(root).answer("impact UserService.update");
         assertTrue(out.contains("PUT /apis/api.console.halo.run/v1alpha1/users/-/password"), out);
         assertTrue(
                 out.contains("POST /apis/api.console.halo.run/v1alpha1/users/{name}/reset"), out);
-        assertTrue(out.contains("depth 2"), out);
+        assertTrue(out.contains("functional route"), out);
     }
 
     private static Grammar builderNest(Path root) throws Exception {

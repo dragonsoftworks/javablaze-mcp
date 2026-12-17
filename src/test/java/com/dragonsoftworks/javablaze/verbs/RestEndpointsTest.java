@@ -42,6 +42,48 @@ class RestEndpointsTest {
     }
 
     @Test
+    void jaxrsInterfaceAndAbstractClassRoutesUseTheImplementation(@TempDir Path root)
+            throws Exception {
+        Path p = root.resolve("src/main/java/p");
+        Files.createDirectories(p);
+        Files.writeString(
+                p.resolve("OrdersApi.java"),
+                "package p;\n"
+                        + "import jakarta.ws.rs.GET;\n"
+                        + "import jakarta.ws.rs.Path;\n"
+                        + "@Path(\"/orders\")\n"
+                        + "public interface OrdersApi {\n"
+                        + "  @GET @Path(\"/{id}\") String get(String id);\n"
+                        + "}\n");
+        Files.writeString(
+                p.resolve("OrderResource.java"),
+                "package p;\n"
+                        + "public class OrderResource implements OrdersApi {\n"
+                        + "  public String get(String id) { return id; }\n"
+                        + "}\n");
+        Files.writeString(
+                p.resolve("BaseReport.java"),
+                "package p;\n"
+                        + "import jakarta.ws.rs.GET;\n"
+                        + "import jakarta.ws.rs.Path;\n"
+                        + "@Path(\"/reports\")\n"
+                        + "public abstract class BaseReport {\n"
+                        + "  @GET @Path(\"/daily\") public abstract String daily();\n"
+                        + "}\n");
+        Files.writeString(
+                p.resolve("ReportResource.java"),
+                "package p;\n"
+                        + "public class ReportResource extends BaseReport {\n"
+                        + "  public String daily() { return \"\"; }\n"
+                        + "}\n");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("entry_points");
+        assertTrue(out.contains("GET /orders/{id} -> OrderResource.get"), out);
+        assertTrue(out.contains("GET /reports/daily -> ReportResource.daily"), out);
+        assertFalse(out.contains("OrdersApi.get"), out);
+        assertFalse(out.contains("BaseReport.daily"), out);
+    }
+
+    @Test
     void jaxrsNameWithoutItsImportIsNoRoute(@TempDir Path root) throws Exception {
         String out =
                 entries(

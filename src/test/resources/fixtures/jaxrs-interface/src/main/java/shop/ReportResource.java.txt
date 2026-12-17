@@ -1,0 +1,4 @@
+package shop;
+public class ReportResource extends BaseReport {
+  public String daily() { return ""; }
+}

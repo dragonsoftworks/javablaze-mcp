@@ -6,8 +6,11 @@ import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
+import org.eclipse.jdt.internal.compiler.ast.Annotation;
 import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.MemberValuePair;
 import org.eclipse.jdt.internal.compiler.ast.RecordComponent;
+import org.eclipse.jdt.internal.compiler.ast.TrueLiteral;
 import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 
@@ -71,7 +74,7 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         boolean value = t.annotations.contains("Value");
         boolean data = t.annotations.contains("Data");
         if (t.annotations.contains("Builder") || t.annotations.contains("SuperBuilder")) {
-            synth(t, "builder", List.of(), null, nameLine, taken);
+            builder(td, t, taken, nameLine);
         }
         if (data || value || t.annotations.contains("ToString")) {
             synth(t, "toString", List.of(), "String", nameLine, taken);
@@ -80,6 +83,72 @@ public record Lombok(FFile file, IntUnaryOperator line) {
             synth(t, "equals", List.of("Object"), "boolean", nameLine, taken);
             synth(t, "hashCode", List.of(), "int", nameLine, taken);
         }
+    }
+
+    /** The static builder(), the nested XBuilder type with a method per field, and build(). */
+    private void builder(TypeDeclaration td, FType t, Set<String> taken, int nameLine) {
+        String bn = t.simple + "Builder";
+        FMethod entry = synth(t, "builder", List.of(), bn, nameLine, taken);
+        if (entry != null) {
+            entry.isStatic = true;
+        }
+        if (td.memberTypes != null) {
+            for (TypeDeclaration m : td.memberTypes) {
+                if (bn.equals(new String(m.name))) {
+                    return;
+                }
+            }
+        }
+        FType b = new FType();
+        b.simple = bn;
+        b.outer = t;
+        b.file = file;
+        b.fqn = t.fqn + "." + bn;
+        b.line = nameLine;
+        b.firstLine = t.firstLine;
+        b.lastLine = t.lastLine;
+        file.types.add(b);
+        fieldMethods(td, b);
+        if (toBuilder(td)) {
+            synth(t, "toBuilder", List.of(), bn, nameLine, taken);
+        }
+    }
+
+    private void fieldMethods(TypeDeclaration td, FType b) {
+        Set<String> bt = new HashSet<>();
+        if (td.fields != null) {
+            for (FieldDeclaration f : td.fields) {
+                if (f.type != null && f.name != null && !f.isStatic()) {
+                    String ty = Names.typeName(f.type);
+                    synth(b, new String(f.name), List.of(ty), b.simple, b.line, bt);
+                }
+            }
+        }
+        if (td.recordComponents != null) {
+            for (RecordComponent rc : td.recordComponents) {
+                String ty = Names.typeName(rc.type);
+                synth(b, new String(rc.name), List.of(ty), b.simple, b.line, bt);
+            }
+        }
+        synth(b, "build", List.of(), b.outer.simple, b.line, bt);
+    }
+
+    private static boolean toBuilder(TypeDeclaration td) {
+        if (td.annotations == null) {
+            return false;
+        }
+        for (Annotation a : td.annotations) {
+            if (!"Builder".equals(Names.annotationName(a)) || a.memberValuePairs() == null) {
+                continue;
+            }
+            for (MemberValuePair p : a.memberValuePairs()) {
+                if ("toBuilder".equals(new String(p.name))
+                        && p.value instanceof TrueLiteral) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private void field(

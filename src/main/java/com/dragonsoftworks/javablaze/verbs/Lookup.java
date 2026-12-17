@@ -213,36 +213,36 @@ final class Lookup {
         return ctx.method != null ? ctx.method.display() : ctx.type.display();
     }
 
-    /** A row: {@code file:line  subject  [tags]}, two-space indented. */
-    static String row(String file, int line, String subject, String... tags) {
-        return "  " + rel(file) + ":" + line + "  " + subject + tags(tags);
+    private static String callerName(Site s) {
+        Ctx ctx = s.ctx;
+        return ctx.method != null
+                ? ctx.method.owner.display() + "." + ctx.method.name
+                : ctx.type.display() + " (initializer)";
     }
 
-    static String row(Site s, String subject, String... tags) {
-        return row(s.ctx.file.path, s.line, subject, tags);
+    static String annotations(Set<String> names) {
+        return names.isEmpty() ? "" : " @" + String.join(" @", names);
     }
 
-    /** The only tag a hit's candidates give: several of them are a tie. */
-    static String ambiguous(ReceiverTyping.Res r) {
-        return r.candidates().size() > 1 ? "ambiguous" : null;
+    static String row(Hit h) {
+        return row(h, h.tag());
     }
 
-    /** One {@code target} line for a resolved thing. */
-    static String targetRow(String subject, String file, int line) {
-        return "target  " + subject + "  " + rel(file) + ":" + line + "\n";
-    }
-
-    /** The target lines of resolved methods: only when the text typed differs or several matched. */
-    static String methodTargets(String typed, List<FMethod> methods) {
-        // one method, named as typed (parameters left out is still the same name)
-        String shown = methods.get(0).display();
-        String bare = typed.replace(" ", "");
-        if (methods.size() == 1 && (shown.equals(bare) || shown.startsWith(bare + "("))) {
-            return "";
-        }
-        StringBuilder out = new StringBuilder();
-        methods.forEach(m -> out.append(targetRow(m.display(), m.owner.file.path, m.line)));
-        return out.toString();
+    static String row(Hit h, String tag) {
+        Site s = h.site();
+        StringBuilder b =
+                new StringBuilder("  ").append(where(s)).append(" calls ").append(callerName(s));
+        b.append(s.methodRef ? " (method reference)" : "");
+        String ambiguous =
+                h.res().candidates().size() > 1
+                        ? "ambiguous: "
+                                + String.join(
+                                        ", ",
+                                        h.res().candidates().stream()
+                                                .map(FMethod::display)
+                                                .toList())
+                        : null;
+        return b.append(tags(h.res().how(), tag, ambiguous)).toString();
     }
 
     /** The bracket of the non-empty tags, or nothing when there are none. */
@@ -256,6 +256,15 @@ final class Lookup {
         return Arrays.stream(parts)
                 .filter(p -> p != null && !p.isEmpty())
                 .collect(Collectors.joining("; "));
+    }
+
+    /** A source position row: {@code file:line text}. */
+    static String at(String file, int line, String text) {
+        return "  " + rel(file) + ":" + line + " " + text;
+    }
+
+    static String methodAt(FMethod m) {
+        return m.display() + " " + rel(m.owner.file.path) + ":" + m.line;
     }
 
     // ---- types, routes, config
@@ -304,50 +313,64 @@ final class Lookup {
         return r.enclosing().equals(by.name) && line >= r.line() && line <= r.endLine();
     }
 
-    /** The route rows a {@code VERB /path} target names. */
-    List<Route> routesAt(String target) {
-        int space = target.indexOf(' ');
-        String http = target.substring(0, space);
-        String path = target.substring(space + 1).trim();
-        return index.routes().stream()
-                .filter(r -> r.verb().equals(http) && r.path().equals(path))
-                .sorted(Comparator.comparing(Route::file).thenComparingInt(Route::line))
-                .toList();
+    /** The {@code config key} block of a method bound to a key, or empty. */
+    String configBlock(FMethod m) {
+        ConfigKeys.Bound b = config.boundBy(m);
+        if (b == null) {
+            return "";
+        }
+        String key = b.bind().key();
+        StringBuilder out = new StringBuilder("config key: ").append(key).append(" (field ");
+        out.append(boundText(b)).append(", by name)\n");
+        return out.append(configSites(key)).toString();
     }
 
-    /** The target lines of routes: the handler method, or the route's own cite for a lambda. */
-    String routeTargets(List<Route> routes) {
+    private static String boundText(ConfigKeys.Bound b) {
+        return b.owner().display()
+                + "."
+                + b.bind().field()
+                + " "
+                + rel(b.owner().file.path)
+                + ":"
+                + b.bind().line();
+    }
+
+    /** The set and mention lines of a key as indented rows. */
+    private String configSites(String key) {
         StringBuilder out = new StringBuilder();
-        for (Route r : routes) {
-            List<FMethod> ms =
-                    r.handler() == null ? List.of() : findMethods(r.owner() + "." + r.handler());
-            if (ms.isEmpty()) {
-                String handler = handlerText(r);
-                out.append(targetRow(handler == null ? r.verb() + " " + r.path() : handler, r.file(), r.line()));
+        List<ConfigKeys.Line> rows = config.linesOf(key);
+        for (boolean set : List.of(true, false)) {
+            List<ConfigKeys.Line> part = rows.stream().filter(l -> l.set() == set).toList();
+            if (!part.isEmpty()) {
+                out.append(set ? "  set in:\n" : "  used as ${...} in:\n");
+                part.forEach(l ->
+                        out.append("    ")
+                                .append(l.file())
+                                .append(':')
+                                .append(l.line())
+                                .append('\n'));
             }
-            ms.forEach(m -> out.append(targetRow(m.display(), m.owner.file.path, m.line)));
         }
         return out.toString();
     }
 
-    /** The rows of a config key: the fields bound to it, then its lines in the config files. */
-    List<String> configRows(String key) {
-        List<String> rows = new ArrayList<>();
-        for (ConfigKeys.Bound b : config.boundTo(key)) {
-            rows.add(
-                    row(
-                            b.owner().file.path,
-                            b.bind().line(),
-                            b.owner().display() + "." + b.bind().field()));
+    /** A config key: the fields bound to it, their accessors' callers and the file lines. */
+    String configKey(String key, String verb) {
+        if (!config.known(key)) {
+            return "Not found: " + key;
         }
-        config.linesOf(key).forEach(l -> rows.add(row(l.file(), l.line(), key)));
-        return rows;
-    }
-
-    /** The accessors of the fields bound to a key. */
-    List<FMethod> accessors(String key) {
+        StringBuilder out = new StringBuilder("Read as: " + verb + " " + key + " (config key)\n");
         List<FMethod> accessors = new ArrayList<>();
-        config.boundTo(key).forEach(b -> accessors.addAll(config.accessors(b)));
-        return accessors;
+        for (ConfigKeys.Bound b : config.boundTo(key)) {
+            out.append("bound to: ").append(boundText(b)).append(" (by name)\n");
+            accessors.addAll(config.accessors(b));
+        }
+        out.append(configSites(key));
+        List<Hit> hits = directCallers(accessors);
+        if (!hits.isEmpty()) {
+            out.append("callers (" + hits.size() + ")\n");
+        }
+        hits.forEach(h -> out.append(row(h)).append('\n'));
+        return out.toString();
     }
 }

@@ -1,0 +1,9 @@
+package shop;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.Path;
+@Path("/reports")
+public abstract class BaseReport {
+  @GET
+  @Path("/daily")
+  public abstract String daily();
+}

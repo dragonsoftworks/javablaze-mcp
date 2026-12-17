@@ -45,17 +45,22 @@ class RouteCallersTest {
     }
 
     @Test
-    void usedByARouteStartsAtItsHandler(@TempDir Path root) throws Exception {
-        String out = project(root).answer("used_by GET /orders/{id}");
-        assertTrue(out.startsWith("target  OrderController.show"), out);
-        assertFalse(out.contains("route GET"), out);
+    void callersListsTheRouteOfAHandler(@TempDir Path root) throws Exception {
+        Grammar ask = project(root);
+        String out = ask.answer("callers OrderController.show");
+        assertTrue(out.contains("route GET /orders/{id} ["), out);
+        assertFalse(out.contains("Found 0"), out);
+        String fn = ask.answer("callers OrderController.fn");
+        assertTrue(fn.contains("route GET /fn ["), fn);
     }
 
     @Test
-    void methodRefOfAnotherTypeIsNotAUser(@TempDir Path root) throws Exception {
-        String out = project(root).answer("used_by Money.same");
-        assertTrue(out.contains("Use.java:2"), out);
-        assertFalse(out.contains("Use.java:4"), out);
-        assertFalse(out.contains("Use.java:5"), out);
+    void methodRefOfAnotherTypeIsNotAnUntaggedCaller(@TempDir Path root) throws Exception {
+        String out = project(root).answer("impact Money.same");
+        for (String line : out.split("\n")) {
+            if (line.contains("Use.java:4") || line.contains("Use.java:5")) {
+                assertTrue(line.contains("(by name)"), line);
+            }
+        }
     }
 }

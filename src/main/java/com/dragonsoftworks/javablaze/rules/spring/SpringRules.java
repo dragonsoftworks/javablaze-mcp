@@ -67,8 +67,12 @@ public final class SpringRules {
         public boolean inheritCandidate;
     }
 
-    /** What a type hands to its subtypes: its string constants and its own class-level prefix. */
-    public record TypeFacts(Map<String, String> consts, List<String> prefix, List<String> supers) {}
+    /** What a type hands to its subtypes: its string constants, prefix and inherited method routes. */
+    public record TypeFacts(
+            Map<String, String> consts,
+            List<String> prefix,
+            List<String> supers,
+            List<Endpoint.Inherited> methods) {}
 
     /** The facts of every type name declared once in the project; a repeated name is unknown. */
     public static Map<String, TypeFacts> context(Iterable<Result> results) {
@@ -86,6 +90,21 @@ public final class SpringRules {
         }
         out.keySet().removeAll(repeated);
         return out;
+    }
+
+    /** Whether a first read needs a second one with the project context. */
+    public static boolean needsReread(Result r, Map<String, TypeFacts> ctx) {
+        if (r.inheritCandidate) {
+            return true;
+        }
+        for (TypeFacts f : r.facts.values()) {
+            for (TypeFacts up : ancestors(f.supers(), ctx, new HashSet<>())) {
+                if (!up.methods().isEmpty()) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static List<String> supersOf(TypeDeclaration td) {
@@ -262,7 +281,14 @@ public final class SpringRules {
         for (TypeDeclaration td : types) {
             List<String> prefixes =
                     prefixFor(filePrefix.own() ? filePrefix.paths() : null, inherited.get(td));
-            endpoint.routes(td, ownerName(td), prefixes, source, seen, out.routes);
+            endpoint.routes(
+                    td,
+                    ownerName(td),
+                    prefixes,
+                    inheritedRoutes(inherited.get(td)),
+                    source,
+                    seen,
+                    out.routes);
         }
         out.routes.addAll(SpringFunctional.extract(cu, path, line));
         out.routes.sort(
@@ -427,12 +453,29 @@ public final class SpringRules {
                                 endpoint.prefix(td, source)
                                         .map(Endpoint.Prefix::paths)
                                         .orElse(null),
-                                supersOf(td)));
+                                supersOf(td),
+                                endpoint.inheritedMethods(td, source)));
             }
             if (!supersOf(td).isEmpty() && endpoint.mapped(td, source.file())) {
                 out.inheritCandidate = true;
             }
         }
+    }
+
+    /** Inherited method routes by signature; the nearest supertype wins. */
+    private static Map<String, List<Endpoint.Inherited>> inheritedRoutes(List<TypeFacts> up) {
+        Map<String, List<Endpoint.Inherited>> out = new HashMap<>();
+        if (up == null) {
+            return out;
+        }
+        for (TypeFacts f : up) {
+            Map<String, List<Endpoint.Inherited>> own = new HashMap<>();
+            for (Endpoint.Inherited m : f.methods()) {
+                own.computeIfAbsent(m.signature(), k -> new ArrayList<>()).add(m);
+            }
+            own.forEach(out::putIfAbsent);
+        }
+        return out;
     }
 
     private static List<String> prefixFor(List<String> fileWide, List<TypeFacts> up) {

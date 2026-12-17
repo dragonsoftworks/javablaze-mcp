@@ -4,6 +4,7 @@ import com.dragonsoftworks.javablaze.model.web.WebNode;
 
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -33,49 +34,81 @@ public final class Fold {
 
         /** The string held by {@code object.property} (a namespace import or barrel), or null. */
         @Nullable String member(String object, String property);
+
+        /**
+         * The string a call of {@code callee} ({@code f} or {@code object.f}) gives for these
+         * arguments, or null.
+         */
+        default @Nullable String call(String callee, List<String> args) {
+            return null;
+        }
     }
 
     private Fold() {}
 
+    /** What an unknown part of a path stands for in {@link #foldOpen}: any one segment text. */
+    public static final String ANY = "{}";
+
     /** The string the node stands for, or null when any part is unknown. */
     public static @Nullable String fold(WebNode node, Scope scope) {
+        return fold(node, scope, false);
+    }
+
+    /**
+     * As {@link #fold}, but a part that is not known becomes {@link #ANY}: for URLs, where the
+     * literal parts still tell the path. Null only for a fragment that cannot be read.
+     */
+    public static @Nullable String foldOpen(WebNode node, Scope scope) {
+        return fold(node, scope, true);
+    }
+
+    private static @Nullable String fold(WebNode node, Scope scope, boolean open) {
+        String known = known(node, scope, open);
+        return known == null && open && !"string".equals(node.kind()) ? ANY : known;
+    }
+
+    private static @Nullable String known(WebNode node, Scope scope, boolean open) {
         switch (node.kind()) {
             case "string":
                 return text(node.children());
             case "template_string":
-                return template(node, scope);
+                return template(node, scope, open);
             case "binary_expression":
-                return plus(node, scope);
+                return plus(node, scope, open);
             case "identifier":
                 return node.text() == null ? null : scope.value(node.text());
             case "member_expression":
                 return member(node, scope);
-            case "parenthesized_expression", "as_expression", "satisfies_expression",
-                    "non_null_expression":
-                return inner(node, scope);
+            case "call_expression":
+                return call(node, scope, open);
+            case "parenthesized_expression",
+            "as_expression",
+            "satisfies_expression",
+            "non_null_expression":
+                return inner(node, scope, open);
             default:
                 return null;
         }
     }
 
-    private static @Nullable String inner(WebNode node, Scope scope) {
+    private static @Nullable String inner(WebNode node, Scope scope, boolean open) {
         for (WebNode c : node.children()) {
             if (c.named()) {
-                return fold(c, scope);
+                return fold(c, scope, open);
             }
         }
         return null;
     }
 
-    private static @Nullable String plus(WebNode node, Scope scope) {
+    private static @Nullable String plus(WebNode node, Scope scope, boolean open) {
         WebNode op = node.child("operator");
         WebNode left = node.child("left");
         WebNode right = node.child("right");
         if (op == null || !"+".equals(op.text()) || left == null || right == null) {
             return null;
         }
-        String l = fold(left, scope);
-        String r = l == null ? null : fold(right, scope);
+        String l = fold(left, scope, open);
+        String r = l == null ? null : fold(right, scope, open);
         return r == null ? null : l + r;
     }
 
@@ -93,11 +126,47 @@ public final class Fold {
         return scope.member(object.text(), property.text());
     }
 
-    private static @Nullable String template(WebNode node, Scope scope) {
+    private static @Nullable String call(WebNode node, Scope scope, boolean open) {
+        WebNode callee = node.child("function");
+        WebNode arguments = node.child("arguments");
+        String name = callee == null ? null : calleeName(callee);
+        if (name == null || arguments == null) {
+            return null;
+        }
+        List<String> values = new ArrayList<>();
+        for (WebNode a : arguments.children()) {
+            if (!a.named() || "comment".equals(a.kind())) {
+                continue;
+            }
+            String v = "spread_element".equals(a.kind()) ? null : fold(a, scope, open);
+            if (v == null) {
+                return null;
+            }
+            values.add(v);
+        }
+        return scope.call(name, values);
+    }
+
+    private static @Nullable String calleeName(WebNode callee) {
+        if ("identifier".equals(callee.kind())) {
+            return callee.text();
+        }
+        WebNode object = callee.child("object");
+        WebNode property = callee.child("property");
+        boolean plain =
+                "member_expression".equals(callee.kind())
+                        && object != null
+                        && property != null
+                        && "identifier".equals(object.kind())
+                        && "property_identifier".equals(property.kind());
+        return plain ? object.text() + "." + property.text() : null;
+    }
+
+    private static @Nullable String template(WebNode node, Scope scope, boolean open) {
         StringBuilder out = new StringBuilder();
         for (WebNode c : node.children()) {
             if ("template_substitution".equals(c.kind())) {
-                String part = inner(c, scope);
+                String part = inner(c, scope, open);
                 if (part == null) {
                     return null;
                 }
@@ -143,7 +212,8 @@ public final class Fold {
                 default -> null;
             };
         }
-        // regex: two-digit hex and four-digit unicode escapes only; braced and octal forms stay unread
+        // regex: two-digit hex and four-digit unicode escapes only; braced and octal forms stay
+        // unread
         if (esc.matches("\\\\u[0-9a-fA-F]{4}|\\\\x[0-9a-fA-F]{2}")) {
             return String.valueOf((char) Integer.parseInt(esc.substring(2), 16));
         }

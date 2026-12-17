@@ -36,32 +36,32 @@ class ConfigTest {
     }
 
     @Test
-    void aGetterListsItsUsers(@TempDir Path root) throws Exception {
-        String out = project(root).answer("used_by Props.getWorkDir");
-        assertTrue(out.contains("p/Use.java:1  Use.r()"), out);
-    }
-
-    @Test
-    void searchListsTheFieldAndTheFileLinesOfAKey(@TempDir Path root) throws Exception {
-        String out = project(root).answer("search halo.work-dir");
-        assertTrue(out.startsWith("config ("), out);
-        assertTrue(out.contains("Props.workDir"), out);
-        assertTrue(out.contains("src/main/resources/application-dev.properties:1  halo.work-dir"), out);
-        assertTrue(out.contains("src/main/resources/application.yaml:2"), out);
+    void getterOfABoundFieldShowsItsKeyAndFileLines(@TempDir Path root) throws Exception {
+        String out = project(root).answer("callers Props.getWorkDir");
+        assertTrue(out.contains("config key: halo.work-dir (field Props.workDir"), out);
+        assertTrue(
+                out.contains("set in:\n    src/main/resources/application-dev.properties:1"), out);
         assertTrue(out.contains("src/main/resources/application.yaml:4"), out);
+        assertTrue(
+                out.contains("used as ${...} in:\n    src/main/resources/application.yaml:2"), out);
+        assertTrue(out.contains("p/Use.java:1 calls Use.r"), out);
         assertTrue(!out.contains("src/test"), out);
     }
 
     @Test
-    void aConfigKeyListsItsAccessorsUsersAndFileLines(@TempDir Path root) throws Exception {
+    void aConfigKeyListsItsFieldGettersCallersAndFileLines(@TempDir Path root) throws Exception {
         Grammar ask = project(root);
-        String out = ask.answer("used_by halo.work-dir");
-        assertTrue(out.contains("p/Use.java:1  Use.r()"), out);
-        assertTrue(out.contains("src/main/resources/application.yaml:4"), out);
-        assertTrue(ask.answer("used_by halo.workDir").contains("p/Use.java:1  Use.r()"));
+        for (String verb : new String[] {"callers", "callers", "node"}) {
+            String out = ask.answer(verb + " halo.work-dir");
+            assertTrue(out.contains("(config key)") || "node".equals(verb), out);
+            assertTrue(out.contains("Props.workDir"), out);
+            assertTrue(out.contains("src/main/resources/application.yaml:4"), out);
+        }
+        String out = ask.answer("callers halo.workDir");
+        assertTrue(out.contains("p/Use.java:1 calls Use.r"), out);
         assertTrue(
-                ask.answer("search halo.cache").contains("Plain.c"), "value key binds the field");
-        assertTrue(ask.answer("used_by no.such.key").startsWith("Not found"));
+                ask.answer("callers halo.cache").contains("Plain.c"), "value key binds the field");
+        assertTrue(ask.answer("callers no.such.key").startsWith("Not found"));
     }
 
     @Test
@@ -74,7 +74,7 @@ class ConfigTest {
                 root,
                 "src/main/resources/application.yml",
                 "version: @project.version@\napp:\n  name: demo\n");
-        String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by app.name");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("callers app.name");
         assertTrue(out.contains("src/main/resources/application.yml:3"), out);
     }
 }

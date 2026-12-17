@@ -8,17 +8,20 @@ import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.Annotation;
+import org.eclipse.jdt.internal.compiler.ast.Argument;
 import org.eclipse.jdt.internal.compiler.ast.ArrayInitializer;
 import org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.Expression;
 import org.eclipse.jdt.internal.compiler.ast.MarkerAnnotation;
 import org.eclipse.jdt.internal.compiler.ast.MemberValuePair;
+import org.eclipse.jdt.internal.compiler.ast.MethodDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.NormalAnnotation;
 import org.eclipse.jdt.internal.compiler.ast.QualifiedNameReference;
 import org.eclipse.jdt.internal.compiler.ast.SingleMemberAnnotation;
 import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
 import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
+import org.eclipse.jdt.internal.compiler.lookup.ExtraCompilerModifiers;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -47,6 +50,9 @@ public final class Endpoint {
 
     /** A type's own path prefix and where its annotation stands in the file. */
     public record Prefix(int at, List<String> paths) {}
+
+    /** A route annotation read off a supertype method, applied to the method overriding it. */
+    public record Inherited(String signature, String verb, List<String> paths) {}
 
     private final Map<String, List<Rule>> bySimple = new HashMap<>();
 
@@ -129,8 +135,45 @@ public final class Endpoint {
     }
 
     /**
-     * The routes of a type's methods under the given prefixes. A method whose reading throws is
-     * skipped.
+     * The route annotations of a type's methods that are flagged inherited, keyed by signature.
+     * Read for every declared method, with or without a body.
+     */
+    public List<Inherited> inheritedMethods(TypeDeclaration td, Source s) {
+        if (td.methods == null) {
+            return List.of();
+        }
+        List<Inherited> out = new ArrayList<>();
+        for (AbstractMethodDeclaration md : td.methods) {
+            if (md.annotations == null || md instanceof ConstructorDeclaration || md.isClinit()) {
+                continue;
+            }
+            try {
+                inheritedOf(md, td.annotations, s, out);
+            } catch (RuntimeException ignored) {
+                // an unreadable method hands nothing down; the other methods still count
+            }
+        }
+        return out;
+    }
+
+    private void inheritedOf(
+            AbstractMethodDeclaration md, Annotation[] ownerAnns, Source s, List<Inherited> out) {
+        for (Annotation a : md.annotations) {
+            Rule r = rule(a, s.file(), Rule.ENDPOINT);
+            if (r == null || !r.inherited() || clientOwner(r, ownerAnns, s.file())) {
+                continue;
+            }
+            String verb =
+                    r.httpMethod() != null ? r.httpMethod() : requestMethod(a, r.httpMethodArg());
+            List<String> subs =
+                    r.pathArgs() != null ? paths(a, r.pathArgs(), s) : subPaths(md.annotations, s);
+            out.add(new Inherited(signature(md), verb, subs));
+        }
+    }
+
+    /**
+     * The routes of a type's methods under the given prefixes, with routes inherited by signature
+     * from its supertypes. A method whose reading throws is skipped.
      */
     public void routes(
             TypeDeclaration td,
@@ -139,15 +182,27 @@ public final class Endpoint {
             Source s,
             Set<String> seen,
             List<Route> out) {
+        routes(td, owner, prefixes, Map.of(), s, seen, out);
+    }
+
+    /** The routes of a type's methods under the given prefixes and inherited method routes. */
+    public void routes(
+            TypeDeclaration td,
+            String owner,
+            List<String> prefixes,
+            Map<String, List<Inherited>> inherited,
+            Source s,
+            Set<String> seen,
+            List<Route> out) {
         if (td.methods == null) {
             return;
         }
         for (AbstractMethodDeclaration md : td.methods) {
-            if (md.annotations == null || md instanceof ConstructorDeclaration || md.isClinit()) {
+            if (md instanceof ConstructorDeclaration || md.isClinit()) {
                 continue;
             }
             try {
-                method(md, td.annotations, owner, prefixes, s, seen, out);
+                method(md, td.annotations, owner, prefixes, inherited, s, seen, out);
             } catch (RuntimeException ignored) {
                 // an unreadable method is left out; the other methods still count
             }
@@ -159,17 +214,81 @@ public final class Endpoint {
             Annotation[] ownerAnns,
             String owner,
             List<String> prefixes,
+            Map<String, List<Inherited>> inherited,
             Source s,
             Set<String> seen,
             List<Route> out) {
         List<Route> found = new ArrayList<>();
-        for (Annotation a : md.annotations) {
+        Annotation[] anns = md.annotations == null ? new Annotation[0] : md.annotations;
+        boolean mapped = false;
+        for (Annotation a : anns) {
+            if (rule(a, s.file(), Rule.ENDPOINT) != null
+                    || rule(a, s.file(), Rule.ENDPOINT_PATH) != null) {
+                mapped = true;
+            }
             Rule r = rule(a, s.file(), Rule.ENDPOINT);
-            if (r != null && !clientOwner(r, ownerAnns, s.file())) {
+            if (r != null
+                    && !(r.inherited() && !hasBody(md))
+                    && !clientOwner(r, ownerAnns, s.file())) {
                 found.addAll(verbRoutes(a, r, md, owner, prefixes, s, seen));
             }
         }
+        if (!mapped && hasBody(md)) {
+            inheritedRoutes(md, inherited, owner, prefixes, s, seen, found);
+        }
         out.addAll(found);
+    }
+
+    private static void inheritedRoutes(
+            AbstractMethodDeclaration md,
+            Map<String, List<Inherited>> inherited,
+            String owner,
+            List<String> prefixes,
+            Source s,
+            Set<String> seen,
+            List<Route> out) {
+        List<Inherited> mappings = inherited.get(signature(md));
+        if (mappings == null) {
+            return;
+        }
+        int l = s.line().applyAsInt(md.sourceStart);
+        for (Inherited m : mappings) {
+            for (String prefix : prefixes) {
+                for (String sub : m.paths()) {
+                    String full = joinPath(prefix, sub);
+                    if (seen.add(l + ":" + m.verb() + ":" + full)) {
+                        out.add(
+                                new Route(
+                                        m.verb(),
+                                        full,
+                                        s.path(),
+                                        l,
+                                        new String(md.selector),
+                                        owner));
+                    }
+                }
+            }
+        }
+    }
+
+    private static boolean hasBody(AbstractMethodDeclaration md) {
+        return md instanceof MethodDeclaration
+                && (md.modifiers & ExtraCompilerModifiers.AccSemicolonBody) == 0;
+    }
+
+    private static String signature(AbstractMethodDeclaration md) {
+        StringBuilder b = new StringBuilder(new String(md.selector)).append('(');
+        if (md.arguments != null) {
+            for (int i = 0; i < md.arguments.length; i++) {
+                Argument arg = md.arguments[i];
+                if (i > 0) {
+                    b.append(',');
+                }
+                boolean array = arg.type.dimensions() > 0 && !arg.isVarArgs();
+                b.append(Names.typeName(arg.type)).append(array ? "[]" : "");
+            }
+        }
+        return b.append(')').toString();
     }
 
     private List<Route> verbRoutes(
