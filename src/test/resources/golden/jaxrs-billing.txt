@@ -8,7 +8,7 @@ By name; tests and framework edges not counted.
 Read as: entry_points
   POST /invoices -> InvoiceApi.create  src/main/java/billing/InvoiceApi.java:12
   GET /invoices/{number} -> InvoiceApi.get  src/main/java/billing/InvoiceApi.java:9
-Found 2 routes, 0 listeners.
+Found 2 routes, 0 listeners, 0 scheduled.
 
 ### search Invoice*
 Read as: search Invoice*

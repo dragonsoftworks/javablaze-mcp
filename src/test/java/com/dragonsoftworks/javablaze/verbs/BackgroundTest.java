@@ -66,6 +66,16 @@ class BackgroundTest {
     }
 
     @Test
+    void scheduledRowsAreCountedApartAndEndOnTheirCite(@TempDir Path root) throws Exception {
+        String out = project(root).answer("entry_points");
+        assertTrue(out.contains("2 listeners, 1 scheduled."), out);
+        assertTrue(
+                out.contains(
+                        "fixedRateString=${shop.invoice-rate:1000}  [by name; runs on its own]  p/Billing.java:"),
+                out);
+    }
+
+    @Test
     void aScheduledFromAnotherPackageIsNotAnEntry(@TempDir Path root) throws Exception {
         String out = project(root).answer("entry_points");
         assertFalse(out.contains("Fake.tick"), out);

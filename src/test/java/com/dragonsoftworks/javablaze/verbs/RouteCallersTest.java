@@ -29,7 +29,8 @@ class RouteCallersTest {
                 root,
                 "p/Money.java",
                 "package p; public class Money { public boolean same(Object o) { return true; } }");
-        Fixtures.write(root, "p/Customer.java", "package p; public class Customer { String name; }");
+        Fixtures.write(
+                root, "p/Customer.java", "package p; public class Customer { String name; }");
         Fixtures.write(
                 root,
                 "p/Use.java",

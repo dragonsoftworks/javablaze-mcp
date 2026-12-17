@@ -79,6 +79,7 @@ final class Freshness {
     private static Set<String> names(Sources.Listing listing) {
         Set<String> names = new TreeSet<>(listing.sources());
         names.addAll(listing.configs());
+        names.addAll(listing.web());
         return names;
     }
 

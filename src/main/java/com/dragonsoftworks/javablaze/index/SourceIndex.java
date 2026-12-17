@@ -6,6 +6,7 @@
  */
 package com.dragonsoftworks.javablaze.index;
 
+import com.dragonsoftworks.javablaze.index.web.Syntax;
 import com.dragonsoftworks.javablaze.model.Corpus;
 import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FFile;
@@ -24,6 +25,8 @@ import com.dragonsoftworks.javablaze.model.TExpr.Super;
 import com.dragonsoftworks.javablaze.model.TExpr.This;
 import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
 import com.dragonsoftworks.javablaze.model.TypeUse;
+import com.dragonsoftworks.javablaze.model.web.WebNode;
+import com.dragonsoftworks.javablaze.rules.Endpoint;
 import com.dragonsoftworks.javablaze.rules.Lombok;
 import com.dragonsoftworks.javablaze.rules.spring.SpringFunctional;
 import com.dragonsoftworks.javablaze.rules.spring.SpringMounts;
@@ -110,6 +113,11 @@ public final class SourceIndex implements Corpus {
     public final String root;
     private final Path rootPath;
     private final Freshness freshness;
+    private final Syntax syntax;
+
+    /** Web files listed: parsed on ask by {@link #web}, never held. */
+    private final List<String> webFiles = new ArrayList<>();
+
     final List<FFile> files = new ArrayList<>();
 
     /** Application and bootstrap config files outside test folders, relative to the root. */
@@ -129,7 +137,12 @@ public final class SourceIndex implements Corpus {
     /** Methods whose route reading threw, over the project files. */
     private int ruleFailures;
 
-    private SourceIndex(Path root) {
+    /** The endpoint interpreter every file is read with. */
+    private final Endpoint endpoint;
+
+    private SourceIndex(Path root, Endpoint endpoint, Syntax syntax) {
+        this.endpoint = endpoint;
+        this.syntax = syntax;
         this.root = root.toString();
         this.rootPath = root;
         this.freshness = new Freshness(root);
@@ -138,11 +151,29 @@ public final class SourceIndex implements Corpus {
     /** Parses every listed file on {@code threads} threads and assembles the index. */
     public static SourceIndex build(Path root, int threads)
             throws IOException, InterruptedException {
+        return build(root, threads, Endpoint.ALL, Syntax.standard());
+    }
+
+    /** As above, with the interpreter given and the default web parser. */
+    public static SourceIndex build(Path root, int threads, Endpoint endpoint)
+            throws IOException, InterruptedException {
+        return build(root, threads, endpoint, Syntax.standard());
+    }
+
+    /**
+     * As above, reading endpoints and web files with the given parts (a test passes failing ones).
+     */
+    public static SourceIndex build(Path root, int threads, Endpoint endpoint, Syntax syntax)
+            throws IOException, InterruptedException {
         Sources.Listing listing = Sources.list(root);
-        SourceIndex index = new SourceIndex(root);
+        SourceIndex index = new SourceIndex(root, endpoint, syntax);
         index.freshness.recordDirs(listing);
         for (String rel : listing.configs()) {
             index.configFiles.add(rel);
+            index.freshness.record(rel, false);
+        }
+        for (String rel : listing.web()) {
+            index.webFiles.add(rel);
             index.freshness.record(rel, false);
         }
         List<Parsed> parsed = new ArrayList<>();
@@ -175,6 +206,23 @@ public final class SourceIndex implements Corpus {
         (Sources.isGenerated(p.file().path) ? generated : parsed).add(p);
     }
 
+    /** The tree of a listed web file, parsed now (the natives load here, on the first one). */
+    public WebNode web(String rel) {
+        if (!webFiles.contains(rel)) {
+            return null;
+        }
+        try {
+            return syntax.parse(rel, Files.readString(rootPath.resolve(rel)));
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** The web files listed, relative to the root. */
+    public List<String> webFiles() {
+        return webFiles;
+    }
+
     private Parsed parseListed(String rel) {
         try {
             // stat before the read: a change during the read shows at the next check
@@ -182,7 +230,7 @@ public final class SourceIndex implements Corpus {
             // a parser that met a syntax error skips the bodies of later files: one per file
             String text =
                     StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
-            return extract(parser(), rel, text);
+            return extract(parser(), rel, text, endpoint);
         } catch (RuntimeException | IOException e) {
             notIndexed.put(rel, e.getClass().getSimpleName());
             return null;
@@ -255,7 +303,8 @@ public final class SourceIndex implements Corpus {
                     f.path.replace('\\', '/'),
                     chars,
                     pos -> Util.getLineNumber(pos, ends, 0, ends.length - 1),
-                    ctx);
+                    ctx,
+                    endpoint);
         } catch (RuntimeException | IOException e) {
             // the first read stands: no inherited routes is unknown, not wrong
             return first;
@@ -308,7 +357,7 @@ public final class SourceIndex implements Corpus {
     }
 
     /** Parses one file with the JDT compiler parser (no bindings) and extracts its rows. */
-    static Parsed extract(Parser parser, String path, String source) {
+    static Parsed extract(Parser parser, String path, String source, Endpoint endpoint) {
         char[] chars = source.toCharArray();
         CompilationUnit unit = new CompilationUnit(chars, path, "UTF-8");
         CompilationResult result = new CompilationResult(unit, 0, 1, 100);
@@ -323,7 +372,10 @@ public final class SourceIndex implements Corpus {
         cu.traverse(ex, cu.scope);
         String slashed = path.replace('\\', '/');
         return new Parsed(
-                file, ex.sites, ex.uses, SpringRules.extract(cu, file, slashed, chars, ex::line));
+                file,
+                ex.sites,
+                ex.uses,
+                SpringRules.extract(cu, file, slashed, chars, ex::line, Map.of(), endpoint));
     }
 
     private static int[] lineEnds(CompilationResult result) {
@@ -489,6 +541,7 @@ public final class SourceIndex implements Corpus {
             m.listens.addAll(SpringRules.listenedClasses(md.annotations));
             if (md instanceof MethodDeclaration) {
                 binder.methodKeys(t, md, m.name);
+                m.schedule = SpringRules.schedule(md.annotations, binder.src(), binder.consts());
             }
             m.mount = m.params.isEmpty() ? SpringFunctional.returnedLiteralCall(md) : null;
             m.ctx = new Ctx(file, t, m);

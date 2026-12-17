@@ -6,7 +6,7 @@ By name; tests and framework edges not counted.
 
 ### entry_points
 Read as: entry_points
-Found 0 routes, 0 listeners.
+Found 0 routes, 0 listeners, 0 scheduled.
 
 ### search Customer*
 Read as: search Customer*

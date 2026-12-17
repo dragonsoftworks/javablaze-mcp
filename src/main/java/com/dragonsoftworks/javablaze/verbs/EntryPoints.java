@@ -26,22 +26,29 @@ record EntryPoints(Lookup lookup) {
                                 + "\n");
         routes.forEach(r -> out.append(routeRow(r)).append('\n'));
         SortedMap<String, String> listeners = new TreeMap<>();
+        SortedMap<String, String> scheduled = new TreeMap<>();
         for (FFile f : lookup.index.files()) {
             for (FType t : f.types) {
                 for (FMethod m : t.methods) {
                     listener(t, m, substring, guard)
-                            .ifPresent(e -> listeners.put(e.key(), e.row()));
+                            .ifPresent(
+                                    e ->
+                                            (e.scheduled() ? scheduled : listeners)
+                                                    .put(e.key(), e.row()));
                 }
             }
         }
         listeners.values().forEach(r -> out.append(r).append('\n'));
+        scheduled.values().forEach(r -> out.append(r).append('\n'));
         return out.append(
                         guard.close(
                                 "Found "
                                         + routes.size()
                                         + " routes, "
                                         + listeners.size()
-                                        + " listeners."))
+                                        + " listeners, "
+                                        + scheduled.size()
+                                        + " scheduled."))
                 .toString();
     }
 
@@ -59,7 +66,7 @@ record EntryPoints(Lookup lookup) {
                 + r.line();
     }
 
-    private record Entry(String key, String row) {}
+    private record Entry(String key, String row, boolean scheduled) {}
 
     private Optional<Entry> listener(FType t, FMethod m, String substring, Guard guard) {
         try {
@@ -77,17 +84,25 @@ record EntryPoints(Lookup lookup) {
         String file = Lookup.rel(t.file.path);
         String key = file + ":" + String.format("%07d", m.line) + m.name;
         boolean background = SpringRules.BACKGROUND.contains(name);
+        boolean scheduled = SpringRules.SCHEDULED.equals(name);
+        // a schedule row ends on its cite, as a listener row does; lifecycle rows keep the tag last
         String row =
                 "  "
                         + name
                         + " -> "
                         + m.display()
+                        + (scheduled ? "  " + (m.schedule == null ? "unknown" : m.schedule) : "")
+                        + (scheduled ? tag(background) : "")
                         + "  "
                         + file
                         + ":"
                         + m.line
-                        + (background ? "  [by name; runs on its own]" : "");
-        return new Entry(key, row);
+                        + (scheduled ? "" : tag(background));
+        return new Entry(key, row, scheduled);
+    }
+
+    private static String tag(boolean background) {
+        return background ? "  [by name; runs on its own]" : "";
     }
 
     private static String simple(String annotation) {

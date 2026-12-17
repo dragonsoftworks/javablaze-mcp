@@ -1,0 +1,6 @@
+{
+  "halo": {"buildMs":392,"askMs":4,"verbs":{"callees":{"fp":12,"tp":1434,"total":99.3,"fn":8},"callers":{"fp":36,"tp":650,"total":85.6,"fn":183},"listeners":{"fp":7,"tp":61,"total":89.7,"fn":7},"routes":{"fp":16,"tp":202,"total":95.7,"fn":2}},"total":94.5},
+  "kafka-ui": {"buildMs":404,"askMs":2,"verbs":{"callees":{"fp":2,"tp":397,"total":98.8,"fn":8},"callers":{"fp":20,"tp":150,"total":68.2,"fn":120},"listeners":{"fp":0,"tp":4,"total":100.0,"fn":0},"routes":{"fp":0,"tp":99,"total":100.0,"fn":0}},"total":89.7},
+  "petclinic-ms": {"buildMs":264,"askMs":1,"verbs":{"callees":{"fp":0,"tp":33,"total":100.0,"fn":0},"callers":{"fp":0,"tp":10,"total":100.0,"fn":0},"listeners":{"fp":0,"tp":1,"total":100.0,"fn":0},"routes":{"fp":0,"tp":15,"total":100.0,"fn":0}},"total":100.0},
+  "realworld": {"buildMs":61,"askMs":0,"verbs":{"callees":{"fp":10,"tp":43,"total":89.6,"fn":0},"callers":{"fp":0,"tp":29,"total":93.5,"fn":4},"listeners":{"fp":0,"tp":0,"total":100.0,"fn":0},"routes":{"fp":0,"tp":19,"total":100.0,"fn":0}},"total":92.9}
+}

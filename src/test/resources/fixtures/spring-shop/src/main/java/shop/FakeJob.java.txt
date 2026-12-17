@@ -1,0 +1,6 @@
+package shop;
+import acme.Scheduled;
+public class FakeJob {
+  @Scheduled(cron = "0 0 1 * * *")
+  public void tick() {}
+}

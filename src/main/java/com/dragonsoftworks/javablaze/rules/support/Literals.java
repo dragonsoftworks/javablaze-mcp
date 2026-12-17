@@ -29,7 +29,16 @@ public final class Literals {
         if (e == null || e.getClass() != StringLiteral.class) {
             return null;
         }
-        return new String(src, e.sourceStart + 1, e.sourceEnd - e.sourceStart - 1);
+        // a parenthesised literal's range includes the parentheses: find its own quotes
+        int start = e.sourceStart;
+        while (start < e.sourceEnd && src[start] != '"') {
+            start++;
+        }
+        int end = e.sourceEnd;
+        while (end > start && src[end] != '"') {
+            end--;
+        }
+        return new String(src, start + 1, end - start - 1);
     }
 
     /** A literal, a known constant, or a {@code +} of those; null when any part is unknown. */

@@ -1,0 +1,72 @@
+package com.dragonsoftworks.javablaze.score;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * {@code mvn verify -Pcorpus}: scores the pinned apps. {@code -Dcorpus.apps=a,b} picks apps, {@code
+ * -Dcorpus.source=DIR} uses checkouts there, {@code -Dcorpus.update=true} rewrites the baseline,
+ * {@code -Dcorpus.engine=JAR} re-exports the truth files from the engine (needs the checkouts; the
+ * engine is never needed to score).
+ */
+@Tag("corpus")
+class CorpusTest {
+
+    private static final Path CORPUS = Paths.get("corpus");
+
+    private static List<String> apps() {
+        return List.of(
+                System.getProperty("corpus.apps", "petclinic-ms,realworld,kafka-ui,halo")
+                        .split(","));
+    }
+
+    private static Score.Config config() {
+        Path cache =
+                Paths.get(
+                        System.getProperty(
+                                "corpus.cache",
+                                System.getProperty("user.home") + "/.cache/javablaze/apps"));
+        return new Score.Config(
+                Optional.ofNullable(System.getProperty("corpus.source")).map(Paths::get),
+                new Apps(CORPUS.resolve("apps.json"), cache),
+                CORPUS.resolve("truth"),
+                CORPUS.resolve("baseline.json"),
+                Boolean.getBoolean("corpus.update"));
+    }
+
+    @Test
+    void sourceIndexScoresAgainstTheTruth() throws Exception {
+        Score.Config cfg = config();
+        assumeTrue(
+                apps().stream().anyMatch(a -> present(cfg, a)), "no checkouts: nothing to score");
+        assertTrue(Score.run(apps(), cfg), "a corpus check failed: see the lines above");
+    }
+
+    @Test
+    void engineExportsTheTruth() throws Exception {
+        String engine = System.getProperty("corpus.engine");
+        assumeTrue(engine != null, "no -Dcorpus.engine: truth stays as checked in");
+        Score.Config cfg = config();
+        for (String app : apps()) {
+            Path source = cfg.source(app).orElseThrow();
+            Export.run(Paths.get(engine), source, cfg.truth().resolve(app + ".json"));
+        }
+    }
+
+    private static boolean present(Score.Config cfg, String app) {
+        try {
+            return cfg.source(app).isPresent() && Files.exists(cfg.truth().resolve(app + ".json"));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+}

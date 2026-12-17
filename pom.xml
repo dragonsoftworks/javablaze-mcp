@@ -32,6 +32,9 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <test.forks>0.5C</test.forks>
     <argLine></argLine>
+    <!-- The corpus tests clone apps: only the corpus profile runs them. -->
+    <test.excluded>corpus</test.excluded>
+    <test.groups></test.groups>
   </properties>
 
   <dependencies>
@@ -62,6 +65,32 @@
         </exclusion>
       </exclusions>
     </dependency>
+    <!-- Web frontend parser (JNI, natives inside the jars): only index/web/Syntax uses it. -->
+    <dependency>
+      <groupId>io.github.bonede</groupId>
+      <artifactId>tree-sitter</artifactId>
+      <version>0.26.6</version>
+    </dependency>
+    <dependency>
+      <groupId>io.github.bonede</groupId>
+      <artifactId>tree-sitter-typescript</artifactId>
+      <version>0.23.2</version>
+    </dependency>
+    <dependency>
+      <groupId>io.github.bonede</groupId>
+      <artifactId>tree-sitter-tsx</artifactId>
+      <version>0.23.2</version>
+    </dependency>
+    <dependency>
+      <groupId>io.github.bonede</groupId>
+      <artifactId>tree-sitter-javascript</artifactId>
+      <version>0.25.0</version>
+    </dependency>
+    <dependency>
+      <groupId>io.github.bonede</groupId>
+      <artifactId>tree-sitter-html</artifactId>
+      <version>0.23.2</version>
+    </dependency>
     <dependency>
       <groupId>org.slf4j</groupId>
       <artifactId>slf4j-nop</artifactId>
@@ -75,8 +104,52 @@
     </dependency>
   </dependencies>
 
+  <profiles>
+    <profile>
+      <id>corpus</id>
+      <properties>
+        <test.excluded></test.excluded>
+        <test.groups>corpus</test.groups>
+      </properties>
+    </profile>
+
+    <profile>
+      <id>coverage</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.jacoco</groupId>
+            <artifactId>jacoco-maven-plugin</artifactId>
+            <version>0.8.13</version>
+            <executions>
+              <execution>
+                <goals><goal>prepare-agent</goal></goals>
+              </execution>
+              <execution>
+                <id>report</id>
+                <phase>verify</phase>
+                <goals><goal>report</goal></goals>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
+
   <build>
     <finalName>javablaze-mcp</finalName>
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+      </resource>
+      <!-- The codegraph licence travels in the jar. -->
+      <resource>
+        <directory>${project.basedir}</directory>
+        <includes><include>NOTICE</include></includes>
+        <targetPath>META-INF</targetPath>
+      </resource>
+    </resources>
     <plugins>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
@@ -84,6 +157,8 @@
         <version>3.2.5</version>
         <configuration>
           <forkCount>${test.forks}</forkCount>
+          <excludedGroups>${test.excluded}</excludedGroups>
+          <groups>${test.groups}</groups>
           <!-- Ceiling as a share of RAM, no -Xms: a fork starts small and grows only when a test needs it. -->
           <argLine>@{argLine} -XX:MaxRAMPercentage=20 -Xmn128m -XX:+UseParallelGC -XX:+ExitOnOutOfMemoryError</argLine>
         </configuration>
@@ -123,29 +198,5 @@
       </plugin>
     </plugins>
   </build>
-  <profiles>
     <!-- Coverage report only: target/site/jacoco. Not in the default build, no threshold. -->
-    <profile>
-      <id>coverage</id>
-      <build>
-        <plugins>
-          <plugin>
-            <groupId>org.jacoco</groupId>
-            <artifactId>jacoco-maven-plugin</artifactId>
-            <version>0.8.13</version>
-            <executions>
-              <execution>
-                <goals><goal>prepare-agent</goal></goals>
-              </execution>
-              <execution>
-                <id>report</id>
-                <phase>verify</phase>
-                <goals><goal>report</goal></goals>
-              </execution>
-            </executions>
-          </plugin>
-        </plugins>
-      </build>
-    </profile>
-  </profiles>
 </project>

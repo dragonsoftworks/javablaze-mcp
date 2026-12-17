@@ -1,9 +1,11 @@
 ### overview
-overview — 7 files, 7 types, 16 methods, 1 packages, 2 routes
+overview — 9 files, 9 types, 19 methods, 1 packages, 2 routes
 largest packages — 1
-  shop  7
-background entries — 1
-  Scheduled -> PurgeJob.run()  src/main/java/shop/PurgeJob.java:9  [by name; runs on its own]
+  shop  9
+background entries — 3
+  Scheduled -> PurgeJob.run()  cron=0 0 * * * *  [by name; runs on its own]  src/main/java/shop/PurgeJob.java:9
+  Scheduled -> RateJob.poll()  unknown  [by name; runs on its own]  src/main/java/shop/RateJob.java:8
+  Scheduled -> RateJob.sweep()  fixedDelayString=${shop.delay:10}  [by name; runs on its own]  src/main/java/shop/RateJob.java:10
 By name; tests and framework edges not counted.
 
 ### entry_points
@@ -11,8 +13,10 @@ Read as: entry_points
   POST /orders -> OrderController.create  src/main/java/shop/OrderController.java:10
   GET /orders/{id} -> OrderController.get  src/main/java/shop/OrderController.java:8
   KafkaListener -> OrderListener.onOrder(Order)  src/main/java/shop/OrderListener.java:9
-  Scheduled -> PurgeJob.run()  src/main/java/shop/PurgeJob.java:9  [by name; runs on its own]
-Found 2 routes, 2 listeners.
+  Scheduled -> PurgeJob.run()  cron=0 0 * * * *  [by name; runs on its own]  src/main/java/shop/PurgeJob.java:9
+  Scheduled -> RateJob.poll()  unknown  [by name; runs on its own]  src/main/java/shop/RateJob.java:8
+  Scheduled -> RateJob.sweep()  fixedDelayString=${shop.delay:10}  [by name; runs on its own]  src/main/java/shop/RateJob.java:10
+Found 2 routes, 1 listeners, 3 scheduled.
 
 ### search Order*
 Read as: search Order*

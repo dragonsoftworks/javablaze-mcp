@@ -29,7 +29,8 @@ class ConfigTest {
                 root,
                 "src/main/resources/application.yaml",
                 "spring:\n  url: file:///${halo.work-dir}/db\nhalo:\n  work-dir: ${user.home}/.halo\n");
-        Fixtures.write(root, "src/main/resources/application-dev.properties", "halo.work-dir=/tmp/dev\n");
+        Fixtures.write(
+                root, "src/main/resources/application-dev.properties", "halo.work-dir=/tmp/dev\n");
         Fixtures.write(root, "src/test/resources/application.yaml", "halo:\n  work-dir: test\n");
         return new Grammar(SourceIndex.build(root, 2));
     }

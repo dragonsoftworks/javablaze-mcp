@@ -1,0 +1,6 @@
+[
+  {"name": "halo", "remote": "https://github.com/halo-dev/halo.git", "commit": "ea3de627753c61b1bc2d2a98384438372bae5ce2"},
+  {"name": "kafka-ui", "remote": "https://github.com/kafbat/kafka-ui.git", "commit": "ce0a7b244bbce542c4c0660db45a05b6e7e7ca28"},
+  {"name": "petclinic-ms", "remote": "https://github.com/spring-petclinic/spring-petclinic-microservices.git", "commit": "e8b747ab522721076cacb5cf688eb8a54ba8c5c9"},
+  {"name": "realworld", "remote": "https://github.com/gothinkster/spring-boot-realworld-example-app.git", "commit": "ee17e31aafe733d98c4853c8b9a74d7f2f6c924a"}
+]

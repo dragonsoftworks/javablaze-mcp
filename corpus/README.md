@@ -1,0 +1,19 @@
+# Corpus scorer
+
+`mvn verify -Pcorpus` scores the source index on the apps pinned in `apps.json` (cloned into
+`~/.cache/javablaze/apps`, newest 8 kept; `-Dcorpus.source=DIR` uses checkouts there instead). Without checkouts the
+tests skip. The plain `mvn verify` never runs them.
+
+- Key of a row: `file:line` of the call site (callers, callees) or of the route or listener. Routes and listeners may be
+  one line off (annotation line against method line).
+- `truth/<app>.json`: engine rows kept as files: routes, listeners, test files, and up to 200 sampled callers and
+  callees queries (`Type.method`, one in 16 by hash). The engine is needed only to re-export them:
+  `mvn test -Pcorpus -Dtest=CorpusTest#engineExportsTheTruth -Dcorpus.engine=JAR -Dcorpus.source=DIR`.
+- Engine rows used (written against engine commit 032b3bf2): calls `origin, kind, file, line, method, targets[].id`
+  (origin `unresolved`/`error`, kind `new`, test files and constructors are left out); members `owner`;
+  files `path, test`; graph nodes `kind, sub, name, cites, confidence` (http entries and jobs; `unknown` skipped);
+  edges `consumes` from event topics (`sites[].cites`).
+- Total is F1 of the pooled rows. The check fails when an app's total is under 95%, warm ask time is over 2x or build
+  time over 1.5x `baseline.json` (growth under 50 ms is noise). `-Dcorpus.update=true` rewrites the baseline.
+- Known oracle limit: calls inside lambda bodies sit under a lambda id in the engine, so the index's rows for them
+  count as extra.

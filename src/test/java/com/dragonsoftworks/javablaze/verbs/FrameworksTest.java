@@ -49,5 +49,4 @@ class FrameworksTest {
         String out = new Grammar(SourceIndex.build(root, 2)).answer("entry_points");
         assertTrue(out.contains("GET /b -> A.b"), out);
     }
-
 }

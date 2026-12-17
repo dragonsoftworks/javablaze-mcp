@@ -1,0 +1,2 @@
+<h1>Orders</h1>
+<app-order-row *ngFor="let o of orders" [order]="o" (click)="open(o.id)" routerLink="/orders"></app-order-row>

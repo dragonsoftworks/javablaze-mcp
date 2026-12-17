@@ -21,6 +21,9 @@ class OverviewTest {
     @Test
     void aCleanIndexPrintsNoRuleFailures(@TempDir Path root) throws Exception {
         Fixtures.write(root, "A.java", "class Alpha {}");
-        assertFalse(new Grammar(SourceIndex.build(root, 1)).answer("overview").contains("rule failures"));
+        assertFalse(
+                new Grammar(SourceIndex.build(root, 1))
+                        .answer("overview")
+                        .contains("rule failures"));
     }
 }

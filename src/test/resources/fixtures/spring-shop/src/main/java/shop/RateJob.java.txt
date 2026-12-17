@@ -1,0 +1,11 @@
+package shop;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+@Component
+public class RateJob {
+  static final long EVERY = 5000;
+  @Scheduled(fixedRate = EVERY)
+  public void poll() {}
+  @Scheduled(fixedDelayString = "${shop.delay:10}")
+  public void sweep() {}
+}

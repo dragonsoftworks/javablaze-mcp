@@ -55,4 +55,20 @@ class SessionTest {
         Files.setLastModifiedTime(dir, FileTime.fromMillis(System.currentTimeMillis() + 5000));
         assertTrue(s.ask(dir, "search Beta").text().contains("Beta"));
     }
+
+    @Test
+    void aWarmedRootAnswersAndANewRootReplacesTheHeldIndex(@TempDir Path other) throws Exception {
+        Session s = session();
+        s.warm(dir);
+        assertTrue(s.ask(dir, "search Alpha").text().contains("Alpha"));
+        Files.writeString(other.resolve("B.java"), "class Beta {}");
+        assertTrue(s.ask(other, "search Beta").text().contains("Beta"));
+        assertTrue(s.ask(dir, "search Alpha").text().contains("Alpha"));
+        assertFalse(s.ask(dir, "search Beta").text().contains("B.java"));
+    }
+
+    @Test
+    void warmingAMissingRootIsQuiet() throws Exception {
+        session().warm(dir.resolve("gone"));
+    }
 }

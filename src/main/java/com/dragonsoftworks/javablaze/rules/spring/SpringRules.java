@@ -21,6 +21,8 @@ import org.eclipse.jdt.internal.compiler.ast.ClassLiteralAccess;
 import org.eclipse.jdt.internal.compiler.ast.CompilationUnitDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.Expression;
 import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.IntLiteral;
+import org.eclipse.jdt.internal.compiler.ast.LongLiteral;
 import org.eclipse.jdt.internal.compiler.ast.MarkerAnnotation;
 import org.eclipse.jdt.internal.compiler.ast.MemberValuePair;
 import org.eclipse.jdt.internal.compiler.ast.NormalAnnotation;
@@ -132,9 +134,16 @@ public final class SpringRules {
      */
     public static final Set<String> BACKGROUND = Set.of("Scheduled", "PostConstruct", "PreDestroy");
 
+    /** The background annotation that has a timing; entry_points groups it apart. */
+    public static final String SCHEDULED = "Scheduled";
+
     /** String attributes of @Scheduled that carry a placeholder key. */
     private static final Set<String> SCHEDULED_KEYS =
             Set.of("fixedRateString", "fixedDelayString", "initialDelayString", "cron", "zone");
+
+    /** The timing attributes of @Scheduled, in the order the first written one is shown. */
+    private static final List<String> SCHEDULE_ATTRS =
+            List.of("cron", "fixedRate", "fixedDelay", "fixedRateString", "fixedDelayString");
 
     private static final Set<String> SPRING_PREFIXES =
             Set.of("org.springframework.", "jakarta.", "javax.");
@@ -233,7 +242,7 @@ public final class SpringRules {
             String path,
             char[] src,
             IntUnaryOperator line) {
-        return extract(cu, file, path, src, line, Map.of());
+        return extract(cu, file, path, src, line, Map.of(), Endpoint.ALL);
     }
 
     public static Result extract(
@@ -242,7 +251,8 @@ public final class SpringRules {
             String path,
             char[] src,
             IntUnaryOperator line,
-            Map<String, TypeFacts> ctx) {
+            Map<String, TypeFacts> ctx,
+            Endpoint endpoint) {
         Result out = new Result();
         Collector found = collect(cu);
         List<TypeDeclaration> types = found.types;
@@ -259,14 +269,14 @@ public final class SpringRules {
                         .map(Names::annotationName)
                         .anyMatch(n -> n != null && MARKERS.contains(n));
         Endpoint.Source source = new Endpoint.Source(file, consts, src, path, line);
-        FilePrefix filePrefix = filePrefix(types, source);
-        recordFacts(out, types, source, consts);
+        FilePrefix filePrefix = filePrefix(types, source, endpoint);
+        recordFacts(out, types, source, consts, endpoint);
         Set<String> seen = new LinkedHashSet<>();
         for (TypeDeclaration td : types) {
             List<String> prefixes =
                     prefixFor(filePrefix.own() ? filePrefix.paths() : null, inherited.get(td));
             out.ruleFailures +=
-                    Endpoint.ALL.routes(td, ownerName(td), prefixes, source, seen, out.routes);
+                    endpoint.routes(td, ownerName(td), prefixes, source, seen, out.routes);
         }
         out.routes.addAll(SpringFunctional.extract(cu, path, line));
         out.routes.sort(
@@ -404,10 +414,11 @@ public final class SpringRules {
         }
     }
 
-    private static FilePrefix filePrefix(List<TypeDeclaration> types, Endpoint.Source source) {
+    private static FilePrefix filePrefix(
+            List<TypeDeclaration> types, Endpoint.Source source, Endpoint endpoint) {
         FilePrefix best = new FilePrefix(List.of(""), Integer.MAX_VALUE);
         for (TypeDeclaration td : types) {
-            Optional<Endpoint.Prefix> p = Endpoint.ALL.prefix(td, source);
+            Optional<Endpoint.Prefix> p = endpoint.prefix(td, source);
             if (p.isPresent() && p.get().at() < best.at()) {
                 best = new FilePrefix(p.get().paths(), p.get().at());
             }
@@ -419,20 +430,20 @@ public final class SpringRules {
             Result out,
             List<TypeDeclaration> types,
             Endpoint.Source source,
-            Map<String, String> consts) {
+            Map<String, String> consts,
+            Endpoint endpoint) {
         for (TypeDeclaration td : types) {
             if (td.name != null && td.name.length > 0) {
                 out.facts.put(
                         new String(td.name),
                         new TypeFacts(
                                 Literals.consts(td, source.src(), consts),
-                                Endpoint.ALL
-                                        .prefix(td, source)
+                                endpoint.prefix(td, source)
                                         .map(Endpoint.Prefix::paths)
                                         .orElse(null),
                                 supersOf(td)));
             }
-            if (!supersOf(td).isEmpty() && Endpoint.ALL.mapped(td, source.file())) {
+            if (!supersOf(td).isEmpty() && endpoint.mapped(td, source.file())) {
                 out.inheritCandidate = true;
             }
         }
@@ -537,6 +548,45 @@ public final class SpringRules {
             conditionalKeys(a, consts, src, out);
         }
         return out;
+    }
+
+    /**
+     * The first timing attribute of a {@code @Scheduled} as written, {@code name=value}; "unknown"
+     * when it is no literal or folded string constant; null when there is no {@code @Scheduled}.
+     */
+    public static String schedule(Annotation[] anns, char[] src, Map<String, String> consts) {
+        if (anns == null) {
+            return null;
+        }
+        for (Annotation a : anns) {
+            if ("Scheduled".equals(Names.annotationName(a))) {
+                return a instanceof NormalAnnotation na ? firstTiming(na, src, consts) : "unknown";
+            }
+        }
+        return null;
+    }
+
+    private static String firstTiming(NormalAnnotation na, char[] src, Map<String, String> consts) {
+        for (String attr : SCHEDULE_ATTRS) {
+            for (MemberValuePair p : pairs(na)) {
+                if (attr.equals(new String(p.name))) {
+                    String v = timing(p.value, consts, src);
+                    return v == null ? "unknown" : attr + "=" + v;
+                }
+            }
+        }
+        return "unknown";
+    }
+
+    private static String timing(Expression e, Map<String, String> consts, char[] src) {
+        String s = Literals.concat(e, consts, src);
+        if (s != null) {
+            return s;
+        }
+        if (e instanceof IntLiteral || e instanceof LongLiteral) {
+            return new String(src, e.sourceStart, e.sourceEnd - e.sourceStart + 1);
+        }
+        return null;
     }
 
     private static MemberValuePair[] pairs(NormalAnnotation na) {

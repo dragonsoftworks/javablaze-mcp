@@ -22,9 +22,10 @@ public record Lombok(FFile file, IntUnaryOperator line) {
 
     private static final Set<String> ALL = Set.of("Data", "Value");
 
-    /** Adds Lombok and record members to the type; {@code line} maps a source offset to its line. */
-    public static void synthesize(
-            TypeDeclaration td, FType t, FFile file, IntUnaryOperator line) {
+    /**
+     * Adds Lombok and record members to the type; {@code line} maps a source offset to its line.
+     */
+    public static void synthesize(TypeDeclaration td, FType t, FFile file, IntUnaryOperator line) {
         new Lombok(file, line).run(td, t);
     }
 
@@ -56,9 +57,7 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         for (RecordComponent rc : td.recordComponents) {
             String name = new String(rc.name);
             String ty =
-                    rc.type == null || rc.type.dimensions() > 0
-                            ? null
-                            : Names.typeName(rc.type);
+                    rc.type == null || rc.type.dimensions() > 0 ? null : Names.typeName(rc.type);
             t.fields.putIfAbsent(name, ty);
             FMethod acc = synth(t, name, List.of(), ty, line.applyAsInt(rc.sourceStart), taken);
             if (acc != null) {
@@ -109,12 +108,7 @@ public record Lombok(FFile file, IntUnaryOperator line) {
     }
 
     FMethod synth(
-            FType t,
-            String name,
-            List<String> params,
-            String ret,
-            int line,
-            Set<String> taken) {
+            FType t, String name, List<String> params, String ret, int line, Set<String> taken) {
         if (!taken.add(name + "/" + params.size())) {
             return null;
         }

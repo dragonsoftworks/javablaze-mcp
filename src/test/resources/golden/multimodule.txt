@@ -8,7 +8,7 @@ By name; tests and framework edges not counted.
 ### entry_points
 Read as: entry_points
   GET /greet -> GreetController.greet  web/src/main/java/web/GreetController.java:8
-Found 1 routes, 0 listeners.
+Found 1 routes, 0 listeners, 0 scheduled.
 
 ### search Greet*
 Read as: search Greet*

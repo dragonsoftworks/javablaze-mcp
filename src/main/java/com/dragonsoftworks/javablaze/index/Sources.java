@@ -26,9 +26,14 @@ import java.util.stream.Stream;
 public final class Sources {
 
     /** The files one listing names. */
-    public record Listing(List<String> sources, List<String> configs) {}
+    public record Listing(List<String> sources, List<String> configs, List<String> web) {}
 
     private static final Set<String> OUTPUT_FOLDERS = Set.of("target", "build");
+
+    /** Generated-source folders of Maven (target/) and Gradle (build/): read, never listed. */
+    private static final Set<String> GENERATED_FOLDERS =
+            Set.of("generated", "generated-sources", "generated-test-sources");
+
     private static final List<String> BUILD_FILES =
             List.of("pom.xml", "build.gradle", "build.gradle.kts");
 
@@ -62,18 +67,99 @@ public final class Sources {
                 sources.javaSources().stream()
                         .filter(r -> isGenerated(r) || !inOutputFolder(r))
                         .toList();
-        return new Listing(java, configs);
+        return new Listing(java, configs, sources.webSources());
+    }
+
+    /** Folders no web walk enters (dependency and output folders come from the shared rules). */
+    private static final Set<String> WEB_SKIPPED =
+            Set.of("dist", "build", "target", "coverage", "__tests__");
+
+    private static boolean isWebFile(String rel) {
+        String n = lastName(rel).toLowerCase(Locale.ROOT);
+        boolean code =
+                n.endsWith(".ts")
+                        || n.endsWith(".tsx")
+                        || n.endsWith(".js")
+                        || n.endsWith(".jsx")
+                        || n.endsWith(".html");
+        return code
+                && !n.endsWith(".d.ts")
+                && !n.endsWith(".min.js")
+                && !n.contains(".test.")
+                && !n.contains(".spec.")
+                && !readsAsTestPath(rel);
+    }
+
+    private static boolean webPruned(String folder) {
+        return hidden(folder) || WEB_SKIPPED.contains(lastName(folder));
+    }
+
+    private List<String> webRoots(List<String> manifests) {
+        List<String> roots = new ArrayList<>();
+        for (String m : manifests) {
+            String dir = m.contains("/") ? m.substring(0, m.lastIndexOf('/')) : "";
+            Path abs = dir.isEmpty() ? root : root.resolve(dir);
+            boolean service =
+                    BUILD_FILES.stream().anyMatch(b -> Files.isRegularFile(abs.resolve(b)));
+            if (!service && roots.stream().noneMatch(r -> within(dir, r))) {
+                roots.add(dir);
+            }
+        }
+        return roots;
+    }
+
+    private static boolean within(String dir, String folder) {
+        return folder.isEmpty() || dir.equals(folder) || dir.startsWith(folder + "/");
     }
 
     /**
-     * A folder named generated under build/ or target/ holds generated sources: read for routes and
-     * supertypes only, never listed as project code.
+     * The web files: under the outermost folder with a package.json and no Java build file (a
+     * service folder is no web root; its frontend subfolder is).
+     */
+    private List<String> webSources() throws IOException {
+        List<String> manifests =
+                walk(
+                        root,
+                        f -> "package.json".equals(lastName(f)),
+                        Sources::webPruned,
+                        false,
+                        d -> false);
+        List<String> roots = webRoots(manifests);
+        List<String> out = new ArrayList<>();
+        for (String r : roots) {
+            Path abs = r.isEmpty() ? root : root.resolve(r);
+            String prefix = r.isEmpty() ? "" : r + "/";
+            for (String rel :
+                    walk(abs, f -> isWebFile(prefix + f), Sources::webPruned, false, d -> false)) {
+                out.add(prefix + rel);
+            }
+        }
+        out.sort(null);
+        return List.copyOf(out);
+    }
+
+    /** Whether a folder of the path (not its file name) is a generated-source folder. */
+    private static boolean underGenerated(String r, int from) {
+        int end = r.lastIndexOf('/');
+        for (int at = from; at < end; ) {
+            int next = r.indexOf('/', at + 1);
+            if (next > at + 1 && GENERATED_FOLDERS.contains(r.substring(at + 1, next))) {
+                return true;
+            }
+            at = next;
+        }
+        return false;
+    }
+
+    /**
+     * A generated-source folder under build/ or target/ holds generated sources: read for routes
+     * and supertypes only, never listed as project code.
      */
     public static boolean isGenerated(String rel) {
         String r = "/" + rel.replace('\\', '/');
         int b = Math.max(r.indexOf("/build/"), r.indexOf("/target/"));
         return b >= 0
-                && r.indexOf("/generated/", b) >= 0
+                && underGenerated(r, b)
                 && !r.contains("/node_modules/")
                 && !r.contains("/.git/");
     }
@@ -164,7 +250,7 @@ public final class Sources {
                             Sources::generatedPrune,
                             true,
                             d -> false)) {
-                if (!isIgnored || ("/" + rel).contains("/generated/")) {
+                if (!isIgnored || underGenerated("/" + rel, 0)) {
                     out.add(prefix + rel);
                 }
             }

@@ -1,0 +1,115 @@
+package com.dragonsoftworks.javablaze.index;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.dragonsoftworks.javablaze.index.web.Syntax;
+import com.dragonsoftworks.javablaze.rules.Endpoint;
+import com.dragonsoftworks.javablaze.verbs.Grammar;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+/** The web walk, its skip list, freshness over web files and the frontend-off path. */
+class WebSourcesTest {
+
+    @TempDir Path root;
+    @TempDir Path plain;
+
+    private void write(String rel, String text) throws IOException {
+        Path p = root.resolve(rel);
+        Files.createDirectories(p.getParent());
+        Files.writeString(p, text);
+    }
+
+    private void project() throws IOException {
+        write("web/package.json", "{}");
+        write("web/src/App.tsx", "export const A = () => <div/>;");
+        write("web/src/api.ts", "export const x = 1;");
+        write("web/src/api.spec.ts", "x");
+        write("web/src/types.d.ts", "x");
+        write("web/src/lib.min.js", "x");
+        write("web/src/__tests__/b.ts", "x");
+        write("web/node_modules/dep/index.js", "x");
+        write("web/dist/main.js", "x");
+        write("web/.angular/cache.js", "x");
+        write("svc/pom.xml", "<project/>");
+        write("svc/package.json", "{}");
+        write("svc/frontend/package.json", "{}");
+        write("svc/frontend/app.js", "let a = 1;");
+        write("svc/src/main/java/Order.java", "class Order { void place() {} }");
+        write("loose/util.ts", "export {};");
+    }
+
+    @Test
+    void walkListsWebFilesUnderWebRootsOnly() throws Exception {
+        project();
+        assertEquals(
+                List.of("svc/frontend/app.js", "web/src/App.tsx", "web/src/api.ts"),
+                Sources.list(root).web());
+    }
+
+    @Test
+    void aWebEditAndANewWebFileMakeTheIndexStale() throws Exception {
+        project();
+        SourceIndex index = SourceIndex.build(root, 2);
+        assertEquals(3, index.webFiles().size());
+        assertNotNull(index.web("web/src/App.tsx"));
+        assertNull(index.web("web/src/api.spec.ts"));
+        assertFalse(index.changed());
+        write("web/src/api.ts", "export const x = 22222;");
+        assertTrue(index.changed());
+        index = SourceIndex.build(root, 2);
+        write("web/src/new.ts", "export {};");
+        assertTrue(index.changed());
+    }
+
+    @Test
+    void aThrowingLoaderLeavesJavaFactsIntact() throws Exception {
+        project();
+        SourceIndex index =
+                SourceIndex.build(
+                        root,
+                        2,
+                        Endpoint.ALL,
+                        new Syntax(lang -> {
+                            throw new UnsatisfiedLinkError("no native");
+                        }));
+        assertEquals(3, index.webFiles().size());
+        assertNull(index.web("web/src/App.tsx"));
+        assertEquals(1, index.files().size());
+        assertFalse(index.changed());
+    }
+
+    @Test
+    void noNativeAnswersLikeARepoWithNoWebFiles() throws Exception {
+        write("svc/src/main/java/Order.java", "class Order { void place() {} }");
+        Syntax off =
+                new Syntax(lang -> {
+                    throw new UnsatisfiedLinkError("no native");
+                });
+        Files.createDirectories(plain.resolve("svc/src/main/java"));
+        Files.copy(
+                root.resolve("svc/src/main/java/Order.java"),
+                plain.resolve("svc/src/main/java/Order.java"));
+        project();
+        for (String q : List.of("overview", "entry_points")) {
+            assertEquals(
+                    new Grammar(SourceIndex.build(plain, 1))
+                            .answer(q)
+                            .replace(plain.toString(), "R"),
+                    new Grammar(SourceIndex.build(root, 1, Endpoint.ALL, off))
+                            .answer(q)
+                            .replace(root.toString(), "R"),
+                    q);
+        }
+    }
+}

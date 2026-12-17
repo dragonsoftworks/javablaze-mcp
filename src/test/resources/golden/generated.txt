@@ -1,5 +1,5 @@
 ### overview
-overview — 4 files, 4 types, 4 methods, 1 packages, 2 routes
+overview — 4 files, 4 types, 4 methods, 1 packages, 3 routes
 largest packages — 1
   gen  4
 By name; tests and framework edges not counted.
@@ -8,7 +8,8 @@ By name; tests and framework edges not counted.
 Read as: entry_points
   GET /invoices -> InvoiceController.invoices  src/main/java/gen/InvoiceController.java:5
   GET /items -> ItemController.items  src/main/java/gen/ItemController.java:5
-Found 2 routes, 0 listeners.
+  GET /orders -> OrderController.list  src/main/java/gen/OrderController.java:5
+Found 3 routes, 0 listeners, 0 scheduled.
 
 ### search *Api
 Read as: search *Api
@@ -31,7 +32,8 @@ Found 1.
 Read as: callers OrderController.list() (method)
 targets: OrderController.list() src/main/java/gen/OrderController.java:5
 callers:
-Found 0 (0 ambiguous).
+  route GET /orders [annotation route]
+Found 1 (0 ambiguous).
 
 ### callers GET /invoices
 Read as: callers GET /invoices (route)
@@ -46,7 +48,10 @@ callers:
 Found 0.
 
 ### callers GET /orders
-Not found: GET /orders
+Read as: callers GET /orders (route)
+handler: OrderController.list src/main/java/gen/OrderController.java:5
+callers:
+Found 0.
 
 ### callees Handwritten.use()
 Read as: callees Handwritten.use() (method)

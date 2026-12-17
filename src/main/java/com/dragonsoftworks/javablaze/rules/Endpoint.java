@@ -230,8 +230,12 @@ public final class Endpoint {
             return new String(n.token).toUpperCase(Locale.ROOT);
         }
         if (v instanceof QualifiedNameReference q) {
-            // the word after an optional enum type name: RequestMethod.GET or GET
-            return new String(q.tokens[q.tokens.length > 1 ? 1 : 0]).toUpperCase(Locale.ROOT);
+            // RequestMethod.GET or GET; any other qualifier cannot be read as a verb
+            int n = q.tokens.length;
+            if (n > 1 && !"RequestMethod".equals(new String(q.tokens[n - 2]))) {
+                throw new IllegalStateException("verb not readable");
+            }
+            return new String(q.tokens[n - 1]).toUpperCase(Locale.ROOT);
         }
         return "ANY";
     }

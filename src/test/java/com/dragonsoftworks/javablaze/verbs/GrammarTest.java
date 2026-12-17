@@ -77,13 +77,15 @@ class GrammarTest {
     @Test
     void aFileWithSyntaxErrorsLeavesTheNextFilesBodiesRead(@TempDir Path root) throws Exception {
         Fixtures.write(root, "a/A.java", "package a; class A { void m() { int x = ; } }");
-        Fixtures.write(root, "a/B.java", "package a; class B { void m(B b) { b.x(); } void x() {} }");
+        Fixtures.write(
+                root, "a/B.java", "package a; class B { void m(B b) { b.x(); } void x() {} }");
         String out = new Grammar(SourceIndex.build(root, 2)).answer("callers B.x");
         assertTrue(out.contains("a/B.java:1 calls B.m"), out);
     }
 
     private Grammar fixture(Path root) throws Exception {
-        Fixtures.write(root, "a/Svc.java", "package a; public interface Svc { String run(String s); }");
+        Fixtures.write(
+                root, "a/Svc.java", "package a; public interface Svc { String run(String s); }");
         Fixtures.write(
                 root,
                 "a/SvcImpl.java",
@@ -94,7 +96,8 @@ class GrammarTest {
                 "package a; import org.springframework.web.bind.annotation.GetMapping; import org.springframework.context.event.EventListener; import org.springframework.web.bind.annotation.RestController;"
                         + " @RestController class Use { Svc svc; @GetMapping(\"/x\") String get() { return svc.run(\"a\"); }"
                         + " @EventListener void on(String e) { get(); } }");
-        Fixtures.write(root, "a/Top.java", "package a; class Top { String t(Use u) { return u.get(); } }");
+        Fixtures.write(
+                root, "a/Top.java", "package a; class Top { String t(Use u) { return u.get(); } }");
         return new Grammar(SourceIndex.build(root, 2));
     }
 
