@@ -8,24 +8,17 @@ import com.dragonsoftworks.javablaze.index.SourceIndex;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 class PrivateVisibilityTest {
 
-    private static void write(Path root, String rel, String text) throws Exception {
-        Path p = root.resolve(rel);
-        Files.createDirectories(p.getParent());
-        Files.writeString(p, text);
-    }
-
     private static Grammar project(Path root) throws Exception {
-        write(root, "p/Order.java", "package p; public class Order {}");
-        write(
+        Fixtures.write(root, "p/Order.java", "package p; public class Order {}");
+        Fixtures.write(
                 root,
                 "p/OrderRepository.java",
                 "package p; public interface OrderRepository extends Base {}");
-        write(
+        Fixtures.write(
                 root,
                 "p/OrderService.java",
                 "package p; class OrderService {\n"
@@ -34,7 +27,7 @@ class PrivateVisibilityTest {
                         + "  private Order save(Order o) { return orderRepository.save(o); }\n"
                         + "  static class Inner { Order b(OrderService s, Order o) { return s.save(o); } }\n"
                         + "}");
-        write(
+        Fixtures.write(
                 root,
                 "p/Other.java",
                 "package p; class Other {\n"

@@ -8,24 +8,17 @@ import com.dragonsoftworks.javablaze.index.SourceIndex;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 class QualifiedAnnotationTest {
 
-    private static void write(Path root, String rel, String text) throws Exception {
-        Path p = root.resolve(rel);
-        Files.createDirectories(p.getParent());
-        Files.writeString(p, text);
-    }
-
     private static Grammar project(Path root) throws Exception {
-        write(
+        Fixtures.write(
                 root,
                 "p/Ids.java",
                 "package p; public class Ids { public static long next() { return 1; } }");
-        write(root, "p/OrderEvent.java", "package p; public class OrderEvent {}");
-        write(
+        Fixtures.write(root, "p/OrderEvent.java", "package p; public class OrderEvent {}");
+        Fixtures.write(
                 root,
                 "p/Billing.java",
                 "package p; class Billing {\n"

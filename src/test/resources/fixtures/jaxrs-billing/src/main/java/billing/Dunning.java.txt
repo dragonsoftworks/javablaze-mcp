@@ -1,0 +1,7 @@
+package billing;
+public class Dunning {
+  private final CustomerClient customers;
+  private final FeignOrders orders;
+  public Dunning(CustomerClient c, FeignOrders o) { customers = c; orders = o; }
+  public String remind(String id) { return customers.find(id) + orders.list(); }
+}

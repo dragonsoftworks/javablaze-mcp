@@ -6,7 +6,6 @@
  */
 package com.dragonsoftworks.javablaze.index;
 
-import com.dragonsoftworks.javablaze.model.Bind;
 import com.dragonsoftworks.javablaze.model.Corpus;
 import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FFile;
@@ -25,11 +24,13 @@ import com.dragonsoftworks.javablaze.model.TExpr.Super;
 import com.dragonsoftworks.javablaze.model.TExpr.This;
 import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
 import com.dragonsoftworks.javablaze.model.TypeUse;
-import com.dragonsoftworks.javablaze.packs.spring.SpringFunctional;
-import com.dragonsoftworks.javablaze.packs.spring.SpringMounts;
-import com.dragonsoftworks.javablaze.packs.spring.SpringRules;
-import com.dragonsoftworks.javablaze.packs.support.GeneratedSources;
-import com.dragonsoftworks.javablaze.packs.support.Names;
+import com.dragonsoftworks.javablaze.rules.Lombok;
+import com.dragonsoftworks.javablaze.rules.spring.SpringFunctional;
+import com.dragonsoftworks.javablaze.rules.spring.SpringMounts;
+import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
+import com.dragonsoftworks.javablaze.rules.support.GeneratedSources;
+import com.dragonsoftworks.javablaze.rules.support.Literals;
+import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import org.eclipse.jdt.internal.compiler.ASTVisitor;
 import org.eclipse.jdt.internal.compiler.CompilationResult;
@@ -37,7 +38,6 @@ import org.eclipse.jdt.internal.compiler.DefaultErrorHandlingPolicies;
 import org.eclipse.jdt.internal.compiler.ast.ASTNode;
 import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.AllocationExpression;
-import org.eclipse.jdt.internal.compiler.ast.Annotation;
 import org.eclipse.jdt.internal.compiler.ast.Argument;
 import org.eclipse.jdt.internal.compiler.ast.ArrayQualifiedTypeReference;
 import org.eclipse.jdt.internal.compiler.ast.ArrayTypeReference;
@@ -56,7 +56,6 @@ import org.eclipse.jdt.internal.compiler.ast.ParameterizedQualifiedTypeReference
 import org.eclipse.jdt.internal.compiler.ast.ParameterizedSingleTypeReference;
 import org.eclipse.jdt.internal.compiler.ast.QualifiedNameReference;
 import org.eclipse.jdt.internal.compiler.ast.QualifiedTypeReference;
-import org.eclipse.jdt.internal.compiler.ast.RecordComponent;
 import org.eclipse.jdt.internal.compiler.ast.ReferenceExpression;
 import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
 import org.eclipse.jdt.internal.compiler.ast.SingleTypeReference;
@@ -66,6 +65,7 @@ import org.eclipse.jdt.internal.compiler.ast.ThisReference;
 import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.TypeReference;
 import org.eclipse.jdt.internal.compiler.batch.CompilationUnit;
+import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
 import org.eclipse.jdt.internal.compiler.lookup.ClassScope;
@@ -85,7 +85,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -123,10 +122,12 @@ public final class SourceIndex implements Corpus {
     final Map<String, List<Site>> testSitesByName = new HashMap<>();
     final Map<String, List<TypeUse>> typeUses = new HashMap<>();
     final Set<String> packages = new TreeSet<>();
-    int failures;
 
     /** Files not indexed: relative path to exception class name, sorted by path. */
     final Map<String, String> notIndexed = new ConcurrentSkipListMap<>();
+
+    /** Methods whose route reading threw, over the project files. */
+    private int ruleFailures;
 
     private SourceIndex(Path root) {
         this.root = root.toString();
@@ -144,30 +145,34 @@ public final class SourceIndex implements Corpus {
             index.configFiles.add(rel);
             index.freshness.record(rel, false);
         }
-        ExecutorService pool = Executors.newFixedThreadPool(threads);
-        List<Future<Parsed>> futures = new ArrayList<>();
-        for (String rel : listing.sources()) {
-            futures.add(pool.submit(() -> index.parseListed(rel)));
-        }
         List<Parsed> parsed = new ArrayList<>();
         List<Parsed> generated = new ArrayList<>();
-        for (Future<Parsed> f : futures) {
-            try {
-                Parsed p = f.get();
-                if (p == null) {
-                    index.failures++;
-                } else if (Sources.isGenerated(p.file().path)) {
-                    generated.add(p);
-                } else {
-                    parsed.add(p);
-                }
-            } catch (ExecutionException e) {
-                index.failures++;
+        try (ExecutorService pool = Executors.newFixedThreadPool(threads)) {
+            List<Future<Parsed>> futures = new ArrayList<>();
+            for (String rel : listing.sources()) {
+                futures.add(pool.submit(() -> index.parseListed(rel)));
+            }
+            for (Future<Parsed> f : futures) {
+                index.sort(f, parsed, generated);
             }
         }
-        pool.shutdown();
         index.assemble(parsed, generated);
         return index;
+    }
+
+    /** Files a parsed result into project or generated; a failed parse is unknown and left out. */
+    private void sort(Future<Parsed> f, List<Parsed> parsed, List<Parsed> generated)
+            throws InterruptedException {
+        Parsed p;
+        try {
+            p = f.get();
+        } catch (ExecutionException e) {
+            return;
+        }
+        if (p == null) {
+            return;
+        }
+        (Sources.isGenerated(p.file().path) ? generated : parsed).add(p);
     }
 
     private Parsed parseListed(String rel) {
@@ -194,12 +199,14 @@ public final class SourceIndex implements Corpus {
                 SpringRules.buildFileMentionsSpring(rootPath)
                         || project.stream()
                                 .anyMatch(p -> p.spring() != null && p.spring().springMarker);
-        if (!spring) {
-            return;
-        }
         List<SpringRules.Result> results = inherit(project);
         for (SpringRules.Result r : results) {
-            routes.addAll(r.routes);
+            // a functional route is Spring's: it counts only in a Spring project
+            ruleFailures += r.ruleFailures;
+            r.routes.stream().filter(x -> spring || !x.functional()).forEach(routes::add);
+        }
+        if (!spring) {
+            return;
         }
         Map<FFile, List<Route>> generatedRoutes = new IdentityHashMap<>();
         for (Parsed g : generated) {
@@ -241,12 +248,10 @@ public final class SourceIndex implements Corpus {
                     new CompilationResult(new CompilationUnit(chars, f.path, "UTF-8"), 0, 1, 100);
             CompilationUnitDeclaration cu =
                     parser().parse(new CompilationUnit(chars, f.path, "UTF-8"), result);
-            int[] ends =
-                    result.lineSeparatorPositions == null
-                            ? new int[0]
-                            : result.lineSeparatorPositions;
+            int[] ends = lineEnds(result);
             return SpringRules.extract(
                     cu,
+                    f,
                     f.path.replace('\\', '/'),
                     chars,
                     pos -> Util.getLineNumber(pos, ends, 0, ends.length - 1),
@@ -313,35 +318,42 @@ public final class SourceIndex implements Corpus {
         if (cu.currentPackage != null) {
             file.pkg = join(cu.currentPackage.tokens);
         }
-        if (cu.imports != null) {
-            for (ImportReference imp : cu.imports) {
-                String name = join(imp.tokens);
-                boolean star = (imp.bits & ASTNode.OnDemand) != 0;
-                if (imp.isStatic()) {
-                    if (star) {
-                        file.staticOwners.add(last(name));
-                    } else {
-                        String owner = name.substring(0, Math.max(0, name.lastIndexOf('.')));
-                        file.staticMembers.put(last(name), last(owner));
-                    }
-                } else if (star) {
-                    file.demand.add(name);
-                } else {
-                    file.single.put(last(name), name);
-                }
-            }
-        }
-        Extractor ex =
-                new Extractor(
-                        file,
-                        result.lineSeparatorPositions == null
-                                ? new int[0]
-                                : result.lineSeparatorPositions,
-                        chars);
+        readImports(file, cu.imports);
+        Extractor ex = new Extractor(file, lineEnds(result), chars);
         cu.traverse(ex, cu.scope);
         String slashed = path.replace('\\', '/');
         return new Parsed(
-                file, ex.sites, ex.uses, SpringRules.extract(cu, slashed, chars, ex::line));
+                file, ex.sites, ex.uses, SpringRules.extract(cu, file, slashed, chars, ex::line));
+    }
+
+    private static int[] lineEnds(CompilationResult result) {
+        return result.lineSeparatorPositions == null ? new int[0] : result.lineSeparatorPositions;
+    }
+
+    private static void readImports(FFile file, ImportReference[] imports) {
+        if (imports == null) {
+            return;
+        }
+        for (ImportReference imp : imports) {
+            addImport(file, join(imp.tokens), imp.isStatic(), (imp.bits & ASTNode.OnDemand) != 0);
+        }
+    }
+
+    private static void addImport(FFile file, String name, boolean isStatic, boolean star) {
+        if (!isStatic) {
+            if (star) {
+                file.demand.add(name);
+            } else {
+                file.single.put(Names.simple(name), name);
+            }
+            return;
+        }
+        if (star) {
+            file.staticOwners.add(Names.simple(name));
+            return;
+        }
+        String owner = name.substring(0, Math.max(0, name.lastIndexOf('.')));
+        file.staticMembers.put(Names.simple(name), Names.simple(owner));
     }
 
     static String join(char[][] tokens) {
@@ -355,12 +367,6 @@ public final class SourceIndex implements Corpus {
         return b.toString();
     }
 
-    public static String last(String dotted) {
-        return dotted.substring(dotted.lastIndexOf('.') + 1);
-    }
-
-    private static final Set<String> LOMBOK_ALL = Set.of("Data", "Value");
-
     private static final class Extractor extends ASTVisitor {
         final FFile file;
         final int[] lineEnds;
@@ -373,11 +379,13 @@ public final class SourceIndex implements Corpus {
 
         final char[] src;
         final Map<String, String> consts = new HashMap<>();
+        final ConfigKeys.Binder binder;
 
         Extractor(FFile file, int[] lineEnds, char[] src) {
             this.file = file;
             this.lineEnds = lineEnds;
             this.src = src;
+            this.binder = new ConfigKeys.Binder(file, src, consts, this::line);
         }
 
         int line(int pos) {
@@ -389,6 +397,23 @@ public final class SourceIndex implements Corpus {
         }
 
         boolean enterType(TypeDeclaration td) {
+            FType t = header(td);
+            t.annotations.addAll(Names.annotationNames(td.annotations));
+            t.configPrefix = binder.prefix(td);
+            consts.putAll(Literals.consts(td, src));
+            binder.typeKeys(t, td);
+            t.beanName = SpringRules.writtenName(td.annotations, SpringRules.BEAN_NAMERS, src);
+            addFields(t, td);
+            typeStack.add(t);
+            file.types.add(t);
+            ctxStack.add(new Ctx(file, t, null));
+            addMethods(t, td);
+            Lombok.synthesize(td, t, file, this::line);
+            return true;
+        }
+
+        /** The type's name, place and supertypes. */
+        private FType header(TypeDeclaration td) {
             FType t = new FType();
             FType outer = typeStack.isEmpty() ? null : typeStack.get(typeStack.size() - 1);
             boolean anon = (td.bits & ASTNode.IsAnonymousType) != 0;
@@ -416,254 +441,79 @@ public final class SourceIndex implements Corpus {
                     t.supers.add(Names.typeName(s));
                 }
             }
-            t.annotations.addAll(annotationNames(td.annotations));
-            t.configPrefix = configPrefix(td);
-            consts.putAll(SpringRules.stringConsts(td, src));
-            typeBinds(t, td);
-            t.beanName = SpringRules.writtenName(td.annotations, SpringRules.BEAN_NAMERS, src);
-            if (td.fields != null) {
-                for (FieldDeclaration f : td.fields) {
-                    if (f.type != null && f.name != null) {
-                        t.fields.put(
-                                new String(f.name),
-                                f.type.dimensions() > 0 ? null : Names.typeName(f.type));
-                        bind(t, f);
-                        String wire =
-                                SpringRules.writtenName(
-                                        f.annotations, SpringRules.WIRE_NAMERS, src);
-                        if (wire != null) {
-                            t.wires.put(new String(f.name), wire);
-                        }
-                    }
-                }
-            }
-            typeStack.add(t);
-            file.types.add(t);
-            ctxStack.add(new Ctx(file, t, null));
-            // codegraph makes no member nodes for an annotation type
-            if (td.methods != null && !t.isAnnotation) {
-                for (AbstractMethodDeclaration md : td.methods) {
-                    if (md.isClinit() || md.isDefaultConstructor()) {
-                        continue;
-                    }
-                    FMethod m = new FMethod();
-                    m.owner = t;
-                    m.name =
-                            md instanceof ConstructorDeclaration
-                                    ? "<init>"
-                                    : new String(md.selector);
-                    if (md instanceof MethodDeclaration mdd) {
-                        m.ret =
-                                mdd.returnType == null || mdd.returnType.dimensions() > 0
-                                        ? null
-                                        : Names.typeName(mdd.returnType);
-                    }
-                    if (md.arguments != null) {
-                        for (Argument a : md.arguments) {
-                            m.params.add(
-                                    Names.typeName(a.type)
-                                            + (a.type.dimensions() > 0 && !a.isVarArgs()
-                                                    ? "[]"
-                                                    : ""));
-                        }
-                        m.varargs = md.arguments[md.arguments.length - 1].isVarArgs();
-                    }
-                    m.isStatic = md.isStatic();
-                    m.isPrivate =
-                            (md.modifiers
-                                            & org.eclipse.jdt.internal.compiler.classfmt
-                                                    .ClassFileConstants.AccPrivate)
-                                    != 0;
-                    m.line = line(md.sourceStart);
-                    m.annotations.addAll(annotationNames(md.annotations));
-                    m.listens.addAll(SpringRules.listenedClasses(md.annotations));
-                    if (md instanceof MethodDeclaration) {
-                        methodBinds(t, md, m.name);
-                    }
-                    m.mount = m.params.isEmpty() ? SpringFunctional.returnedLiteralCall(md) : null;
-                    m.ctx = new Ctx(file, t, m);
-                    t.methods.add(m);
-                    METHOD_OF.put(md, m);
-                }
-            }
-            lombok(td, t);
-            return true;
+            return t;
         }
 
-        private String configPrefix(TypeDeclaration td) {
-            if (td.annotations != null) {
-                for (Annotation a : td.annotations) {
-                    String prefix = SpringRules.configPrefix(a, src);
-                    if (prefix != null) {
-                        return prefix;
-                    }
-                }
-            }
-            return null;
-        }
-
-        /** A field is bound by its own @Value key, else by the type's prefix and its kebab name. */
-        /** Keys a type's conditions read, bound to the type's own name. */
-        private void typeBinds(FType t, TypeDeclaration td) {
-            if (td.annotations != null) {
-                for (Annotation a : td.annotations) {
-                    for (String key : SpringRules.valueKeys(a, src, consts)) {
-                        t.binds.add(new Bind(t.simple, key, line(a.sourceStart)));
-                    }
-                }
-            }
-        }
-
-        /** Keys a method's annotations read (schedules), bound to the method's name. */
-        private void methodBinds(FType t, AbstractMethodDeclaration md, String name) {
-            if (md.annotations != null) {
-                for (Annotation a : md.annotations) {
-                    String simple = Names.typeName(a.type);
-                    if ("Scheduled".equals(simple)
-                            && !SpringRules.backgroundAnnotation(file, simple)) {
-                        continue;
-                    }
-                    for (String key : SpringRules.valueKeys(a, src, consts)) {
-                        t.binds.add(new Bind(name, key, line(a.sourceStart)));
-                    }
-                }
-            }
-        }
-
-        private void bind(FType t, FieldDeclaration f) {
-            String name = new String(f.name);
-            int line = line(f.sourceStart);
-            if (f.annotations != null) {
-                for (Annotation a : f.annotations) {
-                    List<String> keys = SpringRules.valueKeys(a, src, consts);
-                    if (!keys.isEmpty()) {
-                        t.binds.add(new Bind(name, keys.get(0), line));
-                        return;
-                    }
-                }
-            }
-            if (t.configPrefix != null && !f.isStatic()) {
-                t.binds.add(new Bind(name, t.configPrefix + "." + kebab(name), line));
-            }
-        }
-
-        private static String kebab(String camel) {
-            StringBuilder b = new StringBuilder();
-            for (char c : camel.toCharArray()) {
-                if (Character.isUpperCase(c)) {
-                    b.append('-').append(Character.toLowerCase(c));
-                } else {
-                    b.append(c);
-                }
-            }
-            return b.toString();
-        }
-
-        final Map<AbstractMethodDeclaration, FMethod> METHOD_OF = new IdentityHashMap<>();
-
-        void lombok(TypeDeclaration td, FType t) {
-            boolean all = t.annotations.stream().anyMatch(LOMBOK_ALL::contains);
-            boolean getter = all || t.annotations.contains("Getter");
-            boolean setter = t.annotations.contains("Data") || t.annotations.contains("Setter");
-            Set<String> taken = new HashSet<>();
-            for (FMethod m : t.methods) {
-                taken.add(m.name + "/" + m.params.size());
-            }
-            // codegraph's record members and Lombok class-level methods (NodeWalker emits the
-            // nodes)
-            if (td.recordComponents != null) {
-                for (RecordComponent rc : td.recordComponents) {
-                    String name = new String(rc.name);
-                    String ty =
-                            rc.type == null || rc.type.dimensions() > 0
-                                    ? null
-                                    : Names.typeName(rc.type);
-                    t.fields.putIfAbsent(name, ty);
-                    FMethod acc = synth(t, name, List.of(), ty, line(rc.sourceStart), taken);
-                    if (acc != null) {
-                        acc.recordAccessor = true;
-                    }
-                }
-            }
-            int nameLine = line(td.sourceStart);
-            boolean value = t.annotations.contains("Value");
-            boolean data = t.annotations.contains("Data");
-            if (t.annotations.contains("Builder") || t.annotations.contains("SuperBuilder")) {
-                synth(t, "builder", List.of(), null, nameLine, taken);
-            }
-            if (data || value || t.annotations.contains("ToString")) {
-                synth(t, "toString", List.of(), "String", nameLine, taken);
-            }
-            if (data || value || t.annotations.contains("EqualsAndHashCode")) {
-                synth(t, "equals", List.of("Object"), "boolean", nameLine, taken);
-                synth(t, "hashCode", List.of(), "int", nameLine, taken);
-            }
+        private void addFields(FType t, TypeDeclaration td) {
             if (td.fields == null) {
                 return;
             }
             for (FieldDeclaration f : td.fields) {
-                if (f.type == null || f.name == null || f.isStatic()) {
+                if (f.type == null || f.name == null) {
                     continue;
                 }
-                Set<String> fa = new LinkedHashSet<>(annotationNames(f.annotations));
                 String name = new String(f.name);
-                String cap = Character.toUpperCase(name.charAt(0)) + name.substring(1);
-                boolean bool = "boolean".equals(Names.typeName(f.type)) && f.type.dimensions() == 0;
-                boolean fin =
-                        (f.modifiers
-                                        & org.eclipse.jdt.internal.compiler.classfmt
-                                                .ClassFileConstants.AccFinal)
-                                != 0;
-                if (getter || fa.contains("Getter")) {
-                    // regex: tests a field name for the boolean getter prefix, not code text
-                    String g = bool ? (name.matches("is[A-Z].*") ? name : "is" + cap) : "get" + cap;
-                    synth(t, g, List.of(), Names.typeName(f.type), line(f.sourceStart), taken);
-                }
-                if ((setter || fa.contains("Setter")) && !fin) {
-                    // regex: tests a field name for the boolean getter prefix, not code text
-                    String base = bool && name.matches("is[A-Z].*") ? name.substring(2) : cap;
-                    synth(
-                            t,
-                            "set" + base,
-                            List.of(Names.typeName(f.type)),
-                            null,
-                            line(f.sourceStart),
-                            taken);
+                t.fields.put(name, f.type.dimensions() > 0 ? null : Names.typeName(f.type));
+                binder.field(t, f);
+                String wire = SpringRules.writtenName(f.annotations, SpringRules.WIRE_NAMERS, src);
+                if (wire != null) {
+                    t.wires.put(name, wire);
                 }
             }
         }
 
-        FMethod synth(
-                FType t,
-                String name,
-                List<String> params,
-                String ret,
-                int line,
-                Set<String> taken) {
-            if (!taken.add(name + "/" + params.size())) {
-                return null;
+        private void addMethods(FType t, TypeDeclaration td) {
+            // an annotation type has no member nodes
+            if (td.methods == null || t.isAnnotation) {
+                return;
             }
+            for (AbstractMethodDeclaration md : td.methods) {
+                if (!md.isClinit() && !md.isDefaultConstructor()) {
+                    addMethod(t, md);
+                }
+            }
+        }
+
+        private void addMethod(FType t, AbstractMethodDeclaration md) {
             FMethod m = new FMethod();
             m.owner = t;
-            m.name = name;
-            m.params.addAll(params);
-            m.ret = ret;
-            m.lombok = true;
-            m.line = line;
+            m.name = md instanceof ConstructorDeclaration ? "<init>" : new String(md.selector);
+            if (md instanceof MethodDeclaration mdd) {
+                m.ret = returnType(mdd);
+            }
+            addParams(m, md);
+            m.isStatic = md.isStatic();
+            m.isPrivate = (md.modifiers & ClassFileConstants.AccPrivate) != 0;
+            m.line = line(md.sourceStart);
+            m.annotations.addAll(Names.annotationNames(md.annotations));
+            m.listens.addAll(SpringRules.listenedClasses(md.annotations));
+            if (md instanceof MethodDeclaration) {
+                binder.methodKeys(t, md, m.name);
+            }
+            m.mount = m.params.isEmpty() ? SpringFunctional.returnedLiteralCall(md) : null;
             m.ctx = new Ctx(file, t, m);
             t.methods.add(m);
-            return m;
+            METHOD_OF.put(md, m);
         }
 
-        static List<String> annotationNames(Annotation[] anns) {
-            List<String> out = new ArrayList<>();
-            if (anns != null) {
-                for (Annotation a : anns) {
-                    out.add(Names.typeName(a.type));
-                }
-            }
-            return out;
+        private static String returnType(MethodDeclaration mdd) {
+            return mdd.returnType == null || mdd.returnType.dimensions() > 0
+                    ? null
+                    : Names.typeName(mdd.returnType);
         }
+
+        private static void addParams(FMethod m, AbstractMethodDeclaration md) {
+            if (md.arguments == null) {
+                return;
+            }
+            for (Argument a : md.arguments) {
+                boolean array = a.type.dimensions() > 0 && !a.isVarArgs();
+                m.params.add(Names.typeName(a.type) + (array ? "[]" : ""));
+            }
+            m.varargs = md.arguments[md.arguments.length - 1].isVarArgs();
+        }
+
+        final Map<AbstractMethodDeclaration, FMethod> METHOD_OF = new IdentityHashMap<>();
 
         void exitType() {
             typeStack.remove(typeStack.size() - 1);
@@ -777,6 +627,18 @@ public final class SourceIndex implements Corpus {
             if (e == null) {
                 return new Unknown();
             }
+            if (e instanceof MessageSend ms) {
+                return new CallOf(site(ms));
+            }
+            if (e instanceof FieldReference f) {
+                return new FieldOf(expr(f.receiver), new String(f.token));
+            }
+            TExpr ref = reference(e);
+            return ref != null ? ref : typed(e);
+        }
+
+        /** A this, super or name; null when {@code e} is none of them. */
+        private static TExpr reference(Expression e) {
             if (e instanceof SuperReference) {
                 return new Super();
             }
@@ -793,12 +655,11 @@ public final class SourceIndex implements Corpus {
                 }
                 return new QName(ids);
             }
-            if (e instanceof FieldReference f) {
-                return new FieldOf(expr(f.receiver), new String(f.token));
-            }
-            if (e instanceof MessageSend ms) {
-                return new CallOf(site(ms));
-            }
+            return null;
+        }
+
+        /** The type an expression builds or is written as, else unknown. */
+        private static TExpr typed(Expression e) {
             if (e instanceof AllocationExpression a && a.type != null) {
                 return new Named(Names.typeName(a.type));
             }
@@ -983,10 +844,6 @@ public final class SourceIndex implements Corpus {
         return testSitesByName.getOrDefault(name, List.of());
     }
 
-    public FType typeByFqn(String fqn) {
-        return typesByFqn.get(fqn);
-    }
-
     public Set<String> packages() {
         return packages;
     }
@@ -995,18 +852,12 @@ public final class SourceIndex implements Corpus {
         return configFiles;
     }
 
+    public int ruleFailures() {
+        return ruleFailures;
+    }
+
     /** Files not indexed: relative path to exception class name, sorted by path. */
     public Map<String, String> notIndexed() {
         return notIndexed;
-    }
-
-    /** Whether the project uses Spring. */
-    public boolean usesSpring() {
-        return spring;
-    }
-
-    /** Files that failed to parse or read. */
-    public int failures() {
-        return failures;
     }
 }

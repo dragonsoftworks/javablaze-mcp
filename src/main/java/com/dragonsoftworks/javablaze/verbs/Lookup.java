@@ -9,7 +9,8 @@ import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TypeUse;
-import com.dragonsoftworks.javablaze.packs.spring.SpringListeners;
+import com.dragonsoftworks.javablaze.rules.spring.SpringListeners;
+import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -52,7 +53,7 @@ final class Lookup {
     // ---- targets
 
     List<FType> findTypes(String name) {
-        String simple = SourceIndex.last(name);
+        String simple = Names.simple(name);
         return index.types(simple).stream()
                 .filter(t ->
                         !name.contains(".") || t.fqn.endsWith(name) || t.display().endsWith(name))
@@ -71,7 +72,7 @@ final class Lookup {
         if (dot < 0) {
             return null;
         }
-        String cleaned = sig == null ? null : sig.replace(" ", "");
+        String cleaned = Optional.ofNullable(sig).map(s -> s.replace(" ", "")).orElse(null);
         return new Target(head.substring(0, dot), head.substring(dot + 1), cleaned);
     }
 

@@ -1,0 +1,4 @@
+package web;
+public class GreetControllerTest {
+  void t() { new GreetController().greet(); }
+}

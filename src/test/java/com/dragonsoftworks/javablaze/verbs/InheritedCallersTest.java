@@ -8,30 +8,23 @@ import com.dragonsoftworks.javablaze.index.SourceIndex;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 /** Callers of a method a declared interface takes from a library supertype. */
 class InheritedCallersTest {
 
-    private static void write(Path root, String rel, String text) throws Exception {
-        Path p = root.resolve(rel);
-        Files.createDirectories(p.getParent());
-        Files.writeString(p, text);
-    }
-
     @Test
     void onlyCallsOnTheExactReceiverTypeAreCallers(@TempDir Path root) throws Exception {
-        write(root, "p/Order.java", "package p; public class Order {}");
-        write(
+        Fixtures.write(root, "p/Order.java", "package p; public class Order {}");
+        Fixtures.write(
                 root,
                 "p/OrderRepo.java",
                 "package p; public interface OrderRepo extends lib.Base<Order, Integer> {}");
-        write(
+        Fixtures.write(
                 root,
                 "p/InvoiceRepo.java",
                 "package p; public interface InvoiceRepo extends lib.Base<Order, Integer> {}");
-        write(
+        Fixtures.write(
                 root,
                 "p/Use.java",
                 "package p; class Use {\n"
@@ -47,16 +40,16 @@ class InheritedCallersTest {
 
     @Test
     void impactAndReferencesListTheSameSites(@TempDir Path root) throws Exception {
-        write(root, "p/Order.java", "package p; public class Order {}");
-        write(
+        Fixtures.write(root, "p/Order.java", "package p; public class Order {}");
+        Fixtures.write(
                 root,
                 "p/OrderRepo.java",
                 "package p; public interface OrderRepo extends lib.Base<Order, Integer> {}");
-        write(
+        Fixtures.write(
                 root,
                 "p/InvoiceRepo.java",
                 "package p; public interface InvoiceRepo extends lib.Base<Order, Integer> {}");
-        write(
+        Fixtures.write(
                 root,
                 "p/Use.java",
                 "package p; class Use {\n"

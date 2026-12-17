@@ -7,19 +7,6 @@ import org.junit.jupiter.api.Test;
 class GuardTest {
 
     @Test
-    void aThrowingUnitIsAnUnknownRowAndCounted() {
-        Guard guard = new Guard();
-        String row =
-                guard.unit(
-                        "m",
-                        () -> {
-                            throw new IllegalStateException("boom");
-                        });
-        assertEquals("  unknown: m (analysis failed)\n", row);
-        assertEquals("Found 1. Unknown: 1 unit(s) failed.", guard.close("Found 1."));
-    }
-
-    @Test
     void noFailureLeavesTheLineAlone() {
         assertEquals("Found 1.", new Guard().close("Found 1."));
     }

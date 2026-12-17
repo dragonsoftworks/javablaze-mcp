@@ -1,0 +1,110 @@
+package com.dragonsoftworks.javablaze.rules.support;
+
+import org.eclipse.jdt.internal.compiler.ast.ASTNode;
+import org.eclipse.jdt.internal.compiler.ast.ArrayInitializer;
+import org.eclipse.jdt.internal.compiler.ast.BinaryExpression;
+import org.eclipse.jdt.internal.compiler.ast.CharLiteral;
+import org.eclipse.jdt.internal.compiler.ast.Expression;
+import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.OperatorIds;
+import org.eclipse.jdt.internal.compiler.ast.QualifiedNameReference;
+import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
+import org.eclipse.jdt.internal.compiler.ast.SingleTypeReference;
+import org.eclipse.jdt.internal.compiler.ast.StringLiteral;
+import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
+import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Strings as written in an annotation argument: literals and same-file constants. */
+public final class Literals {
+    private Literals() {}
+
+    /**
+     * A plain string literal as written between its quotes; concatenations and text blocks are not.
+     */
+    public static String literal(Expression e, char[] src) {
+        if (e == null || e.getClass() != StringLiteral.class) {
+            return null;
+        }
+        return new String(src, e.sourceStart + 1, e.sourceEnd - e.sourceStart - 1);
+    }
+
+    /** A literal, a known constant, or a {@code +} of those; null when any part is unknown. */
+    public static String concat(Expression e, Map<String, String> known, char[] src) {
+        if (e instanceof BinaryExpression b
+                && (b.bits & ASTNode.OperatorMASK) >> ASTNode.OperatorSHIFT == OperatorIds.PLUS) {
+            String l = concat(b.left, known, src);
+            String r = l == null ? null : concat(b.right, known, src);
+            return r == null ? null : l + r;
+        }
+        String lit = literal(e, src);
+        if (lit != null) {
+            return lit;
+        }
+        if (e instanceof CharLiteral c) {
+            return new String(src, c.sourceStart + 1, c.sourceEnd - c.sourceStart - 1);
+        }
+        if (e instanceof SingleNameReference s) {
+            return known.get(new String(s.token));
+        }
+        if (e instanceof QualifiedNameReference q) {
+            return known.get(new String(q.tokens[q.tokens.length - 1]));
+        }
+        return null;
+    }
+
+    /** The string constants a type declares, by name. */
+    public static Map<String, String> consts(TypeDeclaration td, char[] src) {
+        return consts(td, src, Map.of());
+    }
+
+    /** As above; a constant may be a concatenation of literals and constants already known. */
+    public static Map<String, String> consts(
+            TypeDeclaration td, char[] src, Map<String, String> known) {
+        Map<String, String> out = new HashMap<>();
+        if (td.fields == null) {
+            return out;
+        }
+        boolean inInterface = TypeDeclaration.kind(td.modifiers) == TypeDeclaration.INTERFACE_DECL;
+        for (FieldDeclaration f : td.fields) {
+            String c = constOf(f, inInterface, src, known);
+            if (c != null) {
+                out.put(new String(f.name), c);
+            }
+        }
+        return out;
+    }
+
+    private static String constOf(
+            FieldDeclaration f, boolean inInterface, char[] src, Map<String, String> known) {
+        int sf = ClassFileConstants.AccStatic | ClassFileConstants.AccFinal;
+        // an interface field is implicitly static final
+        if (((f.modifiers & sf) != sf && !inInterface)
+                || !(f.type instanceof SingleTypeReference t)
+                || !"String".equals(new String(t.token))
+                || f.type.dimensions() > 0) {
+            return null;
+        }
+        return concat(f.initialization, known, src);
+    }
+
+    /** The strings an annotation value holds: one expression or an array of them. */
+    public static void strings(
+            Expression e, Map<String, String> consts, char[] src, List<String> out) {
+        if (e instanceof ArrayInitializer ai) {
+            if (ai.expressions != null) {
+                for (Expression x : ai.expressions) {
+                    strings(x, consts, src, out);
+                }
+            }
+            return;
+        }
+        String v = concat(e, consts, src);
+        if (v != null) {
+            out.add(v);
+        }
+    }
+}

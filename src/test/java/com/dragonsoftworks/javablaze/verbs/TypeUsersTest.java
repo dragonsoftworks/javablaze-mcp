@@ -8,27 +8,20 @@ import com.dragonsoftworks.javablaze.index.SourceIndex;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 class TypeUsersTest {
 
-    private static void write(Path root, String rel, String text) throws Exception {
-        Path p = root.resolve(rel);
-        Files.createDirectories(p.getParent());
-        Files.writeString(p, text);
-    }
-
     private static Grammar project(Path root) throws Exception {
-        write(
+        Fixtures.write(
                 root,
                 "p/CustomerEvent.java",
                 "package p; public class CustomerEvent { CustomerEvent(Object c) {} }");
-        write(
+        Fixtures.write(
                 root,
                 "p/OrderEvent.java",
                 "package p; public class OrderEvent { OrderEvent(Object c) {} }");
-        write(
+        Fixtures.write(
                 root,
                 "p/AddressListener.java",
                 "package p; class AddressListener {\n"
@@ -36,7 +29,7 @@ class TypeUsersTest {
                         + "    Sync.register(new Sync() { public void afterCommit() { Bus.publish(new CustomerEvent(e)); } });\n"
                         + "  }\n"
                         + "}");
-        write(
+        Fixtures.write(
                 root,
                 "p/PhoneListener.java",
                 "package p; class PhoneListener {\n"
@@ -44,7 +37,7 @@ class TypeUsersTest {
                         + "    Sync.register(new Sync() { public void afterCommit() { Bus.publish(new CustomerEvent(e)); } });\n"
                         + "  }\n"
                         + "}");
-        write(
+        Fixtures.write(
                 root,
                 "p/OrderListener.java",
                 "package p; class OrderListener { void changed(Object e) { Bus.publish(new OrderEvent(e)); } }");

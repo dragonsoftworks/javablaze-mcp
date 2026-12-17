@@ -8,17 +8,17 @@ import com.dragonsoftworks.javablaze.index.SourceIndex;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 class FrameworksTest {
 
     @Test
     void routesJoinClassPrefixConstantsAndRequestMethod(@TempDir Path root) throws Exception {
-        write(
+        Fixtures.write(
                 root,
                 "w/OrderController.java",
                 "package w;\n"
+                        + "import org.springframework.web.bind.annotation.*;\n"
                         + "@RestController\n"
                         + "@RequestMapping(\"/orders\")\n"
                         + "class OrderController {\n"
@@ -36,12 +36,12 @@ class FrameworksTest {
     }
 
     @Test
-    void prefixDroppedWhenLaterAnnotationHoldsParenLikeCodegraph(@TempDir Path root)
-            throws Exception {
-        write(
+    void prefixDroppedWhenLaterAnnotationHoldsParen(@TempDir Path root) throws Exception {
+        Fixtures.write(
                 root,
                 "w/A.java",
                 "package w;\n"
+                        + "import org.springframework.web.bind.annotation.*;\n"
                         + "@RestController\n"
                         + "@RequestMapping(\"/a\")\n"
                         + "@PreAuthorize(\"hasAuthority('X')\")\n"
@@ -50,9 +50,4 @@ class FrameworksTest {
         assertTrue(out.contains("GET /b -> A.b"), out);
     }
 
-    private static void write(Path root, String rel, String text) throws Exception {
-        Path p = root.resolve(rel);
-        Files.createDirectories(p.getParent());
-        Files.writeString(p, text);
-    }
 }

@@ -1,0 +1,132 @@
+package com.dragonsoftworks.javablaze.rules;
+
+import com.dragonsoftworks.javablaze.model.Ctx;
+import com.dragonsoftworks.javablaze.model.FFile;
+import com.dragonsoftworks.javablaze.model.FMethod;
+import com.dragonsoftworks.javablaze.model.FType;
+import com.dragonsoftworks.javablaze.rules.support.Names;
+
+import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.RecordComponent;
+import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
+import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
+
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.function.IntUnaryOperator;
+
+/** The members Lombok annotations and record components generate, added to a type as facts. */
+public record Lombok(FFile file, IntUnaryOperator line) {
+
+    private static final Set<String> ALL = Set.of("Data", "Value");
+
+    /** Adds Lombok and record members to the type; {@code line} maps a source offset to its line. */
+    public static void synthesize(
+            TypeDeclaration td, FType t, FFile file, IntUnaryOperator line) {
+        new Lombok(file, line).run(td, t);
+    }
+
+    void run(TypeDeclaration td, FType t) {
+        Set<String> taken = new HashSet<>();
+        for (FMethod m : t.methods) {
+            taken.add(m.name + "/" + m.params.size());
+        }
+        // record members and Lombok class-level methods
+        record(td, t, taken);
+        classLevel(td, t, taken);
+        if (td.fields == null) {
+            return;
+        }
+        boolean getter = t.annotations.stream().anyMatch(ALL::contains);
+        getter |= t.annotations.contains("Getter");
+        boolean setter = t.annotations.contains("Data") || t.annotations.contains("Setter");
+        for (FieldDeclaration f : td.fields) {
+            if (f.type != null && f.name != null && !f.isStatic()) {
+                field(t, f, getter, setter, taken);
+            }
+        }
+    }
+
+    private void record(TypeDeclaration td, FType t, Set<String> taken) {
+        if (td.recordComponents == null) {
+            return;
+        }
+        for (RecordComponent rc : td.recordComponents) {
+            String name = new String(rc.name);
+            String ty =
+                    rc.type == null || rc.type.dimensions() > 0
+                            ? null
+                            : Names.typeName(rc.type);
+            t.fields.putIfAbsent(name, ty);
+            FMethod acc = synth(t, name, List.of(), ty, line.applyAsInt(rc.sourceStart), taken);
+            if (acc != null) {
+                acc.recordAccessor = true;
+            }
+        }
+    }
+
+    private void classLevel(TypeDeclaration td, FType t, Set<String> taken) {
+        int nameLine = line.applyAsInt(td.sourceStart);
+        boolean value = t.annotations.contains("Value");
+        boolean data = t.annotations.contains("Data");
+        if (t.annotations.contains("Builder") || t.annotations.contains("SuperBuilder")) {
+            synth(t, "builder", List.of(), null, nameLine, taken);
+        }
+        if (data || value || t.annotations.contains("ToString")) {
+            synth(t, "toString", List.of(), "String", nameLine, taken);
+        }
+        if (data || value || t.annotations.contains("EqualsAndHashCode")) {
+            synth(t, "equals", List.of("Object"), "boolean", nameLine, taken);
+            synth(t, "hashCode", List.of(), "int", nameLine, taken);
+        }
+    }
+
+    private void field(
+            FType t, FieldDeclaration f, boolean getter, boolean setter, Set<String> taken) {
+        Set<String> fa = new LinkedHashSet<>(Names.annotationNames(f.annotations));
+        String name = new String(f.name);
+        String cap = Character.toUpperCase(name.charAt(0)) + name.substring(1);
+        boolean bool = "boolean".equals(Names.typeName(f.type)) && f.type.dimensions() == 0;
+        // regex: tests a field name for the boolean getter prefix, not code text
+        boolean isStyle = bool && name.matches("is[A-Z].*");
+        boolean fin = (f.modifiers & ClassFileConstants.AccFinal) != 0;
+        if (getter || fa.contains("Getter")) {
+            String g = bool ? (isStyle ? name : "is" + cap) : "get" + cap;
+            synth(t, g, List.of(), Names.typeName(f.type), line.applyAsInt(f.sourceStart), taken);
+        }
+        if ((setter || fa.contains("Setter")) && !fin) {
+            String base = isStyle ? name.substring(2) : cap;
+            synth(
+                    t,
+                    "set" + base,
+                    List.of(Names.typeName(f.type)),
+                    null,
+                    line.applyAsInt(f.sourceStart),
+                    taken);
+        }
+    }
+
+    FMethod synth(
+            FType t,
+            String name,
+            List<String> params,
+            String ret,
+            int line,
+            Set<String> taken) {
+        if (!taken.add(name + "/" + params.size())) {
+            return null;
+        }
+        FMethod m = new FMethod();
+        m.owner = t;
+        m.name = name;
+        m.params.addAll(params);
+        m.ret = ret;
+        m.lombok = true;
+        m.line = line;
+        m.ctx = new Ctx(file, t, m);
+        t.methods.add(m);
+        return m;
+    }
+}

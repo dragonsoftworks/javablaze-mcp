@@ -1,0 +1,4 @@
+package gen;
+public class Handwritten {
+  public String use() { return new Mapper().map("x"); }
+}

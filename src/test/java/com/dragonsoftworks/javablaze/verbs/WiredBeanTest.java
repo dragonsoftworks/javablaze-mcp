@@ -8,31 +8,24 @@ import com.dragonsoftworks.javablaze.index.SourceIndex;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 class WiredBeanTest {
 
-    private static void write(Path root, String rel, String text) throws Exception {
-        Path p = root.resolve(rel);
-        Files.createDirectories(p.getParent());
-        Files.writeString(p, text);
-    }
-
     private static Grammar project(Path root) throws Exception {
-        write(
+        Fixtures.write(
                 root,
                 "p/Processor.java",
                 "package p; public interface Processor { void process(String r); }");
-        write(
+        Fixtures.write(
                 root,
                 "p/CartProcessor.java",
                 "package p; @Component(\"cartBean\") public class CartProcessor implements Processor { public void process(String r) {} }");
-        write(
+        Fixtures.write(
                 root,
                 "p/CustomerProcessor.java",
                 "package p; @Component(\"customerBean\") public class CustomerProcessor implements Processor { public void process(String r) {} }");
-        write(
+        Fixtures.write(
                 root,
                 "p/Login.java",
                 "package p; class Login {\n"

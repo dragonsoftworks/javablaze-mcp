@@ -8,23 +8,16 @@ import com.dragonsoftworks.javablaze.index.SourceIndex;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 class RouteCallersTest {
 
-    private static void write(Path root, String rel, String text) throws Exception {
-        Path p = root.resolve(rel);
-        Files.createDirectories(p.getParent());
-        Files.writeString(p, text);
-    }
-
     private static Grammar project(Path root) throws Exception {
-        write(root, "pom.xml", "<project><artifactId>spring-boot</artifactId></project>");
-        write(
+        Fixtures.write(root, "pom.xml", "<project><artifactId>spring-boot</artifactId></project>");
+        Fixtures.write(
                 root,
                 "p/OrderController.java",
-                "package p;\n@RestController\npublic class OrderController {\n"
+                "package p;\nimport org.springframework.web.bind.annotation.*;\n@RestController\npublic class OrderController {\n"
                         + "  @GetMapping(\"/orders/{id}\")\n"
                         + "  public String show(String id) { return id; }\n"
                         + "  RouterFunction<ServerResponse> r() {\n"
@@ -32,12 +25,12 @@ class RouteCallersTest {
                         + "  }\n"
                         + "  Mono<ServerResponse> fn(ServerRequest r) { return null; }\n"
                         + "}");
-        write(
+        Fixtures.write(
                 root,
                 "p/Money.java",
                 "package p; public class Money { public boolean same(Object o) { return true; } }");
-        write(root, "p/Customer.java", "package p; public class Customer { String name; }");
-        write(
+        Fixtures.write(root, "p/Customer.java", "package p; public class Customer { String name; }");
+        Fixtures.write(
                 root,
                 "p/Use.java",
                 "package p; class Use {\n"

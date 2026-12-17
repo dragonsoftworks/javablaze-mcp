@@ -8,19 +8,12 @@ import com.dragonsoftworks.javablaze.index.SourceIndex;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 class BackgroundTest {
 
-    private static void write(Path root, String rel, String text) throws Exception {
-        Path p = root.resolve(rel);
-        Files.createDirectories(p.getParent());
-        Files.writeString(p, text);
-    }
-
     private static Grammar project(Path root) throws Exception {
-        write(
+        Fixtures.write(
                 root,
                 "p/Billing.java",
                 "package p;\n"
@@ -40,7 +33,7 @@ class BackgroundTest {
                         + "  void init() {}\n"
                         + "  static String compute() { return \"x\"; }\n"
                         + "}");
-        write(
+        Fixtures.write(
                 root,
                 "p/Fake.java",
                 "package p;\n"
@@ -49,13 +42,13 @@ class BackgroundTest {
                         + "  @Scheduled(fixedRateString = \"${shop.fake-rate:1}\")\n"
                         + "  void tick() {}\n"
                         + "}");
-        write(
+        Fixtures.write(
                 root,
                 "p/OrderWatcher.java",
                 "package p; class OrderWatcher implements ApplicationListener<OrderPlaced> {\n"
                         + "  public void onApplicationEvent(OrderPlaced e) {}\n"
                         + "}");
-        write(root, "p/OrderPlaced.java", "package p; class OrderPlaced {}");
+        Fixtures.write(root, "p/OrderPlaced.java", "package p; class OrderPlaced {}");
         return new Grammar(SourceIndex.build(root, 2));
     }
 

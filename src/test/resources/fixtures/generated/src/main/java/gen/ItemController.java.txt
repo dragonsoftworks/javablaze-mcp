@@ -1,0 +1,6 @@
+package gen;
+import org.springframework.web.bind.annotation.RestController;
+@RestController
+public class ItemController implements ItemApi {
+  public String items() { return ""; }
+}

@@ -105,18 +105,22 @@ final class Freshness {
         return false;
     }
 
+    /** Unreadable now: compared as empty, so a file that was readable counts as changed. */
+    private static String hashOrEmpty(Path p) {
+        try {
+            return hash(Files.readAllBytes(p));
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
     private boolean fileChanged(String rel, Rec old) {
         Path p = root.resolve(rel);
         long[] st = stat(p);
         if (st[0] == old.size() && st[1] == old.mtime()) {
             return false;
         }
-        String h = "";
-        try {
-            h = hash(Files.readAllBytes(p));
-        } catch (IOException e) {
-            // unreadable now: compared as empty, so a file that was readable counts as changed
-        }
+        String h = hashOrEmpty(p);
         if (!h.equals(old.hash())) {
             return true;
         }

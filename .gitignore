@@ -2,3 +2,4 @@ target/
 .dsw/
 dsw-rules/
 .DS_Store
+!src/test/resources/fixtures/**/target/

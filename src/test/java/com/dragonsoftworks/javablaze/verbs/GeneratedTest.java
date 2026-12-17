@@ -8,7 +8,6 @@ import com.dragonsoftworks.javablaze.index.SourceIndex;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 class GeneratedTest {
@@ -22,14 +21,8 @@ class GeneratedTest {
                     + "  String list();\n"
                     + "}\n";
 
-    private static void write(Path root, String rel, String text) throws Exception {
-        Path p = root.resolve(rel);
-        Files.createDirectories(p.getParent());
-        Files.writeString(p, text);
-    }
-
     private static void controller(Path root) throws Exception {
-        write(
+        Fixtures.write(
                 root,
                 "src/main/java/p/OrderController.java",
                 "package p;\n"
@@ -46,7 +39,7 @@ class GeneratedTest {
 
     @Test
     void generatedInterfaceGivesRoutesAtOverrideAndNoRows(@TempDir Path root) throws Exception {
-        write(root, "build/generated/src/main/java/p/OrderApi.java", API);
+        Fixtures.write(root, "build/generated/src/main/java/p/OrderApi.java", API);
         controller(root);
         String routes = ask(root, "entry_points");
         assertTrue(routes.contains("/orders"), routes);
@@ -58,7 +51,7 @@ class GeneratedTest {
 
     @Test
     void sameInterfaceUnderSrcMainIsOrdinarySource(@TempDir Path root) throws Exception {
-        write(root, "src/main/java/p/OrderApi.java", API);
+        Fixtures.write(root, "src/main/java/p/OrderApi.java", API);
         controller(root);
         String routes = ask(root, "entry_points");
         assertTrue(routes.contains("OrderApi.java:5"), routes);
@@ -67,7 +60,7 @@ class GeneratedTest {
 
     @Test
     void otherBuildFoldersStaySkipped(@TempDir Path root) throws Exception {
-        write(root, "build/classes/p/OrderApi.java", API);
+        Fixtures.write(root, "build/classes/p/OrderApi.java", API);
         controller(root);
         String routes = ask(root, "entry_points");
         assertFalse(routes.contains("/orders"), routes);
@@ -75,9 +68,9 @@ class GeneratedTest {
 
     @Test
     void ignoredBuildGeneratedIsReadAndWatched(@TempDir Path root) throws Exception {
-        write(root, ".gitignore", "build/\n");
-        write(root, "build.gradle", "\n");
-        write(root, "build/generated/src/main/java/p/OrderApi.java", API);
+        Fixtures.write(root, ".gitignore", "build/\n");
+        Fixtures.write(root, "build.gradle", "\n");
+        Fixtures.write(root, "build/generated/src/main/java/p/OrderApi.java", API);
         controller(root);
         git(root, "init", "-q");
         git(root, "add", ".");
@@ -85,7 +78,7 @@ class GeneratedTest {
         String routes = ask(root, "entry_points");
         assertTrue(routes.contains("/orders"), routes);
         assertFalse(routes.contains("OrderApi.java"), routes);
-        write(
+        Fixtures.write(
                 root,
                 "build/generated/src/main/java/p/OrderApi.java",
                 API.replace("/orders", "/orders2")

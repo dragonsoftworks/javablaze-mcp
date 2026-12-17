@@ -7,20 +7,13 @@ import com.dragonsoftworks.javablaze.index.SourceIndex;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 class FunctionalTest {
 
-    private static void write(Path root, String rel, String text) throws Exception {
-        Path p = root.resolve(rel);
-        Files.createDirectories(p.getParent());
-        Files.writeString(p, text);
-    }
-
     private static Grammar project(Path root) throws Exception {
-        write(root, "pom.xml", "<project><artifactId>spring-boot</artifactId></project>");
-        write(
+        Fixtures.write(root, "pom.xml", "<project><artifactId>spring-boot</artifactId></project>");
+        Fixtures.write(
                 root,
                 "run/halo/app/core/extension/endpoint/CustomEndpoint.java",
                 "package run.halo.app.core.extension.endpoint;\n"
@@ -28,11 +21,11 @@ class FunctionalTest {
                         + "  default GroupVersion groupVersion() {\n"
                         + "    return GroupVersion.parseAPIVersion(\"api.console.halo.run/v1alpha1\");\n"
                         + "  }\n}");
-        write(
+        Fixtures.write(
                 root,
                 "p/UserService.java",
                 "package p; @Service public class UserService { void update() {} }");
-        write(
+        Fixtures.write(
                 root,
                 "p/UserEndpoint.java",
                 "package p;\n@Component\npublic class UserEndpoint implements CustomEndpoint {\n"
@@ -45,7 +38,7 @@ class FunctionalTest {
                         + "  }\n"
                         + "  Mono<ServerResponse> change(ServerRequest r) { users.update(); return null; }\n"
                         + "}");
-        write(
+        Fixtures.write(
                 root,
                 "p/Reset.java",
                 "package p;\n@Component\npublic class Reset {\n"
@@ -80,8 +73,8 @@ class FunctionalTest {
     }
 
     private static Grammar builderNest(Path root) throws Exception {
-        write(root, "pom.xml", "<project><artifactId>spring-boot</artifactId></project>");
-        write(
+        Fixtures.write(root, "pom.xml", "<project><artifactId>spring-boot</artifactId></project>");
+        Fixtures.write(
                 root,
                 "p/Orders.java",
                 "package p;\n@Component\npublic class Orders {\n"

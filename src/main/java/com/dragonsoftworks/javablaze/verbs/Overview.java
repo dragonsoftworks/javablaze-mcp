@@ -38,7 +38,13 @@ record Overview(Lookup lookup, EntryPoints entries) {
         packages(out, byPackage);
         background(out);
         notIndexed(out);
+        out.append(failures(lookup.index.ruleFailures()));
         return out.append("By name; tests and framework edges not counted.").toString();
+    }
+
+    /** A line only when a rule threw: the routes it would have found are unknown. */
+    static String failures(int n) {
+        return n > 0 ? "rule failures " + n + "\n" : "";
     }
 
     private static void packages(StringBuilder out, Map<String, Integer> byPackage) {

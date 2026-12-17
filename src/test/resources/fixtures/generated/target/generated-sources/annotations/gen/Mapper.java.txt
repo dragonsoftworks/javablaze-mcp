@@ -1,0 +1,4 @@
+package gen;
+public class Mapper {
+  public String map(String s) { return s; }
+}

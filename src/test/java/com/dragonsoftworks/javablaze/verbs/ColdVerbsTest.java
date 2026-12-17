@@ -9,51 +9,44 @@ import com.dragonsoftworks.javablaze.index.SourceIndex;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 class ColdVerbsTest {
 
-    private static void write(Path root, String rel, String text) throws Exception {
-        Path p = root.resolve(rel);
-        Files.createDirectories(p.getParent());
-        Files.writeString(p, text);
-    }
-
     private static Grammar project(Path root) throws Exception {
-        write(
+        Fixtures.write(
                 root,
                 "p/Order.java",
                 "package p; class Order { void place() { Invoice i = new Invoice(); i.bill(); }"
                         + " void other() {} }");
-        write(
+        Fixtures.write(
                 root,
                 "p/Invoice.java",
                 "package p; class Invoice { Ledger l; void bill() { l.post(); } }");
-        write(
+        Fixtures.write(
                 root,
                 "p/Ledger.java",
                 "package p; class Ledger { Audit a; void post() { a.log(); } }");
-        write(
+        Fixtures.write(
                 root,
                 "p/Audit.java",
                 "package p; class Audit { void log() { stamp(); } void stamp() {} }");
-        write(
+        Fixtures.write(
                 root,
                 "p/OrderApi.java",
                 "package p; import org.springframework.web.bind.annotation.*;"
                         + " @RestController class OrderApi { Order order;"
                         + " @GetMapping(\"/orders/{id}\") String get() { order.place(); return \"\"; } }");
-        write(
+        Fixtures.write(
                 root,
                 "p/Props.java",
                 "package p; @lombok.Data @ConfigurationProperties(prefix = \"kafka\") public class Props {"
                         + " private long updateMetricsRateMillis; }");
-        write(
+        Fixtures.write(
                 root,
                 "src/main/resources/application.yaml",
                 "kafka:\n  update-metrics-rate-millis: 5\n");
-        write(
+        Fixtures.write(
                 root,
                 "src/test/java/p/OrderTest.java",
                 "package p; class OrderTest { Order order; void t() { order.place(); } }");
@@ -112,11 +105,11 @@ class ColdVerbsTest {
 
     @Test
     void flowSkipsCallSitesOutsideAnyMethod(@TempDir Path root) throws Exception {
-        write(
+        Fixtures.write(
                 root,
                 "p/Cart.java",
                 "package p; class Cart { Item first = Item.make(); void add() { first.use(); } }");
-        write(
+        Fixtures.write(
                 root,
                 "p/Item.java",
                 "package p; class Item { static Item make() { return null; }" + " void use() {} }");

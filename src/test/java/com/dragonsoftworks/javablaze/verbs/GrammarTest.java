@@ -9,7 +9,6 @@ import com.dragonsoftworks.javablaze.index.SourceIndex;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -18,27 +17,27 @@ class GrammarTest {
 
     @Test
     void callersNarrowByReceiverStaticImportAndArity(@TempDir Path root) throws Exception {
-        write(
+        Fixtures.write(
                 root,
                 "u/Util.java",
                 "package u; public class Util { public static boolean isDeleted(Order o) { return true; } }");
-        write(
+        Fixtures.write(
                 root,
                 "u/Order.java",
                 "package u; public class Order { boolean isDeleted() { return false; } }");
-        write(
+        Fixtures.write(
                 root,
                 "a/Q.java",
                 "package a; import u.Util; import u.Order; class Q { boolean x(Order o) { return Util.isDeleted(o); } }");
-        write(
+        Fixtures.write(
                 root,
                 "a/S.java",
                 "package a; import static u.Util.isDeleted; import u.Order; class S { boolean y(Order o) { return isDeleted(o); } }");
-        write(
+        Fixtures.write(
                 root,
                 "a/R.java",
                 "package a; import u.Order; class R { boolean isDeleted(Order o) { return false; } boolean z(Order o) { return isDeleted(o) || o.isDeleted(); } }");
-        write(
+        Fixtures.write(
                 root,
                 "a/M.java",
                 "package a; import u.Util; import java.util.List; class M { long w(List<u.Order> l) { return l.stream().filter(Util::isDeleted).count(); } }");
@@ -53,11 +52,11 @@ class GrammarTest {
 
     @Test
     void lombokGetterIsACalleeTarget(@TempDir Path root) throws Exception {
-        write(
+        Fixtures.write(
                 root,
                 "p/Props.java",
                 "package p; @lombok.Data public class Props { private String workDir; }");
-        write(
+        Fixtures.write(
                 root,
                 "p/Use.java",
                 "package p; class Use { Props props; String r() { return props.getWorkDir(); } }");
@@ -65,15 +64,9 @@ class GrammarTest {
         assertTrue(out.contains("p/Use.java:1 calls Use.r"), out);
     }
 
-    private static void write(Path root, String rel, String text) throws Exception {
-        Path p = root.resolve(rel);
-        Files.createDirectories(p.getParent());
-        Files.writeString(p, text);
-    }
-
     @Test
     void callLineIsTheMethodNameLine(@TempDir Path root) throws Exception {
-        write(
+        Fixtures.write(
                 root,
                 "a/E.java",
                 "package a; class E {\n void m(E e) {\n e\n .x(\n 1);\n }\n void x(int i) {} }");
@@ -83,25 +76,25 @@ class GrammarTest {
 
     @Test
     void aFileWithSyntaxErrorsLeavesTheNextFilesBodiesRead(@TempDir Path root) throws Exception {
-        write(root, "a/A.java", "package a; class A { void m() { int x = ; } }");
-        write(root, "a/B.java", "package a; class B { void m(B b) { b.x(); } void x() {} }");
+        Fixtures.write(root, "a/A.java", "package a; class A { void m() { int x = ; } }");
+        Fixtures.write(root, "a/B.java", "package a; class B { void m(B b) { b.x(); } void x() {} }");
         String out = new Grammar(SourceIndex.build(root, 2)).answer("callers B.x");
         assertTrue(out.contains("a/B.java:1 calls B.m"), out);
     }
 
     private Grammar fixture(Path root) throws Exception {
-        write(root, "a/Svc.java", "package a; public interface Svc { String run(String s); }");
-        write(
+        Fixtures.write(root, "a/Svc.java", "package a; public interface Svc { String run(String s); }");
+        Fixtures.write(
                 root,
                 "a/SvcImpl.java",
                 "package a; public class SvcImpl implements Svc { public String run(String s) { return s.trim(); } }");
-        write(
+        Fixtures.write(
                 root,
                 "a/Use.java",
                 "package a; import org.springframework.web.bind.annotation.GetMapping; import org.springframework.context.event.EventListener; import org.springframework.web.bind.annotation.RestController;"
                         + " @RestController class Use { Svc svc; @GetMapping(\"/x\") String get() { return svc.run(\"a\"); }"
                         + " @EventListener void on(String e) { get(); } }");
-        write(root, "a/Top.java", "package a; class Top { String t(Use u) { return u.get(); } }");
+        Fixtures.write(root, "a/Top.java", "package a; class Top { String t(Use u) { return u.get(); } }");
         return new Grammar(SourceIndex.build(root, 2));
     }
 
@@ -136,12 +129,12 @@ class GrammarTest {
 
     @Test
     void aThrowingUnitIsUnknownNotACrash(@TempDir Path root) throws Exception {
-        write(root, "b/B.java", "package b; class B { void m() {} }");
+        Fixtures.write(root, "b/B.java", "package b; class B { void m() {} }");
         SourceIndex index = SourceIndex.build(root, 2);
         index.files().get(0).types.get(0).file = null;
         String out = new Grammar(index).answer("node B");
-        assertTrue(out.contains("unknown: B (analysis failed)"), out);
-        assertTrue(out.contains("Unknown: 1 unit(s) failed"), out);
+        assertTrue(out.contains("  unknown: B (analysis failed)\n"), out);
+        assertTrue(out.contains("Unknown: 1 unit(s) failed."), out);
     }
 
     @Test
@@ -151,34 +144,18 @@ class GrammarTest {
     }
 
     @Test
-    void callersArePagedNotSilentlyTruncated(@TempDir Path root) throws Exception {
-        write(root, "a/T.java", "package a; class T { void go() {} }");
-        StringBuilder body = new StringBuilder("package a; class C { void m(T t) {");
-        for (int i = 0; i < 120; i++) {
-            body.append("\n t.go();");
-        }
-        write(root, "a/C.java", body.append(" } }").toString());
-        Grammar ask = new Grammar(SourceIndex.build(root, 2));
-        String out = ask.answer("callers T.go");
-        assertTrue(out.contains("Found 120 "), out);
-        assertEquals(100, out.lines().filter(l -> l.contains(" calls C.m")).count());
-        assertTrue(out.contains("  +20 more (offset 100)"), out);
-        String rest = ask.answer("callers T.go page 2");
-        assertEquals(20, rest.lines().filter(l -> l.contains(" calls C.m")).count());
-    }
-
-    @Test
     void callersPagesAtTheEnginePageSize(@TempDir Path root) throws Exception {
-        write(root, "shop/Target.java", "package shop; class Target { void hit() {} }");
+        Fixtures.write(root, "shop/Target.java", "package shop; class Target { void hit() {} }");
         StringBuilder body = new StringBuilder("package shop; class Order {\n");
         for (int i = 0; i < 250; i++) {
             body.append("  void m")
                     .append(String.format("%03d", i))
                     .append("(Target t) { t.hit(); }\n");
         }
-        write(root, "shop/Order.java", body.append("}\n").toString());
+        Fixtures.write(root, "shop/Order.java", body.append("}\n").toString());
         Grammar ask = new Grammar(SourceIndex.build(root, 2));
         String first = ask.answer("callers Target.hit page 1");
+        assertTrue(first.contains("Found 250 "), first);
         String second = ask.answer("callers Target.hit page 2");
         String third = ask.answer("callers Target.hit page 3");
         String past = ask.answer("callers Target.hit page 4");

@@ -1,0 +1,8 @@
+package core;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+@ConfigurationProperties(prefix = "greeter")
+public class Settings {
+  private String prefix;
+  public String getPrefix() { return prefix; }
+  public void setPrefix(String p) { prefix = p; }
+}

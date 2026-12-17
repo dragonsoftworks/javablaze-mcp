@@ -10,10 +10,12 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
@@ -81,6 +83,59 @@ public final class Sources {
         return ("/" + rel.replace('\\', '/')).contains("/src/test/");
     }
 
+    private static final Pattern TEST_DIR =
+            // regex: test folder names
+            Pattern.compile("(?:^|/)[A-Za-z0-9]*(?:Test|Tests|Spec)/");
+
+    private static final Pattern FIXTURE_DIR =
+            // regex: fixture folder names
+            Pattern.compile(
+                    "(?:^|/)(?:[\\w.]+[-_]test(?:s|ing)?|testdata|testutils?|test[-_]utils?|fakes?|mocks?|__mocks__|stubs)/");
+
+    private static final Pattern UNIT_DIR =
+            // regex: unit-test folder names
+            Pattern.compile("(?:^|/)(?:unittests|[\\w.]+[-_]unittests?)/");
+
+    /**
+     * Whether a path reads as test code by file name or folder name (wider than {@link #isTest}).
+     */
+    public static boolean readsAsTestPath(String path) {
+        String lower = path.toLowerCase(Locale.ROOT);
+        String name = lastName(path);
+        String lowerName = name.toLowerCase(Locale.ROOT);
+        if (lowerName.startsWith("test_")
+                || lowerName.startsWith("test.")
+                // regex: test file-name suffixes
+                || lowerName.matches(
+                        ".*[._-](test|tests|unittest|unittests|spec|specs)\\.[a-z0-9]+$")
+                // regex: test class-name suffixes
+                || name.matches(".*(Test|Tests|TestCase|Tester|Spec|Specs)\\.[A-Za-z0-9]+$")) {
+            return true;
+        }
+        for (String d :
+                List.of(
+                        "/tests/",
+                        "/test/",
+                        "/__tests__/",
+                        "/spec/",
+                        "/specs/",
+                        "/testlib/",
+                        "/testing/",
+                        "/e2e/")) {
+            if (lower.contains(d)) {
+                return true;
+            }
+        }
+        for (String d : List.of("test/", "tests/", "spec/", "specs/", "e2e/")) {
+            if (lower.startsWith(d)) {
+                return true;
+            }
+        }
+        return TEST_DIR.matcher(path).find()
+                || FIXTURE_DIR.matcher(lower).find()
+                || UNIT_DIR.matcher(lower).find();
+    }
+
     private static boolean inOutputFolder(String rel) {
         return ("/" + rel).contains("/build/") || ("/" + rel).contains("/target/");
     }
@@ -133,12 +188,12 @@ public final class Sources {
 
     private static boolean hidden(String folder) {
         String name = lastName(folder);
-        return name.startsWith(".") || name.equals("node_modules");
+        return name.startsWith(".") || "node_modules".equals(name);
     }
 
     /** Under an output folder only the classes folders are left out. */
     private static boolean generatedPrune(String folder) {
-        return hidden(folder) || folder.equals("classes") || folder.equals("test-classes");
+        return hidden(folder) || "classes".equals(folder) || "test-classes".equals(folder);
     }
 
     private static String lastName(String path) {

@@ -1,0 +1,7 @@
+package gen;
+import org.springframework.web.bind.annotation.*;
+public interface OrderApi {
+  String PATH_LIST = "/orders";
+  @RequestMapping(method = RequestMethod.GET, value = OrderApi.PATH_LIST)
+  String list();
+}

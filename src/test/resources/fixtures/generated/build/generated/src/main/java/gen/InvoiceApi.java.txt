@@ -1,0 +1,6 @@
+package gen;
+import org.springframework.web.bind.annotation.*;
+public interface InvoiceApi {
+  @RequestMapping(method = RequestMethod.GET, value = "/invoices")
+  String invoices();
+}

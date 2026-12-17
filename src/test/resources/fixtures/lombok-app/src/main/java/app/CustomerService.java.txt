@@ -1,0 +1,13 @@
+package app;
+import lombok.extern.slf4j.Slf4j;
+@Slf4j
+public class CustomerService {
+  public String describe(Customer c) {
+    log.info("describe");
+    return c.getName() + c.getAge();
+  }
+  public Customer rename(Customer c, String n) {
+    c.setName(n);
+    return c;
+  }
+}

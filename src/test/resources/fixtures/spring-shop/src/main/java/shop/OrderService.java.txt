@@ -1,0 +1,12 @@
+package shop;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+@Service
+public class OrderService {
+  private final OrderRepository repo;
+  @Value("${order.retention-days}") int days;
+  public OrderService(OrderRepository repo) { this.repo = repo; }
+  public Order place(Order o) { o.setStatus("NEW"); return repo.save(o); }
+  public Order find(Long id) { return repo.findById(id).orElse(null); }
+  public void purge() { repo.findByStatus("OLD"); }
+}

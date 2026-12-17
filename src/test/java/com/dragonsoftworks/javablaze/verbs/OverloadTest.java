@@ -8,27 +8,20 @@ import com.dragonsoftworks.javablaze.index.SourceIndex;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 class OverloadTest {
 
-    private static void write(Path root, String rel, String text) throws Exception {
-        Path p = root.resolve(rel);
-        Files.createDirectories(p.getParent());
-        Files.writeString(p, text);
-    }
-
     private static Grammar project(Path root) throws Exception {
-        write(root, "p/Post.java", "package p; public class Post {}");
-        write(
+        Fixtures.write(root, "p/Post.java", "package p; public class Post {}");
+        Fixtures.write(
                 root,
                 "p/Svc.java",
                 "package p; public class Svc {\n"
                         + "  void read(String name) {}\n"
                         + "  void read(Post post) {}\n"
                         + "}");
-        write(
+        Fixtures.write(
                 root,
                 "p/Use.java",
                 "package p; class Use {\n"

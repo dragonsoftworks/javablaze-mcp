@@ -1,0 +1,4 @@
+package billing;
+public class InvoiceResourceTest {
+  void gets() { new InvoiceResource().get("1"); }
+}

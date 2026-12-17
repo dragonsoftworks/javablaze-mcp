@@ -1,0 +1,10 @@
+package web;
+import core.Greeter;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+@RestController
+public class GreetController {
+  private final Greeter greeter = new Greeter();
+  @GetMapping("/greet")
+  public String greet() { return greeter.greet("w"); }
+}

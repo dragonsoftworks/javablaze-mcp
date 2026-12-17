@@ -146,7 +146,8 @@ public final class ConfigFiles {
     }
 
     private static void walk(Node node, String key, Node keyNode, List<Key> out, int[] budget) {
-        if (++budget[0] > MAX_ENTRIES) {
+        budget[0]++;
+        if (budget[0] > MAX_ENTRIES) {
             throw new IllegalArgumentException("too many entries");
         }
         if (node instanceof MappingNode map) {
@@ -165,43 +166,71 @@ public final class ConfigFiles {
 
     /** Line-by-line read: spaces-only `key: value` lines; anything else is skipped. */
     private static List<Key> fallback(String text) {
-        List<Key> out = new ArrayList<>();
-        List<Open> stack = new ArrayList<>();
         // regex: splits configuration text into lines, never code text.
         String[] lines = text.split("\\R", -1);
-        int skipBelow = -1;
-        int lastValueIndent = -1;
+        LineReader reader = new LineReader();
         for (int n = 0; n < lines.length; n++) {
-            String l = lines[n];
+            reader.accept(n, lines[n]);
+        }
+        return reader.out;
+    }
+
+    /**
+     * The state of one fallback read: the open parents, the indent to skip below, the last value.
+     */
+    private static final class LineReader {
+        final List<Key> out = new ArrayList<>();
+        private final List<Open> stack = new ArrayList<>();
+        private int skipBelow = -1;
+        private int lastValueIndent = -1;
+
+        void accept(int n, String l) {
             String t = l.strip();
             if (t.isEmpty() || t.startsWith("#")) {
-                continue;
+                return;
             }
-            if (t.equals("---") || t.startsWith("--- ") || t.equals("...")) {
+            if (isDocumentBreak(t)) {
                 stack.clear();
                 skipBelow = -1;
                 lastValueIndent = -1;
-                continue;
+                return;
             }
+            int indent = indentOf(l);
+            if (skipped(indent, t)) {
+                return;
+            }
+            skipBelow = -1;
+            if (l.charAt(indent) == '\t') {
+                return;
+            }
+            if (t.startsWith("-")) {
+                skipBelow = indent;
+                return;
+            }
+            key(n, l, indent);
+        }
+
+        private static boolean isDocumentBreak(String t) {
+            return "---".equals(t) || t.startsWith("--- ") || "...".equals(t);
+        }
+
+        private static int indentOf(String l) {
             int indent = 0;
             while (indent < l.length() && l.charAt(indent) == ' ') {
                 indent++;
             }
-            if (skipBelow >= 0
-                    && (indent > skipBelow || (indent == skipBelow && t.startsWith("-")))) {
-                continue;
-            }
-            skipBelow = -1;
-            if (l.charAt(indent) == '\t') {
-                continue;
-            }
-            if (t.startsWith("-")) {
-                skipBelow = indent;
-                continue;
-            }
+            return indent;
+        }
+
+        private boolean skipped(int indent, String t) {
+            return skipBelow >= 0
+                    && (indent > skipBelow || (indent == skipBelow && t.startsWith("-")));
+        }
+
+        private void key(int n, String l, int indent) {
             Matcher m = PLAIN_KEY.matcher(l.stripTrailing());
             if (!m.matches() || (lastValueIndent >= 0 && indent > lastValueIndent)) {
-                continue;
+                return;
             }
             lastValueIndent = -1;
             while (!stack.isEmpty() && stack.get(stack.size() - 1).indent() >= indent) {
@@ -213,20 +242,17 @@ public final class ConfigFiles {
                             : stack.get(stack.size() - 1).key() + "." + m.group(2);
             String value = m.group(3) == null ? "" : value(m.group(3));
             if (value.startsWith("\"") || value.startsWith("'")) {
-                continue; // an unbalanced quote: the value is not known
+                return; // an unbalanced quote: the value is not known
             }
             if (value.isEmpty()) {
                 stack.add(new Open(indent, key, 0));
-                continue;
-            }
-            if (value.startsWith("|") || value.startsWith(">")) {
+            } else if (value.startsWith("|") || value.startsWith(">")) {
                 skipBelow = indent;
-                continue;
+            } else {
+                lastValueIndent = indent;
+                out.add(new Key(n + 1, key, value));
             }
-            lastValueIndent = indent;
-            out.add(new Key(n + 1, key, value));
         }
-        return out;
     }
 
     /** A value without its trailing comment and its matching quotes. */

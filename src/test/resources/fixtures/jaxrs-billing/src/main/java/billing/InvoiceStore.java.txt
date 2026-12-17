@@ -1,0 +1,5 @@
+package billing;
+public class InvoiceStore {
+  public Invoice load(String number) { return new Invoice(); }
+  public Invoice save(Invoice i) { return i; }
+}

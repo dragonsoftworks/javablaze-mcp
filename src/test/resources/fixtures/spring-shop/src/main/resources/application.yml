@@ -1,0 +1,7 @@
+server:
+  port: 8080
+order:
+  retention-days: 30
+spring:
+  kafka:
+    topic: orders

@@ -1,0 +1,13 @@
+package app;
+import lombok.extern.slf4j.Slf4j;
+@Slf4j
+public class Registry {
+  private final CustomerService service = new CustomerService();
+  public String run() {
+    Customer c = Customer.builder().name("a").age(3).build();
+    Address a = new Address();
+    a.setCity("x");
+    log.debug(a.getCity());
+    return service.describe(c);
+  }
+}

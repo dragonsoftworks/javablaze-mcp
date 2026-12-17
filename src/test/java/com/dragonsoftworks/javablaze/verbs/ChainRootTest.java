@@ -8,27 +8,20 @@ import com.dragonsoftworks.javablaze.index.SourceIndex;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 class ChainRootTest {
 
-    private static void write(Path root, String rel, String text) throws Exception {
-        Path p = root.resolve(rel);
-        Files.createDirectories(p.getParent());
-        Files.writeString(p, text);
-    }
-
     private static Grammar project(Path root) throws Exception {
-        write(
+        Fixtures.write(
                 root,
                 "p/Pricing.java",
                 "package p; public interface Pricing { int rate(String n); }");
-        write(
+        Fixtures.write(
                 root,
                 "p/Taxes.java",
                 "package p; public class Taxes { int rate(String n) { return 0; } }");
-        write(
+        Fixtures.write(
                 root,
                 "p/Lookup.java",
                 "package p; class Lookup {\n"
@@ -58,15 +51,15 @@ class ChainRootTest {
     @Test
     void fieldTypedReceiverTypesTheChainByTheDeclaredReturnType(@TempDir Path root)
             throws Exception {
-        write(
+        Fixtures.write(
                 root,
                 "p/Cache.java",
                 "package p; public class Cache { public Pricing get(String k) { return null; } }");
-        write(
+        Fixtures.write(
                 root,
                 "p/Pricing.java",
                 "package p; public interface Pricing { int rate(String n); }");
-        write(
+        Fixtures.write(
                 root,
                 "p/User.java",
                 "package p; class User {\n"

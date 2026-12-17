@@ -168,7 +168,7 @@ public final class McpStdio {
     }
 
     private static String text(Object o) {
-        return o == null ? "" : o.toString();
+        return Optional.ofNullable(o).map(Object::toString).orElse("");
     }
 
     private static Path repoRoot(Path fallback, Map<String, Object> given) {

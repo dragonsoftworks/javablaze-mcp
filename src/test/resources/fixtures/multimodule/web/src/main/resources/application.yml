@@ -1,0 +1,4 @@
+version: @project.version@
+name: web
+server:
+  port: 9001

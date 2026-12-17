@@ -8,32 +8,25 @@ import com.dragonsoftworks.javablaze.index.SourceIndex;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 class ListenersTest {
 
-    private static void write(Path root, String rel, String text) throws Exception {
-        Path p = root.resolve(rel);
-        Files.createDirectories(p.getParent());
-        Files.writeString(p, text);
-    }
-
     private static Grammar project(Path root) throws Exception {
-        write(root, "p/SharedEvent.java", "package p; public @interface SharedEvent {}");
-        write(
+        Fixtures.write(root, "p/SharedEvent.java", "package p; public @interface SharedEvent {}");
+        Fixtures.write(
                 root,
                 "p/PostEvent.java",
                 "package p; public abstract class PostEvent extends ApplicationEvent {}");
-        write(
+        Fixtures.write(
                 root,
                 "p/PostUpdatedEvent.java",
                 "package p; @SharedEvent public class PostUpdatedEvent extends PostEvent {}");
-        write(
+        Fixtures.write(
                 root,
                 "p/OtherEvent.java",
                 "package p; public class OtherEvent extends ApplicationEvent {}");
-        write(
+        Fixtures.write(
                 root,
                 "p/Dispatcher.java",
                 "package p; class Dispatcher {\n"
@@ -43,14 +36,14 @@ class ListenersTest {
                         + "  }\n"
                         + "  Object find(Class<?> c, Class<?> a) { return null; }\n"
                         + "}");
-        write(
+        Fixtures.write(
                 root,
                 "p/Counter.java",
                 "package p; class Counter {\n"
                         + "  @EventListener(PostEvent.class)\n"
                         + "  void onPost(PostEvent e) {}\n"
                         + "}");
-        write(
+        Fixtures.write(
                 root,
                 "p/Own.java",
                 "package p; class Own {\n"

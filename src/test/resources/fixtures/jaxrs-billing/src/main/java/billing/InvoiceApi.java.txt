@@ -1,0 +1,14 @@
+package billing;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.POST;
+import jakarta.ws.rs.Path;
+import io.swagger.v3.oas.annotations.tags.Tag;
+@Path("/invoices")
+@Tag(name = "invoices")
+public interface InvoiceApi {
+  @GET
+  @Path("/{number}")
+  Invoice get(String number);
+  @POST
+  Invoice create(Invoice i);
+}

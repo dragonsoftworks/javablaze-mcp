@@ -5,7 +5,7 @@ import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TypeUse;
-import com.dragonsoftworks.javablaze.packs.spring.SpringListeners;
+import com.dragonsoftworks.javablaze.rules.spring.SpringListeners;
 
 import java.util.ArrayList;
 import java.util.Comparator;

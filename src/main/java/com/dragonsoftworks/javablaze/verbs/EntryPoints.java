@@ -1,11 +1,11 @@
 package com.dragonsoftworks.javablaze.verbs;
 
-import com.dragonsoftworks.javablaze.index.SourceIndex;
 import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Route;
-import com.dragonsoftworks.javablaze.packs.spring.SpringRules;
+import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
+import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -91,7 +91,7 @@ record EntryPoints(Lookup lookup) {
     }
 
     private static String simple(String annotation) {
-        return SourceIndex.last(annotation.startsWith("@") ? annotation.substring(1) : annotation);
+        return Names.simple(annotation.startsWith("@") ? annotation.substring(1) : annotation);
     }
 
     /** The annotations (or the interface) that make the method run on its own, by name. */

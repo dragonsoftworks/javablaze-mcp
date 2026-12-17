@@ -1,0 +1,6 @@
+package billing;
+public class InvoiceResource implements InvoiceApi {
+  private final InvoiceStore store = new InvoiceStore();
+  public Invoice get(String number) { return store.load(number); }
+  public Invoice create(Invoice i) { return store.save(i); }
+}

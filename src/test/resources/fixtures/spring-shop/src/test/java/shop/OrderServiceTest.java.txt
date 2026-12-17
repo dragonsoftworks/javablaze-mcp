@@ -1,0 +1,4 @@
+package shop;
+public class OrderServiceTest {
+  void places() { new OrderService(null).place(new Order()); }
+}

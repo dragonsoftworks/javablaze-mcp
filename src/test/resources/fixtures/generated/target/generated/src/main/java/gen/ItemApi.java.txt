@@ -1,0 +1,6 @@
+package gen;
+import org.springframework.web.bind.annotation.*;
+public interface ItemApi {
+  @RequestMapping(method = RequestMethod.GET, value = "/items")
+  String items();
+}

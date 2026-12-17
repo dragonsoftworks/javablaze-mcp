@@ -1,0 +1,6 @@
+package gen;
+import org.springframework.web.bind.annotation.RestController;
+@RestController
+public class InvoiceController implements InvoiceApi {
+  public String invoices() { return ""; }
+}

@@ -38,11 +38,11 @@ class PrewarmTest {
         assertTrue(
                 McpSyncServerExchange.class.getMethod("listRoots").getReturnType()
                         == McpSchema.ListRootsResult.class);
-        assertTrue(
+        assertEquals(
+                "rootsChangeHandler",
                 McpServer.SyncSpecification.class
                         .getMethod("rootsChangeHandler", BiConsumer.class)
-                        .getName()
-                        .equals("rootsChangeHandler"));
+                        .getName());
     }
 
     @Test
@@ -109,7 +109,7 @@ class PrewarmTest {
     void aBadUriIsSkipped() throws Exception {
         List<Path> got = new ArrayList<>();
         Prewarm w = new Prewarm(got::add);
-        w.roots(List.of(new McpSchema.Root("::bad", null), root(project("a"))));
+        w.roots(List.of(new McpSchema.Root("::" + "bad", null), root(project("a"))));
         assertEquals(1, w.warmed().size());
     }
 }

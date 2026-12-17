@@ -1,0 +1,85 @@
+### overview
+overview — 7 files, 7 types, 10 methods, 1 packages, 2 routes
+largest packages — 1
+  billing  7
+By name; tests and framework edges not counted.
+
+### entry_points
+Read as: entry_points
+  POST /invoices -> InvoiceApi.create  src/main/java/billing/InvoiceApi.java:12
+  GET /invoices/{number} -> InvoiceApi.get  src/main/java/billing/InvoiceApi.java:9
+Found 2 routes, 0 listeners.
+
+### search Invoice*
+Read as: search Invoice*
+declarations — 4
+  src/main/java/billing/Invoice.java:2 type billing.Invoice
+  src/main/java/billing/InvoiceApi.java:8 type billing.InvoiceApi
+  src/main/java/billing/InvoiceResource.java:2 type billing.InvoiceResource
+  src/main/java/billing/InvoiceStore.java:2 type billing.InvoiceStore
+members — 6
+  src/main/java/billing/InvoiceApi.java:11 InvoiceApi.get(String) [member]
+  src/main/java/billing/InvoiceApi.java:13 InvoiceApi.create(Invoice) [member]
+  src/main/java/billing/InvoiceResource.java:4 InvoiceResource.get(String) [member]
+  src/main/java/billing/InvoiceResource.java:5 InvoiceResource.create(Invoice) [member]
+  src/main/java/billing/InvoiceStore.java:3 InvoiceStore.load(String) [member]
+  src/main/java/billing/InvoiceStore.java:4 InvoiceStore.save(Invoice) [member]
+uses (by name) — 8
+  src/main/java/billing/InvoiceApi.java:11 in InvoiceApi.get(String) [use]
+  src/main/java/billing/InvoiceApi.java:13 in InvoiceApi.create(Invoice) [use]
+  src/main/java/billing/InvoiceResource.java:2 in InvoiceResource [use]
+  src/main/java/billing/InvoiceResource.java:3 in InvoiceResource [use]
+  src/main/java/billing/InvoiceResource.java:4 in InvoiceResource.get(String) [use]
+  src/main/java/billing/InvoiceResource.java:5 in InvoiceResource.create(Invoice) [use]
+  src/main/java/billing/InvoiceStore.java:3 in InvoiceStore.load(String) [use]
+  src/main/java/billing/InvoiceStore.java:4 in InvoiceStore.save(Invoice) [use]
+Found 18.
+
+### node InvoiceApi
+Read as: node InvoiceApi (type)
+  src/main/java/billing/InvoiceApi.java:8 interface billing.InvoiceApi @Path @Tag
+    uses: 1 (by name)
+    members: 2
+      src/main/java/billing/InvoiceApi.java:11 method InvoiceApi.get(String) callers 0
+      src/main/java/billing/InvoiceApi.java:13 method InvoiceApi.create(Invoice) callers 0
+Found 1.
+
+### node InvoiceStore.save(Invoice)
+Read as: node InvoiceStore.save(Invoice) (method)
+  src/main/java/billing/InvoiceStore.java:4 method InvoiceStore.save(Invoice) returns Invoice
+    callers: 1 (by name)
+Found 1.
+
+### callers InvoiceStore.load(String)
+Read as: callers InvoiceStore.load(String) (method)
+targets: InvoiceStore.load(String) src/main/java/billing/InvoiceStore.java:3
+callers:
+  src/main/java/billing/InvoiceResource.java:4 calls InvoiceResource.get  [receiver type]
+Found 1 (0 ambiguous).
+
+### callers CustomerClient.find(String)
+Read as: callers CustomerClient.find(String) (method)
+targets: CustomerClient.find(String) src/main/java/billing/CustomerClient.java:10
+callers:
+  src/main/java/billing/Dunning.java:6 calls Dunning.remind  [receiver type]
+Found 1 (0 ambiguous).
+
+### callees InvoiceResource.create(Invoice)
+Read as: callees InvoiceResource.create(Invoice) (method)
+callees:
+  src/main/java/billing/InvoiceResource.java:5 InvoiceStore.save(Invoice)  [receiver type]
+Found 1.
+
+### callees Dunning.remind(String)
+Read as: callees Dunning.remind(String) (method)
+callees:
+  src/main/java/billing/Dunning.java:6 CustomerClient.find(String)  [receiver type]
+  src/main/java/billing/Dunning.java:6 FeignOrders.list()  [receiver type]
+Found 2.
+
+### impact InvoiceStore.save(Invoice)
+Read as: impact InvoiceStore.save(Invoice)
+affected:
+  src/main/java/billing/InvoiceResource.java:5 affects InvoiceResource.create(Invoice)  [depth 1; receiver type]
+Found 1.
+
