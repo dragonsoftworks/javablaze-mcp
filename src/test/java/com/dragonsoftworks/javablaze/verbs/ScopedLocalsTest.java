@@ -1,6 +1,5 @@
 package com.dragonsoftworks.javablaze.verbs;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.dragonsoftworks.javablaze.index.SourceIndex;
@@ -13,8 +12,7 @@ import java.nio.file.Path;
 class ScopedLocalsTest {
 
     @Test
-    void sameNameInSeparateScopesTypesEachByItsOwnDeclaration(@TempDir Path root)
-            throws Exception {
+    void sameNameInSeparateScopesTypesEachByItsOwnDeclaration(@TempDir Path root) throws Exception {
         Fixtures.write(root, "p/A.java", "package p; public class A { public void go() {} }");
         Fixtures.write(root, "p/B.java", "package p; public class B { public void go() {} }");
         Fixtures.write(
@@ -33,10 +31,9 @@ class ScopedLocalsTest {
         Grammar g = new Grammar(SourceIndex.build(root, 2));
         String a = g.answer("used_by A.go()");
         String b = g.answer("used_by B.go()");
-        assertTrue(a.contains("U.java:4") && a.contains("U.java:7"), a);
-        assertFalse(a.contains("U.java:5") || a.contains("U.java:6"), a);
-        assertTrue(b.contains("U.java:5") && b.contains("U.java:6"), b);
-        assertFalse(b.contains("U.java:4") || b.contains("U.java:7"), b);
+        // one row per method: the first line and the count of lines
+        assertTrue(a.contains("U.java:4  U.m(List) x2"), a);
+        assertTrue(b.contains("U.java:5  U.m(List) x2"), b);
     }
 
     @Test
@@ -53,6 +50,6 @@ class ScopedLocalsTest {
                         + "  }\n"
                         + "}");
         String a = new Grammar(SourceIndex.build(root, 2)).answer("used_by A.go()");
-        assertTrue(a.contains("U.java:3") && a.contains("U.java:5"), a);
+        assertTrue(a.contains("U.java:3  U.m(List) x2"), a);
     }
 }

@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -20,6 +21,14 @@ record Apps(Path pins, Path cache) {
     static final int KEEP = 8;
     private static final String DONE = ".done";
 
+    /** Names of all apps in the pins file. */
+    @SuppressWarnings("unchecked")
+    static List<String> names(Path pins) throws IOException {
+        List<Map<String, String>> all =
+                McpJsonDefaults.getMapper().readValue(Files.readString(pins), List.class);
+        return all.stream().map(p -> p.get("name")).toList();
+    }
+
     /** The checkout of the app at its pin; empty when the app is not pinned or the fetch fails. */
     @SuppressWarnings("unchecked")
     Optional<Path> checkout(String app) throws IOException, InterruptedException {
@@ -30,9 +39,15 @@ record Apps(Path pins, Path cache) {
         if (pin.isEmpty()) {
             return Optional.empty();
         }
+        String local = pin.get().get("source");
+        if (local != null) {
+            // a local app: a folder as it is, no pin, no clone
+            Path folder = Paths.get(local);
+            return Optional.of(folder).filter(Files::isDirectory);
+        }
         Files.createDirectories(cache);
-        clean();
         Path dir = cache.resolve(app + "-" + pin.get().get("commit").substring(0, 12));
+        clean(dir);
         if (Files.exists(dir.resolve(DONE))) {
             // a use keeps it among the newest
             dir.toFile().setLastModified(System.currentTimeMillis());
@@ -58,17 +73,23 @@ record Apps(Path pins, Path cache) {
     }
 
     /**
-     * Leftovers of failed runs go; of the finished ones the newest KEEP - 1 stay, so one more fits.
+     * Leftovers of failed runs go; of the finished ones but {@code used} the newest KEEP - 1 stay,
+     * so with {@code used} the cache holds KEEP. Equal times break by name.
      */
-    private void clean() throws IOException {
+    private void clean(Path used) throws IOException {
         List<Path> dirs;
         try (Stream<Path> all = Files.list(cache)) {
             dirs = all.filter(Files::isDirectory).toList();
         }
-        dirs.stream().filter(d -> !Files.exists(d.resolve(DONE))).forEach(Apps::delete);
         dirs.stream()
-                .filter(d -> Files.exists(d.resolve(DONE)))
-                .sorted(Comparator.comparingLong((Path d) -> d.toFile().lastModified()).reversed())
+                .filter(d -> !d.equals(used) && !Files.exists(d.resolve(DONE)))
+                .forEach(Apps::delete);
+        dirs.stream()
+                .filter(d -> !d.equals(used) && Files.exists(d.resolve(DONE)))
+                .sorted(
+                        Comparator.comparingLong((Path d) -> d.toFile().lastModified())
+                                .reversed()
+                                .thenComparing(Path::getFileName))
                 .skip(KEEP - 1)
                 .forEach(Apps::delete);
     }

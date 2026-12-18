@@ -6,19 +6,29 @@
  */
 package com.dragonsoftworks.javablaze.index;
 
+import com.dragonsoftworks.javablaze.index.web.Decls;
 import com.dragonsoftworks.javablaze.index.web.Syntax;
+import com.dragonsoftworks.javablaze.index.web.PathRefs;
 import com.dragonsoftworks.javablaze.index.web.WebIndex;
+import com.dragonsoftworks.javablaze.model.web.PathRef;
+import com.dragonsoftworks.javablaze.model.web.WebDecl;
+import com.dragonsoftworks.javablaze.model.web.WebUse;
 import com.dragonsoftworks.javablaze.model.Corpus;
 import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
+import com.dragonsoftworks.javablaze.model.MemberUse;
 import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr;
+import com.dragonsoftworks.javablaze.model.TExpr.Applied;
 import com.dragonsoftworks.javablaze.model.TExpr.CallOf;
 import com.dragonsoftworks.javablaze.model.TExpr.FieldOf;
 import com.dragonsoftworks.javablaze.model.TExpr.Implicit;
+import com.dragonsoftworks.javablaze.model.TExpr.Array;
+import com.dragonsoftworks.javablaze.model.TExpr.Element;
+import com.dragonsoftworks.javablaze.model.TExpr.LambdaParam;
 import com.dragonsoftworks.javablaze.model.TExpr.Name;
 import com.dragonsoftworks.javablaze.model.TExpr.Named;
 import com.dragonsoftworks.javablaze.model.TExpr.QName;
@@ -44,6 +54,7 @@ import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.AllocationExpression;
 import org.eclipse.jdt.internal.compiler.ast.Annotation;
 import org.eclipse.jdt.internal.compiler.ast.Argument;
+import org.eclipse.jdt.internal.compiler.ast.ArrayReference;
 import org.eclipse.jdt.internal.compiler.ast.ArrayQualifiedTypeReference;
 import org.eclipse.jdt.internal.compiler.ast.ArrayTypeReference;
 import org.eclipse.jdt.internal.compiler.ast.Block;
@@ -51,6 +62,7 @@ import org.eclipse.jdt.internal.compiler.ast.CastExpression;
 import org.eclipse.jdt.internal.compiler.ast.ClassLiteralAccess;
 import org.eclipse.jdt.internal.compiler.ast.CompilationUnitDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.CaseStatement;
 import org.eclipse.jdt.internal.compiler.ast.Expression;
 import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.FieldReference;
@@ -69,10 +81,11 @@ import org.eclipse.jdt.internal.compiler.ast.ReferenceExpression;
 import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
 import org.eclipse.jdt.internal.compiler.ast.SingleTypeReference;
 import org.eclipse.jdt.internal.compiler.ast.StringLiteral;
-import org.eclipse.jdt.internal.compiler.ast.SwitchStatement;
-import org.eclipse.jdt.internal.compiler.ast.TryStatement;
 import org.eclipse.jdt.internal.compiler.ast.SuperReference;
+import org.eclipse.jdt.internal.compiler.ast.SwitchExpression;
+import org.eclipse.jdt.internal.compiler.ast.SwitchStatement;
 import org.eclipse.jdt.internal.compiler.ast.ThisReference;
+import org.eclipse.jdt.internal.compiler.ast.TryStatement;
 import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.TypeReference;
 import org.eclipse.jdt.internal.compiler.batch.CompilationUnit;
@@ -93,6 +106,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -112,7 +126,11 @@ public final class SourceIndex implements Corpus {
 
     /** One parsed file with what is held beside it until the index is assembled. */
     private record Parsed(
-            FFile file, List<Site> sites, List<TypeUse> uses, SpringRules.Result spring) {}
+            FFile file,
+            List<Site> sites,
+            List<TypeUse> uses,
+            List<MemberUse> memberUses,
+            SpringRules.Result spring) {}
 
     final List<Route> routes = new ArrayList<>();
     boolean spring;
@@ -137,6 +155,8 @@ public final class SourceIndex implements Corpus {
     final Map<String, List<FMethod>> methodsByName = new HashMap<>();
     final Map<String, List<Site>> sitesByName = new HashMap<>();
     final Map<String, List<Site>> testSitesByName = new HashMap<>();
+    final Map<String, List<MemberUse>> memberUsesByName = new HashMap<>();
+    final Map<String, List<MemberUse>> testMemberUses = new HashMap<>();
     final Map<String, List<TypeUse>> typeUses = new HashMap<>();
     final Set<String> packages = new TreeSet<>();
 
@@ -232,6 +252,66 @@ public final class SourceIndex implements Corpus {
         return web;
     }
 
+    private List<WebDecl> webDecls;
+
+    /** The web type declarations and schema consts, found once on the first ask. */
+    public synchronized List<WebDecl> webDecls() {
+        if (webDecls == null) {
+            webDecls = Decls.find(syntax, rootPath, webFiles);
+        }
+        return webDecls;
+    }
+
+    /**
+     * The declarations linked to a name declared once: the schema an alias {@code type X =
+     * z.infer<typeof S>} names, and the aliases of a schema. A linked name declared twice is left out.
+     */
+    public List<WebDecl> webLinks(String name) {
+        List<WebDecl> all = webDecls();
+        List<WebDecl> same = all.stream().filter(d -> d.name().equals(name)).toList();
+        if (same.size() != 1) {
+            return List.of();
+        }
+        String schema = same.get(0).of();
+        return all.stream()
+                .filter(o -> !o.name().equals(name))
+                .filter(o -> o.name().equals(schema) || name.equals(o.of()))
+                .filter(o -> all.stream().filter(x -> x.name().equals(o.name())).count() == 1)
+                .toList();
+    }
+
+    /**
+     * The web uses of a name declared once in web code, and of the declarations linked to it (an
+     * alias and its schema); none when two declare the name.
+     */
+    public List<WebUse> webUses(String name) {
+        List<WebDecl> same = webDecls().stream().filter(d -> d.name().equals(name)).toList();
+        if (same.size() != 1) {
+            return List.of();
+        }
+        List<WebUse> out = new ArrayList<>(Decls.uses(syntax, rootPath, webFiles, same.get(0)));
+        for (WebDecl l : webLinks(name)) {
+            out.addAll(Decls.uses(syntax, rootPath, webFiles, l));
+        }
+        return out.stream()
+                .distinct()
+                .sorted(
+                        Comparator.comparing(WebUse::file)
+                                .thenComparingInt(WebUse::line)
+                                .thenComparing(WebUse::who))
+                .toList();
+    }
+
+    private List<PathRef> pathRefs;
+
+    /** The web string literals that equal a Java route path, found once on the first ask. */
+    public synchronized List<PathRef> pathRefs() {
+        if (pathRefs == null) {
+            pathRefs = PathRefs.find(syntax, rootPath, webFiles, routes(), web().requests());
+        }
+        return pathRefs;
+    }
+
     /** The web files listed, relative to the root. */
     public List<String> webFiles() {
         return webFiles;
@@ -252,8 +332,12 @@ public final class SourceIndex implements Corpus {
     }
 
     private void assemble(List<Parsed> parsed, List<Parsed> generated) {
+        Set<String> memberNames = new HashSet<>();
         for (Parsed p : parsed) {
-            add(p);
+            p.file().types.forEach(t -> t.members.forEach(m -> memberNames.add(m.name())));
+        }
+        for (Parsed p : parsed) {
+            add(p, memberNames);
         }
         // test sources add call sites only: their routes are never entries
         List<Parsed> project = parsed.stream().filter(p -> !p.file().test).toList();
@@ -303,7 +387,9 @@ public final class SourceIndex implements Corpus {
         return results.stream().filter(Objects::nonNull).toList();
     }
 
-    /** Bounds the constant rounds: a cycle never changes another round, a chain converges earlier. */
+    /**
+     * Bounds the constant rounds: a cycle never changes another round, a chain converges earlier.
+     */
     private static final int MAX_CONST_ROUNDS = 16;
 
     private SpringRules.Result reread(
@@ -353,12 +439,14 @@ public final class SourceIndex implements Corpus {
         return new Parser(reporter, false);
     }
 
-    private void add(Parsed p) {
+    /** Adds a file; a written name is kept only when some type declares a member of that name. */
+    private void add(Parsed p, Set<String> memberNames) {
         FFile file = p.file();
         if (file.test) {
             for (Site s : p.sites()) {
                 testSitesByName.computeIfAbsent(s.name, k -> new ArrayList<>()).add(s);
             }
+            keepUses(p, memberNames, testMemberUses);
             return;
         }
         files.add(file);
@@ -375,8 +463,18 @@ public final class SourceIndex implements Corpus {
         for (Site s : p.sites()) {
             sitesByName.computeIfAbsent(s.name, k -> new ArrayList<>()).add(s);
         }
+        keepUses(p, memberNames, memberUsesByName);
         for (TypeUse u : p.uses()) {
             typeUses.computeIfAbsent(u.simple(), k -> new ArrayList<>()).add(u);
+        }
+    }
+
+    private static void keepUses(
+            Parsed p, Set<String> memberNames, Map<String, List<MemberUse>> into) {
+        for (MemberUse u : p.memberUses()) {
+            if (memberNames.contains(u.name())) {
+                into.computeIfAbsent(u.name(), k -> new ArrayList<>()).add(u);
+            }
         }
     }
 
@@ -399,6 +497,7 @@ public final class SourceIndex implements Corpus {
                 file,
                 ex.sites,
                 ex.uses,
+                ex.memberUses,
                 SpringRules.extract(cu, file, slashed, chars, ex::line, Map.of(), endpoint));
     }
 
@@ -448,6 +547,7 @@ public final class SourceIndex implements Corpus {
         final int[] lineEnds;
         final List<Site> sites = new ArrayList<>();
         final List<TypeUse> uses = new ArrayList<>();
+        final List<MemberUse> memberUses = new ArrayList<>();
         final Set<String> useKeys = new HashSet<>();
         final Map<MessageSend, Site> siteOf = new IdentityHashMap<>();
         final List<FType> typeStack = new ArrayList<>();
@@ -503,21 +603,28 @@ public final class SourceIndex implements Corpus {
             t.line = line(td.sourceStart);
             t.firstLine = line(td.declarationSourceStart);
             t.lastLine = line(td.declarationSourceEnd);
+            t.typeParams.putAll(Names.typeParams(td.typeParameters));
             t.isInterface = TypeDeclaration.kind(td.modifiers) == TypeDeclaration.INTERFACE_DECL;
             t.isAnnotation =
                     TypeDeclaration.kind(td.modifiers) == TypeDeclaration.ANNOTATION_TYPE_DECL;
+            t.isEnum = TypeDeclaration.kind(td.modifiers) == TypeDeclaration.ENUM_DECL;
             if (anon && td.allocation != null && td.allocation.type != null) {
-                t.supers.add(Names.typeName(td.allocation.type));
+                addSuper(t, td.allocation.type);
             }
             if (td.superclass != null) {
-                t.supers.add(Names.typeName(td.superclass));
+                addSuper(t, td.superclass);
             }
             if (td.superInterfaces != null) {
                 for (TypeReference s : td.superInterfaces) {
-                    t.supers.add(Names.typeName(s));
+                    addSuper(t, s);
                 }
             }
             return t;
+        }
+
+        private static void addSuper(FType t, TypeReference ref) {
+            t.supers.add(Names.typeName(ref));
+            t.superPaths.add(Names.typePath(ref));
         }
 
         private void addFields(FType t, TypeDeclaration td) {
@@ -525,11 +632,20 @@ public final class SourceIndex implements Corpus {
                 return;
             }
             for (FieldDeclaration f : td.fields) {
-                if (f.type == null || f.name == null) {
+                if (f.name == null) {
                     continue;
                 }
                 String name = new String(f.name);
-                t.fields.put(name, f.type.dimensions() > 0 ? null : Names.typeName(f.type));
+                boolean constant = f.type == null;
+                boolean plain = !constant && f.type.dimensions() == 0;
+                t.addMember(
+                        name,
+                        plain ? Names.typeName(f.type) : null,
+                        line(f.sourceStart),
+                        plain ? Names.typeArgs(f.type) : List.of());
+                if (constant) {
+                    continue;
+                }
                 binder.field(t, f);
                 String wire = SpringRules.writtenName(f.annotations, SpringRules.WIRE_NAMERS, src);
                 if (wire != null) {
@@ -539,8 +655,7 @@ public final class SourceIndex implements Corpus {
         }
 
         private void addMethods(FType t, TypeDeclaration td) {
-            // an annotation type has no member nodes
-            if (td.methods == null || t.isAnnotation) {
+            if (td.methods == null) {
                 return;
             }
             for (AbstractMethodDeclaration md : td.methods) {
@@ -556,8 +671,10 @@ public final class SourceIndex implements Corpus {
             m.name = md instanceof ConstructorDeclaration ? "<init>" : new String(md.selector);
             if (md instanceof MethodDeclaration mdd) {
                 m.ret = returnType(mdd);
+                m.retArgs = m.ret == null ? List.of() : Names.typeArgs(mdd.returnType);
             }
             addParams(m, md);
+            m.typeParams.putAll(Names.typeParams(md.typeParameters()));
             m.isStatic = md.isStatic();
             m.line = line(md.sourceStart);
             m.annotations.addAll(Names.annotationNames(md.annotations));
@@ -586,15 +703,30 @@ public final class SourceIndex implements Corpus {
                     : Names.typeName(mdd.returnType);
         }
 
-        private static void addParams(FMethod m, AbstractMethodDeclaration md) {
+        private void addParams(FMethod m, AbstractMethodDeclaration md) {
             if (md.arguments == null) {
                 return;
             }
             for (Argument a : md.arguments) {
                 boolean array = a.type.dimensions() > 0 && !a.isVarArgs();
                 m.params.add(Names.typeName(a.type) + (array ? "[]" : ""));
+                m.paramArgs.add(Names.typeArgs(a.type));
+                observed(m, a);
             }
             m.varargs = md.arguments[md.arguments.length - 1].isVarArgs();
+        }
+
+        /**
+         * A CDI observer marks its parameter, not the method: the method then listens to that type.
+         */
+        private void observed(FMethod m, Argument a) {
+            for (String name : Names.annotationNames(a.annotations)) {
+                if (SpringRules.OBSERVES.contains(name)) {
+                    m.annotations.add(name);
+                    m.annotationLines.putIfAbsent(name, line(a.sourceStart));
+                    m.listens.add(Names.typeName(a.type));
+                }
+            }
         }
 
         final Map<AbstractMethodDeclaration, FMethod> METHOD_OF = new IdentityHashMap<>();
@@ -641,9 +773,7 @@ public final class SourceIndex implements Corpus {
                 for (Argument a : md.arguments) {
                     c.declare(
                             new String(a.name),
-                            a.type.dimensions() > 0
-                                    ? new Unknown()
-                                    : new Named(Names.typeName(a.type)),
+                            declaredOrArray(a.type),
                             0,
                             Integer.MAX_VALUE);
                 }
@@ -676,6 +806,10 @@ public final class SourceIndex implements Corpus {
         final List<Integer> scopeEnds = new ArrayList<>();
 
         final Set<Argument> catchArgs = Collections.newSetFromMap(new IdentityHashMap<>());
+        final Set<Argument> lambdaArgs = Collections.newSetFromMap(new IdentityHashMap<>());
+
+        /** A lambda written as a call argument, to the call's site and the argument's position. */
+        final Map<LambdaExpression, Object[]> lambdaAt = new IdentityHashMap<>();
 
         void local(String name, TExpr type, int from) {
             int end = scopeEnds.isEmpty() ? Integer.MAX_VALUE : scopeEnds.get(scopeEnds.size() - 1);
@@ -703,7 +837,21 @@ public final class SourceIndex implements Corpus {
 
         @Override
         public boolean visit(LambdaExpression l, BlockScope s) {
-            return open(l);
+            boolean opened = open(l);
+            Object[] at = lambdaAt.get(l);
+            if (at != null && l.arguments() != null) {
+                for (int i = 0; i < l.arguments().length; i++) {
+                    Argument a = l.arguments()[i];
+                    if (a.type == null) {
+                        lambdaArgs.add(a);
+                        local(
+                                new String(a.name),
+                                new LambdaParam((Site) at[0], (Integer) at[1], i),
+                                a.sourceStart);
+                    }
+                }
+            }
+            return opened;
         }
 
         @Override
@@ -733,7 +881,35 @@ public final class SourceIndex implements Corpus {
 
         @Override
         public boolean visit(SwitchStatement f, BlockScope s) {
+            caseNames(f);
             return open(f);
+        }
+
+        @Override
+        public boolean visit(SwitchExpression f, BlockScope s) {
+            caseNames(f);
+            return open(f);
+        }
+
+        @Override
+        public void endVisit(SwitchExpression f, BlockScope s) {
+            close();
+        }
+
+        /** A bare case label names a member of the selector's type: remember it with that owner. */
+        private void caseNames(SwitchStatement f) {
+            if (f.statements == null) {
+                return;
+            }
+            for (var st : f.statements) {
+                if (st instanceof CaseStatement c && c.constantExpressions != null) {
+                    for (Expression e : c.constantExpressions) {
+                        if (e instanceof SingleNameReference n) {
+                            caseOwner.put(n, f.expression);
+                        }
+                    }
+                }
+            }
         }
 
         @Override
@@ -747,8 +923,12 @@ public final class SourceIndex implements Corpus {
                 for (int i = 0; i < t.catchArguments.length; i++) {
                     Argument a = t.catchArguments[i];
                     catchArgs.add(a);
-                    TExpr ty = a.type == null ? new Unknown() : new Named(Names.typeName(a.type));
-                    ctx().declare(new String(a.name), ty, a.sourceStart, t.catchBlocks[i].sourceEnd);
+                    TExpr ty = a.type == null ? new Unknown() : declared(a.type);
+                    ctx().declare(
+                                    new String(a.name),
+                                    ty,
+                                    a.sourceStart,
+                                    t.catchBlocks[i].sourceEnd);
                 }
             }
             return open(t);
@@ -763,12 +943,14 @@ public final class SourceIndex implements Corpus {
         public boolean visit(LocalDeclaration ld, BlockScope s) {
             String t = Names.typeName(ld.type);
             TExpr te;
-            if (ld.type == null || ld.type.dimensions() > 0) {
+            if (ld.type == null) {
                 te = new Unknown();
+            } else if (ld.type.dimensions() > 0) {
+                te = declaredOrArray(ld.type);
             } else if ("var".equals(t)) {
                 te = expr(ld.initialization);
             } else {
-                te = new Named(t);
+                te = declared(ld.type);
             }
             local(new String(ld.name), te, ld.sourceStart);
             return true;
@@ -776,15 +958,31 @@ public final class SourceIndex implements Corpus {
 
         @Override
         public boolean visit(Argument a, BlockScope s) {
-            if (catchArgs.contains(a)) {
+            if (catchArgs.contains(a) || lambdaArgs.contains(a)) {
                 return true;
             }
             if (a.type == null) {
                 local(new String(a.name), new Unknown(), a.sourceStart);
-            } else if (a.type.dimensions() == 0) {
-                local(new String(a.name), new Named(Names.typeName(a.type)), a.sourceStart);
+            } else {
+                local(new String(a.name), declaredOrArray(a.type), a.sourceStart);
             }
             return true;
+        }
+
+        /** A written type; an array type wraps the element type once per dimension. */
+        private static TExpr declaredOrArray(TypeReference tr) {
+            TExpr out = declared(tr);
+            for (int i = 0; i < tr.dimensions(); i++) {
+                out = new Array(out);
+            }
+            return out;
+        }
+
+        /** A written type, with its type arguments when it has any. */
+        private static TExpr declared(TypeReference tr) {
+            List<String> args = Names.typeArgs(tr);
+            String name = Names.typeName(tr);
+            return args.isEmpty() ? new Named(name) : new Applied(name, args);
         }
 
         Site site(MessageSend ms) {
@@ -797,6 +995,9 @@ public final class SourceIndex implements Corpus {
             }
             if (e instanceof MessageSend ms) {
                 return new CallOf(site(ms));
+            }
+            if (e instanceof ArrayReference ar) {
+                return new Element(expr(ar.receiver));
             }
             if (e instanceof FieldReference f) {
                 return new FieldOf(expr(f.receiver), new String(f.token));
@@ -853,8 +1054,12 @@ public final class SourceIndex implements Corpus {
             site.argc = ms.arguments == null ? 0 : ms.arguments.length;
             site.recv = expr(ms.receiver);
             if (ms.arguments != null) {
-                for (Expression a : ms.arguments) {
+                for (int i = 0; i < ms.arguments.length; i++) {
+                    Expression a = ms.arguments[i];
                     site.args.add(expr(a));
+                    if (a instanceof LambdaExpression l) {
+                        lambdaAt.put(l, new Object[] {site, i});
+                    }
                 }
             }
             sites.add(site);
@@ -962,6 +1167,77 @@ public final class SourceIndex implements Corpus {
             return true;
         }
 
+        private final Map<SingleNameReference, Expression> caseOwner = new IdentityHashMap<>();
+
+        /** A name that may be a member; a local or parameter is never one. */
+        private void memberUse(String name, int pos, TExpr owner, int nameAt) {
+            if (ctxStack.isEmpty() || (owner == null && ctx().localAt(name, pos) != null)) {
+                return;
+            }
+            memberUses.add(new MemberUse(ctx(), line(nameAt), name, owner));
+        }
+
+        private boolean single(SingleNameReference n) {
+            Expression sel = caseOwner.get(n);
+            memberUse(
+                    new String(n.token),
+                    n.sourceStart,
+                    sel == null ? null : expr(sel),
+                    n.sourceStart);
+            return true;
+        }
+
+        private boolean qualified(QualifiedNameReference q) {
+            List<String> ids = new ArrayList<>();
+            for (char[] t : q.tokens) {
+                ids.add(new String(t));
+            }
+            for (int i = 1; i < ids.size(); i++) {
+                TExpr owner =
+                        i == 1
+                                ? new Name(ids.get(0), q.sourceStart)
+                                : new QName(List.copyOf(ids.subList(0, i)), q.sourceStart);
+                memberUse(ids.get(i), q.sourceStart, owner, (int) (q.sourcePositions[i] >>> 32));
+            }
+            return true;
+        }
+
+        private boolean field(FieldReference f) {
+            memberUse(
+                    new String(f.token), 0, expr(f.receiver), (int) (f.nameSourcePosition >>> 32));
+            return true;
+        }
+
+        @Override
+        public boolean visit(SingleNameReference n, BlockScope s) {
+            return single(n);
+        }
+
+        @Override
+        public boolean visit(SingleNameReference n, ClassScope s) {
+            return single(n);
+        }
+
+        @Override
+        public boolean visit(QualifiedNameReference q, BlockScope s) {
+            return qualified(q);
+        }
+
+        @Override
+        public boolean visit(QualifiedNameReference q, ClassScope s) {
+            return qualified(q);
+        }
+
+        @Override
+        public boolean visit(FieldReference f, BlockScope s) {
+            return field(f);
+        }
+
+        @Override
+        public boolean visit(FieldReference f, ClassScope s) {
+            return field(f);
+        }
+
         @Override
         public boolean visit(FieldDeclaration fd, MethodScope s) {
             return true;
@@ -1005,6 +1281,16 @@ public final class SourceIndex implements Corpus {
     /** Every call site in project code. */
     public Stream<Site> allSites() {
         return sitesByName.values().stream().flatMap(List::stream);
+    }
+
+    /** Written names equal to a member name in project code, owner not yet resolved. */
+    public List<MemberUse> memberUses(String name) {
+        return memberUsesByName.getOrDefault(name, List.of());
+    }
+
+    /** The same in test code. */
+    public List<MemberUse> testMemberUses(String name) {
+        return testMemberUses.getOrDefault(name, List.of());
     }
 
     /** Call sites in test code with this method name. */

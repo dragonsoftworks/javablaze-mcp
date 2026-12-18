@@ -178,6 +178,37 @@ class RequestsTest {
     }
 
     @Test
+    void aStringConstantFoldsInAWrapperCallAndATemplate() throws Exception {
+        write(
+                "c/http.ts",
+                "export function apiFetch(input: string, init: RequestInit = {}) {\n"
+                        + "  return fetch(input, init);\n"
+                        + "}\n");
+        write("c/base.ts", "export const IMPORTED = '/api/imp';\n");
+        write(
+                "c/page.ts",
+                "import { apiFetch } from './http';\n"
+                        + "import { IMPORTED } from './base';\n"
+                        + "const BASE_URL = '/api/things';\n"
+                        + "export const a = () => apiFetch(BASE_URL);\n"
+                        + "export const b = () => apiFetch(`${BASE_URL}/x`);\n"
+                        + "export const c = () => apiFetch(BASE_URL + '/y');\n"
+                        + "export const d = () => apiFetch(IMPORTED);\n"
+                        + "export function e() {\n"
+                        + "  const LOCAL = '/api/local';\n"
+                        + "  return apiFetch(`${LOCAL}/z`);\n"
+                        + "}\n");
+        assertEquals(
+                List.of(
+                        "GET /api/things c/page.ts:4 a",
+                        "GET /api/things/x c/page.ts:5 b",
+                        "GET /api/things/y c/page.ts:6 c",
+                        "GET /api/imp c/page.ts:7 d",
+                        "GET /api/local/z c/page.ts:10 e"),
+                rows("c/http.ts", "c/base.ts", "c/page.ts"));
+    }
+
+    @Test
     void aWrapperThatBuildsItsOptionsByCallKeepsTheVerbItStates() throws Exception {
         write(
                 "h/http.ts",
@@ -266,33 +297,127 @@ class RequestsTest {
                 rows("src/core/get.ts", "src/feature.ts"));
     }
 
-    @Test
-    void generatedAxiosClientMethodsAreRows() throws Exception {
+    private void generatedAxiosClient() throws Exception {
         write(
-                "api/post-api.ts",
+                "api/order-api.ts",
                 """
                 import type { RawAxiosRequestConfig } from 'axios';
-                export const PostApiAxiosParamCreator = function () {
+                export const OrderApiAxiosParamCreator = function () {
                     return {
-                        createPost: async (post?: object, options: RawAxiosRequestConfig = {}) => {
-                            const localVarPath = `/apis/content/v1/posts`;
+                        createOrder: async (order?: object, options: RawAxiosRequestConfig = {}) => {
+                            const localVarPath = `/apis/shop/v1/orders`;
                             const localVarRequestOptions = { method: 'POST', ...options };
                             return { url: localVarPath, options: localVarRequestOptions };
                         },
-                        getPost: async (name: string, options: RawAxiosRequestConfig = {}) => {
-                            const localVarPath = `/apis/content/v1/posts/{name}`
+                        getOrder: async (name: string, options: RawAxiosRequestConfig = {}) => {
+                            const localVarPath = `/apis/shop/v1/orders/{name}`
                                 .replace(`{${"name"}}`, encodeURIComponent(String(name)));
                             const localVarRequestOptions = { method: 'GET', ...options };
                             return { url: localVarPath, options: localVarRequestOptions };
                         },
                     };
                 };
+                export const OrderApiFp = function () {
+                    return {
+                        async getOrder(name: string) { return 1; },
+                    };
+                };
+                export class OrderApi extends BaseAPI {
+                    public createOrder(r: object) { return OrderApiFp().createOrder(r); }
+                    public getOrder(r: object) { return OrderApiFp().getOrder(r); }
+                }
+                """);
+        write(
+                "api/customer-api.ts",
+                """
+                import type { RawAxiosRequestConfig } from 'axios';
+                export const CustomerApiAxiosParamCreator = function () {
+                    return {
+                        listCustomers: async (options: object = {}) => {
+                            const localVarPath = `/apis/shop/v1/customers`;
+                            const localVarRequestOptions = { method: 'GET', ...options };
+                            return { url: localVarPath, options: localVarRequestOptions };
+                        },
+                    };
+                };
+                export class CustomerApi extends BaseAPI {
+                    public listCustomers() { return 1; }
+                }
+                """);
+        write(
+                "api/index.ts",
+                "export * from './order-api';\nexport * from './customer-api';\n");
+        write(
+                "entry/client.ts",
+                """
+                import { OrderApi, CustomerApi } from '../api';
+                function createClient(axiosInstance: object) {
+                    const baseURL = '';
+                    return {
+                        order: new OrderApi(undefined, baseURL, axiosInstance),
+                        people: { customer: new CustomerApi(undefined, baseURL, axiosInstance) },
+                    };
+                }
+                const defaultClient = /*#__PURE__*/ createClient({});
+                export { defaultClient as shopClient };
+                """);
+        write(
+                "src/use-orders.ts",
+                """
+                import { shopClient } from '../entry/client';
+                export function load() {
+                    return shopClient.order.getOrder({ name: 'a' });
+                }
+                export const add = () => shopClient.order.createOrder({});
+                export const all = () => shopClient.people.customer.listCustomers();
+                export const wrong = () => shopClient.people.nothing.listCustomers();
+                """);
+    }
+
+    @Test
+    void aGeneratedAxiosDefinitionSendsNothingAndItsCallsOnAClientTreeDo() throws Exception {
+        generatedAxiosClient();
+        assertEquals(
+                List.of(
+                        "GET /apis/shop/v1/orders/{name} src/use-orders.ts:3 load",
+                        "POST /apis/shop/v1/orders src/use-orders.ts:5 add",
+                        "GET /apis/shop/v1/customers src/use-orders.ts:6 all"),
+                rows(
+                        "api/order-api.ts",
+                        "api/customer-api.ts",
+                        "api/index.ts",
+                        "entry/client.ts",
+                        "src/use-orders.ts"));
+    }
+
+    @Test
+    void aCallersMethodOverridesTheWrappersDestructuredDefault() throws Exception {
+        write(
+                "src/lib/fetcher.ts",
+                """
+                export async function fetcher(
+                    url: string,
+                    options?: { method?: string; headers?: object },
+                ) {
+                    const { method = "GET", headers = {} } = options ?? {};
+                    return fetch(url, { method, headers });
+                }
+                """);
+        write(
+                "src/orders.ts",
+                """
+                import { fetcher } from './lib/fetcher';
+                export const list = () => fetcher('/api/orders');
+                export const drop = (id: string) => fetcher(`/api/orders/${id}`, { method: 'DELETE' });
+                export const add = () => fetcher('/api/orders', { method: 'POST' });
+                export const unknown = (m: string) => fetcher('/api/orders', { method: m });
                 """);
         assertEquals(
                 List.of(
-                        "POST /apis/content/v1/posts api/post-api.ts:5 createPost",
-                        "GET /apis/content/v1/posts/{name} api/post-api.ts:10 getPost"),
-                rows("api/post-api.ts"));
+                        "GET /api/orders src/orders.ts:2 list",
+                        "DELETE /api/orders/{} src/orders.ts:3 drop",
+                        "POST /api/orders src/orders.ts:4 add"),
+                rows("src/lib/fetcher.ts", "src/orders.ts"));
     }
 
     private List<String> angularWrap() throws Exception {
@@ -360,5 +485,81 @@ class RequestsTest {
                         "GET /api/raw src/app/api.service.ts:39 raw",
                         "DELETE /api/raw/{} src/app/api.service.ts:40 raw"),
                 angularWrap("api.service", 36, 99));
+    }
+
+    private void generatedClient() throws Exception {
+        write(
+                "src/gen/runtime.ts",
+                "export class BaseAPI {\n"
+                        + "  protected async request(context: any): Promise<any> { return 1; }\n"
+                        + "}\n");
+        write(
+                "src/gen/AclsApi.ts",
+                "import { BaseAPI } from './runtime';\n"
+                        + "export class AclsApi extends BaseAPI {\n"
+                        + "  async listAclsRaw(p: any): Promise<any> {\n"
+                        + "    const r = await this.request({\n"
+                        + "      path: `/api/clusters/{clusterName}/acls`.replace(`{${\"clusterName\"}}`,"
+                        + " encodeURIComponent(String(p.clusterName))),\n"
+                        + "      method: 'GET',\n"
+                        + "    });\n"
+                        + "    return r;\n"
+                        + "  }\n"
+                        + "  async listAcls(p: any): Promise<any> {\n"
+                        + "    const r = await this.listAclsRaw(p);\n"
+                        + "    return r;\n"
+                        + "  }\n"
+                        + "  async dropRaw(p: any): Promise<any> {\n"
+                        + "    return this.request({ path: '/api/acls/drop', method: 'DELETE' });\n"
+                        + "  }\n"
+                        + "}\n");
+        write("src/gen/index.ts", "export * from './AclsApi';\n");
+        write(
+                "src/lib/api.ts",
+                "import { AclsApi } from '../gen';\n"
+                        + "export const aclApiClient = new AclsApi();\n");
+        write(
+                "src/hooks/acl.ts",
+                "import { aclApiClient as api } from '../lib/api';\n"
+                        + "export const useAcls = () => api.listAcls({ clusterName: 'a' });\n"
+                        + "export const drop = () => api.dropRaw({});\n"
+                        + "export const other = () => nothing.listAcls({});\n");
+    }
+
+    @Test
+    void aRequestByObjectIsSentByTheCallsOfItsMethodsThroughAnInstance() throws Exception {
+        generatedClient();
+        assertEquals(
+                List.of(
+                        "GET /api/clusters/{clusterName}/acls src/hooks/acl.ts:2 useAcls",
+                        "DELETE /api/acls/drop src/hooks/acl.ts:3 drop"),
+                rows("src/gen/runtime.ts", "src/gen/AclsApi.ts", "src/gen/index.ts",
+                        "src/lib/api.ts", "src/hooks/acl.ts"));
+    }
+
+    @Test
+    void anInstanceOfAnUnknownClassGivesNoRow() throws Exception {
+        generatedClient();
+        write(
+                "src/lib/api.ts",
+                "import { AclsApi } from '../gen';\n"
+                        + "export const aclApiClient = makeClient(AclsApi);\n");
+        assertEquals(
+                List.of(),
+                rows("src/gen/runtime.ts", "src/gen/AclsApi.ts", "src/gen/index.ts",
+                        "src/lib/api.ts", "src/hooks/acl.ts"));
+    }
+
+    @Test
+    void methodsThatCallEachOtherInACycleTerminate() throws Exception {
+        write(
+                "src/gen/C.ts",
+                "export class C {\n"
+                        + "  async a(): Promise<any> { return this.request({ path: '/x', method: 'GET' }); }\n"
+                        + "  async b(): Promise<any> { return this.c(); }\n"
+                        + "  async c(): Promise<any> { return this.b(); }\n"
+                        + "  async d(): Promise<any> { await this.a(); return this.b(); }\n"
+                        + "}\n");
+        assertEquals(List.of(), rows("src/gen/C.ts"));
     }
 }

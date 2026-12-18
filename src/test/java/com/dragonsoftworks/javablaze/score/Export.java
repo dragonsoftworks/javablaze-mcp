@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.score;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Set;
 
 /**
  * Runs the engine once on an app and keeps its truth file; the engine's own output is deleted at
@@ -34,7 +35,12 @@ final class Export {
             if (code != 0) {
                 throw new IOException("engine failed on " + source);
             }
-            Oracle.read(out).save(truthFile);
+            // the request rows come from corpus/tools: keep them over a re-export
+            Set<String> requests =
+                    Files.exists(truthFile) ? Oracle.load(truthFile).requests() : Set.of();
+            Set<String> types =
+                    Files.exists(truthFile) ? Oracle.load(truthFile).requestTypes() : Set.of();
+            Oracle.read(out).withRequests(requests, types).save(truthFile);
         } finally {
             Apps.delete(out);
         }

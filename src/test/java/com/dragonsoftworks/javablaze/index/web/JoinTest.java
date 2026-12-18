@@ -92,6 +92,31 @@ class JoinTest {
     }
 
     @Test
+    void aQueryTailAfterAnUnknownOnlyMatchesALiteralRouteSegment() {
+        Route tenant = route("GET", "/api/tenant/{tenantId}");
+        Route edgeInfos = route("GET", "/api/tenant/edgeInfos");
+        Route components = route("GET", "/api/components/{componentType}");
+        Route groups = route("GET", "/api/entityGroupInfos/{groupType}");
+        Route alarms = route("GET", "/api/alarms");
+        assertTrue(
+                join(req("GET", "/api/tenant/edgeInfos{}&type={}"), tenant).isEmpty());
+        assertEquals(
+                List.of(new Edge(req("GET", "/api/tenant/edgeInfos{}&type={}"), edgeInfos)),
+                join(req("GET", "/api/tenant/edgeInfos{}&type={}"), tenant, edgeInfos));
+        assertTrue(
+                join(req("GET", "/api/components/{}&ruleChainType={}"), components).isEmpty());
+        assertEquals(
+                List.of(new Edge(req("GET", "/api/entityGroupInfos/{}{}&includeShared={}"), groups)),
+                join(req("GET", "/api/entityGroupInfos/{}{}&includeShared={}"), groups));
+        assertEquals(
+                List.of(new Edge(req("GET", "/api/alarms{}&type={}"), alarms)),
+                join(req("GET", "/api/alarms{}&type={}"), alarms));
+        assertEquals(
+                List.of(new Edge(req("GET", "/api/alarms{}=x"), alarms)),
+                join(req("GET", "/api/alarms{}=x"), alarms));
+    }
+
+    @Test
     void routeHiddenFromBothSidesIsNoEdge() {
         assertTrue(join(req("GET", "/api/rpc/persistent/{}"), route("GET", "/api/{type}/{id}/fields")).isEmpty());
         assertEquals(
@@ -104,6 +129,13 @@ class JoinTest {
         Route a = route("GET", "/orders/{id}");
         Route b = route("GET", "/orders/{orderId}");
         assertTrue(join(req("GET", "/orders/7"), a, b).isEmpty());
+    }
+
+    @Test
+    void tieOfOneVerbAndPathJoins() {
+        Route a = new Route("GET", "/orders/{id}", "A.java", 20, "orders", "Odd");
+        Route b = new Route("GET", "/orders/{id}", "B.java", 20, "customers", "Odd");
+        assertEquals(List.of(new Edge(req("GET", "/orders/7"), a)), join(req("GET", "/orders/7"), b, a));
     }
 
     @Test

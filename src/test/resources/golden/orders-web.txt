@@ -1,0 +1,27 @@
+### entry_points
+routes (2)
+  src/main/java/shop/OrderController.java:15  POST /api/orders -> OrderController.create
+  src/main/java/shop/OrderController.java:12  GET /api/orders/{id} -> OrderController.get
+
+### search Order
+declarations (5)
+  src/main/java/shop/Order.java:3  Order (3 members)
+  src/main/java/shop/OrderService.java:6  OrderService
+  src/main/java/shop/OrderController.java:7  OrderController
+  src/main/java/shop/OrderRepository.java:6  OrderRepository
+  web/src/api/orders.ts:6  Order  [type]
+members: search Order.*
+routes (2)
+  src/main/java/shop/OrderController.java:15  POST /api/orders -> OrderController.create
+  src/main/java/shop/OrderController.java:12  GET /api/orders/{id} -> OrderController.get
+
+### used_by GET /api/orders/{id}
+target  OrderController.get(Long)  src/main/java/shop/OrderController.java:13
+used_by (1)
+  web/src/api/orders.ts:11  GET /api/orders/{}
+
+### used_by POST /api/orders
+target  OrderController.create(Customer)  src/main/java/shop/OrderController.java:16
+used_by (1)
+  web/src/api/orders.ts:16  POST /api/orders
+

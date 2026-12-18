@@ -67,6 +67,6 @@ class CallParseTest {
         assertTrue(g.answer("used_by GET orders").startsWith("Not found"), "route without slash");
         assertTrue(g.answer("used_by Missing").startsWith("Not found"), "missing type");
         assertTrue(g.answer("used_by GET /missing").contains("Not found"), "missing route");
-        assertTrue(g.answer("used_by Order.place() page 9").isEmpty(), "late page");
+        assertEquals("used_by (0)\n", g.answer("used_by Order.place() page 9"), "late page");
     }
 }

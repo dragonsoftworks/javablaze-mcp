@@ -75,31 +75,32 @@ final class Requests {
         infos.put(file, scan.info());
         Runnable body = () -> scan.info().readBody(syntax, file, text);
         List<Request> out = new ArrayList<>();
+        Map<Integer, String> typed =
+                scan.calls().isEmpty() ? Map.of() : CallTypes.of(syntax, file, text);
         for (Map<String, WebNode> call : scan.calls()) {
-            Request r = request(file, scan.info(), call, body);
+            Request r = request(file, scan.info(), call, body, typed);
             if (r != null) {
                 out.add(r);
             }
         }
         for (FileInfo.Generated g : scan.info().generated()) {
-            Request r = generated(file, scan.info(), g);
-            if (r != null) {
-                out.add(r);
-            }
+            generated(file, scan.info(), g);
         }
         return out;
     }
 
-    /** A generated client method: its path literal and verb are the request, with no caller. */
-    private @Nullable Request generated(String file, FileInfo info, FileInfo.Generated g) {
+    /**
+     * A generated client method defines its path and verb but sends nothing there: the class
+     * method of the same name is the wrapper, and its calls are the requests.
+     */
+    private void generated(String file, FileInfo info, FileInfo.Generated g) {
         String folded = Fold.foldOpen(g.path(), new UrlScope(file));
         String verb = Fold.fold(g.verb(), Fold.Scope.NONE);
         String upper = verb == null ? null : verb.toUpperCase(Locale.ROOT);
-        String url = folded == null ? null : full("", Slots.open(tidy(folded)));
-        if (url == null || !HttpRules.METHODS.contains(upper)) {
-            return null;
+        FileInfo.Fn method = info.classMethod(g.operation());
+        if (folded != null && method != null && HttpRules.METHODS.contains(upper)) {
+            wrapper(file, method, new Wrappers.Sink("", tidy(folded), upper, -1, false));
         }
-        return new Request(upper, url, file, g.path().line(), info.functionAt(g.path().start()));
     }
 
     @Nullable String text(String file) {
@@ -122,7 +123,11 @@ final class Requests {
     }
 
     private @Nullable Request request(
-            String file, FileInfo info, Map<String, WebNode> call, Runnable body) {
+            String file,
+            FileInfo info,
+            Map<String, WebNode> call,
+            Runnable body,
+            Map<Integer, String> typed) {
         WebNode fn = call.containsKey("fn") ? call.get("fn") : call.get("span_fn");
         WebNode word = call.get("verb");
         WebNode arg = call.get("url");
@@ -130,7 +135,7 @@ final class Requests {
         Receiver recv = word == null ? global(fn) : receiver(file, info, call);
         boolean config = "object".equals(arg.kind());
         String verb = verb(stated, word, config ? arg : null, call.get("opts"));
-        WebNode urlNode = config ? pair(arg, "url") : arg;
+        WebNode urlNode = config ? configUrl(arg) : arg;
         if (recv == null || urlNode == null) {
             return null;
         }
@@ -148,11 +153,17 @@ final class Requests {
         }
         String rel = tidy(folded);
         int lead = Slots.leading(rel);
+        if (call.containsKey("self")) {
+            // a client method sends only when called: its callers are the requests
+            wrapper(file, around, new Wrappers.Sink(recv.base(), rel, verb, -1, true));
+            return null;
+        }
         if (lead >= 0) {
             wrapper(
                     file,
                     around,
-                    new Wrappers.Sink(recv.base(), rel, verb, afterUrl(params, lead, verb)));
+                    new Wrappers.Sink(
+                            recv.base(), rel, verb, afterUrl(params, lead, verb), false));
             return null;
         }
         String url = verb == null ? null : full(recv.base(), Slots.open(rel));
@@ -160,7 +171,12 @@ final class Requests {
             return null;
         }
         return new Request(
-                verb, url, file, (word == null ? fn : word).line(), info.functionAt(fn.start()));
+                verb,
+                url,
+                file,
+                (word == null ? fn : word).line(),
+                info.functionAt(fn.start()),
+                typed.get(fn.start()));
     }
 
     /** A function that sends its parameter as the URL: its calls are requests. */
@@ -214,6 +230,9 @@ final class Requests {
     private record Receiver(String base) {}
 
     private @Nullable Receiver receiver(String file, FileInfo info, Map<String, WebNode> call) {
+        if (call.containsKey("self")) {
+            return new Receiver("");
+        }
         WebNode field = call.get("field");
         if (field != null) {
             return info.isClient(field.text()) ? new Receiver("") : null;
@@ -248,6 +267,12 @@ final class Requests {
         return new Receiver(base);
     }
 
+    /** The URL of a request config: its {@code url}, or its {@code path} when it states a method. */
+    private static @Nullable WebNode configUrl(WebNode config) {
+        WebNode url = pair(config, "url");
+        return url == null && pair(config, "method") != null ? pair(config, "path") : url;
+    }
+
     /** The value node of the property {@code key} of an object literal, or null. */
     static @Nullable WebNode pair(WebNode object, String key) {
         for (WebNode c : object.children()) {
@@ -278,9 +303,15 @@ final class Requests {
         }
         WebNode method = pair(options, "method");
         if (method == null) {
-            boolean spread =
-                    options.children().stream().anyMatch(c -> "spread_element".equals(c.kind()));
-            return spread ? null : "GET";
+            // a spread or a shorthand {method} takes the verb from elsewhere (a caller's options)
+            boolean elsewhere =
+                    options.children().stream()
+                            .anyMatch(
+                                    c ->
+                                            "spread_element".equals(c.kind())
+                                                    || "shorthand_property_identifier".equals(c.kind())
+                                                            && "method".equals(c.text()));
+            return elsewhere ? null : "GET";
         }
         return method(Fold.fold(method, Fold.Scope.NONE));
     }

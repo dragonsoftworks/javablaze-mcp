@@ -2,9 +2,11 @@ package com.dragonsoftworks.javablaze.model;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /** One declared method or constructor. */
@@ -13,9 +15,23 @@ public final class FMethod {
     public String name;
     public final List<String> params = new ArrayList<>();
     public String ret;
+
+    /** The type arguments written on each parameter type, parallel to {@link #params}. */
+    public final List<List<String>> paramArgs = new ArrayList<>();
+
+    /** The type arguments written on the return type (null = unbounded wildcard). */
+    public List<String> retArgs = List.of();
+
+    /** The method's own type parameters by name, each with its first bound or null. */
+    public final Map<String, String> typeParams = new LinkedHashMap<>();
+
     public boolean varargs;
     public boolean isStatic;
     public boolean recordAccessor;
+
+    /** The field a Lombok-generated getter, setter or builder method stands for; else null. */
+    public String lombokField;
+
     public int line;
     public final Set<String> annotations = new LinkedHashSet<>();
 
@@ -37,6 +53,20 @@ public final class FMethod {
     public String[] mount;
 
     public Ctx ctx;
+
+    /** True when the written name is a type parameter of this method or of a type around it. */
+    public boolean declaresTypeVar(String written) {
+        String name = Optional.ofNullable(written).map(w -> w.replace("[]", "")).orElse("");
+        if (typeParams.containsKey(name)) {
+            return true;
+        }
+        for (FType t = owner; t != null; t = t.outer) {
+            if (t.typeParams.containsKey(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     public String display() {
         return owner.display() + "." + name + "(" + String.join(",", params) + ")";

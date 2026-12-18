@@ -129,6 +129,10 @@ public final class Fold {
     private static @Nullable String call(WebNode node, Scope scope, boolean open) {
         WebNode callee = node.child("function");
         WebNode arguments = node.child("arguments");
+        WebNode kept = callee == null || arguments == null ? null : keepsPlaceholder(callee, arguments, scope);
+        if (kept != null) {
+            return fold(kept, scope, open);
+        }
         String name = callee == null ? null : calleeName(callee);
         if (name == null || arguments == null) {
             return null;
@@ -145,6 +149,30 @@ public final class Fold {
             values.add(v);
         }
         return scope.call(name, values);
+    }
+
+    /**
+     * The text of {@code path.replace("{name}", value)}: a path already written with its {@code
+     * {name}} placeholder keeps it; the value is a runtime part. Null for any other call.
+     */
+    private static @Nullable WebNode keepsPlaceholder(
+            WebNode callee, WebNode arguments, Scope scope) {
+        WebNode property = callee.child("property");
+        WebNode object = callee.child("object");
+        WebNode first =
+                arguments.children().stream().filter(WebNode::named).findFirst().orElse(null);
+        String token = first == null ? null : fold(first, scope, false);
+        boolean placeholder =
+                token != null
+                        && token.length() > 2
+                        && token.startsWith("{")
+                        && token.endsWith("}")
+                        && !token.contains(ANY);
+        boolean replace =
+                "member_expression".equals(callee.kind())
+                        && property != null
+                        && "replace".equals(property.text());
+        return replace && placeholder ? object : null;
     }
 
     private static @Nullable String calleeName(WebNode callee) {

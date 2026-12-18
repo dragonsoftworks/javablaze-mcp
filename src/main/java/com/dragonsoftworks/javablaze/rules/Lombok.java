@@ -77,10 +77,11 @@ public record Lombok(FFile file, IntUnaryOperator line) {
             String name = new String(rc.name);
             String ty =
                     rc.type == null || rc.type.dimensions() > 0 ? null : Names.typeName(rc.type);
-            t.fields.putIfAbsent(name, ty);
+            t.addMember(name, ty, line.applyAsInt(rc.sourceStart));
             FMethod acc = synth(t, name, List.of(), ty, line.applyAsInt(rc.sourceStart), taken);
             if (acc != null) {
                 acc.recordAccessor = true;
+                acc.retArgs = Names.typeArgs(rc.type);
             }
         }
     }
@@ -134,9 +135,13 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         Set<String> bt = new HashSet<>();
         if (td.fields != null) {
             for (FieldDeclaration f : td.fields) {
-                if (f.type != null && f.name != null && !f.isStatic()) {
-                    String ty = Names.typeName(f.type);
-                    synth(b, new String(f.name), List.of(ty), b.simple, b.line, bt);
+                if (f.type == null || f.name == null || f.isStatic()) {
+                    continue;
+                }
+                String ty = Names.typeName(f.type);
+                FMethod bm = synth(b, new String(f.name), List.of(ty), b.simple, b.line, bt);
+                if (bm != null) {
+                    bm.lombokField = new String(f.name);
                 }
             }
         }
@@ -158,8 +163,7 @@ public record Lombok(FFile file, IntUnaryOperator line) {
                 continue;
             }
             for (MemberValuePair p : a.memberValuePairs()) {
-                if ("toBuilder".equals(new String(p.name))
-                        && p.value instanceof TrueLiteral) {
+                if ("toBuilder".equals(new String(p.name)) && p.value instanceof TrueLiteral) {
                     return true;
                 }
             }
@@ -177,18 +181,44 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         boolean isStyle = bool && name.matches("is[A-Z].*");
         boolean fin = (f.modifiers & ClassFileConstants.AccFinal) != 0;
         if (getter || fa.contains("Getter")) {
-            String g = bool ? (isStyle ? name : "is" + cap) : "get" + cap;
-            synth(t, g, List.of(), Names.typeName(f.type), line.applyAsInt(f.sourceStart), taken);
+            accessor(
+                    t,
+                    f,
+                    getterName(name, cap, bool, isStyle),
+                    List.of(),
+                    Names.typeName(f.type),
+                    taken);
         }
         if ((setter || fa.contains("Setter")) && !fin) {
             String base = isStyle ? name.substring(2) : cap;
-            synth(
-                    t,
-                    "set" + base,
-                    List.of(Names.typeName(f.type)),
-                    null,
-                    line.applyAsInt(f.sourceStart),
-                    taken);
+            accessor(t, f, "set" + base, List.of(Names.typeName(f.type)), null, taken);
+        }
+    }
+
+    private static String getterName(String name, String cap, boolean bool, boolean isStyle) {
+        if (!bool) {
+            return "get" + cap;
+        }
+        return isStyle ? name : "is" + cap;
+    }
+
+    /** A Lombok accessor of a field: its method, and the field it reads or writes. */
+    private void accessor(
+            FType t,
+            FieldDeclaration f,
+            String mname,
+            List<String> params,
+            String ret,
+            Set<String> taken) {
+        FMethod m = synth(t, mname, params, ret, line.applyAsInt(f.sourceStart), taken);
+        if (m != null) {
+            m.lombokField = new String(f.name);
+            if (ret != null) {
+                m.retArgs = Names.typeArgs(f.type);
+            }
+            if (!params.isEmpty()) {
+                m.paramArgs.add(Names.typeArgs(f.type));
+            }
         }
     }
 

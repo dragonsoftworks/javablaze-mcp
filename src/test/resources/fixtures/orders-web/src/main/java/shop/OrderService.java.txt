@@ -1,0 +1,14 @@
+package shop;
+
+import org.springframework.stereotype.Service;
+
+@Service
+public class OrderService {
+  private final OrderRepository repository;
+
+  public OrderService(OrderRepository repository) { this.repository = repository; }
+
+  public Order find(Long id) { return repository.load(id); }
+
+  public Order place(Customer customer) { return repository.save(customer); }
+}

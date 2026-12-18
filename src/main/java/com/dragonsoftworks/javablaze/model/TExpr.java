@@ -17,6 +17,15 @@ public sealed interface TExpr {
     /** A declared type's simple name. */
     record Named(String simple) implements TExpr {}
 
+    /** A declared type with the simple names of its type arguments (null = none named). */
+    record Applied(String simple, List<String> args) implements TExpr {}
+
+    /**
+     * An implicitly typed lambda parameter: parameter {@code param} of the lambda that is argument
+     * {@code arg} of a call.
+     */
+    record LambdaParam(Site call, int arg, int param) implements TExpr {}
+
     /** A single identifier: a variable, field or type, not yet told apart. */
     record Name(String id, int pos) implements TExpr {}
 
@@ -28,6 +37,12 @@ public sealed interface TExpr {
 
     /** The result of a call. */
     record CallOf(Site site) implements TExpr {}
+
+    /** An array whose elements are of the type {@code elem} (nested for more dimensions). */
+    record Array(TExpr elem) implements TExpr {}
+
+    /** An element read off an array expression. */
+    record Element(TExpr array) implements TExpr {}
 
     /** A type that cannot be told. */
     record Unknown() implements TExpr {}

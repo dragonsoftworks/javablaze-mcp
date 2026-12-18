@@ -76,12 +76,21 @@ public final class SpringListeners {
                 return true;
             }
             for (FType up : index.types(simple)) {
-                if (reachesApplicationListener(up, seen)) {
+                if (visibleFrom(type.file, up) && reachesApplicationListener(up, seen)) {
                     return true;
                 }
             }
         }
         return false;
+    }
+
+    /** Whether a same-named type can be the one the file means: its import, package or wildcard. */
+    private static boolean visibleFrom(FFile from, FType up) {
+        String imported = from.single.get(up.simple);
+        if (imported != null) {
+            return imported.equals(up.fqn);
+        }
+        return from.pkg.equals(up.file.pkg) || from.demand.contains(up.file.pkg);
     }
 
     private final Corpus index;

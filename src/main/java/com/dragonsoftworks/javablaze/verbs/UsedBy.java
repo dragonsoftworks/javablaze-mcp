@@ -3,17 +3,27 @@ package com.dragonsoftworks.javablaze.verbs;
 import com.dragonsoftworks.javablaze.index.web.Join;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
+import com.dragonsoftworks.javablaze.model.MemberUse;
 import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TypeUse;
+import com.dragonsoftworks.javablaze.model.web.PathRef;
 import com.dragonsoftworks.javablaze.model.web.Request;
+import com.dragonsoftworks.javablaze.model.web.WebDecl;
+import com.dragonsoftworks.javablaze.model.web.WebUse;
 import com.dragonsoftworks.javablaze.rules.spring.SpringListeners;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.SortedSet;
+import java.util.TreeSet;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 /** {@code used_by}: what uses a method, route, type or config key, level by level upward. */
 record UsedBy(Lookup lookup) {
@@ -21,11 +31,23 @@ record UsedBy(Lookup lookup) {
     static final int DEPTH = 5;
     private static final int ROW_BUDGET = 1200;
 
+    private static final String PATH_REF = "path reference";
+
     /** One row: where it is, who, how deep, and the tag that says how far it is trusted. */
-    private record Reach(String file, int line, String who, int depth, String how) {
+    private record Reach(String file, int line, String who, int depth, String how, boolean fold) {
+
+        Reach(String file, int line, String who, int depth, String how) {
+            this(file, line, who, depth, how, false);
+        }
 
         static Reach at(Site s, int depth, String how) {
-            return new Reach(Lookup.rel(s.ctx.file.path), s.line, Lookup.who(s.ctx), depth, how);
+            return new Reach(
+                    Lookup.rel(s.ctx.file.path), s.line, Lookup.who(s.ctx), depth, how, true);
+        }
+
+        static Reach at(MemberUse u, String how) {
+            return new Reach(
+                    Lookup.rel(u.ctx().file.path), u.line(), Lookup.who(u.ctx()), 1, how, true);
         }
     }
 
@@ -35,6 +57,7 @@ record UsedBy(Lookup lookup) {
         final Set<FMethod> seen = new HashSet<>();
         final List<FMethod> frontier = new ArrayList<>();
         final List<FMethod> later = new ArrayList<>();
+        List<FType> named = List.of();
     }
 
     /** What a target names: a route, methods, types, inherited library calls or a config key. */
@@ -43,6 +66,7 @@ record UsedBy(Lookup lookup) {
             List<FMethod> methods,
             List<FType> types,
             List<Lookup.Hit> inherited,
+            List<Lookup.Member> members,
             boolean key) {
 
         boolean none() {
@@ -50,6 +74,7 @@ record UsedBy(Lookup lookup) {
                     && methods.isEmpty()
                     && types.isEmpty()
                     && inherited.isEmpty()
+                    && members.isEmpty()
                     && !key;
         }
     }
@@ -59,16 +84,30 @@ record UsedBy(Lookup lookup) {
         List<FMethod> methods = methodsOf(target, routes);
         boolean plain = methods.isEmpty() && routes.isEmpty();
         List<FType> types = plain ? lookup.findTypes(target) : List.of();
-        boolean bare = plain && types.isEmpty();
+        List<Lookup.Member> members = memberTargets(target, routes, methods, types);
+        boolean bare = plain && types.isEmpty() && members.isEmpty();
         List<Lookup.Hit> inherited = bare ? lookup.inheritedHits(target) : List.of();
         boolean key = bare && inherited.isEmpty() && lookup.config.known(target);
-        return new Resolved(routes, key ? lookup.accessors(target) : methods, types, inherited, key);
+        return new Resolved(
+                routes, key ? lookup.accessors(target) : methods, types, inherited, members, key);
+    }
+
+    /**
+     * Members a target names; a method of the same name wins unless it is the record's own
+     * accessor.
+     */
+    private List<Lookup.Member> memberTargets(
+            String target, List<Route> routes, List<FMethod> methods, List<FType> types) {
+        boolean free = routes.isEmpty() && types.isEmpty();
+        boolean accessors = methods.stream().allMatch(m -> m.recordAccessor);
+        return free && accessors ? lookup.findMembers(target) : List.of();
     }
 
     String of(String target, int depth, int page) {
         int max = Math.max(1, Math.min(depth == 0 ? 1 : depth, DEPTH));
         Resolved r = resolve(target);
-        if (r.none()) {
+        List<WebDecl> webTypes = webTypes(target, r);
+        if (r.none() && webTypes.isEmpty()) {
             return "Not found: " + target;
         }
         StringBuilder out = new StringBuilder();
@@ -79,27 +118,101 @@ record UsedBy(Lookup lookup) {
         } else if (!r.methods().isEmpty() && !r.key()) {
             out.append(Lookup.methodTargets(target, r.methods()));
         }
+        if (r.members().size() > 1) {
+            r.members()
+                    .forEach(m ->
+                            out.append(
+                                    Lookup.targetRow(
+                                            m.display(), m.owner().file.path, m.member().line())));
+        }
+        List<FMethod> generated = generatedFor(r.members());
         Walk w = new Walk();
         w.frontier.addAll(r.methods());
+        if (r.routes().isEmpty()) {
+            w.named = lookup.inheritingOwners(target);
+        }
+        w.frontier.addAll(generated);
         r.inherited().forEach(h -> seed(w, h.site(), Lookup.LIBRARY_SUPERTYPE));
         r.types().forEach(t -> typeSeeds(t, w));
         r.types().forEach(t -> listenerRows(t, w));
+        for (MemberUse u : lookup.memberUses(r.members(), false)) {
+            w.rows.add(Reach.at(u, null));
+            later(w, u.ctx().method);
+        }
         w.seen.addAll(w.frontier);
         walkUp(w, max);
         requestRows(r.routes(), w);
+        typedRows(target, w);
+        webTypeRows(target, webTypes, w);
+        pathRefRows(r.routes()::contains, 1, w);
         r.methods().forEach(m -> handlerRequests(m, 1, max, w));
         if (r.key()) {
-            lookup.config.linesOf(target).forEach(l ->
-                    w.rows.add(new Reach(Lookup.rel(l.file()), l.line(), target, 1, null)));
+            lookup.config
+                    .linesOf(target)
+                    .forEach(l ->
+                            w.rows.add(new Reach(Lookup.rel(l.file()), l.line(), target, 1, null)));
         }
-        w.rows.sort(
+        List<Reach> rows = fold(w.rows);
+        rows.sort(
                 Comparator.comparingInt(Reach::depth)
                         .thenComparing(Reach::file)
                         .thenComparingInt(Reach::line)
                         .thenComparing(Reach::who));
-        lookup.testCallers(r.methods()).forEach(h -> w.rows.add(Reach.at(h.site(), 1, "test")));
-        Reply.section(out, "used_by", w.rows.stream().map(UsedBy::text).toList(), page);
+        List<Reach> tests = new ArrayList<>();
+        lookup.narrowed(lookup.testCallers(r.methods()), w.named).forEach(h -> tests.add(Reach.at(h.site(), 1, "test")));
+        lookup.testCallers(generated).forEach(h -> tests.add(Reach.at(h.site(), 1, "test")));
+        lookup.memberUses(r.members(), true).forEach(u -> tests.add(Reach.at(u, "test")));
+        rows.addAll(fold(tests));
+        if (rows.isEmpty() && r.members().size() == 1 && r.methods().isEmpty()) {
+            Lookup.Member m = r.members().get(0);
+            out.append(Lookup.targetRow(m.display(), m.owner().file.path, m.member().line()));
+        }
+        Reply.sectionOrZero(out, "used_by", rows.stream().map(UsedBy::text).toList(), page);
         return out.toString();
+    }
+
+    /**
+     * The Lombok getter, setter and builder methods of the target fields: their callers use the
+     * field.
+     */
+    private static List<FMethod> generatedFor(List<Lookup.Member> members) {
+        List<FMethod> out = new ArrayList<>();
+        for (Lookup.Member m : members) {
+            FType o = m.owner();
+            Stream.concat(
+                            o.methods.stream(),
+                            o.file.types.stream()
+                                    .filter(b -> b.outer == o)
+                                    .flatMap(b -> b.methods.stream()))
+                    .filter(g -> m.member().name().equals(g.lombokField))
+                    .forEach(out::add);
+        }
+        return out;
+    }
+
+    private static List<Reach> fold(List<Reach> rows) {
+        Map<String, SortedSet<Integer>> lines = new HashMap<>();
+        for (Reach r : rows) {
+            if (r.fold()) {
+                lines.computeIfAbsent(key(r), k -> new TreeSet<>()).add(r.line());
+            }
+        }
+        List<Reach> out = new ArrayList<>();
+        Set<String> done = new HashSet<>();
+        for (Reach r : rows) {
+            if (!r.fold()) {
+                out.add(r);
+            } else if (done.add(key(r))) {
+                SortedSet<Integer> ls = lines.get(key(r));
+                String who = ls.size() > 1 ? r.who() + " x" + ls.size() : r.who();
+                out.add(new Reach(r.file(), ls.first(), who, r.depth(), r.how(), true));
+            }
+        }
+        return out;
+    }
+
+    private static String key(Reach r) {
+        return r.file() + "|" + r.who() + "|" + r.depth() + "|" + r.how();
     }
 
     /** Web requests that reach the routes: depth 1, the join hop does not count. */
@@ -107,7 +220,54 @@ record UsedBy(Lookup lookup) {
         for (Join.Edge e : lookup.webEdges()) {
             if (routes.contains(e.route())) {
                 Request q = e.request();
-                w.rows.add(new Reach(q.file(), q.line(), q.verb() + " " + q.url(), 1, null));
+                w.rows.add(new Reach(q.file(), q.line(), q.verb() + " " + q.url(), 1, typeTag(q)));
+            }
+        }
+    }
+
+    /** The web declarations a plain name stands for, when it is no route or method. */
+    private List<WebDecl> webTypes(String target, Resolved r) {
+        boolean plain = r.routes().isEmpty() && r.methods().isEmpty() && !r.key();
+        if (!plain || !target.matches("[A-Za-z0-9_$]+")) {
+            return List.of();
+        }
+        return lookup.index.webDecls().stream().filter(d -> d.name().equals(target)).toList();
+    }
+
+    /** The declaration rows of a web type, and the web files that use it (none on a name tie). */
+    private void webTypeRows(String target, List<WebDecl> decls, Walk w) {
+        decls.forEach(d -> w.rows.add(new Reach(d.file(), d.line(), d.name(), 1, "type")));
+        if (decls.size() == 1) {
+            // an alias and its schema stand for one thing: both rows, and the uses of both
+            lookup.index
+                    .webLinks(target)
+                    .forEach(d -> w.rows.add(new Reach(d.file(), d.line(), d.name(), 1, "type")));
+        }
+        for (WebUse u : lookup.index.webUses(target)) {
+            w.rows.add(new Reach(u.file(), u.line(), u.who().isEmpty() ? target : u.who(), 1, null, true));
+        }
+    }
+
+    /** Joined web calls that literally name the type. */
+    private void typedRows(String target, Walk w) {
+        for (Join.Edge e : lookup.webEdges()) {
+            Request q = e.request();
+            if (target.equals(q.type())) {
+                w.rows.add(new Reach(q.file(), q.line(), q.verb() + " " + q.url(), 1, typeTag(q)));
+            }
+        }
+    }
+
+    private static String typeTag(Request q) {
+        return q.type() == null ? null : "type " + q.type();
+    }
+
+    /** String literals in web code that equal a route path: the verb is unknown, so tagged. */
+    private void pathRefRows(Predicate<Route> wanted, int depth, Walk w) {
+        for (PathRef p : lookup.index.pathRefs()) {
+            Reach row = new Reach(p.file(), p.line(), p.path(), depth, PATH_REF);
+            if (wanted.test(p.route()) && !w.rows.contains(row)) {
+                w.rows.add(row);
             }
         }
     }
@@ -121,7 +281,7 @@ record UsedBy(Lookup lookup) {
             Route r = e.route();
             if (r.handler() != null && Lookup.handles(r, m, 0)) {
                 Request q = e.request();
-                Reach row = new Reach(q.file(), q.line(), q.verb() + " " + q.url(), depth, null);
+                Reach row = new Reach(q.file(), q.line(), q.verb() + " " + q.url(), depth, typeTag(q));
                 if (!w.rows.contains(row)) {
                     w.rows.add(row);
                 }
@@ -139,8 +299,10 @@ record UsedBy(Lookup lookup) {
                 .toList();
     }
 
+    /** One row per using method: its first line, with {@code xN} when it uses it on N lines. */
     private static String text(Reach r) {
-        return Lookup.row(r.file(), r.line(), r.who(), r.depth() > 1 ? "depth " + r.depth() : null, r.how());
+        return Lookup.row(
+                r.file(), r.line(), r.who(), r.depth() > 1 ? "depth " + r.depth() : null, r.how());
     }
 
     /** A row at depth 1 whose enclosing method is walked from the next level. */
@@ -158,7 +320,14 @@ record UsedBy(Lookup lookup) {
     private void typeSeeds(FType t, Walk w) {
         w.frontier.addAll(t.methods);
         for (TypeUse u : lookup.typeUses(List.of(t), t.simple)) {
-            w.rows.add(new Reach(Lookup.rel(u.ctx().file.path), u.line(), Lookup.who(u.ctx()), 1, null));
+            w.rows.add(
+                    new Reach(
+                            Lookup.rel(u.ctx().file.path),
+                            u.line(),
+                            Lookup.who(u.ctx()),
+                            1,
+                            null,
+                            true));
             later(w, u.ctx().method);
         }
     }
@@ -169,15 +338,18 @@ record UsedBy(Lookup lookup) {
             FMethod m = l.method();
             if (!w.seen.contains(m)) {
                 w.rows.add(
-                        new Reach(
-                                Lookup.rel(m.owner.file.path), l.line(), m.display(), 1, null));
+                        new Reach(Lookup.rel(m.owner.file.path), l.line(), m.display(), 1, null));
             }
         }
     }
 
     private void walkUp(Walk w, int max) {
         List<FMethod> level = w.frontier;
-        for (int depth = 1; depth <= max && (!level.isEmpty() || !w.later.isEmpty()) && w.rows.size() <= ROW_BUDGET; depth++) {
+        for (int depth = 1;
+                depth <= max
+                        && (!level.isEmpty() || !w.later.isEmpty())
+                        && w.rows.size() <= ROW_BUDGET;
+                depth++) {
             List<FMethod> next = new ArrayList<>(w.later);
             w.later.clear();
             callerRows(level, depth, max, w, next);
@@ -185,11 +357,16 @@ record UsedBy(Lookup lookup) {
         }
     }
 
+    /** The callers of the level; the first level drops receivers unrelated to an inheriting target. */
+    private List<Lookup.Hit> directAt(List<FMethod> level, int depth, Walk w) {
+        return lookup.narrowed(lookup.directCallers(level), depth == 1 ? w.named : List.of());
+    }
+
     /** Adds the callers of the level as rows and the walkable ones to next. */
     private void callerRows(List<FMethod> level, int depth, int max, Walk w, List<FMethod> next) {
         List<Lookup.Hit> hits;
         try {
-            hits = lookup.directCallers(level);
+            hits = directAt(level, depth, w);
         } catch (RuntimeException e) {
             return;
         }
@@ -219,7 +396,9 @@ record UsedBy(Lookup lookup) {
             if (!r.functional() || !Lookup.handles(r, by, line)) {
                 continue;
             }
-            Reach row = new Reach(Lookup.rel(r.file()), r.line(), r.verb() + " " + r.path(), depth, null);
+            Reach row =
+                    new Reach(
+                            Lookup.rel(r.file()), r.line(), r.verb() + " " + r.path(), depth, null);
             if (!w.rows.contains(row)) {
                 w.rows.add(row);
             }

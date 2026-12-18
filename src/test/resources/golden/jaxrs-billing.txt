@@ -5,10 +5,11 @@ routes (2)
 
 ### search Invoice*
 declarations (4)
-  src/main/java/billing/Invoice.java:2  Invoice
-  src/main/java/billing/InvoiceApi.java:8  InvoiceApi
-  src/main/java/billing/InvoiceResource.java:2  InvoiceResource
-  src/main/java/billing/InvoiceStore.java:2  InvoiceStore
+  src/main/java/billing/Invoice.java:2  Invoice (2 members)
+  src/main/java/billing/InvoiceApi.java:8  InvoiceApi (2 members)
+  src/main/java/billing/InvoiceResource.java:2  InvoiceResource (3 members)
+  src/main/java/billing/InvoiceStore.java:2  InvoiceStore (2 members)
+members: search Invoice.*
 members (6)
   src/main/java/billing/InvoiceApi.java:11  InvoiceApi.get(String)
   src/main/java/billing/InvoiceApi.java:13  InvoiceApi.create(Invoice)

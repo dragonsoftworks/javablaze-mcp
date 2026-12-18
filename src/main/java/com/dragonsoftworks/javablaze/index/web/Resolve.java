@@ -35,7 +35,7 @@ public final class Resolve {
     private static final String FOLDABLE =
             "(string) (template_string) (binary_expression) (identifier) (member_expression)"
                     + " (parenthesized_expression) (as_expression) (satisfies_expression)"
-                    + " (non_null_expression) (object)";
+                    + " (non_null_expression) (object) (new_expression)";
 
     /** A name declared in a file, or with {@code name} "*" the namespace of a whole file. */
     public record Binding(String file, String name) {}
@@ -50,7 +50,9 @@ public final class Resolve {
             Map<String, Exp> exports,
             List<String> stars,
             Set<String> decls,
-            Map<String, WebNode> consts) {}
+            Map<String, WebNode> consts,
+            Map<String, WebNode> calls,
+            Map<String, WebNode> functions) {}
 
     private record Config(
             @Nullable String baseUrl, Map<String, List<String>> paths, String pathsDir) {}
@@ -103,7 +105,9 @@ public final class Resolve {
         String base = config.baseUrl() != null ? config.baseUrl() : config.pathsDir();
         Set<String> found = new TreeSet<>();
         for (String target : config.paths().get(bestKey)) {
-            String hit = file(join(base, target.replace("*", bestStar)));
+            String path = join(base, target.replace("*", bestStar));
+            String hit = file(path);
+            hit = hit == null ? sourceTwin(path) : hit;
             if (hit != null) {
                 found.add(hit);
             }
@@ -126,6 +130,74 @@ public final class Resolve {
             return null;
         }
         return spec.substring(star, spec.length() - tail.length());
+    }
+
+    private static final Set<String> OUTPUT_FOLDERS = Set.of("dist", "build", "out", "lib");
+
+    /**
+     * The source file of a package entry that exists only as build output: the path is under an
+     * output folder of a package, and exactly one entry the package.json declares (main, module,
+     * types, typesVersions, exports), with that folder and the extension taken off, is a source
+     * file.
+     */
+    private @Nullable String sourceTwin(@Nullable String path) {
+        String pkg = path == null ? null : packageOf(path);
+        if (pkg == null) {
+            return null;
+        }
+        String rest = path.substring(pkg.isEmpty() ? 0 : pkg.length() + 1);
+        String folder = rest.contains("/") ? rest.substring(0, rest.indexOf('/')) : "";
+        Set<String> found = new TreeSet<>();
+        for (String declared : OUTPUT_FOLDERS.contains(folder) ? entries(pkg) : List.<String>of()) {
+            String prefix = "./" + folder + "/";
+            String hit = null;
+            if (declared.startsWith(prefix) && !declared.contains("*")) {
+                String bare =
+                        declared.substring(prefix.length()).replaceAll("(\\.d)?\\.[cm]?[jt]s$", "");
+                hit = file(join(pkg, bare));
+            }
+            if (hit != null) {
+                found.add(hit);
+            }
+        }
+        return found.size() == 1 ? found.iterator().next() : null;
+    }
+
+    /** Every string of a package's package.json, empty when it cannot be read. */
+    private List<String> entries(String pkg) {
+        try {
+            String file = pkg.isEmpty() ? "package.json" : pkg + "/package.json";
+            return allStrings(Jsonc.parse(Files.readString(root.resolve(file))));
+        } catch (IOException | RuntimeException e) {
+            return List.of();
+        }
+    }
+
+    /** The nearest folder at or above a path's folder that holds a package.json, or null. */
+    private @Nullable String packageOf(String path) {
+        String d = dir(path);
+        while (true) {
+            if (Files.isRegularFile(root.resolve(d.isEmpty() ? "package.json" : d + "/package.json"))) {
+                return d;
+            }
+            if (d.isEmpty()) {
+                return null;
+            }
+            d = dir(d);
+        }
+    }
+
+    /** Every string in a parsed JSON value. */
+    private static List<String> allStrings(@Nullable Object json) {
+        List<String> out = new ArrayList<>();
+        if (json instanceof String s) {
+            out.add(s);
+        } else if (json instanceof Map<?, ?> map) {
+            map.values().forEach(v -> out.addAll(allStrings(v)));
+        } else if (json instanceof List<?> list) {
+            list.forEach(v -> out.addAll(allStrings(v)));
+        }
+        return out;
     }
 
     /** The repo-relative file for a path without or with extension, or null. */
@@ -321,6 +393,73 @@ public final class Resolve {
                 : export(target, imp.name(), depth);
     }
 
+    /**
+     * The class a top-level {@code const name = new Cls(...)} makes, as the name is used in a file
+     * (here or imported); null when the name holds anything else or the class is not found.
+     */
+    public @Nullable Binding instanceOf(String file, String name) {
+        Binding b = bind(file, name);
+        WebNode value = b == null ? null : facts(b.file()).consts().get(b.name());
+        WebNode ctor =
+                value != null && "new_expression".equals(value.kind())
+                        ? value.child("constructor")
+                        : null;
+        return ctor == null || !"identifier".equals(ctor.kind())
+                ? null
+                : bind(b.file(), ctor.text());
+    }
+
+    /**
+     * The class a property chain on a top-level name holds: the name is {@code new Cls(...)}, an
+     * object literal, or a call of a function whose one {@code return} is an object literal; each
+     * property is a key of that object (nested objects follow) and the last value is {@code new
+     * Cls(...)}. Null when any step is not exactly that.
+     */
+    public @Nullable Binding classAt(String file, String name, List<String> props) {
+        Binding b = bind(file, name);
+        if (b == null) {
+            return null;
+        }
+        Facts f = facts(b.file());
+        Binding home = b;
+        WebNode value = f.consts().get(b.name());
+        if (value == null && f.calls().containsKey(b.name())) {
+            WebNode callee = f.calls().get(b.name()).child("function");
+            home = callee == null ? null : bind(b.file(), callee.text());
+            WebNode body = home == null ? null : facts(home.file()).functions().get(home.name());
+            value = body == null ? null : returnedObject(body);
+        }
+        value = descend(value, props);
+        WebNode ctor =
+                value != null && "new_expression".equals(value.kind())
+                        ? value.child("constructor")
+                        : null;
+        boolean named = home != null && ctor != null && "identifier".equals(ctor.kind());
+        return named ? bind(home.file(), ctor.text()) : null;
+    }
+
+    /** The value at the end of a property chain through nested object literals, or null. */
+    private static @Nullable WebNode descend(@Nullable WebNode start, List<String> props) {
+        WebNode value = start;
+        for (String p : props) {
+            value = value == null || !"object".equals(value.kind()) ? null : Requests.pair(value, p);
+        }
+        return value;
+    }
+
+    /** The object literal the one top-level {@code return} of a body gives, or null. */
+    private static @Nullable WebNode returnedObject(WebNode body) {
+        List<WebNode> returns =
+                body.children().stream().filter(c -> "return_statement".equals(c.kind())).toList();
+        if (returns.size() != 1) {
+            return null;
+        }
+        return returns.get(0).children().stream()
+                .filter(c -> c.named() && "object".equals(c.kind()))
+                .findFirst()
+                .orElse(null);
+    }
+
     /** What a file exports as {@code name}, or null. */
     public @Nullable Binding export(String file, String name) {
         return export(file, name, 0);
@@ -460,7 +599,15 @@ public final class Resolve {
                 + " (program (export_statement declaration: (lexical_declaration kind: \"const\""
                 + " (variable_declarator name: (identifier) @xcn value: ["
                 + FOLDABLE
-                + "] @xcv))))";
+                + "] @xcv))))"
+                // a constant made by calling a function by name, and the functions with a body
+                + " (program (lexical_declaration kind: \"const\" (variable_declarator"
+                + " name: (identifier) @kn value: (call_expression function: (identifier))"
+                + " @kv)))"
+                + " (program (function_declaration name: (identifier) @dn body: (statement_block)"
+                + " @db))"
+                + " (program (export_statement declaration: (function_declaration"
+                + " name: (identifier) @dn body: (statement_block) @db)))";
     }
 
     private Facts read(String file) {
@@ -469,21 +616,27 @@ public final class Resolve {
         List<String> stars = new ArrayList<>();
         Set<String> decls = new HashSet<>();
         Map<String, WebNode> consts = new LinkedHashMap<>();
+        Map<String, WebNode> calls = new LinkedHashMap<>();
+        Map<String, WebNode> functions = new LinkedHashMap<>();
         Syntax.Lang lang = Syntax.langOf(file);
         String text;
         try {
             text = Files.readString(root.resolve(file));
         } catch (IOException | RuntimeException e) {
-            return new Facts(imports, exports, stars, decls, consts);
+            return new Facts(imports, exports, stars, decls, consts, calls, functions);
         }
         if (lang == null || lang == Syntax.Lang.HTML) {
-            return new Facts(imports, exports, stars, decls, consts);
+            return new Facts(imports, exports, stars, decls, consts, calls, functions);
         }
         for (Map<String, WebNode> row : syntax.query(file, text, patterns())) {
             if (row.containsKey("i")) {
                 readImport(row.get("i"), imports);
             } else if (row.containsKey("e")) {
                 readExport(row.get("e"), exports, stars);
+            } else if (row.containsKey("kn")) {
+                calls.put(row.get("kn").text(), row.get("kv"));
+            } else if (row.containsKey("dn")) {
+                functions.put(row.get("dn").text(), row.get("db"));
             } else if (row.containsKey("xcn")) {
                 String name = row.get("xcn").text();
                 exports.put(name, new Exp(null, name));
@@ -500,7 +653,7 @@ public final class Resolve {
                 decls.add(row.get("n").text());
             }
         }
-        return new Facts(imports, exports, stars, decls, consts);
+        return new Facts(imports, exports, stars, decls, consts, calls, functions);
     }
 
     private static @Nullable String source(WebNode statement) {

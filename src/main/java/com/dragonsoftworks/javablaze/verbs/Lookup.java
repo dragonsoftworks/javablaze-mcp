@@ -5,8 +5,10 @@ import com.dragonsoftworks.javablaze.index.ReceiverTyping;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 import com.dragonsoftworks.javablaze.index.web.Join;
 import com.dragonsoftworks.javablaze.model.Ctx;
+import com.dragonsoftworks.javablaze.model.FMember;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
+import com.dragonsoftworks.javablaze.model.MemberUse;
 import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TypeUse;
@@ -29,7 +31,6 @@ final class Lookup {
 
     /** The label every verb gives a library-inherited call site. */
     static final String LIBRARY_SUPERTYPE = "library supertype";
-
 
     final SourceIndex index;
     final ReceiverTyping typing;
@@ -60,9 +61,11 @@ final class Lookup {
         String digits = colon > 0 ? target.substring(colon + 1) : "";
         boolean cite = !digits.isEmpty() && digits.chars().allMatch(Character::isDigit);
         return webEdges().stream()
-                .filter(e -> cite
-                        ? e.request().file().equals(file) && String.valueOf(e.request().line()).equals(digits)
-                        : target.equals(e.request().verb() + " " + e.request().url()))
+                .filter(e ->
+                        cite
+                                ? e.request().file().equals(file)
+                                        && String.valueOf(e.request().line()).equals(digits)
+                                : target.equals(e.request().verb() + " " + e.request().url()))
                 .map(Join.Edge::route)
                 .distinct()
                 .toList();
@@ -70,6 +73,14 @@ final class Lookup {
 
     /** A call site that reaches a target; the tag says which overload it binds to. */
     record Hit(Site site, ReceiverTyping.Res res, String tag) {}
+
+    /** A field, enum constant or record component and the type that declares it. */
+    record Member(FType owner, FMember member) {
+
+        String display() {
+            return owner.display() + "." + member.name();
+        }
+    }
 
     /** A method inherited from a library supertype: no source declaration. */
     record LibraryCall(List<FType> owners, String member, Integer arity) {}
@@ -110,14 +121,134 @@ final class Lookup {
         }
         List<FMethod> out = new ArrayList<>();
         for (FType type : findTypes(t.owner())) {
-            for (FMethod m : type.methods) {
-                if (m.name.equals(t.member())
-                        && (t.sig() == null || String.join(",", m.params).equals(t.sig()))) {
-                    out.add(m);
+            addNamed(out, type, t);
+            // anonymous classes answer under the named type that encloses them
+            for (FType anon : type.file.types) {
+                if (anon.simple.startsWith("<anon") && enclosingNamed(anon) == type) {
+                    addNamed(out, anon, t);
                 }
+            }
+            addInherited(out, type, t);
+        }
+        return out;
+    }
+
+    /** The types a target names that only inherit its method: calls on their siblings are not theirs. */
+    List<FType> inheritingOwners(String target) {
+        Target t = split(target);
+        if (t == null) {
+            return List.of();
+        }
+        return findTypes(t.owner()).stream().filter(ty -> !declares(ty, t) && ancestorDeclares(ty, t))
+                .toList();
+    }
+
+    /**
+     * Drops hits whose receiver is known and not the named type or one of its subtypes; unknown
+     * receivers stay. A call on a supertype or sibling of the named type uses that type's own
+     * declaration, not the named type's inherited one.
+     */
+    List<Hit> narrowed(List<Hit> hits, List<FType> named) {
+        if (named.isEmpty()) {
+            return hits;
+        }
+        return hits.stream()
+                .filter(h -> {
+                    List<FType> recv = typing.receiverTypes(h.site());
+                    return recv.isEmpty()
+                            || recv.stream()
+                                    .anyMatch(r -> named.stream().anyMatch(n -> typing.isSubtype(r, n)));
+                })
+                .toList();
+    }
+
+    /** The type declares no such method: the nearest supertype that does answers. */
+    private void addInherited(List<FMethod> out, FType type, Target t) {
+        if (declares(type, t)) {
+            return;
+        }
+        List<FType> up = typing.ancestry(type);
+        for (FType a : up.subList(1, up.size())) {
+            addNamed(out, a, t);
+            if (declares(a, t)) {
+                return;
+            }
+        }
+    }
+
+    private boolean ancestorDeclares(FType type, Target t) {
+        List<FType> up = typing.ancestry(type);
+        return up.subList(1, up.size()).stream().anyMatch(a -> declares(a, t));
+    }
+
+    private static FType enclosingNamed(FType type) {
+        FType o = type.outer;
+        while (o != null && o.simple.startsWith("<anon")) {
+            o = o.outer;
+        }
+        return o;
+    }
+
+    private static boolean declares(FType type, Target t) {
+        List<FMethod> own = new ArrayList<>();
+        addNamed(own, type, t);
+        return !own.isEmpty();
+    }
+
+    private static void addNamed(List<FMethod> out, FType type, Target t) {
+        for (FMethod m : type.methods) {
+            if (m.name.equals(t.member())
+                    && (t.sig() == null || String.join(",", m.params).equals(t.sig()))) {
+                out.add(m);
+            }
+        }
+    }
+
+    /** The members a {@code Type.NAME} target names; none when it has parameters or no owner. */
+    List<Member> findMembers(String target) {
+        Target t = split(target);
+        if (t == null || t.sig() != null) {
+            return List.of();
+        }
+        List<Member> out = new ArrayList<>();
+        for (FType type : findTypes(t.owner())) {
+            FMember m = type.member(t.member());
+            FType owner = type;
+            if (m == null) {
+                List<FType> up = typing.ancestry(type);
+                for (FType a : up.subList(1, up.size())) {
+                    m = a.member(t.member());
+                    if (m != null) {
+                        owner = a;
+                        break;
+                    }
+                }
+            }
+            if (m != null) {
+                out.add(new Member(owner, m));
             }
         }
         return out;
+    }
+
+    /** The written names that resolve to one of the members, in project or in test code. */
+    List<MemberUse> memberUses(List<Member> members, boolean test) {
+        List<MemberUse> out = new ArrayList<>();
+        for (String name : members.stream().map(m -> m.member().name()).distinct().toList()) {
+            for (MemberUse u : test ? index.testMemberUses(name) : index.memberUses(name)) {
+                boolean hit =
+                        typing.memberOwners(u).stream()
+                                .anyMatch(o ->
+                                        members.stream()
+                                                .anyMatch(m ->
+                                                        m.owner() == o
+                                                                && m.member().name().equals(name)));
+                if (hit) {
+                    out.add(u);
+                }
+            }
+        }
+        return byPosition(out, u -> u.ctx().file.path, MemberUse::line);
     }
 
     /** The library call a target names, or null when it names a declared method or none. */
@@ -203,11 +334,9 @@ final class Lookup {
             }
             boolean near =
                     r.candidates().stream()
-                            .anyMatch(
-                                    c ->
-                                            (typing.reaches(c, t)
-                                                            && typing.dispatchesTo(s, c, t))
-                                                    || typing.overloadOf(c, t));
+                            .anyMatch(c ->
+                                    (typing.reaches(c, t) && typing.dispatchesTo(s, c, t))
+                                            || typing.overloadOf(c, t));
             ReceiverTyping.Bound b = near ? typing.bindOverload(s, t) : null;
             if (b != null && b.binds()) {
                 return Optional.of(new Hit(s, r, b.tag()));
@@ -243,7 +372,7 @@ final class Lookup {
         return ctx.method != null ? ctx.method.display() : ctx.type.display();
     }
 
-    /** A row: {@code file:line  subject  [tags]}, two-space indented. */
+    /** A row: {@code file:line subject [tags]}, two-space indented. */
     static String row(String file, int line, String subject, String... tags) {
         return "  " + rel(file) + ":" + line + "  " + subject + tags(tags);
     }
@@ -262,7 +391,9 @@ final class Lookup {
         return "target  " + subject + "  " + rel(file) + ":" + line + "\n";
     }
 
-    /** The target lines of resolved methods: only when the text typed differs or several matched. */
+    /**
+     * The target lines of resolved methods: only when the text typed differs or several matched.
+     */
     static String methodTargets(String typed, List<FMethod> methods) {
         // one method, named as typed (parameters left out is still the same name)
         String shown = methods.get(0).display();
@@ -353,7 +484,11 @@ final class Lookup {
                     r.handler() == null ? List.of() : findMethods(r.owner() + "." + r.handler());
             if (ms.isEmpty()) {
                 String handler = handlerText(r);
-                out.append(targetRow(handler == null ? r.verb() + " " + r.path() : handler, r.file(), r.line()));
+                out.append(
+                        targetRow(
+                                handler == null ? r.verb() + " " + r.path() : handler,
+                                r.file(),
+                                r.line()));
             }
             ms.forEach(m -> out.append(targetRow(m.display(), m.owner.file.path, m.line)));
         }

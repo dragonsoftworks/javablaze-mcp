@@ -63,12 +63,18 @@ public final class Join {
      * unknown part of the request stands against is no evidence.
      */
     private static @Nullable Route best(Request request, List<Candidate> candidates) {
-        List<String> path = withoutQueryTail(segments(request.url()));
+        Trimmed trimmed = withoutQueryTail(segments(request.url()));
+        List<String> path = trimmed.segments();
         Route best = null;
         int score = -1;
         boolean tie = false;
+        // a tie between routes of one verb and path (other handlers) still names one request row
+        boolean sameRow = true;
         for (Candidate candidate : candidates) {
             if (!matches(request.verb(), path, candidate)) {
+                continue;
+            }
+            if (trimmed.strict() && !agreeLast(path, candidate)) {
                 continue;
             }
             int agreed = agreed(path, candidate);
@@ -76,34 +82,78 @@ public final class Join {
                 best = candidate.route();
                 score = agreed;
                 tie = false;
+                sameRow = true;
             } else if (agreed == score) {
                 tie = true;
+                sameRow &= sameRow(candidate.route(), best);
+                if (byRoute(candidate.route(), best) < 0) {
+                    best = candidate.route();
+                }
             }
         }
-        return tie ? null : best;
+        return tie && !sameRow ? null : best;
     }
+
+    private static boolean sameRow(Route a, Route b) {
+        return a.verb().equals(b.verb()) && a.path().equals(b.path());
+    }
+
+    /** The last segment of two paths: after a query tail only an identical last segment counts. */
+    private static boolean agreeLast(List<String> path, Candidate candidate) {
+        String a = path.get(path.size() - 1);
+        String b = candidate.segments().get(candidate.segments().size() - 1);
+        return !wildcard(a) && a.equals(b);
+    }
+
+    private record Trimmed(List<String> segments, boolean strict) {}
 
     /**
      * The path without an unknown part glued to the end of its last literal ({@code /alarms{}}, or
      * {@code /alarms{}&type=x}): it is the query a caller appends to the URL.
      */
-    private static List<String> withoutQueryTail(List<String> path) {
+    private static Trimmed withoutQueryTail(List<String> path) {
         if (path.isEmpty()) {
-            return path;
+            return new Trimmed(path, false);
         }
         String last = path.get(path.size() - 1);
-        int amp = last.indexOf('&');
+        int query = queryAt(last);
         // a parameter that follows an unknown part: the unknown part holds the question mark
-        String kept = amp > 0 ? last.substring(0, amp) : last;
+        String kept = query > 0 ? last.substring(0, query) : last;
         while (kept.length() > 2 && kept.endsWith("{}")) {
             kept = kept.substring(0, kept.length() - 2);
         }
-        if (kept.equals(last) || kept.endsWith("}") && kept.startsWith("{")) {
-            return path;
+        if (kept.equals(last)) {
+            return new Trimmed(path, false);
         }
         List<String> out = new ArrayList<>(path);
         out.set(out.size() - 1, kept);
-        return out;
+        // one unknown before the query is the query itself: only an exact literal segment is sure
+        return new Trimmed(out, query > 0 && unknowns(last, query) == 1);
+    }
+
+    /** The index of the {@code &} or {@code =} that follows an unknown part, or -1. */
+    private static int queryAt(String segment) {
+        int unknown = segment.indexOf("{}");
+        if (unknown < 0) {
+            return -1;
+        }
+        for (int i = unknown + 2; i < segment.length(); i++) {
+            char c = segment.charAt(i);
+            if (c == '&' || c == '=') {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** How many unknown parts stand before {@code end} in a segment. */
+    private static int unknowns(String segment, int end) {
+        int count = 0;
+        for (int at = segment.indexOf("{}"); at >= 0 && at < end;
+                at = segment.indexOf("{}", at + 2)) {
+            count++;
+        }
+        return count;
     }
 
     private static int agreed(List<String> path, Candidate candidate) {
@@ -139,6 +189,20 @@ public final class Join {
         }
         // each side hides what the other states: the route cannot be told from a coincidence
         return !(unknownFacesLiteral && literalFacesWildcard);
+    }
+
+    /** The path with every wildcard segment as {@code {}}, or null when it has no literal segment. */
+    static @Nullable String normal(String path) {
+        if (!path.startsWith("/") || path.contains("?") || path.contains("#")) {
+            return null;
+        }
+        List<String> parts = new ArrayList<>();
+        boolean literal = false;
+        for (String s : segments(path)) {
+            literal |= !wildcard(s);
+            parts.add(wildcard(s) ? "{}" : s);
+        }
+        return literal ? "/" + String.join("/", parts) : null;
     }
 
     /** The segments of a path: no query or fragment, no empty segment, no trailing slash. */

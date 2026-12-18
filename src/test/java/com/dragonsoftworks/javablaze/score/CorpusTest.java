@@ -14,7 +14,7 @@ import java.util.Optional;
 
 /**
  * {@code mvn verify -Pcorpus}: scores the pinned apps. {@code -Dcorpus.apps=a,b} picks apps, {@code
- * -Dcorpus.source=DIR} uses checkouts there, {@code -Dcorpus.update=true} rewrites the baseline,
+ * -Dcorpus.source=DIR} uses checkouts there, {@code -Dcorpus.update=true} rewrites the baseline, {@code -Dcorpus.local=DIR} scores the local apps of DIR/apps.json (sources are folders; truth/ and baseline.json in DIR),
  * {@code -Dcorpus.engine=JAR} re-exports the truth files from the engine (needs the checkouts; the
  * engine is never needed to score).
  */
@@ -51,12 +51,36 @@ class CorpusTest {
         assertTrue(Score.run(apps(), cfg), "a corpus check failed: see the lines above");
     }
 
+    /** The apps of {@code -Dcorpus.local=DIR}: truth and baseline stay in DIR, outside the repo. */
+    private static Optional<Score.Config> local() {
+        String dir = System.getProperty("corpus.local", "");
+        return dir.isBlank()
+                ? Optional.empty()
+                : Optional.of(Score.Config.local(Paths.get(dir), Boolean.getBoolean("corpus.update")));
+    }
+
+    private static List<String> localApps(Score.Config cfg) throws Exception {
+        return Apps.names(cfg.apps().pins()).stream()
+                .filter(a -> System.getProperty("corpus.apps") == null || apps().contains(a))
+                .toList();
+    }
+
+    @Test
+    void localAppsScoreAgainstTheirOwnTruth() throws Exception {
+        Optional<Score.Config> cfg = local();
+        assumeTrue(cfg.isPresent(), "no -Dcorpus.local: nothing to score");
+        assertTrue(
+                Score.run(localApps(cfg.get()), cfg.get()),
+                "a corpus check failed: see the lines above");
+    }
+
     @Test
     void engineExportsTheTruth() throws Exception {
         String engine = System.getProperty("corpus.engine");
         assumeTrue(engine != null, "no -Dcorpus.engine: truth stays as checked in");
-        Score.Config cfg = config();
-        for (String app : apps()) {
+        Optional<Score.Config> localCfg = local();
+        Score.Config cfg = localCfg.orElseGet(CorpusTest::config);
+        for (String app : localCfg.isPresent() ? localApps(cfg) : apps()) {
             Path source = cfg.source(app).orElseThrow();
             Export.run(Paths.get(engine), source, cfg.truth().resolve(app + ".json"));
         }

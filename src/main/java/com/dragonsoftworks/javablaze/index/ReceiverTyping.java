@@ -9,17 +9,23 @@ import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
+import com.dragonsoftworks.javablaze.model.MemberUse;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr;
+import com.dragonsoftworks.javablaze.model.TExpr.Applied;
+import com.dragonsoftworks.javablaze.model.TExpr.Array;
 import com.dragonsoftworks.javablaze.model.TExpr.CallOf;
+import com.dragonsoftworks.javablaze.model.TExpr.Element;
 import com.dragonsoftworks.javablaze.model.TExpr.FieldOf;
 import com.dragonsoftworks.javablaze.model.TExpr.Implicit;
+import com.dragonsoftworks.javablaze.model.TExpr.LambdaParam;
 import com.dragonsoftworks.javablaze.model.TExpr.Name;
 import com.dragonsoftworks.javablaze.model.TExpr.Named;
 import com.dragonsoftworks.javablaze.model.TExpr.QName;
 import com.dragonsoftworks.javablaze.model.TExpr.Super;
 import com.dragonsoftworks.javablaze.model.TExpr.This;
 import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
+import com.dragonsoftworks.javablaze.rules.JdkLambdas;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import java.util.ArrayDeque;
@@ -33,6 +39,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -43,7 +50,11 @@ public final class ReceiverTyping {
      * A type as far as names reach: a source declaration, or only a simple name (outside the
      * sources).
      */
-    public record T(String simple, FType decl) {}
+    public record T(String simple, FType decl, List<T> args) {
+        public T(String simple, FType decl) {
+            this(simple, decl, List.of());
+        }
+    }
 
     /** Candidates of a site and how they were found. */
     public record Res(List<FMethod> candidates, String how) {}
@@ -53,6 +64,7 @@ public final class ReceiverTyping {
 
     private final SourceIndex index;
     private final Map<Site, Res> memo = new IdentityHashMap<>();
+    private final Map<MemberUse, List<FType>> ownerMemo = new IdentityHashMap<>();
     private final Map<FType, List<FType>> supersMemo = new IdentityHashMap<>();
     private final Set<Site> active = Collections.newSetFromMap(new IdentityHashMap<>());
 
@@ -133,11 +145,41 @@ public final class ReceiverTyping {
         }
         supersMemo.put(t, List.of());
         List<FType> out = new ArrayList<>();
-        for (String s : t.supers) {
-            out.addAll(typeInScope(s, t.file, t.outer));
+        for (int i = 0; i < t.supers.size(); i++) {
+            out.addAll(superType(t, i));
         }
         supersMemo.put(t, out);
         return out;
+    }
+
+    /** A written supertype: a qualified one names its outer type first, then the nested type. */
+    private List<FType> superType(FType t, int i) {
+        String simple = t.supers.get(i);
+        String path = t.superPaths.get(i);
+        if (simple != null && path != null && path.contains(".")) {
+            // regex: splits a written dotted type name
+            List<FType> qualified = qualifiedSuper(path.split("\\."), t);
+            if (!qualified.isEmpty()) {
+                return qualified;
+            }
+        }
+        return typeInScope(simple, t.file, t.outer);
+    }
+
+    private List<FType> qualifiedSuper(String[] ids, FType from) {
+        FType whole = index.typesByFqn.get(String.join(".", ids));
+        if (whole != null) {
+            return List.of(whole);
+        }
+        List<FType> cur = typeInScope(ids[0], from.file, from.outer);
+        for (int k = 1; k < ids.length && !cur.isEmpty(); k++) {
+            List<FType> next = new ArrayList<>();
+            for (FType o : cur) {
+                next.addAll(index.types(ids[k]).stream().filter(n -> n.outer == o).toList());
+            }
+            cur = next;
+        }
+        return cur.size() == 1 && ids.length > 1 ? cur : List.of();
     }
 
     /** Type and all its source ancestors, nearest first. */
@@ -216,11 +258,31 @@ public final class ReceiverTyping {
         if (simple == null) {
             return List.of();
         }
+        String bound = boundOf(simple, ctx.method, ctx.type);
+        if (bound != null) {
+            return resolveName(bound, ctx);
+        }
         List<FType> decls = typeInScope(simple, ctx.file, ctx.type);
         if (decls.isEmpty()) {
             return List.of(new T(simple, null));
         }
         return decls.stream().map(d -> new T(simple, d)).toList();
+    }
+
+    /**
+     * The bound written on a type variable in scope (the method's, then the enclosing types'), else
+     * null: a bounded type variable is typed as its bound.
+     */
+    private static String boundOf(String name, FMethod method, FType type) {
+        if (method != null && method.typeParams.containsKey(name)) {
+            return method.typeParams.get(name);
+        }
+        for (FType t = type; t != null; t = t.outer) {
+            if (t.typeParams.containsKey(name)) {
+                return t.typeParams.get(name);
+            }
+        }
+        return null;
     }
 
     /** Static type of an expression; empty = unknown. */
@@ -234,6 +296,12 @@ public final class ReceiverTyping {
         if (e instanceof Named n) {
             return resolveName(n.simple(), ctx);
         }
+        if (e instanceof Applied a) {
+            return withArgs(resolveName(a.simple(), ctx), a.args(), ctx.file, ctx.type);
+        }
+        if (e instanceof LambdaParam p) {
+            return lambdaParamType(p);
+        }
         if (e instanceof Name n) {
             return nameType(n.id(), n.pos(), ctx);
         }
@@ -244,9 +312,62 @@ public final class ReceiverTyping {
             return fieldOf(typeOf(f.recv(), ctx), f.field());
         }
         if (e instanceof CallOf c) {
-            return callResultType(c);
+            return callResultType(c.site());
+        }
+        if (e instanceof Element) {
+            TExpr elem = arrayShape(e, ctx);
+            return elem == null || elem instanceof Array ? List.of() : typeOf(elem, ctx);
         }
         return List.of();
+    }
+
+    /** The declared type of a local or an element of a local array; null when not known. */
+    private TExpr arrayShape(TExpr e, Ctx ctx) {
+        if (e instanceof Name n) {
+            return ctx.localAt(n.id(), n.pos());
+        }
+        if (e instanceof Element el && arrayShape(el.array(), ctx) instanceof Array a) {
+            return a.elem();
+        }
+        return null;
+    }
+
+    /** The types with their written type arguments resolved in the declaring scope. */
+    private List<T> withArgs(List<T> types, List<String> args, FFile file, FType from) {
+        if (args.isEmpty() || types.isEmpty()) {
+            return types;
+        }
+        List<T> resolved = new ArrayList<>();
+        for (String name : args) {
+            List<FType> d = name == null ? List.of() : typeInScope(name, file, from);
+            // an argument that names no single source type is unknown, never guessed
+            resolved.add(d.size() == 1 ? new T(name, d.get(0)) : null);
+        }
+        return types.stream().map(t -> new T(t.simple(), t.decl(), resolved)).toList();
+    }
+
+    /**
+     * A lambda parameter's type: from the declared type arguments of the receiver the lambda is
+     * passed to (JDK table), else from the functional interface a project method takes there.
+     */
+    private List<T> lambdaParamType(LambdaParam p) {
+        Site call = p.call();
+        Set<FType> hit = new LinkedHashSet<>();
+        for (T r : typeOf(call.recv, call.ctx)) {
+            int[] idx =
+                    r.decl() == null ? JdkLambdas.argIndexes(r.simple(), call.name) : new int[0];
+            if (p.param() < idx.length && idx[p.param()] < r.args().size()) {
+                hit.add(
+                        Optional.ofNullable(r.args().get(idx[p.param()]))
+                                .map(T::decl)
+                                .orElse(null));
+            }
+        }
+        if (hit.size() != 1 || hit.contains(null)) {
+            return List.of();
+        }
+        FType d = hit.iterator().next();
+        return List.of(new T(d.simple, d));
     }
 
     private List<T> qualifiedType(QName q, Ctx ctx) {
@@ -268,17 +389,61 @@ public final class ReceiverTyping {
         return cur;
     }
 
-    private List<T> callResultType(CallOf c) {
+    private List<T> callResultType(Site site) {
         Map<String, T> out = new LinkedHashMap<>();
-        for (FMethod m : resolve(c.site()).candidates()) {
+        for (FMethod m : resolve(site).candidates()) {
             if (m.ret == null) {
                 continue;
             }
-            for (T t : resolveName(m.ret, m.ctx)) {
+            for (T t : withArgs(resolveName(m.ret, m.ctx), m.retArgs, m.ctx.file, m.ctx.type)) {
                 out.putIfAbsent(t.simple() + "@" + (t.decl() == null ? "" : t.decl().fqn), t);
             }
         }
-        return out.size() == 1 ? new ArrayList<>(out.values()) : List.of();
+        if (out.size() == 1) {
+            return new ArrayList<>(out.values());
+        }
+        return out.isEmpty() ? jdkResultType(site) : List.of();
+    }
+
+    /** The result type of a JDK generic method, from its receiver's or call's type arguments. */
+    private List<T> jdkResultType(Site site) {
+        List<T> recv = typeOf(site.recv, site.ctx);
+        if (recv.size() != 1 || recv.get(0).decl() != null) {
+            return List.of();
+        }
+        T r = recv.get(0);
+        boolean typed = !r.args().isEmpty();
+        JdkLambdas.Result ret =
+                typed
+                        ? JdkLambdas.result(r.simple(), site.name)
+                        : JdkLambdas.staticResult(r.simple(), site.name);
+        if (ret == null) {
+            return List.of();
+        }
+        List<T> parts = new ArrayList<>();
+        for (int i : ret.from()) {
+            T part = typed ? typeArg(r, i) : valueType(site, i);
+            if (part == null) {
+                return List.of();
+            }
+            parts.add(part);
+        }
+        if (ret.wrap() == null) {
+            return parts.size() == 1 ? List.of(parts.get(0)) : List.of();
+        }
+        return List.of(new T(ret.wrap(), null, parts));
+    }
+
+    private static T typeArg(T r, int i) {
+        return i < r.args().size() ? r.args().get(i) : null;
+    }
+
+    private T valueType(Site site, int i) {
+        if (i >= site.args.size()) {
+            return null;
+        }
+        List<T> a = typeOf(site.args.get(i), site.ctx);
+        return a.size() == 1 ? a.get(0) : null;
     }
 
     private List<T> fieldOf(List<T> owners, String field) {
@@ -305,19 +470,30 @@ public final class ReceiverTyping {
     /** Empty when no ancestor declares the field. */
     private Optional<List<T>> fieldTypeIn(FType owner, String field) {
         for (FType a : ancestry(owner)) {
-            if (a.fields.containsKey(field)) {
-                String ty = a.fields.get(field);
+            if (a.member(field) != null) {
+                String ty = a.member(field).type();
                 if (ty == null) {
-                    return Optional.of(List.of());
+                    return Optional.of(enumConstantType(a));
                 }
-                List<FType> d = typeInScope(ty, a.file, a);
+                String bound = boundOf(ty, null, a);
+                List<FType> d = typeInScope(bound != null ? bound : ty, a.file, a);
+                List<String> args = a.member(field).args();
                 return Optional.of(
-                        d.isEmpty()
-                                ? List.of(new T(ty, null))
-                                : d.stream().map(x -> new T(ty, x)).toList());
+                        withArgs(
+                                d.isEmpty()
+                                        ? List.of(new T(ty, null))
+                                        : d.stream().map(x -> new T(x.simple, x)).toList(),
+                                args,
+                                a.file,
+                                a));
             }
         }
         return Optional.empty();
+    }
+
+    /** An enum constant (its member type is null) is of its enum's type. */
+    private static List<T> enumConstantType(FType owner) {
+        return owner.isEnum ? List.of(new T(owner.simple, owner)) : List.of();
     }
 
     private List<T> nameType(String id, int pos, Ctx ctx) {
@@ -332,10 +508,68 @@ public final class ReceiverTyping {
                 return f.get();
             }
         }
+        for (FType o : staticOwnersOf(id, ctx)) {
+            Optional<List<T>> f = fieldTypeIn(o, id);
+            if (f.isPresent()) {
+                return f.get();
+            }
+        }
         if (!id.isEmpty() && Character.isUpperCase(id.charAt(0))) {
             return resolveName(id, ctx);
         }
         return List.of();
+    }
+
+    /**
+     * The types a static import brings the name from: the single import, else every on-demand one.
+     */
+    private List<FType> staticOwnersOf(String id, Ctx ctx) {
+        String owner = ctx.file.staticMembers.get(id);
+        List<String> owners =
+                owner != null ? List.of(owner) : new ArrayList<>(ctx.file.staticOwners);
+        List<FType> out = new ArrayList<>();
+        owners.forEach(o -> out.addAll(typeInScopeStatic(o, ctx)));
+        return out;
+    }
+
+    /** The types whose declared member a written name is, nearest declaration; none = silence. */
+    public List<FType> memberOwners(MemberUse u) {
+        List<FType> hit = ownerMemo.get(u);
+        if (hit == null) {
+            hit = new ArrayList<>();
+            if (u.owner() == null) {
+                bareOwners(u, hit);
+            } else {
+                for (T t : typeOf(u.owner(), u.ctx())) {
+                    declarer(t.decl(), u.name(), hit);
+                }
+            }
+            ownerMemo.put(u, hit);
+        }
+        return hit;
+    }
+
+    private void bareOwners(MemberUse u, List<FType> out) {
+        for (FType t = u.ctx().type; t != null && out.isEmpty(); t = t.outer) {
+            declarer(t, u.name(), out);
+        }
+        for (FType o : out.isEmpty() ? staticOwnersOf(u.name(), u.ctx()) : List.<FType>of()) {
+            declarer(o, u.name(), out);
+        }
+    }
+
+    private void declarer(FType t, String name, List<FType> out) {
+        if (t == null) {
+            return;
+        }
+        for (FType a : ancestry(t)) {
+            if (a.member(name) != null) {
+                if (!out.contains(a)) {
+                    out.add(a);
+                }
+                return;
+            }
+        }
     }
 
     /** Methods named so in a type's hierarchy, nearest declaration per signature. */
@@ -377,8 +611,7 @@ public final class ReceiverTyping {
      * accessor counts only inside that record.
      */
     private static Res guessedAccessor(Site s, Res r) {
-        if (r.candidates().size() != 1
-                || !(r.how().isEmpty() || "exact-match".equals(r.how()))) {
+        if (r.candidates().size() != 1 || !(r.how().isEmpty() || "exact-match".equals(r.how()))) {
             return r;
         }
         FMethod m = r.candidates().get(0);
@@ -401,9 +634,31 @@ public final class ReceiverTyping {
         }
         List<T> types = typeOf(s.recv, ctx);
         if (types.isEmpty()) {
-            return byNameOnly(s, recvText(s.recv));
+            // a lambda parameter typed by a library type argument: no by-name guess
+            return s.recv instanceof Name n && untypedLocal(n, ctx)
+                    ? new Res(List.of(), GUESS)
+                    : byNameOnly(s, recvText(s.recv));
         }
         return computeTyped(s, types);
+    }
+
+    /**
+     * A lambda parameter whose type the called source method writes as a library type argument
+     * ({@code Consumer<Map.Entry<K, V>>}): it names no source type, so no by-name guess.
+     */
+    private boolean untypedLocal(Name n, Ctx ctx) {
+        if (!(ctx.localAt(n.id(), n.pos()) instanceof LambdaParam p)) {
+            return false;
+        }
+        List<FMethod> called = resolve(p.call()).candidates();
+        if (called.size() != 1 || p.arg() >= called.get(0).paramArgs.size()) {
+            return false;
+        }
+        List<String> args = called.get(0).paramArgs.get(p.arg());
+        String arg = p.param() < args.size() ? args.get(p.param()) : null;
+        return arg != null
+                && !allTypeVariables(List.of(new T(arg, null)))
+                && typeInScope(arg, ctx.file, ctx.type).isEmpty();
     }
 
     /** matchByExactName + matchEnclosingScopeMember: nearest enclosing owner wins, one target. */
@@ -416,7 +671,8 @@ public final class ReceiverTyping {
             }
             library |= librarySupertypeCall(t, s.name);
         }
-        // a single-member static import names the method: a library supertype guess does not override it
+        // a single-member static import names the method: a library supertype guess does not
+        // override it
         boolean single = s.ctx.file.staticMembers.containsKey(s.name);
         if (library && !single) {
             return new Res(List.of(), "library");
@@ -491,8 +747,7 @@ public final class ReceiverTyping {
     }
 
     private static final Set<String> LOMBOK_LOG =
-                Names.words(
-                        "Slf4j XSlf4j Log Log4j Log4j2 CommonsLog JBossLog Flogger CustomLog");
+            Names.words("Slf4j XSlf4j Log Log4j Log4j2 CommonsLog JBossLog Flogger CustomLog");
 
     /** Lombok's log field: its declared type is a logger outside the sources. */
     private boolean lombokLog(String id, Ctx ctx) {
@@ -533,7 +788,7 @@ public final class ReceiverTyping {
 
     private String wireOf(FType owner, String field) {
         for (FType a : ancestry(owner)) {
-            if (a.fields.containsKey(field)) {
+            if (a.member(field) != null) {
                 return a.wires.get(field);
             }
         }
@@ -563,14 +818,54 @@ public final class ReceiverTyping {
 
     /** resolveOnJavaType: the type's own method, else resolveMethodOnType by its simple name. */
     private FMethod onType(FType t, Site s, int depth) {
-        FMethod best = null;
-        for (FMethod m : t.methods) {
-            if (m.name.equals(s.name)
-                    && (best == null || (m.arityFits(s.argc) && !best.arityFits(s.argc)))) {
-                best = m;
-            }
+        FMethod best = nearest(t.methods, s);
+        if (best == null) {
+            best = inherited(t, s);
         }
         return best != null ? best : onName(t.simple, s, depth, new HashSet<>());
+    }
+
+    /**
+     * The method of the site's name among these: a fitting arity first; among several, the one the
+     * known argument types fit when exactly one does, else the first.
+     */
+    private FMethod nearest(List<FMethod> methods, Site s) {
+        FMethod first = null;
+        List<FMethod> fitting = new ArrayList<>();
+        for (FMethod m : methods) {
+            if (!m.name.equals(s.name)) {
+                continue;
+            }
+            if (first == null) {
+                first = m;
+            }
+            if (m.arityFits(s.argc)) {
+                fitting.add(m);
+            }
+        }
+        if (fitting.isEmpty()) {
+            return first;
+        }
+        if (fitting.size() > 1 && !s.methodRef && !s.args.isEmpty()) {
+            List<List<String>> names = argNames(s);
+            List<FMethod> kept = fitting.stream().filter(m -> fits(m, names)).toList();
+            if (kept.size() == 1) {
+                return kept.get(0);
+            }
+        }
+        return fitting.get(0);
+    }
+
+    /** The nearest resolved ancestor's method of that name: exact where the supertypes resolve. */
+    private FMethod inherited(FType t, Site s) {
+        List<FType> up = ancestry(t);
+        for (FType a : up.subList(Math.min(1, up.size()), up.size())) {
+            FMethod best = nearest(a.methods, s);
+            if (best != null) {
+                return best;
+            }
+        }
+        return null;
     }
 
     /**
@@ -618,15 +913,15 @@ public final class ReceiverTyping {
     }
 
     private static final Set<String> JAVA_STD_METHODS =
-                Names.words(
-                        "equals hashCode toString getClass compareTo get put add remove contains "
-                        + "containsKey containsValue size isEmpty clear iterator hasNext next stream "
-                        + "forEach keySet values entrySet addAll removeAll putAll putIfAbsent getOrDefault "
-                        + "computeIfAbsent indexOf toArray subList length charAt substring trim split "
-                        + "startsWith endsWith equalsIgnoreCase toLowerCase toUpperCase replace format "
-                        + "valueOf map filter orElse orElseGet orElseThrow ifPresent isPresent collect "
-                        + "findFirst anyMatch allMatch postDelayed removeCallbacks obtainMessage "
-                        + "getResources getSystemService findViewById setVisibility startActivity");
+            Names.words(
+                    "equals hashCode toString getClass compareTo get put add remove contains "
+                            + "containsKey containsValue size isEmpty clear iterator hasNext next stream "
+                            + "forEach keySet values entrySet addAll removeAll putAll putIfAbsent getOrDefault "
+                            + "computeIfAbsent indexOf toArray subList length charAt substring trim split "
+                            + "startsWith endsWith equalsIgnoreCase toLowerCase toUpperCase replace format "
+                            + "valueOf map filter orElse orElseGet orElseThrow ifPresent isPresent collect "
+                            + "findFirst anyMatch allMatch postDelayed removeCallbacks obtainMessage "
+                            + "getResources getSystemService findViewById setVisibility startActivity");
 
     private static String recvText(TExpr e) {
         if (e instanceof Name n) {
@@ -808,6 +1103,14 @@ public final class ReceiverTyping {
      */
     public Bound bindOverload(Site s, FMethod target) {
         List<FMethod> siblings = methodsIn(target.owner, target.name, s.argc);
+        // overloads the receiver's own ancestry adds are rivals of the target too
+        for (FType r : receiverTypes(s)) {
+            for (FMethod m : methodsIn(r, target.name, s.argc)) {
+                if (siblings.stream().noneMatch(x -> x.params.equals(m.params))) {
+                    siblings.add(m);
+                }
+            }
+        }
         if (siblings.size() < 2) {
             return new Bound(true, null);
         }
@@ -842,7 +1145,14 @@ public final class ReceiverTyping {
      * receiver types are unknown or unrelated to the target's owner: dispatch cannot be shown.
      */
     public boolean dispatchesTo(Site s, FMethod c, FMethod target) {
-        if (c == target || c.owner == target.owner || !isSubtype(target.owner, c.owner)) {
+        if (c == target || c.owner == target.owner) {
+            return true;
+        }
+        // the receiver's own declaration is the one credited, not the ancestor it overrides
+        if (isSubtype(c.owner, target.owner) && receiverTypes(s).contains(c.owner)) {
+            return false;
+        }
+        if (!isSubtype(target.owner, c.owner)) {
             return true;
         }
         // super.m() is bound statically: it never dispatches to an override below
@@ -857,6 +1167,18 @@ public final class ReceiverTyping {
         return recv.stream().anyMatch(r -> isSubtype(target.owner, r));
     }
 
+    /** Equal parameter types; a type variable on either side matches any type. */
+    private static boolean paramsMatch(FMethod a, FMethod b) {
+        for (int i = 0; i < a.params.size(); i++) {
+            String x = a.params.get(i);
+            String y = b.params.get(i);
+            if (!Objects.equals(x, y) && !a.declaresTypeVar(x) && !b.declaresTypeVar(y)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /** A candidate reaches a target: same method, or an override either way (dispatch). */
     public boolean reaches(FMethod c, FMethod target) {
         if (c == target) {
@@ -868,7 +1190,7 @@ public final class ReceiverTyping {
                 || target.isStatic) {
             return false;
         }
-        if (!c.params.equals(target.params)) {
+        if (!paramsMatch(c, target)) {
             return false;
         }
         return isSubtype(c.owner, target.owner) || isSubtype(target.owner, c.owner);

@@ -57,7 +57,11 @@ public final class HttpRules {
                     + " (call_expression function: (member_expression object: [(identifier) @recv"
                     + " (member_expression object: (this) property: (property_identifier) @field)]"
                     + " property: (property_identifier) @verb (#eq? @verb \"request\")) @span_fn"
-                    + " arguments: (arguments . (string) @rm . %1$s @url))";
+                    + " arguments: (arguments . (string) @rm . %1$s @url))"
+                    // request by object: this.request({path, method, ...}) in a client class
+                    + " (call_expression function: (member_expression object: (this) @self"
+                    + " property: (property_identifier) @verb (#eq? @verb \"request\")) @span_fn"
+                    + " arguments: (arguments . (object) @url))";
 
     /**
      * A generated typescript-axios method: its {@code localVarPath} and the verb in its options.
@@ -67,7 +71,9 @@ public final class HttpRules {
                     + " [(string) @gurl (template_string) @gurl (call_expression function: (member_expression"
                     + " object: (template_string) @gurl))])"
                     + " (pair key: (property_identifier) @gkey (#eq? @gkey \"method\") value:"
-                    + " (string) @gverb)";
+                    + " (string) @gverb)"
+                    // the operation an object-literal arrow stands for: its key and its extent
+                    + " (pair key: (property_identifier) @gop value: (arrow_function) @gspan)";
 
     /** A name a constant or local may stand for, in the arguments of a wrapper call. */
     private static final String VALUES =
@@ -144,7 +150,9 @@ public final class HttpRules {
                         .collect(Collectors.joining("|"));
         // regex: a text test before the parse, not code reading
         return Pattern.compile(
-                "fetch|axios|" + HTTP_CLIENT + (names.isEmpty() ? "" : "|\\b(?:" + names + ")\\b"));
+                "fetch|axios|this\\.request\\b|"
+                        + HTTP_CLIENT
+                        + (names.isEmpty() ? "" : "|\\b(?:" + names + ")\\b"));
     }
 
     /** A text an axios instance is declared with. */
@@ -169,8 +177,8 @@ public final class HttpRules {
     /**
      * The one query a web file is read with: its calls that may send a request, its functions,
      * axios instances and angular client names. A row with {@code url} is a call, with {@code
-     * span_f} a function, with {@code config} or {@code o} an instance, with {@code gurl} or {@code
-     * gverb} a generated method, else a client.
+     * span_f} a function, with {@code config} or {@code o} an instance, with {@code gurl}, {@code
+     * gverb} or {@code gop} a generated method, else a client.
      */
     public static String scan() {
         String calls =
@@ -210,23 +218,31 @@ public final class HttpRules {
      */
     public static String wrapperCalls(Collection<String> names, Collection<String> methods) {
         String plain = alternatives(names);
-        String members =
-                methods.isEmpty()
-                        ? ""
-                        : " (call_expression function: (member_expression object: [(identifier) @mr"
-                                + " (this) @mt (member_expression object: (this) property:"
-                                + " (property_identifier) @mf)] property: (property_identifier) @mn"
-                                + " (#match? @mn \"^("
-                                + alternatives(methods)
-                                + ")$\")) arguments: (arguments) @margs) "
-                                + TYPED;
         return "(call_expression function: (identifier) @fn (#match? @fn \"^("
                 + plain
                 + ")$\") arguments: (arguments) @args) "
                 + FUNCTIONS
                 + " "
                 + LOCALS
-                + members;
+                + (methods.isEmpty() ? "" : " " + memberCalls(methods));
+    }
+
+    /** The calls of the named methods on a name, a field, this or a property chain, and the declared types. */
+    private static String memberCalls(Collection<String> methods) {
+        String names = alternatives(methods);
+        return "(call_expression function: (member_expression object: [(identifier) @mr"
+                + " (this) @mt (member_expression object: (this) property:"
+                + " (property_identifier) @mf)] property: (property_identifier) @mn"
+                + " (#match? @mn \"^("
+                + names
+                + ")$\")) arguments: (arguments) @margs) "
+                // a property chain on a name: a.b.m()
+                + "(call_expression function: (member_expression object:"
+                + " (member_expression) @mc property: (property_identifier) @mn"
+                + " (#match? @mn \"^("
+                + names
+                + ")$\")) arguments: (arguments) @margs) "
+                + TYPED;
     }
 
     private static String alternatives(Collection<String> names) {

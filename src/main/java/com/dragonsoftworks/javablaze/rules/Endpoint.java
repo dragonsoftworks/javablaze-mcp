@@ -113,9 +113,8 @@ public final class Endpoint {
     }
 
     /**
-     * The class-level path of a type. A Spring prefix is read only from a plain class whose later
-     * annotations hold one closing paren (parity with the reference tool); JAX-RS has no such
-     * limit.
+     * The class-level path of a type. A Spring prefix is read only from a plain class (parity with
+     * the reference tool); JAX-RS has no such limit.
      */
     public Optional<Prefix> prefix(TypeDeclaration td, Source s) {
         Annotation base = null;
@@ -128,7 +127,7 @@ public final class Endpoint {
             return Optional.empty();
         }
         boolean limited =
-                referenceLimits.test(rule) && (!classLike(td) || !prefixMatches(td, base, s.src()));
+                referenceLimits.test(rule) && !classLike(td);
         return limited
                 ? Optional.empty()
                 : Optional.of(new Prefix(base.sourceStart, paths(base, rule.pathArgs(), s)));
@@ -440,27 +439,5 @@ public final class Endpoint {
                                 | ClassFileConstants.AccStatic
                                 | ClassFileConstants.AccStrictfp);
         return (written & ~ClassFileConstants.AccPublic) == 0;
-    }
-
-    // quirk kept from the reference: an annotation after the base one with a second ')' voids it
-    private static boolean prefixMatches(TypeDeclaration td, Annotation base, char[] src) {
-        boolean after = false;
-        for (Annotation a : td.annotations) {
-            after |= a == base;
-            if (after && !plainParens(a, src)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static boolean plainParens(Annotation a, char[] src) {
-        int closes = 0;
-        for (int i = a.sourceStart; i <= a.declarationSourceEnd && i < src.length; i++) {
-            if (src[i] == ')') {
-                closes++;
-            }
-        }
-        return closes <= 1;
     }
 }

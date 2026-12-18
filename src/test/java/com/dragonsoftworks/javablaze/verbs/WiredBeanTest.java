@@ -53,7 +53,7 @@ class WiredBeanTest {
     @Test
     void unknownOrUnwiredBeansStayCallers(@TempDir Path root) throws Exception {
         String out = project(root).answer("used_by CartProcessor.process(String)");
-        assertTrue(out.contains("Login.java:9  "), out);
-        assertTrue(out.contains("Login.java:10  "), out);
+        // the three unexcluded fields fold to one row: first line 8, three lines
+        assertTrue(out.contains("Login.java:8  Login.run(String) x3"), out);
     }
 }

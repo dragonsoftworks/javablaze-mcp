@@ -39,11 +39,15 @@ away), `test` (test code), `outside sources`, `library supertype`, `ambiguous` (
 that could bind to more than one declaration). A missing row means not found by name, not that
 nothing exists.
 
-- `search(pattern)` — type, member, route or config key by name. `*` matches any run and `?` one
-  character, case-blind. Example: `search("Order*")`.
-- `used_by(target, depth)` — who uses a method, type, route or config key, walking upward.
+- `search(pattern)` — where is it: type, member, route or config key by name. `*` matches any run
+  and `?` one character, case-blind. `Type.*` lists the members of a type. Examples:
+  `search("Order*")`, `search("Order.*")`.
+- `used_by(target, depth)` — who uses a method, type, `Type.CONSTANT`, `Type.field`, route or config key,
+  walking upward. Use it before changing a DTO or entity: `used_by("Order")` lists the code that
+  must carry a new field, `used_by("Order.status")` the readers and writers of one field. A route
+  such as `used_by("GET /orders/{id}")` also lists the frontend code that calls it.
   Depth defaults to 1, capped at 5. With depth, users of users are followed up to routes and
-  listeners. Example: `used_by("GET /orders/{id}")`.
+  listeners. Examples: `used_by("GET /orders/{id}")`, `used_by("Order.STATUS")`, `used_by("Order.total")`.
 - `calls(target, depth)` — what a method or route handler calls, down to repositories. Depth
   defaults to 3, capped at 3. An interface method lists its implementations. Example:
   `calls("OrderController.create(Order)")`.
@@ -54,6 +58,9 @@ nothing exists.
 All tools also take `page` (integer, 100 rows per page) and `root` (a repository root to query
 instead of the server root).
 
+Ask these before grep for who-uses and where-is questions. grep and Read stay right for source
+text, string literals and copying a pattern.
+
 ## Worked example
 
 From the `spring-shop` fixture (Spring controller, Kafka listener, scheduled jobs):
@@ -63,6 +70,24 @@ From the `spring-shop` fixture (Spring controller, Kafka listener, scheduled job
       src/main/java/shop/OrderController.java:11  OrderController.create(Order)
       src/main/java/shop/OrderListener.java:9  OrderListener.onOrder(Order)
       src/test/java/shop/OrderServiceTest.java:3  OrderServiceTest.places()  [test]
+
+    $ java --enable-native-access=ALL-UNNAMED -jar target/javablaze-mcp.jar ask --source <checkout> "used_by Order"
+    used_by (7)
+      src/main/java/shop/OrderController.java:9  OrderController.get(Long)
+      src/main/java/shop/OrderController.java:11  OrderController.create(Order)
+      src/main/java/shop/OrderListener.java:9  OrderListener.onOrder(Order)
+      src/main/java/shop/OrderRepository.java:3  OrderRepository
+      src/main/java/shop/OrderRepository.java:4  OrderRepository.findByStatus(String)
+      src/main/java/shop/OrderService.java:9  OrderService.place(Order)
+      src/main/java/shop/OrderService.java:10  OrderService.find(Long)
+
+    $ java --enable-native-access=ALL-UNNAMED -jar target/javablaze-mcp.jar ask --source <checkout> "search Order.*"
+    members (5)
+      src/main/java/shop/Order.java:10  Order.setStatus(String)
+      src/main/java/shop/Order.java:6  Order.id
+      src/main/java/shop/Order.java:7  Order.status
+      src/main/java/shop/Order.java:8  Order.getId()
+      src/main/java/shop/Order.java:9  Order.getStatus()
 
     $ java --enable-native-access=ALL-UNNAMED -jar target/javablaze-mcp.jar ask --source <checkout> "calls OrderController.create(Order)"
     calls (2)
@@ -80,6 +105,19 @@ From the `spring-shop` fixture (Spring controller, Kafka listener, scheduled job
       src/main/java/shop/RateJob.java:7  Scheduled -> RateJob.poll()
       src/main/java/shop/RateJob.java:9  Scheduled -> RateJob.sweep()  fixedDelayString=${shop.delay:10}
 
+From the `orders-web` fixture (Spring controller and TypeScript client):
+
+    $ java --enable-native-access=ALL-UNNAMED -jar target/javablaze-mcp.jar ask --source <checkout> "used_by GET /api/orders/{id}"
+    target  OrderController.get(Long)  src/main/java/shop/OrderController.java:13
+    used_by (1)
+      web/src/api/orders.ts:11  GET /api/orders/{}
+
+## What it reads
+
+Java source (and Lombok-generated members), Spring, JAX-RS and similar framework annotations
+through rule tables, and web frontend code only to join its requests to Java routes. It does not
+read string literals as facts, runtime wiring, reflection, or non-Java files other than config keys.
+
 ## Adding a framework
 
 Framework knowledge lives in rule tables under `src/main/java/.../rules/`, one table per
@@ -93,7 +131,7 @@ tables, so a new framework is a new table, not new scanning code.
 ## Corpus scorer
 
 `mvn verify -Pcorpus` scores the index against reference answers on pinned applications. See
-[corpus/README.md](corpus/README.md).
+[corpus/README.md](corpus/README.md). `corpus/LIMITS.md` lists the scores the truth makes unreachable.
 
 ## Output rule
 

@@ -1,0 +1,44 @@
+### used_by UiSection.STATS
+used_by (4)
+  src/main/java/app/Desk.java:10  Desk.show(Page)
+  src/main/java/app/Page.java:8  Page.pick(boolean) x2
+  src/main/java/app/UiSection.java:8  UiSection.isStats()
+  src/test/java/app/PageTest.java:5  PageTest.picks()  [test]
+
+### used_by UiSection.STATS depth 2
+used_by (5)
+  src/main/java/app/Desk.java:10  Desk.show(Page)
+  src/main/java/app/Page.java:8  Page.pick(boolean) x2
+  src/main/java/app/UiSection.java:8  UiSection.isStats()
+  src/main/java/app/Desk.java:10  Desk.show(Page)  [depth 2]
+  src/test/java/app/PageTest.java:5  PageTest.picks()  [test]
+
+### used_by Booking.guestName
+used_by (1)
+  src/main/java/app/Desk.java:5  Desk.check(Booking) x2
+
+### used_by Limits.MAX
+used_by (1)
+  src/main/java/app/Page.java:14  Page.cap()
+
+### used_by Slot.hour
+used_by (1)
+  src/main/java/app/Slot.java:5  Slot.late()
+
+### search STATS
+members (1)
+  src/main/java/app/UiSection.java:4  UiSection.STATS
+
+### search guestName
+members (2)
+  src/main/java/app/Booking.java:4  Booking.guestName
+  src/main/java/app/Other.java:4  Other.guestName
+
+### search Limits.MAX
+members (1)
+  src/main/java/app/Limits.java:4  Limits.MAX
+
+### calls UiSection.STATS
+target  UiSection.STATS  src/main/java/app/UiSection.java:4
+calls (0)
+

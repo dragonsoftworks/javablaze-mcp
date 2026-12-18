@@ -1,0 +1,10 @@
+package shop;
+
+public class Customer {
+  private Long id;
+  private String name;
+
+  public Long id() { return id; }
+
+  public String name() { return name; }
+}

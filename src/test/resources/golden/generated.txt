@@ -11,20 +11,23 @@ Not found: *Api
 Not found: Mapper
 
 ### used_by OrderController.list()
-
+used_by (0)
 
 ### used_by GET /invoices
 target  InvoiceController.invoices()  src/main/java/gen/InvoiceController.java:5
+used_by (0)
 
 ### used_by GET /items
 target  ItemController.items()  src/main/java/gen/ItemController.java:5
+used_by (0)
 
 ### used_by GET /orders
 target  OrderController.list()  src/main/java/gen/OrderController.java:5
+used_by (0)
 
 ### calls Handwritten.use()
-
+calls (0)
 
 ### used_by OrderController.list() depth 5
-
+used_by (0)
 

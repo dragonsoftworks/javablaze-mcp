@@ -1,0 +1,9 @@
+package app;
+
+public class Other {
+    String guestName;
+
+    String name(Other o) {
+        return o.guestName;
+    }
+}

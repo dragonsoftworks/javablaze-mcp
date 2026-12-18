@@ -6,7 +6,8 @@ routes (3)
 
 ### search Orders*
 declarations (1)
-  src/main/java/shop/OrdersApi.java:6  OrdersApi
+  src/main/java/shop/OrdersApi.java:6  OrdersApi (2 members)
+members: search OrdersApi.*
 members (2)
   src/main/java/shop/OrdersApi.java:11  OrdersApi.create(String)
   src/main/java/shop/OrdersApi.java:9  OrdersApi.get(String)
@@ -16,5 +17,5 @@ used_by (1)
   src/main/java/shop/OrderResource.java:2  OrderResource
 
 ### calls OrderResource.get(String)
-
+calls (0)
 

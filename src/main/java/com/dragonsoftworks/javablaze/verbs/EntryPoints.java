@@ -40,6 +40,9 @@ record EntryPoints(Lookup lookup) {
         if (shows(named, substring, "ui routes")) {
             group(out, "ui routes", uiRows(filter), page);
         }
+        if (out.isEmpty()) {
+            Reply.sectionOrZero(out, "entry_points", List.of(), page);
+        }
         return out.toString();
     }
 
@@ -51,15 +54,12 @@ record EntryPoints(Lookup lookup) {
         for (FFile f : lookup.index.files()) {
             for (FType t : f.types) {
                 for (SpringListeners.TypeListener l : lookup.listeners.types(t)) {
-                    entry(l, filter)
-                            .ifPresent(e -> listeners.put(e.key(), e.row()));
+                    entry(l, filter).ifPresent(e -> listeners.put(e.key(), e.row()));
                 }
                 for (FMethod m : t.methods) {
                     listener(t, m, filter)
-                            .ifPresent(
-                                    e ->
-                                            (e.scheduled() ? scheduled : listeners)
-                                                    .put(e.key(), e.row()));
+                            .ifPresent(e ->
+                                    (e.scheduled() ? scheduled : listeners).put(e.key(), e.row()));
                 }
             }
         }
@@ -83,12 +83,7 @@ record EntryPoints(Lookup lookup) {
 
     private List<String> uiRows(String substring) {
         return lookup.index.web().uiRoutes().stream()
-                .map(
-                        u ->
-                                Lookup.row(
-                                        u.file(),
-                                        u.line(),
-                                        u.path() + " -> " + u.component()))
+                .map(u -> Lookup.row(u.file(), u.line(), u.path() + " -> " + u.component()))
                 .filter(row -> row.contains(substring))
                 .toList();
     }
@@ -124,7 +119,7 @@ record EntryPoints(Lookup lookup) {
     private static Entry entry(FType t, FMethod m, String name, int line) {
         String file = Lookup.rel(t.file.path);
         String key = file + ":" + String.format("%07d", line) + m.name;
-        boolean scheduled = SpringRules.SCHEDULED.equals(name);
+        boolean scheduled = SpringRules.SCHEDULED.contains(name);
         String subject =
                 name
                         + " -> "

@@ -2,8 +2,10 @@ package com.dragonsoftworks.javablaze.verbs;
 
 import com.dragonsoftworks.javablaze.index.ReceiverTyping;
 import com.dragonsoftworks.javablaze.model.FMethod;
+import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.model.Site;
+import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -11,8 +13,10 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /** {@code calls}: what a method or a route's handler calls; each method is walked once. */
 record Calls(Lookup lookup) {
@@ -36,23 +40,22 @@ record Calls(Lookup lookup) {
 
     String of(String target, int depth, int page) {
         int max = Math.max(1, Math.min(depth == 0 ? DEPTH : depth, DEPTH));
-        List<Route> routes = Grammar.isRoute(target) ? lookup.routesAt(target) : List.of();
-        if (routes.isEmpty() && lookup.findMethods(target).isEmpty()) {
-            // a request site: the join hop to its route handler does not count toward depth
-            routes = lookup.requestRoutes(target);
+        List<Route> routes = routesOf(target);
+        List<FType> types = typesOf(target, routes);
+        List<FMethod> targets = targetsOf(target, routes, types);
+        if (targets.isEmpty() && !routes.isEmpty() && types.isEmpty()) {
+            // a resolved route without a handler method (a lambda) calls nothing
+            StringBuilder row = new StringBuilder(lookup.routeTargets(routes));
+            Reply.sectionOrZero(row, "calls", List.of(), page);
+            return row.toString();
         }
-        List<FMethod> targets =
-                routes.isEmpty()
-                        ? lookup.findMethods(target)
-                        : routes.stream()
-                                .filter(r -> r.handler() != null)
-                                .flatMap(r -> lookup.findMethods(r.owner() + "." + r.handler()).stream())
-                                .toList();
         if (targets.isEmpty()) {
-            return "Not found: " + target;
+            return types.isEmpty() ? membersOf(target, routes, page) : typeRows(types);
         }
         StringBuilder out = new StringBuilder();
-        if (routes.isEmpty()) {
+        if (!types.isEmpty()) {
+            types.forEach(t -> out.append(Lookup.targetRow(t.fqn, t.file.path, t.line)));
+        } else if (routes.isEmpty()) {
             out.append(Lookup.methodTargets(target, targets));
         } else {
             out.append(lookup.routeTargets(routes));
@@ -61,8 +64,75 @@ record Calls(Lookup lookup) {
         walk(targets, max, rows);
         List<String> texts = new ArrayList<>(rows.values().stream().map(Row::text).toList());
         texts.addAll(implementations(targets));
-        Reply.section(out, "calls", texts, page);
+        Reply.sectionOrZero(out, "calls", texts, page);
         return out.toString();
+    }
+
+    private List<Route> routesOf(String target) {
+        List<Route> routes = Grammar.isRoute(target) ? lookup.routesAt(target) : List.of();
+        if (routes.isEmpty() && lookup.findMethods(target).isEmpty()) {
+            // a request site: the join hop to its route handler does not count toward depth
+            routes = lookup.requestRoutes(target);
+        }
+        return routes;
+    }
+
+    private List<FType> typesOf(String target, List<Route> routes) {
+        if (routes.isEmpty() && lookup.findMethods(target).isEmpty()) {
+            // a type is what its methods call
+            return lookup.findTypes(target);
+        }
+        return List.of();
+    }
+
+    private List<FMethod> targetsOf(String target, List<Route> routes, List<FType> types) {
+        if (!types.isEmpty()) {
+            return types.stream().flatMap(t -> t.methods.stream()).toList();
+        }
+        if (routes.isEmpty()) {
+            return lookup.findMethods(target);
+        }
+        return routes.stream()
+                .filter(r -> r.handler() != null)
+                .flatMap(r -> lookup.findMethods(r.owner() + "." + r.handler()).stream())
+                .toList();
+    }
+
+    private static String typeRows(List<FType> types) {
+        return types.stream()
+                .map(t -> Lookup.targetRow(t.fqn, t.file.path, t.line))
+                .collect(Collectors.joining());
+    }
+
+    /** A field or constant has no callees: only what it is, and where; else not found. */
+    private String membersOf(String target, List<Route> routes, int page) {
+        List<Lookup.Member> members = routes.isEmpty() ? lookup.findMembers(target) : List.of();
+        if (members.isEmpty()) {
+            return notFound(target);
+        }
+        StringBuilder row = new StringBuilder();
+        members.forEach(m ->
+                row.append(Lookup.targetRow(m.display(), m.owner().file.path, m.member().line())));
+        Reply.sectionOrZero(row, "calls", List.of(), page);
+        return row.toString();
+    }
+
+    /** Not found, with up to three type names that differ only in case or contain the name. */
+    private String notFound(String target) {
+        String low = Names.simple(target).toLowerCase(Locale.ROOT);
+        List<String> close =
+                low.length() < 3
+                        ? List.of()
+                        : lookup.index.allTypes().stream()
+                                .map(t -> t.fqn)
+                                .filter(n -> n.toLowerCase(Locale.ROOT).contains(low))
+                                .distinct()
+                                .sorted()
+                                .limit(3)
+                                .toList();
+        return "Not found: "
+                + target
+                + (close.isEmpty() ? "" : " (close: " + String.join(", ", close) + ")");
     }
 
     /** Level by level: a called is listed once; only a sure single target is walked on. */

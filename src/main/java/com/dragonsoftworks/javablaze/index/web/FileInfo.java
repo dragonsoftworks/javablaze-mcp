@@ -98,6 +98,7 @@ final class FileInfo {
     private final Set<String> assignedFields = new HashSet<>();
     private final List<WebNode> generatedPaths = new ArrayList<>();
     private final List<WebNode> generatedVerbs = new ArrayList<>();
+    private final List<Fn> operations = new ArrayList<>();
 
     /** Instance name to its config object (null when it has none). */
     private final Map<String, @Nullable WebNode> instances = new HashMap<>();
@@ -122,6 +123,11 @@ final class FileInfo {
                 calls.add(row);
             } else if (row.containsKey("gurl")) {
                 info.generatedPaths.add(row.get("gurl"));
+            } else if (row.containsKey("gop")) {
+                WebNode op = row.get("gop");
+                WebNode span = row.get("gspan");
+                info.operations.add(
+                        new Fn(op.text(), span.start(), span.end(), List.of(), false, ""));
             } else if (row.containsKey("gverb")) {
                 info.generatedVerbs.add(row.get("gverb"));
             } else if (row.containsKey("span_f")) {
@@ -163,8 +169,8 @@ final class FileInfo {
         }
     }
 
-    /** A generated method's path node and the verb node found in the same function. */
-    record Generated(WebNode path, WebNode verb) {}
+    /** A generated method: its operation name, path node and the verb node found beside it. */
+    record Generated(String operation, WebNode path, WebNode verb) {}
 
     /**
      * The generated methods of this file: a {@code localVarPath} and a {@code method} in one
@@ -173,13 +179,20 @@ final class FileInfo {
     List<Generated> generated() {
         List<Generated> out = new ArrayList<>();
         for (WebNode path : generatedPaths) {
-            Fn around = enclosing(path.start());
+            Fn around = enclosing(operations, path.start());
             generatedVerbs.stream()
-                    .filter(v -> around != null && Objects.equals(enclosing(v.start()), around))
+                    .filter(v -> around != null && Objects.equals(enclosing(operations, v.start()), around))
                     .findFirst()
-                    .ifPresent(v -> out.add(new Generated(path, v)));
+                    .ifPresent(v -> out.add(new Generated(around.name(), path, v)));
         }
         return out;
+    }
+
+    /** The one class member with this name, or null when none or several. */
+    @Nullable Fn classMethod(String name) {
+        List<Fn> hits =
+                fns.stream().filter(f -> !f.owner().isEmpty() && f.name().equals(name)).toList();
+        return hits.size() == 1 ? hits.get(0) : null;
     }
 
     /** The innermost named function around a byte offset, or null. */

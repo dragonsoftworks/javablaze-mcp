@@ -1,0 +1,220 @@
+package com.dragonsoftworks.javablaze.index;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import com.dragonsoftworks.javablaze.model.FMethod;
+import com.dragonsoftworks.javablaze.model.Site;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+/** Receiver typing rules, each on a small written source. */
+class ReceiverTypingTest {
+
+    @TempDir Path root;
+
+    private void write(String... sources) throws Exception {
+        int n = 0;
+        for (String src : sources) {
+            Files.writeString(root.resolve("F" + n + ".java"), "package p;\n" + src);
+            n++;
+        }
+    }
+
+    /** The target of each site of that name in line order: its display, or "-" when none. */
+    private List<String> targets(String name, String... sources) throws Exception {
+        write(sources);
+        SourceIndex index = SourceIndex.build(root, 1);
+        ReceiverTyping typing = new ReceiverTyping(index);
+        List<Site> sites = new ArrayList<>(index.sites(name));
+        sites.sort(Comparator.comparing((Site s) -> s.ctx.file.path).thenComparingInt(s -> s.line));
+        List<String> out = new ArrayList<>();
+        for (Site s : sites) {
+            List<FMethod> c = typing.resolve(s).candidates();
+            out.add(c.size() == 1 ? c.get(0).display() : "-");
+        }
+        return out;
+    }
+
+    /** As {@link #callersOf}, but the site must also bind to the target among its overloads. */
+    private List<Integer> boundTo(String owner, String name, String... sources) throws Exception {
+        write(sources);
+        SourceIndex index = SourceIndex.build(root, 1);
+        ReceiverTyping typing = new ReceiverTyping(index);
+        FMethod target =
+                index.methodsByName.get(name).stream()
+                        .filter(m -> m.owner.simple.equals(owner))
+                        .findFirst()
+                        .orElseThrow();
+        List<Integer> out = new ArrayList<>();
+        for (Site s : index.sites(name)) {
+            boolean near =
+                    typing.resolve(s).candidates().stream()
+                            .anyMatch(c -> typing.reaches(c, target) || typing.overloadOf(c, target));
+            if (near && typing.bindOverload(s, target).binds()) {
+                out.add(s.line);
+            }
+        }
+        out.sort(null);
+        return out;
+    }
+
+    /** The lines of the sites of that name that credit the method of that owner. */
+    private List<Integer> callersOf(String owner, String name, String... sources) throws Exception {
+        write(sources);
+        SourceIndex index = SourceIndex.build(root, 1);
+        ReceiverTyping typing = new ReceiverTyping(index);
+        FMethod target =
+                index.methodsByName.get(name).stream()
+                        .filter(m -> m.owner.simple.equals(owner))
+                        .findFirst()
+                        .orElseThrow();
+        List<Integer> out = new ArrayList<>();
+        for (Site s : index.sites(name)) {
+            boolean hit =
+                    typing.resolve(s).candidates().stream()
+                            .anyMatch(c ->
+                                    typing.reaches(c, target) && typing.dispatchesTo(s, c, target));
+            if (hit) {
+                out.add(s.line);
+            }
+        }
+        out.sort(null);
+        return out;
+    }
+
+    @Test
+    void qualifiedSupertypeNamesItsOuterType() throws Exception {
+        List<String> got =
+                targets(
+                        "run",
+                        "class Other { interface Inner { void run(); } }",
+                        "class Outer { interface Inner { void run(); } }",
+                        "abstract class Impl implements Outer.Inner {}",
+                        "class Use { void f(Impl i) { i.run(); } }");
+        assertEquals(List.of("Outer.Inner.run()"), got);
+    }
+
+    @Test
+    void aCallOnATypeThatDeclaresTheMethodCreditsOnlyThatDeclaration() throws Exception {
+        String[] src = {
+            "interface Api { void run(); }",
+            "class Impl implements Api { public void run() {} }",
+            "class Use {\n void f(Impl i, Api a) {\n i.run();\n a.run();\n }\n}"
+        };
+        assertEquals(List.of(5), callersOf("Api", "run", src));
+    }
+
+    @Test
+    void anUntypedLambdaParameterResolvesToNothing() throws Exception {
+        List<String> got =
+                targets(
+                        "key",
+                        "class Msg { String key() { return \"\"; } }",
+                        "class Bag { void each(java.util.function.Consumer<java.util.Map.Entry<String, String>> c) {} }",
+                        "class Use { void f(Bag b) { b.each(e -> e.key()); } }");
+        assertEquals(List.of("-"), got);
+    }
+
+    @Test
+    void aTypeVariableParameterMatchesTheOverridingType() throws Exception {
+        String[] src = {
+            "class Foo {}",
+            "interface Handler<T> { void handle(T t); }",
+            "class H implements Handler<Foo> { public void handle(Foo f) {} }",
+            "class Use {\n void f(Handler<Foo> h, Foo x) {\n h.handle(x);\n }\n}"
+        };
+        assertEquals(List.of(4), callersOf("H", "handle", src));
+    }
+
+    @Test
+    void aBoundedTypeVariableIsTypedAsItsBound() throws Exception {
+        List<String> got =
+                targets(
+                        "id",
+                        "interface HasId { int id(); }",
+                        "class Other { int id() { return 1; } }",
+                        "class Svc<E extends HasId> {\n E held;\n void f(E e) { e.id(); held.id(); }\n}");
+        assertEquals(List.of("HasId.id()", "HasId.id()"), got);
+    }
+
+    @Test
+    void anOverloadOfTheReceiversAncestryCompetesWithTheTarget() throws Exception {
+        String[] src = {
+            "class Base { void put(String s) {} }",
+            "class Sub extends Base { void put(Integer i) {} }",
+            "class Use {\n void f(Sub x, Integer n, String str) {\n x.put(n);\n x.put(str);\n }\n}"
+        };
+        assertEquals(List.of(5), boundTo("Base", "put", src));
+    }
+
+    @Test
+    void anElementOfAnArrayIsTypedAsItsElementType() throws Exception {
+        List<String> got =
+                targets(
+                        "key",
+                        "class Msg { String key() { return \"\"; } }",
+                        "class Other { String key() { return \"\"; } }",
+                        "class Use {\n void f(Msg[] a, Msg[][] b) {\n a[0].key();\n b[0][1].key();\n }\n}");
+        assertEquals(List.of("Msg.key()", "Msg.key()"), got);
+    }
+
+    @Test
+    void anEnumConstantReceiverIsTypedAsItsEnum() throws Exception {
+        List<String> got =
+                targets(
+                        "label",
+                        "enum Status {\n OPEN;\n String label() { return \"\"; }\n}",
+                        "class Use { String f() { return Status.OPEN.label(); } }");
+        assertEquals(List.of("Status.label()"), got);
+    }
+
+    @Test
+    void aJdkGenericResultCarriesItsElementType() throws Exception {
+        List<String> got =
+                targets(
+                        "ship",
+                        "class Order { void ship() {} }",
+                        "class Source { Order get() { return null; } }",
+                        "class Use {\n void f(java.util.Map<String, Order> m, java.util.Optional<Order> o, Source s) {\n"
+                                + "  m.get(\"x\").ship();\n"
+                                + "  o.orElseThrow().ship();\n"
+                                + "  var order = Objects.requireNonNull(s.get());\n"
+                                + "  order.ship();\n"
+                                + " }\n}");
+        assertEquals(List.of("Order.ship()", "Order.ship()", "Order.ship()"), got);
+    }
+
+    @Test
+    void aStreamChainKeepsItsElementTypeThroughFilter() throws Exception {
+        List<String> got =
+                targets(
+                        "ship",
+                        "class Order { void ship() {} }",
+                        "class Use {\n void f(java.util.Collection<Order> orders) {\n"
+                                + "  orders.stream()\n"
+                                + "      .filter(o -> o != null)\n"
+                                + "      .filter(o -> { o.ship(); return true; });\n"
+                                + " }\n}");
+        assertEquals(List.of("Order.ship()"), got);
+    }
+
+    @Test
+    void aLombokGetterKeepsItsFieldTypeArguments() throws Exception {
+        List<String> got =
+                targets(
+                        "ship",
+                        "class Order { void ship() {} }",
+                        "@lombok.Data class Customer { java.util.List<Order> orders; }",
+                        "class Use {\n void f(Customer c) {\n"
+                                + "  c.getOrders().stream().filter(o -> { o.ship(); return true; });\n"
+                                + " }\n}");
+        assertEquals(List.of("Order.ship()"), got);
+    }
+}

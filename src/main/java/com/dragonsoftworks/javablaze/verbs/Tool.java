@@ -10,28 +10,35 @@ public enum Tool {
             "pattern",
             true,
             false,
-            "Find a Java type, member, route or config key when you do not know "
-                    + "its exact name. `*` any run, `?` one character, case-blind. Each "
-                    + "row is `file:line`: read those lines. Examples: "
-                    + "`search(\"Order*Service\")`, `search(\"POST /orders\")`."),
+            "Where is it: find a type, member, route or config key by name when you do "
+                    + "not know the exact name. `*` any run, `?` one character, case-blind. "
+                    + "Ask this before grep for where-is questions. `Type.*` lists the "
+                    + "members of a type. Each row is `file:line`: read those lines. "
+                    + "Examples: `search(\"Order*Service\")`, `search(\"Order.*\")`, "
+                    + "`search(\"POST /orders\")`. Use grep or Read for source text and "
+                    + "to copy a pattern."),
     USED_BY(
             "used_by",
             "target",
             true,
             true,
-            "Before you change something: who uses it. Takes a method, type, "
-                    + "route or config key. Each row is the method that uses it, with its "
-                    + "line; tests that reach it are tagged `[test]`. `depth N` (1 to 5) "
-                    + "follows the users of the users up to routes and listeners: the "
-                    + "impact of the change. Examples: `used_by(\"Order.total\")`, "
-                    + "`used_by(\"Order.total\", depth 3)`."),
+            "Who uses it. Ask this before grep, and before you change a DTO, entity, "
+                    + "method or field. Takes a type, `Type.field`, `Type.CONSTANT`, method, "
+                    + "route or config key. A type's users include the code that must "
+                    + "carry a new field (mappers, export, import). A route such as "
+                    + "`GET /api/x` lists the frontend code that calls it. Rows are the "
+                    + "users with their first line; `x3` means 3 uses in that method; tests are "
+                    + "tagged `[test]`. `depth N` (1 to 5) "
+                    + "follows users of users up to routes and listeners. Examples: "
+                    + "`used_by(\"Item\")`, `used_by(\"Item.title\")`, "
+                    + "`used_by(\"GET /api/items\")`, `used_by(\"Item.title\", depth 3)`."),
     CALLS(
             "calls",
             "target",
             true,
             true,
-            "How something works: what a method or route calls, three levels "
-                    + "deep, down to the repository. A route starts at its handler; an "
+            "What it reaches: what a method or route handler calls, down to the "
+                    + "repository, three levels deep. A route starts at its handler; an "
                     + "interface method lists its implementations. `depth N` (1 to 3). "
                     + "Examples: `calls(\"Order.place()\")`, `calls(\"POST /orders\")`."),
     ENTRY_POINTS(
@@ -39,10 +46,11 @@ public enum Tool {
             "filter",
             false,
             false,
-            "Where the application starts: routes, listeners, scheduled jobs. "
+            "What runs on its own: routes, listeners, scheduled jobs, UI routes. "
                     + "Start here in an unfamiliar repo. An optional word filters the "
                     + "rows; a group name (`routes`, `listeners`, `scheduled`, `ui routes`) "
-                    + "shows that whole group. Example: `entry_points()`.");
+                    + "shows that whole group. Examples: `entry_points()`, "
+                    + "`entry_points(\"scheduled\")`.");
 
     /** The server instructions: how the answers are read and how to ask. */
     public static final String INSTRUCTIONS =
@@ -51,7 +59,8 @@ public enum Tool {
                     + "`Order.place()`, `GET /orders/{id}`). Rows are `file:line`: read "
                     + "only those lines. A row with no tag is a typed match. A missing "
                     + "row means not found by name, not proof there is none; use grep for "
-                    + "string literals and non-Java files.";
+                    + "string literals, source text and non-Java files. Ask before grep for "
+                    + "who-uses and where-is questions.";
 
     private final String word;
     private final String argument;
@@ -59,12 +68,7 @@ public enum Tool {
     private final boolean takesDepth;
     private final String description;
 
-    Tool(
-            String word,
-            String argument,
-            boolean required,
-            boolean takesDepth,
-            String description) {
+    Tool(String word, String argument, boolean required, boolean takesDepth, String description) {
         this.word = word;
         this.argument = argument;
         this.required = required;

@@ -1,0 +1,12 @@
+package app;
+
+public class Desk {
+    void check(Booking b) {
+        b.guestName = "x";
+        System.out.println(b.guestName);
+    }
+
+    boolean show(Page p) {
+        return p.pick(true) == UiSection.STATS;
+    }
+}

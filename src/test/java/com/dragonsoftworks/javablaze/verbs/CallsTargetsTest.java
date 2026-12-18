@@ -1,0 +1,262 @@
+package com.dragonsoftworks.javablaze.verbs;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.dragonsoftworks.javablaze.index.SourceIndex;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+
+/** {@code calls}: every kind of target (route, request, type, method, member) and the misses. */
+class CallsTargetsTest {
+
+    private static Grammar project(Path root) throws Exception {
+        Fixtures.write(root, "pom.xml", "<project><artifactId>spring-boot</artifactId></project>");
+        Fixtures.write(
+                root,
+                "src/main/java/shop/Ctl.java",
+                "package shop;\n"
+                        + "import org.springframework.web.bind.annotation.*;\n"
+                        + "@RestController @RequestMapping(\"/api\") public class Ctl {\n"
+                        + "  Svc svc;\n"
+                        + "  @GetMapping(\"/x\") public String x() { svc.run(); return \"\"; }\n"
+                        + "  @GetMapping(\"/y\") public String y() { return \"\"; }\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "src/main/java/shop/Svc.java",
+                "package shop; public class Svc { Repo repo; void run() { repo.save(); } }");
+        Fixtures.write(
+                root,
+                "src/main/java/shop/Repo.java",
+                "package shop; public class Repo { void save() {} }");
+        Fixtures.write(
+                root,
+                "src/main/java/shop/Fn.java",
+                "package shop;\n@Component\npublic class Fn {\n"
+                        + "  Svc svc;\n"
+                        + "  RouterFunction<ServerResponse> r() {\n"
+                        + "    return RouterFunctions.route()\n"
+                        + "        .POST(\"/lam\", request -> { svc.run(); return null; })\n"
+                        + "        .build();\n"
+                        + "  }\n}");
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"react\": \"18.0.0\" } }");
+        Fixtures.write(
+                root,
+                "web/src/api.ts",
+                "export async function load() {\n  await fetch('/api/x');\n}\n");
+        Fixtures.write(
+                root,
+                "src/main/java/a/Dup.java",
+                "package a; class Dup { Pa pa; void one() { pa.go(); } }");
+        Fixtures.write(
+                root,
+                "src/main/java/b/Dup.java",
+                "package b; class Dup { Pb pb; void two() { pb.stop(); } }");
+        Fixtures.write(root, "src/main/java/a/Pa.java", "package a; class Pa { void go() {} }");
+        Fixtures.write(root, "src/main/java/b/Pb.java", "package b; class Pb { void stop() {} }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/Shape.java",
+                "package p; interface Shape { void area(); void name(); }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/Circle.java",
+                "package p; class Circle implements Shape { public void area() {} public void name() {} }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/Square.java",
+                "package p; class Square implements Shape { public void area() {} public void name() {} }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/User.java",
+                "package p; class User { Shape s; void draw() { s.area(); } }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/Color.java",
+                "package p; enum Color { RED, GREEN; int code; void paint() {} }");
+        Fixtures.write(root, "src/main/java/p/Bare.java", "package p; class Bare { int n; }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/Ov.java",
+                "package p; class Ov { Pa2 q; void f(int i) { q.one(); } void f(String s) { q.two(); } }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/Pa2.java",
+                "package p; class Pa2 { void one() {} void two() {} }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/Ping.java",
+                "package p; class Ping { Pong o; void ping() { o.pong(); } }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/Pong.java",
+                "package p; class Pong { Ping o; void pong() { o.ping(); } }");
+        Fixtures.write(
+                root,
+                "src/main/java/i1/Twin.java",
+                "package i1; public interface Twin { void area(); }");
+        Fixtures.write(
+                root,
+                "src/main/java/i2/Twin.java",
+                "package i2; public interface Twin { void area(); }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/Both.java",
+                "package p; class Both implements i1.Twin, i2.Twin { public void area() {} }");
+        for (String n : new String[] {"Widget", "WidgetA", "WidgetB", "WidgetC", "Gadget"}) {
+            Fixtures.write(root, "src/main/java/w/" + n + ".java", "package w; class " + n + " {}");
+        }
+        return new Grammar(SourceIndex.build(root, 2));
+    }
+
+    @Test
+    void routeListsItsHandlerAndWhatTheHandlerCalls(@TempDir Path root) throws Exception {
+        String out = project(root).answer("calls GET /api/x");
+        assertTrue(out.contains("target  Ctl.x"), out);
+        assertTrue(out.contains("Svc.run()"), out);
+        assertTrue(out.contains("Repo.save()") && out.contains("depth 2"), out);
+    }
+
+    @Test
+    void routeWhoseHandlerHasNoBodyCallsNothing(@TempDir Path root) throws Exception {
+        String out = project(root).answer("calls GET /api/y");
+        assertTrue(out.contains("calls (0)"), out);
+    }
+
+    @Test
+    void routeWithoutAHandlerMethodCallsNothing(@TempDir Path root) throws Exception {
+        String out = project(root).answer("calls POST /lam");
+        assertFalse(out.contains("Not found"), out);
+        assertTrue(out.contains("lambda in Fn.r") && out.contains("calls (0)"), out);
+    }
+
+    @Test
+    void usedByRouteWithoutAHandlerMethodIsNotNotFound(@TempDir Path root) throws Exception {
+        String out = project(root).answer("used_by POST /lam");
+        assertFalse(out.contains("Not found"), out);
+        assertTrue(out.contains("lambda in Fn.r") && out.contains("used_by (0)"), out);
+    }
+
+    @Test
+    void unknownRouteIsNotFound(@TempDir Path root) throws Exception {
+        assertEquals("Not found: GET /nope", project(root).answer("calls GET /nope"));
+    }
+
+    @Test
+    void requestSiteJoinHopDoesNotCountTowardDepth(@TempDir Path root) throws Exception {
+        Grammar g = project(root);
+        String out = g.answer("calls GET /api/x depth 1");
+        assertTrue(out.contains("Ctl.x"), out);
+        assertTrue(out.contains("Svc.run()"), out);
+        assertFalse(out.contains("Repo.save"), out);
+        assertEquals(out, g.answer("calls GET /api/x depth 1"));
+    }
+
+    @Test
+    void typeWithMethodsListsWhatTheyCall(@TempDir Path root) throws Exception {
+        String out = project(root).answer("calls Svc");
+        assertTrue(out.contains("target  shop.Svc"), out);
+        assertTrue(out.contains("Repo.save()"), out);
+    }
+
+    @Test
+    void typeWithoutMethodsListsOnlyItself(@TempDir Path root) throws Exception {
+        String out = project(root).answer("calls Bare");
+        assertTrue(out.startsWith("target  p.Bare"), out);
+        assertFalse(out.contains("calls ("), out);
+    }
+
+    @Test
+    void twoTypesWithTheSameSimpleNameBothAreWalked(@TempDir Path root) throws Exception {
+        String out = project(root).answer("calls Dup");
+        assertTrue(out.contains("target  a.Dup") && out.contains("target  b.Dup"), out);
+        assertTrue(out.contains("Pa.go()") && out.contains("Pb.stop()"), out);
+        assertTrue(out.contains("calls (2)"), out);
+    }
+
+    @Test
+    void methodListsItsCalleesWithoutAnUnneededTarget(@TempDir Path root) throws Exception {
+        String out = project(root).answer("calls User.draw");
+        assertFalse(out.contains("target"), out);
+        assertTrue(out.contains("Shape.area()"), out);
+    }
+
+    @Test
+    void overloadedNameWalksEveryOverload(@TempDir Path root) throws Exception {
+        Grammar g = project(root);
+        String all = g.answer("calls Ov.f");
+        assertTrue(all.contains("Pa2.one()") && all.contains("Pa2.two()"), all);
+        assertTrue(all.contains("target"), all);
+        String one = g.answer("calls Ov.f(int)");
+        assertTrue(one.contains("Pa2.one()"), one);
+        assertFalse(one.contains("Pa2.two()"), one);
+    }
+
+    @Test
+    void interfaceMethodListsItsImplementationsAsRows(@TempDir Path root) throws Exception {
+        String out = project(root).answer("calls Shape.area");
+        assertTrue(out.contains("Circle.area()") && out.contains("Square.area()"), out);
+        assertFalse(out.contains("name()"), out);
+        assertTrue(out.contains("calls (2)"), out);
+    }
+
+    @Test
+    void interfaceTypeListsImplementationsOfAllItsMethods(@TempDir Path root) throws Exception {
+        String out = project(root).answer("calls Shape");
+        assertTrue(out.contains("Circle.area()") && out.contains("Square.name()"), out);
+        assertTrue(out.contains("calls (4)"), out);
+    }
+
+    @Test
+    void enumConstantAndFieldAreOnlyTargets(@TempDir Path root) throws Exception {
+        Grammar g = project(root);
+        String constant = g.answer("calls Color.RED");
+        assertTrue(
+                constant.contains("target  Color.RED") && constant.contains("calls (0)"), constant);
+        String field = g.answer("calls Color.code");
+        assertTrue(field.contains("target  Color.code") && field.contains("calls (0)"), field);
+    }
+
+    @Test
+    void notFoundWithoutCloseNames(@TempDir Path root) throws Exception {
+        assertEquals("Not found: Nothing", project(root).answer("calls Nothing"));
+    }
+
+    @Test
+    void notFoundWithOneCloseName(@TempDir Path root) throws Exception {
+        assertEquals("Not found: adget (close: w.Gadget)", project(root).answer("calls adget"));
+    }
+
+    @Test
+    void notFoundWithManyCloseNamesKeepsThreeSorted(@TempDir Path root) throws Exception {
+        assertEquals(
+                "Not found: idget (close: w.Widget, w.WidgetA, w.WidgetB)",
+                project(root).answer("calls idget"));
+    }
+
+    @Test
+    void notFoundWithAShortNameHasNoCloseNames(@TempDir Path root) throws Exception {
+        assertEquals("Not found: id", project(root).answer("calls id"));
+    }
+
+    @Test
+    void aCycleOfCallsIsWalkedOnce(@TempDir Path root) throws Exception {
+        String out = project(root).answer("calls Ping.ping");
+        assertTrue(out.contains("Pong.pong()") && out.contains("Ping.ping()"), out);
+        assertTrue(out.contains("calls (2)"), out);
+    }
+
+    @Test
+    void anImplementationOfTwoInterfacesIsListedOnce(@TempDir Path root) throws Exception {
+        String out = project(root).answer("calls Twin");
+        assertEquals(1, out.split("Both.area\\(\\)", -1).length - 1, out);
+    }
+}

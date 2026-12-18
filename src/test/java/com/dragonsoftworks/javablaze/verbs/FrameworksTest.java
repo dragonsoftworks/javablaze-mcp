@@ -36,7 +36,7 @@ class FrameworksTest {
     }
 
     @Test
-    void prefixDroppedWhenLaterAnnotationHoldsParen(@TempDir Path root) throws Exception {
+    void prefixKeptWhenLaterAnnotationHoldsParen(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,
                 "w/A.java",
@@ -47,6 +47,6 @@ class FrameworksTest {
                         + "@PreAuthorize(\"hasAuthority('X')\")\n"
                         + "class A { @GetMapping(\"/b\") void b() {} }\n");
         String out = new Grammar(SourceIndex.build(root, 2)).answer("entry_points");
-        assertTrue(out.contains("GET /b -> A.b"), out);
+        assertTrue(out.contains("GET /a/b -> A.b"), out);
     }
 }

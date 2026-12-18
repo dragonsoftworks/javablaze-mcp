@@ -1,0 +1,7 @@
+package app;
+
+public record Slot(int hour) {
+    boolean late() {
+        return hour > 12;
+    }
+}

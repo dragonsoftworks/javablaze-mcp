@@ -40,6 +40,18 @@ final class Reply {
         }
     }
 
+    /**
+     * Like {@link #section}, but an empty answer still prints "label (0)": the target resolved, it
+     * has no rows.
+     */
+    static void sectionOrZero(StringBuilder out, String label, List<String> rows, int page) {
+        if (rows.isEmpty()) {
+            out.append(label).append(" (0)\n");
+        } else {
+            section(out, label, rows, page);
+        }
+    }
+
     /** A header with the row count, then the paged rows; nothing when there are no rows. */
     static void section(StringBuilder out, String label, List<String> rows, int page) {
         if (!rows.isEmpty()) {

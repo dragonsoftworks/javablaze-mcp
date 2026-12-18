@@ -16,6 +16,8 @@ final class Tally {
     final List<String> misses = new ArrayList<>();
     final List<String> extras = new ArrayList<>();
     private static final boolean ALL = Boolean.getBoolean("corpus.extras");
+    /** {@code -Dcorpus.misses=all} keeps every miss, not the first few. */
+    private static final boolean ALL_MISSES = "all".equals(System.getProperty("corpus.misses"));
 
     /**
      * Matches oracle against source-index rows by {@code file:line}; a row may sit {@code tol}
@@ -28,7 +30,7 @@ final class Tally {
                 tp++;
             } else {
                 fn++;
-                if (ALL || misses.size() < MISSES_KEPT) {
+                if (ALL || ALL_MISSES || misses.size() < MISSES_KEPT) {
                     misses.add(query + " " + key);
                 }
             }
@@ -46,20 +48,19 @@ final class Tally {
                 tp++;
             } else {
                 fn++;
-                if (ALL || misses.size() < MISSES_KEPT) {
+                if (ALL || ALL_MISSES || misses.size() < MISSES_KEPT) {
                     misses.add(query + " " + name);
                 }
             }
         }
         ours.stream()
                 .filter(n -> !oracle.contains(n))
-                .forEach(
-                        n -> {
-                            fp++;
-                            if (ALL) {
-                                extras.add(query + " " + n);
-                            }
-                        });
+                .forEach(n -> {
+                    fp++;
+                    if (ALL) {
+                        extras.add(query + " " + n);
+                    }
+                });
     }
 
     private static boolean take(Set<String> rest, String key, int tol) {
@@ -79,6 +80,11 @@ final class Tally {
         tp += other.tp;
         fp += other.fp;
         fn += other.fn;
+    }
+
+    /** Truth has no rows: precision and recall are undefined, the group is not scored. */
+    boolean undefined() {
+        return tp + fn == 0;
     }
 
     double precision() {

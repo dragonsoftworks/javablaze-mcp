@@ -1,10 +1,16 @@
 package com.dragonsoftworks.javablaze.rules.support;
 
 import org.eclipse.jdt.internal.compiler.ast.Annotation;
+import org.eclipse.jdt.internal.compiler.ast.ParameterizedQualifiedTypeReference;
+import org.eclipse.jdt.internal.compiler.ast.ParameterizedSingleTypeReference;
+import org.eclipse.jdt.internal.compiler.ast.TypeParameter;
 import org.eclipse.jdt.internal.compiler.ast.TypeReference;
+import org.eclipse.jdt.internal.compiler.ast.Wildcard;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /** Names read off compiler AST nodes. */
@@ -24,6 +30,55 @@ public final class Names {
         }
         char[] last = tr.getLastToken();
         return last == null ? null : new String(last);
+    }
+
+    /** Type parameters by name, each with its first bound's simple name or null. */
+    public static Map<String, String> typeParams(TypeParameter[] params) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (params != null) {
+            for (TypeParameter p : params) {
+                TypeReference bound = p.type != null ? p.type : first(p.bounds);
+                out.put(new String(p.name), typeName(bound));
+            }
+        }
+        return out;
+    }
+
+    private static TypeReference first(TypeReference[] refs) {
+        return refs == null || refs.length == 0 ? null : refs[0];
+    }
+
+    /** A type reference as written, dotted when qualified, without type arguments; null if none. */
+    public static String typePath(TypeReference tr) {
+        if (tr == null || tr.getTypeName() == null) {
+            return null;
+        }
+        List<String> parts = new ArrayList<>();
+        for (char[] c : tr.getTypeName()) {
+            parts.add(new String(c));
+        }
+        return String.join(".", parts);
+    }
+
+    /**
+     * The simple names of a type reference's type arguments, one per argument; null for an
+     * unbounded wildcard or a nameless one. Empty when it has none or a diamond.
+     */
+    public static List<String> typeArgs(TypeReference tr) {
+        TypeReference[] args = null;
+        if (tr instanceof ParameterizedSingleTypeReference p) {
+            args = p.typeArguments;
+        } else if (tr instanceof ParameterizedQualifiedTypeReference q && q.typeArguments != null) {
+            args = q.typeArguments[q.typeArguments.length - 1];
+        }
+        List<String> out = new ArrayList<>();
+        if (args != null) {
+            for (TypeReference a : args) {
+                TypeReference t = a instanceof Wildcard w ? w.bound : a;
+                out.add(t == null || t.dimensions() > 0 ? null : typeName(t));
+            }
+        }
+        return out;
     }
 
     /** The words of a space-separated list, as a set. */

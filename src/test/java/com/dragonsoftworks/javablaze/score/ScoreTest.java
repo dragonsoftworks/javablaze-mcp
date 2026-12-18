@@ -3,6 +3,10 @@ package com.dragonsoftworks.javablaze.score;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.index.web.Join;
+import com.dragonsoftworks.javablaze.model.Route;
+import com.dragonsoftworks.javablaze.model.web.Request;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -10,8 +14,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 class ScoreTest {
@@ -40,6 +46,18 @@ class ScoreTest {
     @Test
     void nothingAskedIsFullMarks() {
         assertEquals(100.0, new Tally().total());
+    }
+
+    @Test
+    void aGroupWithNoTruthRowsIsNotScored() {
+        Tally none = new Tally();
+        none.add("q", Set.of(), Set.of("A.java:1", "A.java:2"), 0);
+        Tally some = new Tally();
+        some.add("q", Set.of("B.java:1"), Set.of("B.java:1"), 0);
+        assertTrue(none.undefined());
+        Score.Result r = new Score.Result(Map.of("listeners", none, "routes", some), 0, 0);
+        assertEquals(100.0, r.all().total());
+        assertEquals(0, r.all().fp);
     }
 
     @Test
@@ -79,6 +97,48 @@ class ScoreTest {
         o.callers().values().forEach(s -> assertEquals(Set.of("A.java:5"), s));
         o.calls().values().forEach(s -> assertEquals(Set.of("A.java:5"), s));
         Path file = dir.resolve("truth/app.json");
+        o.save(file);
+        assertEquals(o, Oracle.load(file));
+    }
+
+    @Test
+    void requestRowsKeepTheSiteVerbAndPathAndRoundTrip() throws Exception {
+        Route route = new Route("GET", "/api/x", "A.java", 3, "h", "A");
+        Join.Edge edge = new Join.Edge(new Request("GET", "/api/x", "ui/a.ts", 9, "f"), route);
+        assertEquals("ui/a.ts:9 GET /api/x", Score.row(edge));
+        Oracle o =
+                new Oracle(
+                        List.of(),
+                        List.of(),
+                        Map.of(),
+                        Map.of(),
+                        Set.of(),
+                        Set.of("ui/a.ts:9 GET /api/x"));
+        Path file = dir.resolve("truth/req.json");
+        o.save(file);
+        assertEquals(o, Oracle.load(file));
+        Tally t = new Tally();
+        t.addNames("request", o.requests(), Set.of("ui/a.ts:9 GET /api/y"));
+        assertEquals(1, t.fn);
+        assertEquals(1, t.fp);
+    }
+
+    @Test
+    void requestTypeRowsNameTheTypeAndRoundTrip() throws Exception {
+        Route route = new Route("GET", "/api/x", "A.java", 3, "h", "A");
+        Join.Edge edge =
+                new Join.Edge(new Request("GET", "/api/x", "ui/a.ts", 9, "f", "Order"), route);
+        assertEquals("ui/a.ts:9 GET /api/x  Order", Score.typeRow(edge));
+        Oracle o =
+                new Oracle(
+                        List.of(),
+                        List.of(),
+                        Map.of(),
+                        Map.of(),
+                        Set.of(),
+                        Set.of(),
+                        Set.of("ui/a.ts:9 GET /api/x  Order"));
+        Path file = dir.resolve("truth/types.json");
         o.save(file);
         assertEquals(o, Oracle.load(file));
     }
@@ -140,6 +200,69 @@ class ScoreTest {
             assertEquals(Apps.KEEP, left.count());
         }
         assertTrue(apps.checkout("missing").isEmpty());
+    }
+
+    @Test
+    void theUsedCheckoutSurvivesCleaningWhenTiedOrOldest() throws Exception {
+        Path remote = Files.createDirectories(dir.resolve("remote"));
+        Files.writeString(remote.resolve("A.java"), "class A {}");
+        run(remote, "init", "-q");
+        run(remote, "add", ".");
+        run(remote, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x");
+        String commit = run(remote, "rev-parse", "HEAD");
+        Path pins = dir.resolve("apps.json");
+        Files.writeString(
+                pins,
+                "[{\"name\":\"app\",\"remote\":\"" + remote + "\",\"commit\":\"" + commit + "\"}]");
+        Path cache = dir.resolve("cache");
+        Apps apps = new Apps(pins, cache);
+        Path checkout = apps.checkout("app").orElseThrow();
+        for (long age : new long[] {0, 100_000}) {
+            // age 0: every dir ties with the used one; age 100000: the used one is the oldest
+            FileTime base =
+                    FileTime.fromMillis(1_700_000_000_000L);
+            for (int i = 0; i < Apps.KEEP + 2; i++) {
+                Path old = cache.resolve("old" + i);
+                Files.deleteIfExists(old.resolve(".done"));
+                Files.createFile(Files.createDirectories(old).resolve(".done"));
+                Files.setLastModifiedTime(old, base);
+            }
+            Files.setLastModifiedTime(
+                    checkout, FileTime.fromMillis(base.toMillis() - age));
+            Files.createFile(checkout.resolve("marker" + age));
+            Files.setLastModifiedTime(
+                    checkout, FileTime.fromMillis(base.toMillis() - age));
+            assertEquals(checkout, apps.checkout("app").orElseThrow());
+            assertTrue(Files.exists(checkout.resolve("marker" + age)));
+            try (var left = Files.list(cache)) {
+                assertEquals(Apps.KEEP, left.count());
+            }
+        }
+    }
+
+    @Test
+    void aLocalAppScoresWithTruthAndBaselineInItsOwnFolder() throws Exception {
+        Path app = Path.of("src/test/resources/fixtures/local-app").toAbsolutePath();
+        Files.writeString(
+                dir.resolve("apps.json"), "[{\"name\":\"tiny\",\"source\":\"" + app + "\"}]");
+        Path run = Files.createDirectories(dir.resolve("run"));
+        Files.createDirectories(run.resolve("index"));
+        Files.createDirectories(run.resolve("graph"));
+        for (String f :
+                List.of(
+                        "index/files",
+                        "index/members",
+                        "index/calls",
+                        "graph/nodes",
+                        "graph/edges")) {
+            Files.writeString(run.resolve(f + ".ndjson"), "");
+        }
+        Oracle.read(run).save(Files.createDirectories(dir.resolve("truth")).resolve("tiny.json"));
+        Score.Config cfg = Score.Config.local(dir, true);
+        assertEquals(List.of("tiny"), Apps.names(dir.resolve("apps.json")));
+        assertTrue(Score.run(List.of("tiny"), cfg));
+        assertTrue(Files.readString(dir.resolve("baseline.json")).contains("tiny"));
+        assertTrue(Score.run(List.of("tiny"), Score.Config.local(dir, false)));
     }
 
     private static String run(Path in, String... args) throws Exception {

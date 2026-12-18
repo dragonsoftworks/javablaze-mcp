@@ -36,6 +36,12 @@ class GoldenTest {
                             "calls OrderService.place(Order)",
                             "used_by OrderService.purge() depth 5",
                             "used_by Order.setStatus depth 5"),
+                    "orders-web",
+                    List.of(
+                            "entry_points",
+                            "search Order",
+                            "used_by GET /api/orders/{id}",
+                            "used_by POST /api/orders"),
                     "fullstack",
                     List.of(
                             "entry_points",
@@ -81,6 +87,17 @@ class GoldenTest {
                             "calls GreetController.greet()",
                             "used_by Greeter.greet(String) depth 5",
                             "search greeter.prefix"),
+                    "members-app",
+                    List.of(
+                            "used_by UiSection.STATS",
+                            "used_by UiSection.STATS depth 2",
+                            "used_by Booking.guestName",
+                            "used_by Limits.MAX",
+                            "used_by Slot.hour",
+                            "search STATS",
+                            "search guestName",
+                            "search Limits.MAX",
+                            "calls UiSection.STATS"),
                     "generated",
                     List.of(
                             "entry_points",

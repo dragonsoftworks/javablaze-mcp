@@ -36,9 +36,11 @@ final class Wrappers {
             Pattern.compile("\\bimport\\b[^;]{0,2000}?\\bfrom\\s*['\"]");
 
     /**
-     * A wrapper's request: the URL it sends with its parameters as slots, and where the verb is.
+     * A wrapper's request: the URL it sends with its parameters as slots, and where the verb is. A
+     * {@code through} sink sends only when called: a method of its class that calls it becomes a
+     * wrapper too and sends nothing itself.
      */
-    record Sink(String base, String template, @Nullable String verb, int opts) {}
+    record Sink(String base, String template, @Nullable String verb, int opts, boolean through) {}
 
     /** A verb read at a call: stated, or taken from the caller's own parameter {@code opts}. */
     private record Verb(@Nullable String fixed, int opts) {}
@@ -105,7 +107,10 @@ final class Wrappers {
         // one query text per round and kind: the compiled query is shared by every file
         private final String query;
         private final String queryWithMembers;
+
         private final Pattern member;
+        private final Pattern own;
+        private final Set<String> declaring;
         private final Set<String> methods;
 
         Pass(Map<Resolve.Binding, Set<Sink>> frontier, boolean grow) {
@@ -123,6 +128,12 @@ final class Wrappers {
             String alternatives = alternatives(plainNames(frontier));
             // regex: text test before the parse for a call of a wrapper method on any receiver
             this.member = Pattern.compile("\\.(" + alternatives(methods) + ")\\s*\\(");
+            // regex: the same, on this: the only call that counts in the file of the class
+            this.own = Pattern.compile("\\bthis\\.(" + alternatives(methods) + ")\\s*\\(");
+            this.declaring =
+                    frontier.keySet().stream()
+                            .map(Resolve.Binding::file)
+                            .collect(Collectors.toSet());
             // regex: text tests before the parse, not code reading
             this.called = Pattern.compile("(?<![\\w$.])(" + alternatives + ")\\s*\\(");
             this.declared =
@@ -131,6 +142,11 @@ final class Wrappers {
                             "\\b(?:function|const|let|var|class)\\s+(" + alternatives + ")\\b");
             // regex: the same, for a name inside an import
             this.word = Pattern.compile("\\b(" + alternatives + ")\\b");
+        }
+
+        /** A file that declares a wrapper method calls it elsewhere than on this only rarely. */
+        private Pattern callsOf(String file) {
+            return declaring.contains(file) ? own : member;
         }
 
         private Set<String> matches(Pattern pattern, String text) {
@@ -149,7 +165,7 @@ final class Wrappers {
                 return Found.NONE;
             }
             boolean plain = !plainNames(frontier).isEmpty();
-            boolean members = !methods.isEmpty() && member.matcher(text).find();
+            boolean members = !methods.isEmpty() && callsOf(file).matcher(text).find();
             Set<String> mentioned = plain ? matches(declared, text) : new HashSet<>();
             Matcher imports = IMPORT.matcher(text);
             while (plain && imports.find()) {
@@ -258,25 +274,54 @@ final class Wrappers {
          */
         private void member(Map<String, WebNode> call) {
             WebNode method = call.get("mn");
-            String receiver = receiver(call);
-            Resolve.Binding wrapper = null;
+            Resolve.Binding t = holder(call, method);
+            Resolve.Binding wrapper =
+                    t == null ? null : new Resolve.Binding(t.file(), t.name() + "." + method.text());
             if (call.containsKey("mt")) {
                 FileInfo.Fn around = FileInfo.enclosing(fns, method.start());
                 wrapper =
                         around == null || around.owner().isEmpty()
                                 ? null
                                 : new Resolve.Binding(file, around.owner() + "." + method.text());
-            } else if (receiver != null) {
-                String type = typeOf(receiver, method.start());
-                Resolve.Binding t = type == null ? null : resolve.bind(file, type);
-                wrapper =
-                        t == null
-                                ? null
-                                : new Resolve.Binding(t.file(), t.name() + "." + method.text());
             }
             if (wrapper != null && pass.frontier.containsKey(wrapper)) {
-                site(method, wrapper, call.get("margs"));
+                site(method, wrapper, call.get("margs"), call.containsKey("mt"));
             }
+        }
+
+        /** The class whose method a member call names: by property chain, declared type or instance. */
+        private Resolve.@Nullable Binding holder(Map<String, WebNode> call, WebNode method) {
+            if (call.containsKey("mc")) {
+                List<String> chain = chain(call.get("mc"));
+                return chain.isEmpty() || "this".equals(chain.get(0))
+                        ? null
+                        : resolve.classAt(file, chain.get(0), chain.subList(1, chain.size()));
+            }
+            String receiver = receiver(call);
+            if (receiver == null || call.containsKey("mt")) {
+                return null;
+            }
+            String type = typeOf(receiver, method.start());
+            return type == null ? resolve.instanceOf(file, receiver) : resolve.bind(file, type);
+        }
+
+        /** The names of a chain {@code a.b.c}, empty when a part is not a plain name. */
+        private List<String> chain(WebNode node) {
+            if ("identifier".equals(node.kind())) {
+                return new ArrayList<>(List.of(node.text()));
+            }
+            WebNode object = node.child("object");
+            WebNode property = node.child("property");
+            boolean plain =
+                    "member_expression".equals(node.kind())
+                            && object != null
+                            && property != null
+                            && "property_identifier".equals(property.kind());
+            List<String> up = plain ? chain(object) : new ArrayList<>();
+            if (!up.isEmpty()) {
+                up.add(property.text());
+            }
+            return up;
         }
 
         /** The one type a name is declared with in the class around an offset, or null. */
@@ -310,11 +355,12 @@ final class Wrappers {
             WebNode name = call.get("fn");
             Resolve.Binding wrapper = wanted.get(name.text());
             if (wrapper != null) {
-                site(name, wrapper, call.get("args"));
+                site(name, wrapper, call.get("args"), false);
             }
         }
 
-        private void site(WebNode name, Resolve.Binding wrapper, WebNode argList) {
+        private void site(
+                WebNode name, Resolve.Binding wrapper, WebNode argList, boolean self) {
             List<WebNode> args = named(argList);
             FileInfo.Fn around = FileInfo.enclosing(fns, name.start());
             Names scope = new Names(around, Map.of(), new HashSet<>());
@@ -323,7 +369,7 @@ final class Wrappers {
                 values.add(Fold.foldOpen(a, scope));
             }
             for (Sink s : pass.frontier.get(wrapper)) {
-                send(s, args, values, around, name.line());
+                send(s, args, values, around, name.line(), self);
             }
         }
 
@@ -332,16 +378,24 @@ final class Wrappers {
                 List<WebNode> args,
                 List<@Nullable String> values,
                 FileInfo.@Nullable Fn around,
-                int line) {
+                int line,
+                boolean self) {
             String rel = Requests.tidy(Slots.fill(sink.template(), values));
             int lead = Slots.leading(rel);
             Verb verb = verb(sink, args, around, lead);
-            if (lead >= 0) {
+            boolean through = sink.through() && self && around != null && !around.owner().isEmpty();
+            if (lead >= 0 || through) {
                 boolean readable = verb.fixed() != null || verb.opts() >= 0;
                 if (pass.grow && around != null && readable) {
                     grown.computeIfAbsent(
                                     new Resolve.Binding(file, around.key()), k -> new HashSet<>())
-                            .add(new Sink(sink.base(), rel, verb.fixed(), verb.opts()));
+                            .add(
+                                    new Sink(
+                                            sink.base(),
+                                            rel,
+                                            verb.fixed(),
+                                            verb.opts(),
+                                            sink.through()));
                 }
                 return;
             }

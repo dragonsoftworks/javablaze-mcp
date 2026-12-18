@@ -163,6 +163,10 @@ class GrammarTest {
         assertEquals(0, callerRows(past).size(), past);
     }
 
+    private String lookupDotStar(Path root) throws Exception {
+        return fixture(root).answer("search Svc.*");
+    }
+
     private static List<String> callerRows(String out) {
         return out.lines().filter(l -> l.contains("  Order.m")).toList();
     }
@@ -171,10 +175,12 @@ class GrammarTest {
     void searchListsDeclarationsAndMembers(@TempDir Path root) throws Exception {
         String out = fixture(root).answer("search Svc");
         assertTrue(out.contains("declarations (2)"), out);
-        assertTrue(out.contains("a/Svc.java:1  Svc"), out);
-        assertTrue(out.contains("a/SvcImpl.java:1  SvcImpl"), out);
+        assertTrue(out.contains("a/Svc.java:1  Svc (1 member)"), out);
+        // the field named svc matches by its name; a matched type's methods stay behind its count
         assertTrue(out.contains("members (1)"), out);
-        assertTrue(out.contains("Svc.run(String)"), out);
+        assertTrue(out.contains("Use.svc"), out);
+        assertFalse(out.contains("Svc.run(String)"), out);
+        assertTrue(lookupDotStar(root).contains("Svc.run(String)"));
         assertFalse(out.contains("uses"), out);
     }
 }

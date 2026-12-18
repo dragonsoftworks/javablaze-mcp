@@ -1,0 +1,185 @@
+package com.dragonsoftworks.javablaze.verbs;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.dragonsoftworks.javablaze.index.SourceIndex;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+
+/** TS types and schema consts are targets by name; a joined call that names a type says so. */
+class WebTypeTest {
+
+    private static Grammar project(Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/shop/OrderApi.java",
+                "package shop;\n"
+                        + "import org.springframework.web.bind.annotation.*;\n"
+                        + "@RestController @RequestMapping(\"/api/orders\") public class OrderApi {\n"
+                        + "  @GetMapping(\"/{id}\") public String get(@PathVariable Long id) { return \"\"; }\n"
+                        + "  @GetMapping(\"/mine\") public String mine() { return \"\"; }\n"
+                        + "  @PostMapping public void save() { }\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"react\": \"18.0.0\" } }");
+        Fixtures.write(
+                root,
+                "web/src/types.ts",
+                "import { z } from 'zod';\n"
+                        + "export interface Order { id: number }\n"
+                        + "export type Customer = { name: string };\n"
+                        + "export const OrderSchema = z.object({ id: z.number() });\n"
+                        + "export const Plain = makeThing({});\n"
+                        + "export interface Twin { a: number }\n");
+        Fixtures.write(root, "web/src/other.ts", "export interface Twin { b: number }\n");
+        Fixtures.write(
+                root,
+                "web/src/api.ts",
+                "import axios from 'axios';\n"
+                        + "import { Order, Customer, OrderSchema, Twin } from './types';\n"
+                        + "export function loadOrder(): Promise<Order> {\n"
+                        + "  return axios.get<Order>('/api/orders/1');\n"
+                        + "}\n"
+                        + "export async function loadMine() {\n"
+                        + "  const r: Customer = await axios.get('/api/orders/mine');\n"
+                        + "  return r;\n"
+                        + "}\n"
+                        + "export async function save() {\n"
+                        + "  return axios.post<z.infer<typeof OrderSchema>>('/api/orders', {});\n"
+                        + "}\n"
+                        + "export const t: Twin | null = null;\n");
+        return new Grammar(SourceIndex.build(root, 2));
+    }
+
+    @Test
+    void searchListsTypesAndSchemaConstsAsRows(@TempDir Path root) throws Exception {
+        String got = project(root).answer("search Order");
+        assertTrue(got.contains("web/src/types.ts:2  Order  [type]"), got);
+        assertTrue(got.contains("web/src/types.ts:4  OrderSchema  [type]"), got);
+        assertTrue(project(root).answer("search Plain").startsWith("Not found"));
+        assertTrue(project(root).answer("search Customer").contains("types.ts:3  Customer  [type]"));
+    }
+
+    @Test
+    void usedByListsTheDeclarationAndTheFilesThatUseIt(@TempDir Path root) throws Exception {
+        String got = project(root).answer("used_by Order");
+        assertTrue(got.contains("web/src/types.ts:2  Order  [type]"), got);
+        assertTrue(got.contains("web/src/api.ts:3  loadOrder"), got);
+        assertTrue(got.contains("web/src/api.ts:4  GET /api/orders/1  [type Order]"), got);
+    }
+
+    @Test
+    void aTypedResultAndAnInferredSchemaNameTheirType(@TempDir Path root) throws Exception {
+        Grammar g = project(root);
+        assertTrue(g.answer("used_by Customer").contains("api.ts:7  GET /api/orders/mine  [type Customer]"));
+        assertTrue(g.answer("used_by OrderSchema").contains("POST /api/orders  [type OrderSchema]"));
+        String route = g.answer("used_by GET /api/orders/{id}");
+        assertTrue(route.contains("GET /api/orders/1  [type Order]"), route);
+    }
+
+    @Test
+    void aBuilderNameCountsOnlyWhenImportedFromItsLibrary(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"react\": \"18.0.0\" } }");
+        Fixtures.write(
+                root,
+                "web/src/a.ts",
+                "import * as v from 'valibot';\nexport const InvoiceSchema = v.object({});\n");
+        Fixtures.write(
+                root,
+                "web/src/b.ts",
+                "const v = make();\nexport const LocalThing = v.object({});\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertTrue(g.answer("search InvoiceSchema").contains("a.ts:2  InvoiceSchema  [type]"));
+        assertTrue(g.answer("search LocalThing").startsWith("Not found"));
+    }
+
+    @Test
+    void aNameDeclaredTwiceGivesNoUseRows(@TempDir Path root) throws Exception {
+        String got = project(root).answer("used_by Twin");
+        assertEquals(2, got.lines().filter(l -> l.contains("[type]")).count(), got);
+        assertFalse(got.contains("api.ts"), got);
+    }
+
+    private static Grammar aliasProject(Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"react\": \"18.0.0\" } }");
+        Fixtures.write(
+                root,
+                "web/src/customer.ts",
+                "import { z } from 'zod';\n"
+                        + "export const customerSchema = z.object({ id: z.number() });\n"
+                        + "export type Customer = z.infer<typeof customerSchema>;\n"
+                        + "export type Other = Array<typeof customerSchema>;\n");
+        Fixtures.write(
+                root,
+                "web/src/page.tsx",
+                "import { useForm } from 'react-hook-form';\n"
+                        + "import { zodResolver } from '@hookform/resolvers/zod';\n"
+                        + "import { Customer, customerSchema } from './customer';\n"
+                        + "export function show(c: Customer) { return c; }\n"
+                        + "export function form() { return useForm({ resolver: zodResolver(customerSchema) }); }\n");
+        return new Grammar(SourceIndex.build(root, 2));
+    }
+
+    @Test
+    void anAliasOfInferredSchemaAndItsSchemaShareTheirUsers(@TempDir Path root) throws Exception {
+        Grammar g = aliasProject(root);
+        String schema = g.answer("used_by customerSchema");
+        assertTrue(schema.contains("customer.ts:2  customerSchema  [type]"), schema);
+        assertTrue(schema.contains("customer.ts:3  Customer  [type]"), schema);
+        assertTrue(schema.contains("page.tsx:4  show"), schema);
+        // the resolver call stays a plain use
+        assertTrue(schema.contains("page.tsx:5  form"), schema);
+        String alias = g.answer("used_by Customer");
+        assertTrue(alias.contains("customer.ts:2  customerSchema  [type]"), alias);
+        assertTrue(alias.contains("page.tsx:4  show"), alias);
+        assertTrue(alias.contains("page.tsx:5  form"), alias);
+        String search = g.answer("search Customer");
+        assertTrue(search.contains("customer.ts:3  Customer  [type]"), search);
+        assertTrue(search.contains("customer.ts:2  customerSchema  [type]"), search);
+        // a type that only mentions the schema is no alias
+        assertFalse(g.answer("used_by Other").contains("customerSchema  [type]"));
+    }
+
+    @Test
+    void aSchemaOptionNamesTheTypeOfTheCall(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/shop/CustomerApi.java",
+                "package shop;\n"
+                        + "import org.springframework.web.bind.annotation.*;\n"
+                        + "@RestController @RequestMapping(\"/api/customers\") public class CustomerApi {\n"
+                        + "  @GetMapping public String all() { return \"\"; }\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"react\": \"18.0.0\" } }");
+        Fixtures.write(
+                root,
+                "web/src/api.ts",
+                "import axios from 'axios';\n"
+                        + "import { customerSchema } from './customer';\n"
+                        + "export function all() {\n"
+                        + "  return axios.request({ url: '/api/customers', method: 'GET', schema: customerSchema });\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "web/src/customer.ts",
+                "import { z } from 'zod';\nexport const customerSchema = z.object({});\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertTrue(g.answer("used_by customerSchema").contains("GET /api/customers  [type customerSchema]"));
+    }
+}

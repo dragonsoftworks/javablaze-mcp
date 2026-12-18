@@ -1,15 +1,17 @@
 package com.dragonsoftworks.javablaze.verbs;
 
 import com.dragonsoftworks.javablaze.model.FFile;
+import com.dragonsoftworks.javablaze.model.FMember;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Route;
+import com.dragonsoftworks.javablaze.model.web.WebDecl;
 
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -39,8 +41,9 @@ record Search(Lookup lookup) {
         near.sort(
                 Comparator.comparingInt((FType t) -> t.simple.length()).thenComparing(t -> t.fqn));
         List<FType> found = Stream.concat(named.stream(), near.stream()).toList();
-        List<String> types = declarations(found);
-        List<String> members = members(named, exact);
+        List<String> types = declarations(found, named);
+        types.addAll(webDecls(glob, exact, needle));
+        List<String> members = members(exact, pattern.contains("."));
         List<String> routes = routes(glob, exact, needle);
         boolean nothing = types.isEmpty() && members.isEmpty() && routes.isEmpty();
         StringBuilder out = new StringBuilder();
@@ -52,21 +55,54 @@ record Search(Lookup lookup) {
             return "Not found: " + pattern;
         }
         Reply.section(out, "declarations", types, page);
+        membersLine(found, named, out);
         Reply.section(out, "members", sortedUnique(members), page);
         Reply.section(out, "routes", routes, page);
         return out.toString();
     }
 
+    /** The first type that shows a member count tells where its members are. */
+    private static void membersLine(List<FType> found, List<FType> named, StringBuilder out) {
+        found.stream()
+                .filter(t -> named.contains(t) && t.methods.size() + t.members.size() > 0)
+                .findFirst()
+                .ifPresent(t -> out.append("members: search ").append(t.simple).append(".*\n"));
+    }
+
     /** Types by simple name; the full name only where two of them share the simple one. */
-    private static List<String> declarations(List<FType> found) {
+    private static List<String> declarations(List<FType> found, List<FType> named) {
         Map<String, Set<String>> fqns = new HashMap<>();
         found.forEach(t -> fqns.computeIfAbsent(t.simple, k -> new HashSet<>()).add(t.fqn));
         List<String> rows = new ArrayList<>();
         for (FType t : found) {
             String name = fqns.get(t.simple).size() > 1 ? t.fqn : t.simple;
+            int count = t.methods.size() + t.members.size();
+            // a type matched by name is one row; its members come with `search Type.*`
+            if (named.contains(t) && count > 0) {
+                name += " (" + count + (count == 1 ? " member)" : " members)");
+            }
             rows.add(Lookup.row(t.file.path, t.line, name));
         }
         return new ArrayList<>(new LinkedHashSet<>(rows));
+    }
+
+    /** Web types and schema consts whose name matches: named ones first, then those that contain it. */
+    private List<String> webDecls(boolean glob, Pattern exact, String needle) {
+        List<String> named = new ArrayList<>();
+        List<String> near = new ArrayList<>();
+        for (WebDecl d : lookup.index.webDecls()) {
+            String row = Lookup.row(d.file(), d.line(), d.name(), "type");
+            if (matches(exact, d.name())) {
+                named.add(row);
+                for (WebDecl l : lookup.index.webLinks(d.name())) {
+                    named.add(Lookup.row(l.file(), l.line(), l.name(), "type"));
+                }
+            } else if (!glob && d.name().toLowerCase(Locale.ROOT).contains(needle)) {
+                near.add(row);
+            }
+        }
+        named.addAll(near);
+        return named;
     }
 
     /** Routes whose path or handler matches: a glob whole, any other text as a part. */
@@ -77,9 +113,13 @@ record Search(Lookup lookup) {
             String full = r.verb() + " " + r.path();
             boolean hit =
                     glob
-                            ? matches(exact, r.path()) || matches(exact, full)
+                            ? matches(exact, r.path())
+                                    || matches(exact, full)
                                     || (handler != null && matches(exact, handler))
-                            : full.toLowerCase(Locale.ROOT).contains(needle)
+                            // the verb is matched only when the text names one (has a space)
+                            : (needle.contains(" ") ? full : r.path())
+                                            .toLowerCase(Locale.ROOT)
+                                            .contains(needle)
                                     || (handler != null
                                             && handler.toLowerCase(Locale.ROOT).contains(needle));
             if (hit) {
@@ -101,22 +141,35 @@ record Search(Lookup lookup) {
         return glob.matcher(name).matches();
     }
 
-    private List<String> members(List<FType> named, Pattern exact) {
+    private List<String> members(Pattern exact, boolean dotted) {
         List<String> members = new ArrayList<>();
         for (FFile f : lookup.index.files()) {
             for (FType t : f.types) {
                 for (FMethod m : t.methods) {
                     boolean hit =
-                            named.contains(t)
-                                    || matches(exact, m.name)
-                                    || matches(exact, t.simple + "." + m.name);
+                            matches(exact, m.name) || matches(exact, t.simple + "." + m.name);
                     if (hit) {
                         members.add(Lookup.row(f.path, m.line, m.display()));
                     }
                 }
+                members.addAll(fieldRows(f, t, exact, dotted));
             }
         }
         return members;
+    }
+
+    /**
+     * Fields, constants and components whose name matches; Type.NAME only when the pattern has a
+     * dot.
+     */
+    private static List<String> fieldRows(FFile f, FType t, Pattern exact, boolean dotted) {
+        List<String> rows = new ArrayList<>();
+        for (FMember m : t.members) {
+            if (matches(exact, m.name()) || (dotted && matches(exact, t.simple + "." + m.name()))) {
+                rows.add(Lookup.row(f.path, m.line(), t.display() + "." + m.name()));
+            }
+        }
+        return rows;
     }
 
     private static List<String> sortedUnique(List<String> rows) {

@@ -4,10 +4,12 @@ routes (1)
 
 ### search Greet*
 declarations (2)
-  core/src/main/java/core/Greeter.java:2  Greeter
-  web/src/main/java/web/GreetController.java:6  GreetController
-members (2)
+  core/src/main/java/core/Greeter.java:2  Greeter (1 member)
+  web/src/main/java/web/GreetController.java:6  GreetController (2 members)
+members: search Greeter.*
+members (3)
   core/src/main/java/core/Greeter.java:3  Greeter.greet(String)
+  web/src/main/java/web/GreetController.java:7  GreetController.greeter
   web/src/main/java/web/GreetController.java:9  GreetController.greet()
 routes (1)
   web/src/main/java/web/GreetController.java:8  GET /greet -> GreetController.greet

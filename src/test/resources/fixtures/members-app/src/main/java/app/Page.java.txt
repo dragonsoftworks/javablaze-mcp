@@ -1,0 +1,16 @@
+package app;
+
+import static app.Limits.MAX;
+
+public class Page {
+    UiSection pick(boolean a) {
+        if (a) {
+            return UiSection.STATS;
+        }
+        return UiSection.STATS == null ? UiSection.HOME : UiSection.STATS;
+    }
+
+    int cap() {
+        return MAX + 1;
+    }
+}

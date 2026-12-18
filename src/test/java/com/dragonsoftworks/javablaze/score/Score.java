@@ -1,5 +1,8 @@
 package com.dragonsoftworks.javablaze.score;
 
+import com.dragonsoftworks.javablaze.index.SourceIndex;
+import com.dragonsoftworks.javablaze.index.web.Join;
+import com.dragonsoftworks.javablaze.model.web.Request;
 import com.dragonsoftworks.javablaze.server.Session;
 import com.dragonsoftworks.javablaze.verbs.Tool;
 
@@ -48,7 +51,8 @@ final class Score {
 
         Tally all() {
             Tally sum = new Tally();
-            verbs.values().forEach(sum::add);
+            // a group with no truth rows is not scored
+            verbs.values().stream().filter(t -> !t.undefined()).forEach(sum::add);
             return sum;
         }
     }
@@ -84,6 +88,16 @@ final class Score {
      */
     record Config(Optional<Path> sourceRoot, Apps apps, Path truth, Path baseline, boolean update) {
 
+        /** A folder of local apps: its apps.json, truth/ and baseline.json, nothing in the repo. */
+        static Config local(Path dir, boolean update) {
+            return new Config(
+                    Optional.empty(),
+                    new Apps(dir.resolve("apps.json"), dir.resolve("cache")),
+                    dir.resolve("truth"),
+                    dir.resolve("baseline.json"),
+                    update);
+        }
+
         Optional<Path> source(String app) throws IOException, InterruptedException {
             return sourceRoot.isPresent()
                     ? sourceRoot.map(r -> r.resolve(app)).filter(Files::isDirectory)
@@ -91,7 +105,7 @@ final class Score {
         }
     }
 
-    private Result app(Path source, Oracle oracle) {
+    private Result app(Path source, Oracle oracle) throws IOException, InterruptedException {
         long start = System.nanoTime();
         session.warm(source);
         long buildMs = (System.nanoTime() - start) / 1_000_000;
@@ -123,6 +137,8 @@ final class Score {
         verbs.put("listeners", listeners);
         verbs.put("callers", queries(source, Tool.USED_BY, oracle.callers(), oracle.tests()));
         verbs.put("calls", calls(source, oracle.calls()));
+        verbs.put("request", requests(source, oracle.requests()));
+        verbs.put("request-type", requestTypes(source, oracle.requestTypes()));
         return new Result(verbs, buildMs, median(askTimes));
     }
 
@@ -147,19 +163,24 @@ final class Score {
     }
 
     private Tally queries(
-            Path source, Tool tool, Map<String, Set<String>> oracle, Set<String> tests) {
+            Path source, Tool tool, Map<String, Set<String>> oracle, Set<String> tests)
+            throws IOException, InterruptedException {
         Tally tally = new Tally();
+        // both sides count one hit per using method: the call line becomes its method's start
+        Methods methods = new Methods(SourceIndex.build(source, 8));
         oracle.entrySet().stream()
                 .limit(MAX_QUERIES)
                 .forEach(e -> {
+                    Set<String> theirs = new TreeSet<>();
+                    e.getValue().forEach(k -> theirs.add(methods.key(file(k), line(k))));
                     Set<String> ours = new TreeSet<>();
                     for (String row : rows(source, tool, e.getKey(), 1)) {
                         Matcher m = HEAD.matcher(row);
                         if (m.find() && !tests.contains(file(m.group(1)))) {
-                            ours.add(m.group(1));
+                            ours.add(methods.key(file(m.group(1)), line(m.group(1))));
                         }
                     }
-                    tally.add(tool.word() + " " + e.getKey(), e.getValue(), ours, 0);
+                    tally.addNames(tool.word() + " " + e.getKey(), theirs, ours);
                 });
         return tally;
     }
@@ -190,6 +211,57 @@ final class Score {
         return tally;
     }
 
+    /**
+     * Web call sites joined to their route, as {@code file:line VERB /path}; the key is the whole
+     * row, so a site joined to the wrong route is a miss and an extra.
+     */
+    private static Tally requests(Path source, Set<String> oracle)
+            throws IOException, InterruptedException {
+        Tally tally = new Tally();
+        // no truth rows: nothing is scored, and the web index is not built
+        if (oracle.isEmpty()) {
+            return tally;
+        }
+        SourceIndex index = SourceIndex.build(source, 8);
+        Set<String> ours = new TreeSet<>();
+        for (Join.Edge e : Join.join(index.web().requests(), index.routes())) {
+            ours.add(row(e));
+        }
+        tally.addNames("request", oracle, ours);
+        return tally;
+    }
+
+    /** Joined call sites that literally name a type: {@code file:line VERB /path  Type}. */
+    private static Tally requestTypes(Path source, Set<String> oracle)
+            throws IOException, InterruptedException {
+        Tally tally = new Tally();
+        if (oracle.isEmpty()) {
+            return tally;
+        }
+        SourceIndex index = SourceIndex.build(source, 8);
+        Set<String> ours = new TreeSet<>();
+        for (Join.Edge e : Join.join(index.web().requests(), index.routes())) {
+            if (e.request().type() != null) {
+                ours.add(typeRow(e));
+            }
+        }
+        tally.addNames("request-type", oracle, ours);
+        return tally;
+    }
+
+    static String typeRow(Join.Edge e) {
+        return row(e) + "  " + e.request().type();
+    }
+
+    static String row(Join.Edge e) {
+        Request q = e.request();
+        return q.file() + ":" + q.line() + " " + e.route().verb() + " " + e.route().path();
+    }
+
+    private static int line(String key) {
+        return Integer.parseInt(key.substring(key.lastIndexOf(':') + 1));
+    }
+
     private static String file(String key) {
         return key.substring(0, key.lastIndexOf(':'));
     }
@@ -214,21 +286,25 @@ final class Score {
         return sorted.isEmpty() ? 0 : sorted.get(sorted.size() / 2);
     }
 
-    private static void print(String app, Result r) {
+    static void print(String app, Result r) {
         System.out.printf("%s  build %d ms  warm ask %d ms%n", app, r.buildMs(), r.askMs());
         System.out.printf(
                 "  %-10s %9s %7s %7s %6s %6s %6s%n",
                 "verb", "precision", "recall", "total", "tp", "fp", "fn");
         r.verbs()
                 .forEach((v, t) -> {
-                    row(v, t);
+                    row(v, t, true);
                     t.misses.forEach(m -> System.out.println("      miss " + m));
                     t.extras.forEach(m -> System.out.println("      extra " + m));
                 });
-        row("all", r.all());
+        row("all", r.all(), false);
     }
 
-    private static void row(String name, Tally t) {
+    private static void row(String name, Tally t, boolean group) {
+        if (group && t.undefined()) {
+            System.out.printf("  %-10s n/a  (truth has no rows; %d rows reported)%n", name, t.fp);
+            return;
+        }
         System.out.printf(
                 "  %-10s %8.1f%% %6.1f%% %6.1f%% %6d %6d %6d%n",
                 name, t.precision(), t.recall(), t.total(), t.tp, t.fp, t.fn);
@@ -240,9 +316,15 @@ final class Score {
         out.put("askMs", r.askMs());
         Map<String, Object> verbs = new TreeMap<>();
         r.verbs()
-                .forEach((v, t) ->
-                        verbs.put(
-                                v, Map.of("tp", t.tp, "fp", t.fp, "fn", t.fn, "total", t.total())));
+                .forEach((v, t) -> {
+                    Map<String, Object> g = new TreeMap<>();
+                    g.put("tp", t.tp);
+                    g.put("fp", t.fp);
+                    g.put("fn", t.fn);
+                    // null total: truth has no rows, the group is not scored
+                    g.put("total", t.undefined() ? null : t.total());
+                    verbs.put(v, g);
+                });
         out.put("verbs", verbs);
         out.put("total", r.all().total());
         return out;

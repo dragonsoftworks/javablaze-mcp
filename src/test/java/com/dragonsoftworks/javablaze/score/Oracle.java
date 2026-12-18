@@ -29,7 +29,19 @@ record Oracle(
         List<List<String>> listeners,
         Map<String, Set<String>> callers,
         Map<String, Set<String>> calls,
-        Set<String> tests) {
+        Set<String> tests,
+        Set<String> requests,
+        Set<String> requestTypes) {
+
+    Oracle(
+            List<List<String>> routes,
+            List<List<String>> listeners,
+            Map<String, Set<String>> callers,
+            Map<String, Set<String>> calls,
+            Set<String> tests,
+            Set<String> requests) {
+        this(routes, listeners, callers, calls, tests, requests, Set.of());
+    }
 
     /** One query in this many is scored: keeps big apps small, the same ones every run. */
     private static final int SAMPLE_ONE_IN = 16;
@@ -58,7 +70,7 @@ record Oracle(
         each(run.resolve("graph/edges.ndjson"), r -> consumer(r, listeners));
         routes.sort(Comparator.comparing(List::toString));
         listeners.sort(Comparator.comparing(List::toString));
-        return new Oracle(routes, listeners, cap(callers), cap(calls), tests);
+        return new Oracle(routes, listeners, cap(callers), cap(calls), tests, new TreeSet<>(), new TreeSet<>());
     }
 
     private static Map<String, Set<String>> cap(Map<String, Set<String>> all) {
@@ -73,6 +85,20 @@ record Oracle(
         StringBuilder out = new StringBuilder("{\n\"routes\": " + json.writeValueAsString(routes));
         out.append(",\n\"listeners\": ").append(json.writeValueAsString(listeners));
         out.append(",\n\"tests\": ").append(json.writeValueAsString(tests));
+        if (!requests.isEmpty()) {
+            // one row per line: "file:line VERB /path", built by corpus/tools, not by the engine
+            out.append(",\n\"requests\": [");
+            String rowSep = "\n";
+            for (String row : requests) {
+                out.append(rowSep).append(json.writeValueAsString(row));
+                rowSep = ",\n";
+            }
+            out.append("\n]");
+        }
+        if (!requestTypes.isEmpty()) {
+            // "file:line VERB /path  Type", built by corpus/tools/request-types.mjs
+            out.append(",\n\"requestTypes\": ").append(json.writeValueAsString(requestTypes));
+        }
         for (Map.Entry<String, Map<String, Set<String>>> section :
                 new TreeMap<>(Map.of("callers", callers, "calls", calls)).entrySet()) {
             out.append(",\n\"").append(section.getKey()).append("\": {");
@@ -99,7 +125,14 @@ record Oracle(
                 (List<List<String>>) m.get("listeners"),
                 sets((Map<String, List<String>>) m.get("callers")),
                 sets((Map<String, List<String>>) m.get("calls")),
-                new TreeSet<>((List<String>) m.get("tests")));
+                new TreeSet<>((List<String>) m.get("tests")),
+                new TreeSet<>((List<String>) m.getOrDefault("requests", List.of())),
+                new TreeSet<>((List<String>) m.getOrDefault("requestTypes", List.of())));
+    }
+
+    /** The same truth with these request rows: the engine does not export them. */
+    Oracle withRequests(Set<String> rows, Set<String> typeRows) {
+        return new Oracle(routes, listeners, callers, calls, tests, rows, typeRows);
     }
 
     private static Map<String, Set<String>> sets(Map<String, List<String>> lists) {

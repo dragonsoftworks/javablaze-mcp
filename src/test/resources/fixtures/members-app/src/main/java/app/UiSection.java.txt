@@ -1,0 +1,10 @@
+package app;
+
+public enum UiSection {
+    STATS,
+    HOME;
+
+    boolean isStats() {
+        return this == STATS;
+    }
+}

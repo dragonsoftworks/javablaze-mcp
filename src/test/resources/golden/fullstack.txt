@@ -22,6 +22,7 @@ used_by (1)
 
 ### used_by DELETE /api/orders/{id}
 target  OrderController.remove(Long)  src/main/java/shop/OrderController.java:13
+used_by (0)
 
 ### calls GET /api/orders/{}
 target  OrderController.get(Long)  src/main/java/shop/OrderController.java:9

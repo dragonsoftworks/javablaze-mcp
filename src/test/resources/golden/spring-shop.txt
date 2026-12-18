@@ -11,11 +11,12 @@ scheduled (3)
 
 ### search Order*
 declarations (5)
-  src/main/java/shop/Order.java:5  Order
-  src/main/java/shop/OrderController.java:5  OrderController
-  src/main/java/shop/OrderListener.java:5  OrderListener
-  src/main/java/shop/OrderRepository.java:3  OrderRepository
-  src/main/java/shop/OrderService.java:5  OrderService
+  src/main/java/shop/Order.java:5  Order (5 members)
+  src/main/java/shop/OrderController.java:5  OrderController (4 members)
+  src/main/java/shop/OrderListener.java:5  OrderListener (3 members)
+  src/main/java/shop/OrderRepository.java:3  OrderRepository (1 member)
+  src/main/java/shop/OrderService.java:5  OrderService (6 members)
+members: search Order.*
 members (13)
   src/main/java/shop/Order.java:10  Order.setStatus(String)
   src/main/java/shop/Order.java:8  Order.getId()
@@ -42,6 +43,7 @@ used_by (3)
 
 ### used_by GET /orders/{id}
 target  OrderController.get(Long)  src/main/java/shop/OrderController.java:9
+used_by (0)
 
 ### calls OrderController.create(Order)
 calls (2)

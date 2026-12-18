@@ -24,7 +24,8 @@ the maps. The Java parse is ECJ (`org.eclipse.jdt:ecj`), syntax only: no binding
 
 `Sources` is the one owner of what is read: Java files, configuration files (`ConfigFiles`) and web files, relative
 with `/`, sorted. Hidden folders, dependency folders, other checkouts and what git ignores are skipped; the generated
-sources of an ignored build folder are kept.
+sources of an ignored build folder are kept, and the web walk keeps an ignored generated-code folder
+(names in `rules/support/GeneratedFolders`).
 
 Stored per file, by simple name:
 - types (`FType`: fqn, supertypes, field types, annotations, bean and wire names, line range);
@@ -50,6 +51,31 @@ Config keys (`ConfigKeys`) are read from the files on the first question that na
 `Session` holds one `SourceIndex`. On each ask, `Freshness.changed()` stats every held file: a size or mtime
 difference is confirmed by content hash (a touch with the same content is no change). Each folder above a held file
 is compared by mtime; only a moved folder relists the tree. Any change, or another root, rebuilds the index.
+
+## Members
+
+- A field, enum constant or record component is an `FMember` (name, written type or null, line, type-argument names)
+  on its `FType`; the first of a name wins. Annotation type members are indexed as methods. Members of an anonymous
+  class are stored on the anonymous type and answered under the named type that encloses it.
+- A use of a member name is stored as a `MemberUse` (name, written receiver or null, line, context), by identifier and
+  unresolved. `Lookup.memberUses` resolves it at query time with `ReceiverTyping.memberOwners` and keeps the uses whose
+  owner is the target's type.
+- `used_by Type.NAME` (also `Type.field`) lists one row per using method: its first line, `xN` when it uses the member
+  on N lines.
+- `used_by Type.NAME` lists test reads of a field or constant as `test` rows: direct, static import, bare `case` label (typed by the
+  selector) and through a Lombok accessor.
+- `search`: a member row is a method, or a field, constant or component, matched by its name; `Type.NAME` is matched
+  only when the pattern has a dot. A type matched by name is one declaration row with its member count; its members come with `search Type.*`. A route matches by path or handler; the verb only when the text has a space.
+- A target that resolves but has no rows answers its row and `used_by (0)`, `calls (0)` or `entry_points (0)`; only an unresolved name is Not found. Field users include the call sites of the field's Lombok getter, setter and builder method.
+- `Sub.NAME` where Sub declares no NAME resolves to the nearest supertype that does (`Lookup.findMethods`, `findMembers`); the row shows the declaring type.
+- `calls Type.NAME` answers the member's own row (`Lookup.targetRow`) and nothing under it.
+- `calls Type` lists what all the type's methods call, one folded row per called target (`xN`), like a method; a field
+  or constant answers its own row. Not found names up to three close type names.
+- A lambda parameter is typed from the declared type arguments of the receiver it is passed to (JDK collections,
+  maps, streams, `Optional` in the small table `rules/JdkLambdas`), else from the functional interface a project
+  method takes there.
+  Recorded limit: no inference through generic chains (`list.stream().filter(x -> ...)`, `opt.get().m()`); such a
+  parameter or receiver stays untyped and gives no row.
 
 ## Rules as tables
 
@@ -103,6 +129,30 @@ Tags print only when they change how far a row is trusted: `depth N` (not the fi
 - A route matches when the verb and segment count agree and no literal segment faces a different literal.
 - The route with the most agreeing literal segments wins. A tie gives no edge.
 - A literal that only an unknown part of the request stands against is no evidence; a trailing query is dropped.
+- A client method that sends `this.request({path, method})` sends only when called: its callers are the requests. A
+  method of its class that calls it (`this.m()`) is the same wrapper, to depth 6; a cycle stops there. A call
+  `x.m()` reaches the method when `x` is declared or imported as `const x = new Cls(...)`; any other receiver gives no
+  edge. `path.replace("{p}", v)` keeps the written `{p}`.
+- A generated axios operation (`localVarPath` and a `method` in an object-literal arrow) is a definition, not a
+  request: the class method of the same name is the wrapper and its calls are the requests. A receiver that is a
+  property chain `a.b.m()` on a name reaches the class when the name holds `new Cls()`, an object literal, or a call of a
+  function with one top-level `return` of an object literal, and each property is a key whose value is an object or
+  `new Cls()` (imports followed; anything else gives no edge). An import that lands in missing build output
+  (`dist/...`) goes to the one source file that the package.json entries name without the output folder.
+
+- A string constant (module or function scope, or imported) in a URL or template folds to its literal.
+- `index/web/PathRefs`: a string literal in web code (an argument, an array element or a constant value) whose path
+  equals a route path (`{x}` and `:x` as `{}`; no prefix, no query) is a reference with the verb unknown. `used_by` of
+  the route lists it as `path:line  <path>  [path reference]`. A literal on a line that holds a request is left out;
+  routes of one path under several owners give no reference. A handler-method `used_by` lists none.
+
+- `index/web/Decls`: top-level TS `type`/`interface` declarations and schema consts (`const X = z.object(...)`; the chain
+  root must be imported from a schema library in `rules/web/Schemas`) are targets by name. `search` lists them as `path:line  Name  [type]`; `used_by Name`
+  lists the declaration row and the web files that use the name (the declaring file, or a file that imports it) as the
+  function around the use. An alias `type X = z.infer<typeof S>` (a schema library's `infer`/`input`/`output`) links X and S: `used_by` and `search` of either list both declarations, and `used_by` lists the users of both. The `[component|fn]` kind tag of design B2 is not built. A name declared twice gives no use rows. No type is resolved.
+- `index/web/CallTypes`: a request whose call literally names a type (generic argument, annotated result, `z.infer<typeof S>`
+  naming S, or a `schema: S` option of the call) carries `type <Name>`; its `used_by` route row gets the tag `[type Name]`, and `used_by Name` lists it.
+  Never by field name or shape. A request reached through a wrapper carries none.
 
 Edges sort by request, then route. `used_by` of a route lists the requests that reach it; `calls` of a request path
 starts at the handler.
@@ -136,8 +186,8 @@ fix the text of every verb on the fixtures.
 
 - No types beyond what is written. A receiver is typed from locals, fields, parameters, imports and supertypes;
   there is no inference.
-- A lambda parameter has no written type, so a call on it is not resolved. Chained generics (`a.get().stream()`)
-  lose the type at the first generic return.
+- A lambda parameter is typed only from the receiver's declared type arguments (see Members). Chained generics
+  (`a.get().stream()`) lose the type at the first generic return.
 - Types outside the sources (libraries) are known by simple name only: a call into them is tagged
   `outside sources`, or `library supertype` when inherited.
 - Overloads are told apart by argument count and by argument types known by name; one fitting overload is tagged

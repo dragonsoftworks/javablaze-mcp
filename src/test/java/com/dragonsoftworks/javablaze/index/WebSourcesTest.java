@@ -56,6 +56,19 @@ class WebSourcesTest {
     }
 
     @Test
+    void anIgnoredGeneratedFolderIsKeptAndAnIgnoredDistIsNot() throws Exception {
+        write("web/package.json", "{}");
+        write("web/.gitignore", "src/generated-sources/\ndist/\n");
+        write("web/src/app.ts", "export const a = 1;");
+        write("web/src/generated-sources/apis/OrderApi.ts", "export class OrderApi {}");
+        write("web/dist/main.js", "x");
+        new ProcessBuilder("git", "init", "-q").directory(root.toFile()).start().waitFor();
+        assertEquals(
+                List.of("web/src/app.ts", "web/src/generated-sources/apis/OrderApi.ts"),
+                Sources.list(root).web());
+    }
+
+    @Test
     void aBuildFileWithoutJavaSourcesOnlyWrapsTheFrontend() throws Exception {
         write("ui/pom.xml", "<project/>");
         write("ui/package.json", "{}");

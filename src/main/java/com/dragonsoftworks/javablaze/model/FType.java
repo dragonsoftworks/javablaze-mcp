@@ -2,6 +2,7 @@ package com.dragonsoftworks.javablaze.model;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -17,11 +18,22 @@ public final class FType {
     public int firstLine;
     public int lastLine;
     public final List<String> supers = new ArrayList<>();
-    public final Map<String, String> fields = new HashMap<>();
+
+    /** The supertypes as written, dotted when qualified, parallel to {@link #supers}. */
+    public final List<String> superPaths = new ArrayList<>();
+
+    /** The type parameters by name, each with its first bound's simple name or null. */
+    public final Map<String, String> typeParams = new LinkedHashMap<>();
+
+    /** Fields, enum constants and record components: the one source of the name-to-type view. */
+    public final List<FMember> members = new ArrayList<>();
+
+    private final Map<String, FMember> memberByName = new HashMap<>();
     public final List<FMethod> methods = new ArrayList<>();
     public final Set<String> annotations = new LinkedHashSet<>();
     public boolean isInterface;
     public boolean isAnnotation;
+    public boolean isEnum;
 
     /** The bean name written on the class ({@code @Service("x")}), or null. */
     public String beanName;
@@ -34,6 +46,25 @@ public final class FType {
 
     /** Fields bound to a config key, by {@code @Value} or by the type's prefix. */
     public final List<Bind> binds = new ArrayList<>();
+
+    /** Adds a member unless one of that name is there. */
+    public void addMember(String name, String type, int line) {
+        addMember(name, type, line, List.of());
+    }
+
+    /** Adds a member with the type arguments written on its type. */
+    public void addMember(String name, String type, int line, List<String> args) {
+        if (!memberByName.containsKey(name)) {
+            FMember m = new FMember(name, type, line, args);
+            memberByName.put(name, m);
+            members.add(m);
+        }
+    }
+
+    /** The member of that name declared here, or null. */
+    public FMember member(String name) {
+        return memberByName.get(name);
+    }
 
     public String display() {
         return outer == null ? simple : outer.display() + "." + simple;

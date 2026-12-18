@@ -156,15 +156,18 @@ public final class SpringRules {
     public static final Set<String> LISTENERS =
                 Names.words(
                         "EventListener TransactionalEventListener KafkaListener RabbitListener "
-                        + "JmsListener SqsListener");
+                        + "JmsListener SqsListener Observes ObservesAsync");
+
+    /** CDI observer annotations: they sit on the event parameter. */
+    public static final Set<String> OBSERVES = Set.of("Observes", "ObservesAsync");
 
     /**
      * Annotations that run a method on their own without an event: schedules and bean lifecycle.
      */
-    public static final Set<String> BACKGROUND = Set.of("Scheduled", "PostConstruct", "PreDestroy");
+    public static final Set<String> BACKGROUND = Set.of("Scheduled", "Schedule", "PostConstruct", "PreDestroy");
 
     /** The background annotation that has a timing; entry_points groups it apart. */
-    public static final String SCHEDULED = "Scheduled";
+    public static final Set<String> SCHEDULED = Set.of("Scheduled", "Schedule");
 
     /** String attributes of @Scheduled that carry a placeholder key. */
     private static final Set<String> SCHEDULED_KEYS =

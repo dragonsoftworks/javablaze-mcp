@@ -1,5 +1,7 @@
 package com.dragonsoftworks.javablaze.index;
 
+import com.dragonsoftworks.javablaze.rules.support.GeneratedFolders;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -29,10 +31,6 @@ public final class Sources {
     public record Listing(List<String> sources, List<String> configs, List<String> web) {}
 
     private static final Set<String> OUTPUT_FOLDERS = Set.of("target", "build");
-
-    /** Generated-source folders of Maven (target/) and Gradle (build/): read, never listed. */
-    private static final Set<String> GENERATED_FOLDERS =
-            Set.of("generated", "generated-sources", "generated-test-sources");
 
     private static final List<String> BUILD_FILES =
             List.of("pom.xml", "build.gradle", "build.gradle.kts");
@@ -134,7 +132,13 @@ public final class Sources {
             Path abs = r.isEmpty() ? root : root.resolve(r);
             String prefix = r.isEmpty() ? "" : r + "/";
             for (String rel :
-                    walk(abs, f -> isWebFile(prefix + f), Sources::webPruned, false, d -> false)) {
+                    walk(
+                            abs,
+                            f -> isWebFile(prefix + f),
+                            Sources::webPruned,
+                            false,
+                            d -> false,
+                            true)) {
                 out.add(prefix + rel);
             }
         }
@@ -147,7 +151,7 @@ public final class Sources {
         int end = r.lastIndexOf('/');
         for (int at = from; at < end; ) {
             int next = r.indexOf('/', at + 1);
-            if (next > at + 1 && GENERATED_FOLDERS.contains(r.substring(at + 1, next))) {
+            if (next > at + 1 && GeneratedFolders.isName(r.substring(at + 1, next))) {
                 return true;
             }
             at = next;
@@ -170,8 +174,13 @@ public final class Sources {
 
     /** Whether the path is test code. */
     public static boolean isTest(String rel) {
-        return ("/" + rel.replace('\\', '/')).contains("/src/test/");
+        // an application starts in main sources: any src/ source set named for tests is test code
+        return SRC_TEST.matcher("/" + rel.replace('\\', '/')).find();
     }
+
+    private static final Pattern SRC_TEST =
+            // regex: a source set folder under src/ whose name holds "test"
+            Pattern.compile("/src/[^/]*(?:[tT]est)[^/]*/");
 
     private static final Pattern TEST_DIR =
             // regex: test folder names
@@ -294,6 +303,17 @@ public final class Sources {
             boolean forced,
             Predicate<Path> cut)
             throws IOException {
+        return walk(dir, file, prune, forced, cut, false);
+    }
+
+    private List<String> walk(
+            Path dir,
+            Predicate<String> file,
+            Predicate<String> prune,
+            boolean forced,
+            Predicate<Path> cut,
+            boolean keepGenerated)
+            throws IOException {
         String base = dir.equals(root) ? "" : relative(root, dir) + "/";
         List<String> out = new ArrayList<>();
         Files.walkFileTree(
@@ -309,7 +329,9 @@ public final class Sources {
                                 otherCheckout(d)
                                         || cut.test(d)
                                         || prune.test(rel)
-                                        || (!forced && ignored.contains(base + rel + "/"));
+                                        || (!forced
+                                        && ignored.contains(base + rel + "/")
+                                        && !(keepGenerated && GeneratedFolders.isName(lastName(rel))));
                         return skip ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
                     }
 

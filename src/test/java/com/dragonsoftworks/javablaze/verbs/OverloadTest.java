@@ -41,4 +41,33 @@ class OverloadTest {
         assertFalse(out.contains("Use.java:4"), out);
         assertFalse(out.contains("overload"), out);
     }
+
+    @Test
+    void callsPicksTheOverloadTheKnownArgumentTypesFit(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "p/Money.java", "package p; public class Money {}");
+        Fixtures.write(root, "p/Box.java", "package p; @lombok.Data public class Box { Money amount; }");
+        Fixtures.write(
+                root,
+                "p/Calc.java",
+                "package p; public class Calc {\n"
+                        + "  static void r(double d, Integer i) {}\n"
+                        + "  static void r(Money m, Integer i) {}\n"
+                        + "  void plus(Iterable<Money> m) {}\n"
+                        + "  void plus(Money m) {}\n"
+                        + "  void chk(Box b) {}\n"
+                        + "  void chk(Money m) {}\n"
+                        + "  void run(Box b, Money m, Calc c) {\n"
+                        + "    Calc.r(m, null);\n"
+                        + "    c.plus(b.getAmount());\n"
+                        + "    chk(b.getAmount());\n"
+                        + "  }\n"
+                        + "}");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("calls Calc.run(Box, Money, Calc)");
+        assertTrue(out.contains("Calc.r(Money,Integer)"), out);
+        assertFalse(out.contains("Calc.r(double"), out);
+        assertTrue(out.contains("Calc.plus(Money)"), out);
+        assertFalse(out.contains("Calc.plus(Iterable"), out);
+        assertTrue(out.contains("Calc.chk(Money)"), out);
+        assertFalse(out.contains("Calc.chk(Box)"), out);
+    }
 }
