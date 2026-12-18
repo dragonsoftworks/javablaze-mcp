@@ -24,3 +24,16 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+The jar bundles these libraries, each under its own licence (licence texts are in the library jars):
+
+- Eclipse JDT Core (ECJ), EPL-2.0: https://www.eclipse.org/jdt/core/
+- Model Context Protocol Java SDK, MIT: https://github.com/modelcontextprotocol/java-sdk
+- Jackson (databind, core, annotations), Apache-2.0: https://github.com/FasterXML/jackson
+- Project Reactor, Apache-2.0: https://projectreactor.io
+- SnakeYAML, Apache-2.0: https://bitbucket.org/snakeyaml/snakeyaml
+- JSON Schema Validator (networknt), Apache-2.0: https://github.com/networknt/json-schema-validator
+- JSpecify, Apache-2.0: https://jspecify.dev
+- java-tree-sitter bindings and the TypeScript, TSX, JavaScript and HTML grammars (bonede), MIT:
+  https://github.com/bonede/tree-sitter-ng
+- SLF4J (no-op binding), MIT: https://www.slf4j.org

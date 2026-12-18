@@ -6,7 +6,7 @@
 
   <groupId>com.dragonsoftworks</groupId>
   <artifactId>javablaze-mcp</artifactId>
-  <version>0.1.0</version>
+  <version>1.0.0</version>
   <packaging>jar</packaging>
   <name>javablaze-mcp</name>
   <description>Answers about a Java codebase by name, read from source with no build.</description>

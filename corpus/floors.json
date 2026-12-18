@@ -1,0 +1,3 @@
+{
+  "halo": {"min": 86.0, "why": "Vue single-file components are not read; their requests are recorded misses (LIMITS.md)"}
+}

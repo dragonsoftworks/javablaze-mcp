@@ -219,19 +219,16 @@ class ScoreTest {
         Path checkout = apps.checkout("app").orElseThrow();
         for (long age : new long[] {0, 100_000}) {
             // age 0: every dir ties with the used one; age 100000: the used one is the oldest
-            FileTime base =
-                    FileTime.fromMillis(1_700_000_000_000L);
+            FileTime base = FileTime.fromMillis(1_700_000_000_000L);
             for (int i = 0; i < Apps.KEEP + 2; i++) {
                 Path old = cache.resolve("old" + i);
                 Files.deleteIfExists(old.resolve(".done"));
                 Files.createFile(Files.createDirectories(old).resolve(".done"));
                 Files.setLastModifiedTime(old, base);
             }
-            Files.setLastModifiedTime(
-                    checkout, FileTime.fromMillis(base.toMillis() - age));
+            Files.setLastModifiedTime(checkout, FileTime.fromMillis(base.toMillis() - age));
             Files.createFile(checkout.resolve("marker" + age));
-            Files.setLastModifiedTime(
-                    checkout, FileTime.fromMillis(base.toMillis() - age));
+            Files.setLastModifiedTime(checkout, FileTime.fromMillis(base.toMillis() - age));
             assertEquals(checkout, apps.checkout("app").orElseThrow());
             assertTrue(Files.exists(checkout.resolve("marker" + age)));
             try (var left = Files.list(cache)) {

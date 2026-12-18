@@ -14,7 +14,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -40,6 +42,11 @@ public final class Resolve {
     /** A name declared in a file, or with {@code name} "*" the namespace of a whole file. */
     public record Binding(String file, String name) {}
 
+    private static final java.util.regex.Pattern WORD =
+            java.util.regex.Pattern.compile("[\\w$]+");
+    private static final java.util.regex.Pattern STAR_EXPORT =
+            java.util.regex.Pattern.compile("export\\s*\\*");
+
     private record Imp(String spec, String name) {}
 
     /** A re-export of {@code name} from {@code spec}, or a local export when spec is null. */
@@ -60,6 +67,9 @@ public final class Resolve {
     private final Syntax syntax;
     private final Path root;
     private final Map<String, Facts> facts = new ConcurrentHashMap<>();
+    private final Map<String, Optional<String>> modules = new ConcurrentHashMap<>();
+    private final Map<String, Optional<Set<String>>> barrels = new ConcurrentHashMap<>();
+    private final Map<String, Facts> values = new ConcurrentHashMap<>();
     private final Map<String, Config> configs = new ConcurrentHashMap<>();
 
     public Resolve(Syntax syntax, Path root) {
@@ -71,6 +81,12 @@ public final class Resolve {
 
     /** The file an import specifier names from a file, or null (external, missing, ambiguous). */
     public @Nullable String module(String from, String spec) {
+        // a barrel asks the same specifiers once per name: the file system is probed once
+        return modules.computeIfAbsent(from + "\0" + spec, k -> Optional.ofNullable(resolveModule(from, spec)))
+                .orElse(null);
+    }
+
+    private @Nullable String resolveModule(String from, String spec) {
         if (spec.startsWith("./")
                 || spec.startsWith("../")
                 || ".".equals(spec)
@@ -399,7 +415,7 @@ public final class Resolve {
      */
     public @Nullable Binding instanceOf(String file, String name) {
         Binding b = bind(file, name);
-        WebNode value = b == null ? null : facts(b.file()).consts().get(b.name());
+        WebNode value = b == null ? null : values(b.file()).consts().get(b.name());
         WebNode ctor =
                 value != null && "new_expression".equals(value.kind())
                         ? value.child("constructor")
@@ -420,13 +436,13 @@ public final class Resolve {
         if (b == null) {
             return null;
         }
-        Facts f = facts(b.file());
+        Facts f = values(b.file());
         Binding home = b;
         WebNode value = f.consts().get(b.name());
         if (value == null && f.calls().containsKey(b.name())) {
             WebNode callee = f.calls().get(b.name()).child("function");
             home = callee == null ? null : bind(b.file(), callee.text());
-            WebNode body = home == null ? null : facts(home.file()).functions().get(home.name());
+            WebNode body = home == null ? null : values(home.file()).functions().get(home.name());
             value = body == null ? null : returnedObject(body);
         }
         value = descend(value, props);
@@ -480,12 +496,40 @@ public final class Resolve {
         Set<Binding> found = new HashSet<>();
         for (String star : f.stars()) {
             String target = module(file, star);
-            Binding b = target == null ? null : export(target, name, depth + 1);
+            Binding b =
+                    target == null || !mayExport(target, name)
+                            ? null
+                            : export(target, name, depth + 1);
             if (b != null) {
                 found.add(b);
             }
         }
         return found.size() == 1 ? found.iterator().next() : null;
+    }
+
+    /** False when a file's text proves it exports no {@code name}: no mention and no star re-export. */
+    private boolean mayExport(String file, String name) {
+        // the words are kept per file: a barrel is asked once per name; null means a star re-export
+        Optional<Set<String>> words =
+                barrels.computeIfAbsent(
+                        file,
+                        f -> {
+                            try {
+                                String read = Files.readString(root.resolve(f));
+                                if (STAR_EXPORT.matcher(read).find()) {
+                                    return Optional.empty();
+                                }
+                                Set<String> out = new HashSet<>();
+                                Matcher m = WORD.matcher(read);
+                                while (m.find()) {
+                                    out.add(m.group());
+                                }
+                                return Optional.of(out);
+                            } catch (IOException | RuntimeException e) {
+                                return Optional.empty();
+                            }
+                        });
+        return words.isEmpty() || words.get().contains(name);
     }
 
     private @Nullable Binding own(String file, Exp exp, int depth) {
@@ -508,7 +552,7 @@ public final class Resolve {
     }
 
     private @Nullable String constant(Binding b, Set<Binding> active) {
-        WebNode value = facts(b.file()).consts().get(b.name());
+        WebNode value = values(b.file()).consts().get(b.name());
         if (value == null || !active.add(b)) {
             return null;
         }
@@ -541,7 +585,7 @@ public final class Resolve {
 
         /** A property of a constant object literal, folded in the file that declares it. */
         private @Nullable String objectMember(Binding object, String property) {
-            WebNode value = facts(object.file()).consts().get(object.name());
+            WebNode value = values(object.file()).consts().get(object.name());
             WebNode member =
                     value == null || !"object".equals(value.kind())
                             ? null
@@ -573,16 +617,27 @@ public final class Resolve {
     // ---- facts of one file
 
     private Facts facts(String file) {
-        Facts known = facts.get(file);
-        if (known != null) {
-            return known;
-        }
-        Facts read = read(file);
-        facts.put(file, read);
-        return read;
+        return facts.computeIfAbsent(file, f -> read(f, false));
     }
 
-    private static String patterns() {
+    private Facts values(String file) {
+        return values.computeIfAbsent(file, f -> read(f, true));
+    }
+
+    /** What a name resolves through: imports, exports and top-level names; cheap, no bodies. */
+    /** Compiles the cheap query for each language of the files ahead of its first use. */
+    public void warm(List<String> files) {
+        Map<Syntax.Lang, String> sample = new java.util.EnumMap<>(Syntax.Lang.class);
+        for (String f : files) {
+            Syntax.Lang lang = Syntax.langOf(f);
+            if (lang != null && lang != Syntax.Lang.HTML) {
+                sample.putIfAbsent(lang, f);
+            }
+        }
+        sample.values().parallelStream().forEach(f -> syntax.warm(f, lightPatterns()));
+    }
+
+    private static String lightPatterns() {
         return "(program (import_statement) @i)"
                 // what is exported without a declaration or a value (those carry bodies)
                 + " (program (export_statement !declaration !value) @e)"
@@ -591,8 +646,12 @@ public final class Resolve {
                 + " (program (export_statement declaration: [(function_declaration name: (_) @xn)"
                 + " (class_declaration name: (_) @xn)]))"
                 + " (program (lexical_declaration (variable_declarator name: (identifier) @n)))"
-                + " (program [(function_declaration name: (_) @n) (class_declaration name: (_) @n)])"
-                + " (program (lexical_declaration kind: \"const\" (variable_declarator"
+                + " (program [(function_declaration name: (_) @n) (class_declaration name: (_) @n)])";
+    }
+
+    /** The values and bodies of a file, read only for a file whose values are asked. */
+    private static String heavyPatterns() {
+        return "(program (lexical_declaration kind: \"const\" (variable_declarator"
                 + " name: (identifier) @cn value: ["
                 + FOLDABLE
                 + "] @cv)))"
@@ -610,7 +669,7 @@ public final class Resolve {
                 + " name: (identifier) @dn body: (statement_block) @db)))";
     }
 
-    private Facts read(String file) {
+    private Facts read(String file, boolean heavy) {
         Map<String, Imp> imports = new LinkedHashMap<>();
         Map<String, Exp> exports = new LinkedHashMap<>();
         List<String> stars = new ArrayList<>();
@@ -628,7 +687,7 @@ public final class Resolve {
         if (lang == null || lang == Syntax.Lang.HTML) {
             return new Facts(imports, exports, stars, decls, consts, calls, functions);
         }
-        for (Map<String, WebNode> row : syntax.query(file, text, patterns())) {
+        for (Map<String, WebNode> row : syntax.query(file, text, heavy ? heavyPatterns() : lightPatterns())) {
             if (row.containsKey("i")) {
                 readImport(row.get("i"), imports);
             } else if (row.containsKey("e")) {

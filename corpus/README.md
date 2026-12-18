@@ -19,6 +19,7 @@ halo); `-Dcorpus.apps=a,b` picks others from `apps.json`. `LIMITS.md` lists the 
 - A group whose truth has no rows has no precision or recall: it prints `n/a  (truth has no rows; N rows reported)`, is stored with a null total, and is left out of the app total and the gate.
 - Total is F1 of the pooled rows. The check fails when an app's total is under 95%, warm ask time is over 2x or build
   time over 1.5x `baseline.json` (growth under 50 ms is noise). `-Dcorpus.update=true` rewrites the baseline.
+  An app whose misses are a recorded limit holds its own lower minimum in `floors.json` (with the reason), and still fails below it.
 - Known oracle limit: calls inside lambda bodies sit under a lambda id in the engine, so the index's rows for them
   count as extra.
 

@@ -231,7 +231,7 @@ final class Score {
         return tally;
     }
 
-    /** Joined call sites that literally name a type: {@code file:line VERB /path  Type}. */
+    /** Joined call sites that literally name a type: {@code file:line VERB /path Type}. */
     private static Tally requestTypes(Path source, Set<String> oracle)
             throws IOException, InterruptedException {
         Tally tally = new Tally();
@@ -355,6 +355,23 @@ final class Score {
         return true;
     }
 
+    /**
+     * An app whose misses are a recorded limit (corpus/LIMITS.md) holds its own minimum in
+     * floors.json beside the baseline, so it still fails when it drops below it.
+     */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Map<String, Object>> floors(Path baseline) throws IOException {
+        Path file = baseline.resolveSibling("floors.json");
+        return Files.exists(file)
+                ? McpJsonDefaults.getMapper().readValue(Files.readString(file), Map.class)
+                : Map.of();
+    }
+
+    static double minTotal(Map<String, Map<String, Object>> floors, String app) {
+        Map<String, Object> floor = floors.get(app);
+        return floor == null ? MIN_TOTAL : ((Number) floor.get("min")).doubleValue();
+    }
+
     @SuppressWarnings("unchecked")
     private static boolean check(Map<String, Result> results, Path baseline) throws IOException {
         Map<String, Map<String, Object>> old =
@@ -362,13 +379,15 @@ final class Score {
                         ? McpJsonDefaults.getMapper()
                                 .readValue(Files.readString(baseline), Map.class)
                         : Map.of();
+        Map<String, Map<String, Object>> floors = floors(baseline);
         int bad = 0;
         for (Map.Entry<String, Result> e : results.entrySet()) {
             Result r = e.getValue();
             Map<String, Object> base = old.get(e.getKey());
             double total = r.all().total();
-            if (total < MIN_TOTAL) {
-                bad += fail(e.getKey(), "total " + total + "% under " + MIN_TOTAL + "%");
+            double min = minTotal(floors, e.getKey());
+            if (total < min) {
+                bad += fail(e.getKey(), "total " + total + "% under " + min + "%");
             }
             if (base == null) {
                 bad += fail(e.getKey(), "not in the baseline: run with -Dcorpus.update=true");
