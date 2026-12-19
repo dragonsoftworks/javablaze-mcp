@@ -5,3 +5,4 @@ dsw-rules/
 !src/test/resources/fixtures/**/target/
 .worktrees/
 CLAUDE.local.md
+.wip/
