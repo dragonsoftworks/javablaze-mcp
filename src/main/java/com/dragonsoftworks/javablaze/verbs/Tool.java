@@ -68,7 +68,9 @@ public enum Tool {
     public static final String INSTRUCTIONS =
             "Facts about this Java codebase and the web code that calls it, read from source "
                     + "without a build. Name a thing by its name: `Order`, `Order.total`, "
-                    + "`Order.place()`, `GET /orders/{id}`. Rows are `file:line  name  [tag]`: read "
+                    + "`Order.place()`, `GET /orders/{id}`. Arguments: `search(pattern)`, "
+                    + "`used_by(target)`, `calls(target)`, `entry_points(filter)`, each with optional "
+                    + "`root` and `page`. Rows are `file:line  name  [tag]`: read "
                     + "only those lines. A row with no tag is a plain match. A first `target` row, or "
                     + "several, names the methods a route or an overloaded name resolved to. "
                     + "`x3` means the row stands for 3 uses, and only the first line shows. "
