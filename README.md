@@ -2,7 +2,7 @@
   <img src="docs/logo.jpg" alt="javablaze" width="420">
 </p>
 
-<h1 align="center">javablaze-mcp — Blazing fast, build-free Java code facts for coding agents</h1>
+<h1 align="center">Blazing fast, build-free Java code facts via MCP for coding agents</h1>
 <p align="center">
   Exact <code>file:line</code> answers for Java (Spring, JAX-RS) and the web code that calls it, straight from source, with no project build.
 </p>
