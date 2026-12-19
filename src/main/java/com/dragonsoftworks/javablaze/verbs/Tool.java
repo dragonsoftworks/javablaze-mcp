@@ -9,14 +9,15 @@ public enum Tool {
             "search",
             "pattern",
             "A name pattern, case-blind: `*` is any run of characters, `?` one character. "
-                    + "Examples: `Order*Service`, `Order.*`, `POST /orders`.",
+                    + "Examples: `Order*Service`, `Order.*`, `POST /orders`. Send it as the argument `pattern`.",
             null,
             "Where is it: find a type, member, route or config key by name when you do "
                     + "not know the exact name. `Type.*` lists the members of a type. "
                     + "Each row is `file:line  name`: read those lines. Ask this before grep "
                     + "for where-is questions; use grep or Read for source text and string "
-                    + "literals. Examples: `search(\"Order*Service\")`, `search(\"Order.*\")`, "
-                    + "`search(\"POST /orders\")`."),
+                    + "literals. Arguments: `pattern` (required), `root`, `page`. Examples: "
+                    + "`search` with `pattern`=`Order*Service`; `pattern`=`Order.*`; "
+                    + "`pattern`=`POST /orders`."),
     USED_BY(
             "used_by",
             "target",
@@ -34,9 +35,9 @@ public enum Tool {
                     + "a method inherited from a library class, matched by name and receiver type; "
                     + "`[type]` a declaration of the type in web code; `[type T]` a web call that names type T; `[path reference]` a string "
                     + "in web code equal to the route path, verb unknown. `depth N` follows "
-                    + "users of users up to routes and listeners. Examples: `used_by(\"Item\")`, "
-                    + "`used_by(\"Item.title\")`, `used_by(\"GET /api/items\")`, "
-                    + "`used_by(\"Item.title\")` with `depth` 3."),
+                    + "users of users up to routes and listeners. Arguments: `target` (required), `depth`, `root`, `page`. "
+                    + "Examples: `used_by` with `target`=`Item`; `target`=`Item.title`; "
+                    + "`target`=`GET /api/items`; `target`=`Item.title` with `depth`=3."),
     CALLS(
             "calls",
             "target",
@@ -47,8 +48,9 @@ public enum Tool {
                     + "those call, 3 levels by default. A route starts at its handler; an interface method lists "
                     + "its implementations. Each row is a call with its first line; calls to "
                     + "library code are not listed. A row more than one level down is tagged "
-                    + "`[depth N]`. Examples: `calls(\"Order.place()\")`, `calls(\"POST /orders\")`, "
-                    + "`calls(\"Order.place()\")` with `depth` 1."),
+                    + "`[depth N]`. Arguments: `target` (required), `depth`, `root`, `page`. "
+                    + "Examples: `calls` with `target`=`Order.place()`; `target`=`POST /orders`; "
+                    + "`target`=`Order.place()` with `depth`=1."),
     ENTRY_POINTS(
             "entry_points",
             "filter",
@@ -59,8 +61,8 @@ public enum Tool {
             null,
             "What runs on its own: routes, listeners, scheduled jobs, UI routes. Start here "
                     + "in an unfamiliar repo. Each row is `file:line  name`: read those lines. "
-                    + "Examples: `entry_points()`, `entry_points(\"scheduled\")`, "
-                    + "`entry_points(\"orders\")` (routes with `orders` in the path).");
+                    + "Arguments: `filter` (optional), `root`, `page`. Examples: `entry_points` with no "
+                    + "arguments; `filter`=`scheduled`; `filter`=`orders` (routes with `orders` in the path).");
 
     /** The server instructions: how the answers are read and how to ask. */
     public static final String INSTRUCTIONS =
@@ -70,13 +72,17 @@ public enum Tool {
                     + "only those lines. A row with no tag is a plain match. A first `target` row, or "
                     + "several, names the methods a route or an overloaded name resolved to. "
                     + "`x3` means the row stands for 3 uses, and only the first line shows. "
-                    + "`Not found: name` means no such name; `label (0)` means the name exists and has "
-                    + "no rows. Several "
+                    + "`Not found: name` means no such name: check the spelling or try `search` with `*`. "
+                    + "`label (0)` means the name exists and nothing was found for it: for `used_by` the "
+                    + "definition has no users in the source, so grep for string literals before "
+                    + "concluding it is unused. Several "
                     + "tags share one bracket, separated by `; `. Each section of a reply holds "
                     + "100 rows; when more are left it ends `+N more (page K)`: ask again with "
                     + "`page K`. A missing row means not found by name, not proof there is none; "
                     + "use grep for string literals, source text and non-Java files. Ask before "
-                    + "grep for who-uses and where-is questions.";
+                    + "grep for who-uses and where-is questions. Always pass `root` (the absolute path "
+                    + "of the repository, or of the git worktree you edit) when it is not the "
+                    + "repository this server was started in; without it you read the wrong code.";
 
     /** What the page argument of every tool means. */
     public static final String PAGE_HELP =

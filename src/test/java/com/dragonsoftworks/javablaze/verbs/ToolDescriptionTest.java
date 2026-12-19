@@ -13,7 +13,7 @@ class ToolDescriptionTest {
             assertTrue(d.length() > 40, t.word());
             assertTrue(d.contains("Example"), t.word() + " has no example");
             assertTrue(
-                    d.contains("`" + t.word() + "("), t.word() + " example does not use the verb");
+                    d.contains("`" + t.word() + "`"), t.word() + " example does not name the verb");
         }
     }
 
