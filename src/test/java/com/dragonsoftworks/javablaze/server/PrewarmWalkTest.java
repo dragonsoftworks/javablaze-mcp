@@ -41,8 +41,14 @@ class PrewarmWalkTest {
     }
 
     @Test
+    void aJavaFileInADeepPackageTreeIsFound() throws Exception {
+        file("service/src/main/java/org/acme/shop/orders/web/api/v2/Order.java");
+        assertTrue(Prewarm.hasJava(root));
+    }
+
+    @Test
     void aJavaFileBelowTheDepthLimitIsNotFound() throws Exception {
-        file("1/2/3/4/5/6/7/8/9/Order.java");
+        file("1/2/3/4/5/6/7/8/9/10/11/12/13/14/15/16/Order.java");
         assertFalse(Prewarm.hasJava(root));
     }
 

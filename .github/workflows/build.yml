@@ -46,8 +46,11 @@ jobs:
           version=$(mvn -B help:evaluate -q -DforceStdout -Dexpression=project.version)
           case "$version" in *-SNAPSHOT) echo "snapshot $version, no release"; exit 0;; esac
           if gh release view "v$version" >/dev/null 2>&1; then echo "v$version already released"; exit 0; fi
+          # The notes are the body of the commit that carries the version, then the checksum line.
+          { git log -1 --format=%b "$GITHUB_SHA"; \
+            echo "Verify the download with \`sha256sum -c javablaze-mcp.jar.sha256\`."; } > target/notes.md
           cd target
           sha256sum javablaze-mcp.jar > javablaze-mcp.jar.sha256
           gh release create "v$version" javablaze-mcp.jar javablaze-mcp.jar.sha256 \
             --target "$GITHUB_SHA" --title "javablaze-mcp $version" --generate-notes \
-            --notes "Verify the download with \`sha256sum -c javablaze-mcp.jar.sha256\`."
+            --notes-file notes.md

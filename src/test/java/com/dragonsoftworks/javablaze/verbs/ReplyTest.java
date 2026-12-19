@@ -35,8 +35,7 @@ class ReplyTest {
     void aFullPageSaysWhatIsLeftAndTheNextPageContinues() {
         String first = page(Reply.CAP + 5, 1);
         assertEquals(Reply.CAP + 1, first.lines().count());
-        assertEquals(
-                "  +5 more (offset " + Reply.CAP + ")", first.lines().reduce((a, b) -> b).get());
+        assertEquals("  +5 more (page 2)", first.lines().reduce((a, b) -> b).get());
         String second = page(Reply.CAP + 5, 2);
         assertEquals(
                 "row"

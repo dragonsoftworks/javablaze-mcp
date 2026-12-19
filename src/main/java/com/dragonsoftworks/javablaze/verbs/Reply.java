@@ -18,10 +18,13 @@ final class Reply {
             return new Page(from, Math.min(from + CAP, total), total);
         }
 
-        /** The line that tells what is left or that the page is empty; null when neither. */
+        /**
+         * The line that tells what is left (and the page to ask for) or that the page is empty;
+         * null when neither.
+         */
         String footer(int page) {
             if (to < total) {
-                return "  +" + (total - to) + " more (offset " + to + ")";
+                return "  +" + (total - to) + " more (page " + (Math.max(page, 1) + 1) + ")";
             }
             if (page > 1 && from == to && total > 0) {
                 return "  page " + page + " is past the end (" + total + " rows)";

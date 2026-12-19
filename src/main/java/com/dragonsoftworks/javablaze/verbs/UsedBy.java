@@ -159,7 +159,8 @@ record UsedBy(Lookup lookup) {
                         .thenComparingInt(Reach::line)
                         .thenComparing(Reach::who));
         List<Reach> tests = new ArrayList<>();
-        lookup.narrowed(lookup.testCallers(r.methods()), w.named).forEach(h -> tests.add(Reach.at(h.site(), 1, "test")));
+        lookup.narrowed(lookup.testCallers(r.methods()), w.named)
+                .forEach(h -> tests.add(Reach.at(h.site(), 1, "test")));
         lookup.testCallers(generated).forEach(h -> tests.add(Reach.at(h.site(), 1, "test")));
         lookup.memberUses(r.members(), true).forEach(u -> tests.add(Reach.at(u, "test")));
         rows.addAll(fold(tests));
@@ -244,7 +245,14 @@ record UsedBy(Lookup lookup) {
                     .forEach(d -> w.rows.add(new Reach(d.file(), d.line(), d.name(), 1, "type")));
         }
         for (WebUse u : lookup.index.webUses(target)) {
-            w.rows.add(new Reach(u.file(), u.line(), u.who().isEmpty() ? target : u.who(), 1, null, true));
+            w.rows.add(
+                    new Reach(
+                            u.file(),
+                            u.line(),
+                            u.who().isEmpty() ? target : u.who(),
+                            1,
+                            null,
+                            true));
         }
     }
 
@@ -281,7 +289,8 @@ record UsedBy(Lookup lookup) {
             Route r = e.route();
             if (r.handler() != null && Lookup.handles(r, m, 0)) {
                 Request q = e.request();
-                Reach row = new Reach(q.file(), q.line(), q.verb() + " " + q.url(), depth, typeTag(q));
+                Reach row =
+                        new Reach(q.file(), q.line(), q.verb() + " " + q.url(), depth, typeTag(q));
                 if (!w.rows.contains(row)) {
                     w.rows.add(row);
                 }
@@ -357,7 +366,9 @@ record UsedBy(Lookup lookup) {
         }
     }
 
-    /** The callers of the level; the first level drops receivers unrelated to an inheriting target. */
+    /**
+     * The callers of the level; the first level drops receivers unrelated to an inheriting target.
+     */
     private List<Lookup.Hit> directAt(List<FMethod> level, int depth, Walk w) {
         return lookup.narrowed(lookup.directCallers(level), depth == 1 ? w.named : List.of());
     }
@@ -376,7 +387,7 @@ record UsedBy(Lookup lookup) {
             if (!sure && depth > 1) {
                 continue;
             }
-            w.rows.add(Reach.at(h.site(), depth, Lookup.ambiguous(h.res())));
+            w.rows.add(Reach.at(h.site(), depth, null));
             FMethod by = h.site().ctx.method;
             if (by != null && sure) {
                 if (w.seen.add(by)) {

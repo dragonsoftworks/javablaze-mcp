@@ -274,7 +274,7 @@ final class Score {
             String text = session.call(source, tool, target, depth, page).text();
             askTimes.add((System.nanoTime() - start) / 1_000_000);
             rows.addAll(text.lines().toList());
-            if (text.lines().noneMatch(l -> l.matches(" {2}\\+\\d+ more \\(offset \\d+\\)"))) {
+            if (text.lines().noneMatch(l -> l.matches(" {2}\\+\\d+ more \\(page \\d+\\)"))) {
                 break;
             }
         }

@@ -33,7 +33,7 @@ public final class McpStdio {
     private static final long FALLBACK_WAIT_MS = 5000;
 
     private static final String ROOT_PROPERTY =
-            ",\"root\":{\"type\":\"string\",\"description\":\"Repository root to query; defaults to the server root.\"}";
+            ",\"root\":{\"type\":\"string\",\"description\":\"Absolute path of the repository to query; defaults to the server root.\"}";
 
     /** The SDK's own validator needs a library the jar does not carry; the handler checks. */
     private static final JsonSchemaValidator INPUT_IS_CHECKED_BY_THE_HANDLER =
@@ -115,17 +115,23 @@ public final class McpStdio {
 
     private static String schema(Tool tool) {
         String arg = tool.argument();
-        String depth = tool.takesDepth() ? ",\"depth\":{\"type\":\"integer\"}" : "";
+        String depth =
+                tool.takesDepth() ? "," + property("depth", "integer", tool.depthHelp()) : "";
         String required = tool.required() ? ",\"required\":[\"" + arg + "\"]" : "";
-        return "{\"type\":\"object\",\"properties\":{\""
-                + arg
-                + "\":{\"type\":\"string\"}"
+        return "{\"type\":\"object\",\"properties\":{"
+                + property(arg, "string", tool.argumentHelp())
                 + depth
-                + ",\"page\":{\"type\":\"integer\"}"
+                + ","
+                + property("page", "integer", Tool.PAGE_HELP)
                 + ROOT_PROPERTY
                 + "}"
                 + required
                 + ",\"additionalProperties\":false}";
+    }
+
+    /** One schema property; the help text never holds a double quote or a backslash. */
+    private static String property(String name, String type, String help) {
+        return "\"" + name + "\":{\"type\":\"" + type + "\",\"description\":\"" + help + "\"}";
     }
 
     private static SyncToolSpecification spec(

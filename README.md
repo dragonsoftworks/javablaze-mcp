@@ -122,13 +122,15 @@ To build it yourself instead, run `mvn -q verify` in a clone of this repository;
 
 ### 3. Add javablaze MCP to your AI assistant
 
-The examples assume the jar is at `~/tools/javablaze-mcp.jar` and your Java project is at `~/code/my-app`. Use your own
-paths; they must be absolute or start with `~`.
+The examples assume the jar is at `~/tools/javablaze-mcp.jar`. Use your own path; it must be absolute or start with `~`.
+
+javablaze works on the project you have open, so you add it once and it follows you from project to project. To pin it
+to one repository instead, add that repository's path at the end of the command (for example `mcp ~/code/my-app`).
 
 **Claude Code**: run this once in a terminal.
 
 ```sh
-claude mcp add javablaze -- java --enable-native-access=ALL-UNNAMED -jar ~/tools/javablaze-mcp.jar mcp ~/code/my-app
+claude mcp add --scope user javablaze -- java --enable-native-access=ALL-UNNAMED -jar ~/tools/javablaze-mcp.jar mcp
 ```
 
 Check with `claude mcp list`, or type `/mcp` inside Claude Code. `javablaze` should show as connected.
@@ -136,7 +138,7 @@ Check with `claude mcp list`, or type `/mcp` inside Claude Code. `javablaze` sho
 **Codex**: run this once in a terminal.
 
 ```sh
-codex mcp add javablaze -- java --enable-native-access=ALL-UNNAMED -jar ~/tools/javablaze-mcp.jar mcp ~/code/my-app
+codex mcp add javablaze -- java --enable-native-access=ALL-UNNAMED -jar ~/tools/javablaze-mcp.jar mcp
 ```
 
 Check with `codex mcp list`, or type `/mcp` inside Codex. The same server can be written by hand in
@@ -145,7 +147,7 @@ Check with `codex mcp list`, or type `/mcp` inside Codex. The same server can be
 ```toml
 [mcp_servers.javablaze]
 command = "java"
-args = ["--enable-native-access=ALL-UNNAMED", "-jar", "/Users/you/tools/javablaze-mcp.jar", "mcp", "/Users/you/code/my-app"]
+args = ["--enable-native-access=ALL-UNNAMED", "-jar", "/Users/you/tools/javablaze-mcp.jar", "mcp"]
 ```
 
 **Cursor and other stdio clients**: add the server to the client's MCP settings file (Cursor: `.cursor/mcp.json`).
@@ -155,14 +157,13 @@ args = ["--enable-native-access=ALL-UNNAMED", "-jar", "/Users/you/tools/javablaz
   "mcpServers": {
     "javablaze": {
       "command": "java",
-      "args": ["--enable-native-access=ALL-UNNAMED", "-jar", "/Users/you/tools/javablaze-mcp.jar", "mcp", "/Users/you/code/my-app"]
+      "args": ["--enable-native-access=ALL-UNNAMED", "-jar", "/Users/you/tools/javablaze-mcp.jar", "mcp"]
     }
   }
 }
 ```
 
-Leave out the last argument (the project path) and the server reads the client's workspace folders. The
-`--enable-native-access` flag silences a warning from the bundled tree-sitter natives.
+The `--enable-native-access` flag silences a warning from the bundled tree-sitter natives.
 
 ### 4. Instruct your AI assistant to use it (optional)
 

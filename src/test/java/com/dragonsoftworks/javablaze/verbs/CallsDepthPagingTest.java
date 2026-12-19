@@ -85,7 +85,7 @@ class CallsDepthPagingTest {
     void firstPageHoldsAHundredRowsAndSaysWhatIsLeft(@TempDir Path root) throws Exception {
         String out = project(root).answer("calls Many.go");
         assertTrue(out.contains("calls (" + MANY + ")"), out);
-        assertTrue(out.contains("+20 more (offset 100)"), out);
+        assertTrue(out.contains("+20 more (page 2)"), out);
         assertTrue(out.contains("Sink.m0() x2"), out);
         assertFalse(out.contains("Sink.m99"), out);
     }
@@ -94,7 +94,7 @@ class CallsDepthPagingTest {
     void lastPageHoldsTheRest(@TempDir Path root) throws Exception {
         String out = project(root).answer("calls Many.go page 2");
         assertTrue(out.contains("Sink.m99"), out);
-        assertFalse(out.contains("more (offset"), out);
+        assertFalse(out.contains("more (page"), out);
         assertFalse(out.contains("Sink.m0()"), out);
     }
 

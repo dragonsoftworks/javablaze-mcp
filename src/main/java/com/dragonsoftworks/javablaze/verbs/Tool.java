@@ -3,76 +3,97 @@ package com.dragonsoftworks.javablaze.verbs;
 import java.util.Arrays;
 import java.util.Optional;
 
-/** The tools: each one's word in a call, its argument, its description. */
+/** The tools: each one's word in a call, its argument, what it takes and its description. */
 public enum Tool {
     SEARCH(
             "search",
             "pattern",
-            true,
-            false,
+            "A name pattern, case-blind: `*` is any run of characters, `?` one character. "
+                    + "Examples: `Order*Service`, `Order.*`, `POST /orders`.",
+            null,
             "Where is it: find a type, member, route or config key by name when you do "
-                    + "not know the exact name. `*` any run, `?` one character, case-blind. "
-                    + "Ask this before grep for where-is questions. `Type.*` lists the "
-                    + "members of a type. Each row is `file:line`: read those lines. "
-                    + "Examples: `search(\"Order*Service\")`, `search(\"Order.*\")`, "
-                    + "`search(\"POST /orders\")`. Use grep or Read for source text and "
-                    + "to copy a pattern."),
+                    + "not know the exact name. `Type.*` lists the members of a type. "
+                    + "Each row is `file:line  name`: read those lines. Ask this before grep "
+                    + "for where-is questions; use grep or Read for source text and string "
+                    + "literals. Examples: `search(\"Order*Service\")`, `search(\"Order.*\")`, "
+                    + "`search(\"POST /orders\")`."),
     USED_BY(
             "used_by",
             "target",
-            true,
-            true,
+            "What to find the users of: a type, `Type.field`, `Type.CONSTANT`, a method, a "
+                    + "route such as `GET /api/items`, or a config key. Names are case-sensitive; "
+                    + "add parameter types to pick one overload: `Order.place(Order)`.",
+            "How many levels of users to follow, 1 to 5; default 1 (direct users only). "
+                    + "A larger number is cut to 5.",
             "Who uses it. Ask this before grep, and before you change a DTO, entity, "
-                    + "method or field. Takes a type, `Type.field`, `Type.CONSTANT`, method, "
-                    + "route or config key. A type's users include the code that must "
-                    + "carry a new field (mappers, export, import). A route such as "
-                    + "`GET /api/x` lists the frontend code that calls it. Rows are the "
-                    + "users with their first line; `x3` means 3 uses in that method; tests are "
-                    + "tagged `[test]`. `depth N` (1 to 5) "
-                    + "follows users of users up to routes and listeners. Examples: "
-                    + "`used_by(\"Item\")`, `used_by(\"Item.title\")`, "
-                    + "`used_by(\"GET /api/items\")`, `used_by(\"Item.title\", depth 3)`."),
+                    + "method or field. A type's users include the code that must carry a new "
+                    + "field (mappers, export, import). A route such as `GET /api/x` lists the "
+                    + "frontend code that calls it. Each row is one user, a method or a type, with the "
+                    + "first line of its use. Tags: `[test]` the user is test code; `[depth N]` the user is "
+                    + "N levels from the target (direct users have no depth tag); `[library supertype]` the call goes to "
+                    + "a method inherited from a library class, matched by name and receiver type; "
+                    + "`[type]` a declaration of the type in web code; `[type T]` a web call that names type T; `[path reference]` a string "
+                    + "in web code equal to the route path, verb unknown. `depth N` follows "
+                    + "users of users up to routes and listeners. Examples: `used_by(\"Item\")`, "
+                    + "`used_by(\"Item.title\")`, `used_by(\"GET /api/items\")`, "
+                    + "`used_by(\"Item.title\")` with `depth` 3."),
     CALLS(
             "calls",
             "target",
-            true,
-            true,
-            "What it reaches: what a method or route handler calls, down to the "
-                    + "repository, three levels deep. A route starts at its handler; an "
-                    + "interface method lists its implementations. `depth N` (1 to 3). "
-                    + "Examples: `calls(\"Order.place()\")`, `calls(\"POST /orders\")`."),
+            "A method or a route such as `POST /orders`. Names are case-sensitive; add "
+                    + "parameter types to pick one overload: `Order.place(Order)`.",
+            "How many levels of calls to follow, 1 to 3; default 3. A larger number is cut to 3.",
+            "What it reaches: what a method or route handler calls in the source, then what "
+                    + "those call, 3 levels by default. A route starts at its handler; an interface method lists "
+                    + "its implementations. Each row is a call with its first line; calls to "
+                    + "library code are not listed. A row more than one level down is tagged "
+                    + "`[depth N]`. Examples: `calls(\"Order.place()\")`, `calls(\"POST /orders\")`, "
+                    + "`calls(\"Order.place()\")` with `depth` 1."),
     ENTRY_POINTS(
             "entry_points",
             "filter",
-            false,
-            false,
-            "What runs on its own: routes, listeners, scheduled jobs, UI routes. "
-                    + "Start here in an unfamiliar repo. An optional word filters the "
-                    + "rows; a group name (`routes`, `listeners`, `scheduled`, `ui routes`) "
-                    + "shows that whole group. Examples: `entry_points()`, "
-                    + "`entry_points(\"scheduled\")`.");
+            "Optional. A group name (`routes`, `listeners`, `scheduled`, `ui routes`) shows "
+                    + "that whole group; any other text is case-sensitive and keeps the routes whose "
+                    + "URL path contains it, the listeners whose kind or class contains it, and "
+                    + "the UI routes whose row contains it. Empty shows every group.",
+            null,
+            "What runs on its own: routes, listeners, scheduled jobs, UI routes. Start here "
+                    + "in an unfamiliar repo. Each row is `file:line  name`: read those lines. "
+                    + "Examples: `entry_points()`, `entry_points(\"scheduled\")`, "
+                    + "`entry_points(\"orders\")` (routes with `orders` in the path).");
 
     /** The server instructions: how the answers are read and how to ask. */
     public static final String INSTRUCTIONS =
-            "Facts about this Java codebase, read from its source without a "
-                    + "build. Name a thing by its name (`Order`, `Order.total`, "
-                    + "`Order.place()`, `GET /orders/{id}`). Rows are `file:line`: read "
-                    + "only those lines. A row with no tag is a typed match. A missing "
-                    + "row means not found by name, not proof there is none; use grep for "
-                    + "string literals, source text and non-Java files. Ask before grep for "
-                    + "who-uses and where-is questions.";
+            "Facts about this Java codebase and the web code that calls it, read from source "
+                    + "without a build. Name a thing by its name: `Order`, `Order.total`, "
+                    + "`Order.place()`, `GET /orders/{id}`. Rows are `file:line  name  [tag]`: read "
+                    + "only those lines. A row with no tag is a plain match. A first `target` row, or "
+                    + "several, names the methods a route or an overloaded name resolved to. "
+                    + "`x3` means the row stands for 3 uses, and only the first line shows. "
+                    + "`Not found: name` means no such name; `label (0)` means the name exists and has "
+                    + "no rows. Several "
+                    + "tags share one bracket, separated by `; `. Each section of a reply holds "
+                    + "100 rows; when more are left it ends `+N more (page K)`: ask again with "
+                    + "`page K`. A missing row means not found by name, not proof there is none; "
+                    + "use grep for string literals, source text and non-Java files. Ask before "
+                    + "grep for who-uses and where-is questions.";
+
+    /** What the page argument of every tool means. */
+    public static final String PAGE_HELP =
+            "Page number, from 1; a page holds 100 rows of each section. A section that has more rows ends "
+                    + "`+N more (page K)`: ask again with that page.";
 
     private final String word;
     private final String argument;
-    private final boolean required;
-    private final boolean takesDepth;
+    private final String argumentHelp;
+    private final String depthHelp;
     private final String description;
 
-    Tool(String word, String argument, boolean required, boolean takesDepth, String description) {
+    Tool(String word, String argument, String argumentHelp, String depthHelp, String description) {
         this.word = word;
         this.argument = argument;
-        this.required = required;
-        this.takesDepth = takesDepth;
+        this.argumentHelp = argumentHelp;
+        this.depthHelp = depthHelp;
         this.description = description;
     }
 
@@ -85,14 +106,24 @@ public enum Tool {
         return argument;
     }
 
-    /** Whether a call must give the argument. */
+    /** Whether a call must give the argument; only the entry-point filter is optional. */
     public boolean required() {
-        return required;
+        return this != ENTRY_POINTS;
+    }
+
+    /** What the argument takes. */
+    public String argumentHelp() {
+        return argumentHelp;
     }
 
     /** Whether the tool walks levels and so takes a depth. */
     public boolean takesDepth() {
-        return takesDepth;
+        return depthHelp != null;
+    }
+
+    /** What the depth argument means; null when the tool takes none. */
+    public String depthHelp() {
+        return depthHelp;
     }
 
     public String description() {

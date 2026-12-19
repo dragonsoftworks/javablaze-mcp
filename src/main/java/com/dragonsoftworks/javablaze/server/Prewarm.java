@@ -24,7 +24,7 @@ import java.util.function.Consumer;
 final class Prewarm {
 
     private static final int MAX_ROOTS = 1;
-    private static final int MAX_DEPTH = 8;
+    private static final int MAX_DEPTH = 16;
     private static final int MAX_VISITED = 5000;
 
     private final Consumer<Path> warm;

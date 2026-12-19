@@ -33,8 +33,7 @@ record Calls(Lookup lookup) {
             return Lookup.row(
                     first.site(),
                     first.what() + (count > 1 ? " x" + count : ""),
-                    depth > 1 ? "depth " + depth : null,
-                    Lookup.ambiguous(first.res()));
+                    depth > 1 ? "depth " + depth : null);
         }
     }
 

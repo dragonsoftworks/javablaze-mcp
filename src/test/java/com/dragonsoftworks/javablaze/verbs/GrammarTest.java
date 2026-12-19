@@ -156,9 +156,9 @@ class GrammarTest {
         all.addAll(three);
         List<String> names = all.stream().map(l -> l.substring(l.indexOf("Order.m"))).toList();
         assertEquals(names.stream().sorted().toList(), names, "rows are not in order");
-        assertTrue(first.contains("  +150 more (offset 100)"), first);
-        assertTrue(second.contains("  +50 more (offset 200)"), second);
-        assertFalse(third.contains("more (offset"), third);
+        assertTrue(first.contains("  +150 more (page 2)"), first);
+        assertTrue(second.contains("  +50 more (page 3)"), second);
+        assertFalse(third.contains("more (page"), third);
         assertTrue(past.contains("past the end"), past);
         assertEquals(0, callerRows(past).size(), past);
     }

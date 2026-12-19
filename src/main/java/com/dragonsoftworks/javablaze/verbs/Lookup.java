@@ -133,13 +133,17 @@ final class Lookup {
         return out;
     }
 
-    /** The types a target names that only inherit its method: calls on their siblings are not theirs. */
+    /**
+     * The types a target names that only inherit its method: calls on their siblings are not
+     * theirs.
+     */
     List<FType> inheritingOwners(String target) {
         Target t = split(target);
         if (t == null) {
             return List.of();
         }
-        return findTypes(t.owner()).stream().filter(ty -> !declares(ty, t) && ancestorDeclares(ty, t))
+        return findTypes(t.owner()).stream()
+                .filter(ty -> !declares(ty, t) && ancestorDeclares(ty, t))
                 .toList();
     }
 
@@ -157,7 +161,8 @@ final class Lookup {
                     List<FType> recv = typing.receiverTypes(h.site());
                     return recv.isEmpty()
                             || recv.stream()
-                                    .anyMatch(r -> named.stream().anyMatch(n -> typing.isSubtype(r, n)));
+                                    .anyMatch(r ->
+                                            named.stream().anyMatch(n -> typing.isSubtype(r, n)));
                 })
                 .toList();
     }
@@ -379,11 +384,6 @@ final class Lookup {
 
     static String row(Site s, String subject, String... tags) {
         return row(s.ctx.file.path, s.line, subject, tags);
-    }
-
-    /** The only tag a hit's candidates give: several of them are a tie. */
-    static String ambiguous(ReceiverTyping.Res r) {
-        return r.candidates().size() > 1 ? "ambiguous" : null;
     }
 
     /** One {@code target} line for a resolved thing. */
