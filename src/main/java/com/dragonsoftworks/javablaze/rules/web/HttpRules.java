@@ -220,11 +220,18 @@ public final class HttpRules {
         String plain = alternatives(names);
         return "(call_expression function: (identifier) @fn (#match? @fn \"^("
                 + plain
-                + ")$\") arguments: (arguments) @args) "
-                + FUNCTIONS
-                + " "
-                + LOCALS
+                + ")$\") arguments: (arguments) @args)"
                 + (methods.isEmpty() ? "" : " " + memberCalls(methods));
+    }
+
+    /** The functions and locals around wrapper calls: fixed text, so compiled once ahead of use. */
+    public static String wrapperContext() {
+        return FUNCTIONS + " " + LOCALS;
+    }
+
+    /** The declared types a member call is typed by; fixed text. */
+    public static String wrapperTypes() {
+        return TYPED;
     }
 
     /** The calls of the named methods on a name, a field, this or a property chain, and the declared types. */
@@ -241,8 +248,7 @@ public final class HttpRules {
                 + " (member_expression) @mc property: (property_identifier) @mn"
                 + " (#match? @mn \"^("
                 + names
-                + ")$\")) arguments: (arguments) @margs) "
-                + TYPED;
+                + ")$\")) arguments: (arguments) @margs)";
     }
 
     private static String alternatives(Collection<String> names) {

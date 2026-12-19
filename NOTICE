@@ -1,39 +1,11 @@
 javablaze-mcp
-Copyright Dimitrios Bouzoukas
+Copyright 2026 Dimitrios Bouzoukas (Dragon Softworks)
 
-The logic ported from codegraph in index/ReceiverTyping.java is used under its licence:
+Licensed under the Apache License, Version 2.0 (see LICENSE).
 
-MIT License
+The type-resolution logic in src/main/java/com/dragonsoftworks/javablaze/index/ReceiverTyping.java is ported from
+codegraph (https://github.com/colbymchenry/codegraph), MIT License, Copyright (c) 2026 Colby Mchenry. The MIT licence
+text is in THIRD-PARTY-NOTICES.md.
 
-Copyright (c) 2026 Colby Mchenry
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-The jar bundles these libraries, each under its own licence (licence texts are in the library jars):
-
-- Eclipse JDT Core (ECJ), EPL-2.0: https://www.eclipse.org/jdt/core/
-- Model Context Protocol Java SDK, MIT: https://github.com/modelcontextprotocol/java-sdk
-- Jackson (databind, core, annotations), Apache-2.0: https://github.com/FasterXML/jackson
-- Project Reactor, Apache-2.0: https://projectreactor.io
-- SnakeYAML, Apache-2.0: https://bitbucket.org/snakeyaml/snakeyaml
-- JSON Schema Validator (networknt), Apache-2.0: https://github.com/networknt/json-schema-validator
-- JSpecify, Apache-2.0: https://jspecify.dev
-- java-tree-sitter bindings and the TypeScript, TSX, JavaScript and HTML grammars (bonede), MIT:
-  https://github.com/bonede/tree-sitter-ng
-- SLF4J (no-op binding), MIT: https://www.slf4j.org
+The jar bundles third-party libraries under their own licences. Their copyright notices and licence terms are in
+THIRD-PARTY-NOTICES.md.

@@ -65,14 +65,22 @@ public final class Syntax {
     private final ThreadLocal<Map<Lang, TSParser>> parsers =
             ThreadLocal.withInitial(() -> new EnumMap<>(Lang.class));
 
-    /** The last tree a thread parsed: queries in a row over one text parse it once. */
-    private static final class Last {
-        @Nullable Lang lang;
-        @Nullable String text;
-        @Nullable TSTree tree;
-    }
+    /** The last few trees a thread parsed: queries over one text, near each other, parse it once. */
+    private static final int KEEP = 3;
 
-    private final ThreadLocal<Last> last = ThreadLocal.withInitial(Last::new);
+    private final ThreadLocal<Map<Key, TSTree>> last =
+            ThreadLocal.withInitial(
+                    () ->
+                            new LinkedHashMap<>(8, 0.75f, true) {
+                                @Override
+                                protected boolean removeEldestEntry(Map.Entry<Key, TSTree> eldest) {
+                                    if (size() <= KEEP) {
+                                        return false;
+                                    }
+                                    eldest.getValue().close();
+                                    return true;
+                                }
+                            });
     private final Map<Key, TSQuery> queries = new ConcurrentHashMap<>();
     private final AtomicReference<@Nullable String> off = new AtomicReference<>();
 
@@ -179,19 +187,14 @@ public final class Syntax {
     }
 
     private TSTree treeOf(TSParser parser, Lang lang, String text) {
-        Last l = last.get();
-        TSTree tree = l.tree;
-        if (tree != null && l.lang == lang && text.equals(l.text)) {
+        Map<Key, TSTree> l = last.get();
+        Key key = new Key(lang, text);
+        TSTree tree = l.get(key);
+        if (tree != null) {
             return tree;
         }
-        if (tree != null) {
-            tree.close();
-            l.tree = null;
-        }
         TSTree fresh = parser.parseString(null, text);
-        l.lang = lang;
-        l.text = text;
-        l.tree = fresh;
+        l.put(key, fresh);
         return fresh;
     }
 

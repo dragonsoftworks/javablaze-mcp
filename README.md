@@ -1,120 +1,211 @@
-# javablaze-mcp
+<p align="center">
+  <img src="docs/logo.jpg" alt="javablaze" width="420">
+</p>
 
-**Ask who uses it before you change it.** javablaze indexes a Java codebase from source in seconds, with no
-build, no compiler and no classpath, and answers over MCP with exact `file:line` rows: who uses this DTO, what
-reaches this route, what this method calls, what runs on its own. It also follows a browser request in your
-TypeScript code to the Java route it hits.
+<h1 align="center">javablaze-mcp — Blazing fast, build-free Java code facts for coding agents</h1>
+<p align="center">
+  Exact <code>file:line</code> answers for Java (Spring, JAX-RS) and the web code that calls it, straight from source, with no project build.
+</p>
 
-    $ ask "used_by OrderService.place(Order)"
-    used_by (3)
-      src/main/java/shop/OrderController.java:11  OrderController.create(Order)
-      src/main/java/shop/OrderListener.java:9  OrderListener.onOrder(Order)
-      src/test/java/shop/OrderServiceTest.java:3  OrderServiceTest.places()  [test]
+## Why javablaze?
 
-That list is what an agent must also change when it edits `place`. Without it, the agent greps, reads twenty
-files and misses the listener.
+When a coding agent needs to change a Java codebase, it discovers structure the slow way: `grep`, `glob` and
+`Read`, one file at a time, rebuilding who calls a method, which route reaches a DTO and which listener fires on an
+event. On a real multi-module repo that burns dozens of tool calls, and it still misses the listener or the
+frontend call.
 
-## Why it is different
+**Generic code tools do not know Java.** A language server or a generic code graph needs a compiling project and a
+resolved classpath, or it falls back to text matching. Either way it sees classes and calls, not what a Spring
+application *is*: which methods run on their own, which route reaches a DTO, which getter Lombok wrote.
 
-- **No build.** It reads source directly, so it works on a checkout that does not compile, a half-finished branch
-  or a repo you just cloned. Cold index: 40 ms for a microservice, about 3 s for Kafka UI, about 8 s for ThingsBoard
- . A warm answer takes milliseconds.
-- **Exact or silent.** A row is there because the index resolved it. When it cannot settle a call or a route,
-  it prints nothing for it: no guesses, no "unknown", no counts of what it missed.
-- **Four tools, one row shape.** `search`, `used_by`, `calls`, `entry_points`. Every row is
-  `file:line  Subject  [tag]`, so an agent learns the whole interface from four short descriptions.
-- **Java and the browser in one answer.** A `fetch`, `axios` or Angular `HttpClient` call is joined to the Spring
-  route it reaches, so `used_by GET /api/orders/{id}` lists the frontend code too.
-- **Deterministic.** The same checkout gives the same bytes from any folder. Rows are sorted and paths are relative.
-- **Measured.** Every release is scored against reference answers on 14 pinned public applications (Spring
-  Petclinic microservices, Fineract, Kafka UI, ThingsBoard, Halo, Broadleaf and others). Thirteen score 96.6 to 100;
-  the one below the gate is explained under [What it reads](#what-it-reads).
+**`javablaze` is built for Java and its frameworks, and for speed.**
+- **Framework-aware.** It knows Spring Web and functional routes, JAX-RS, `@KafkaListener` and Spring event
+  listeners, `@Scheduled` jobs, `@Value` and configuration keys, and Lombok-generated members. Routes, listeners and
+  jobs are entry points, and `used_by` walks up to them.
+- **Full stack.** A `fetch`, `axios` or Angular `HttpClient` call in your TypeScript is joined to the Java route it
+  reaches, so one answer covers the backend and its frontend callers.
+- **Fast, with no build.** It parses Java syntax with the Eclipse compiler and web files with tree-sitter: no
+  bindings, no classpath, no compile. A checkout that does not build still answers. Cold index in seconds, warm
+  answers in milliseconds.
+- **Exact or silent.** Every row carries a `file:line`. When it cannot settle a call or a route it prints nothing
+  for it: no guesses, no placeholders. The same checkout gives the same bytes every time.
 
-## Quick start
+### Benchmarks
 
-Java 21 or newer.
+We asked Claude Sonnet the same question twice per row: once with javablaze, once with only `Read`, `Grep` and `Glob`. Each cell reads **javablaze** vs grep.
 
-    mvn -q verify
-    claude mcp add javablaze -- java --enable-native-access=ALL-UNNAMED -jar <path>/target/javablaze-mcp.jar mcp <repo>
+| App | Stack | Files | Cold indexing time | Warm ask | Question | Tool calls | Time | Tokens |
+|---|---|---|---:|---:|---|---|---|---|
+| [halo](https://github.com/halo-dev/halo) | Spring WebFlux, Vue | 1,440 Java, 964 TS, 418 Vue | 4.2 s | 6 ms | If I change `PostSpec.getOwner`, what calls it and which routes and listeners reach it? | **1** vs 21 | **15 s** vs 49 s | **28k** vs 173k (**-84%**) |
+| | | | | | If I change `FileUtils.checkDirectoryTraversal`, what calls it, and which routes and listeners reach it? | **2** vs 31 | **18 s** vs 59 s | **48k** vs 250k (**-81%**) |
+| [kafka-ui](https://github.com/kafbat/kafka-ui) | Spring, React | 1,161 Java, 916 TS | 2.3 s | 4 ms | Before I change `KafkaCluster.getOriginalProperties`, what calls it and which routes and listeners reach it? | **2** vs 22 | **16 s** vs 38 s | **46k** vs 152k (**-70%**) |
+| [thingsboard](https://github.com/thingsboard/thingsboard) | Spring, Angular | 7,001 Java, 2,307 TS | 8.0 s | 40 ms | Before I change how API keys are saved, what calls `ApiKeyServiceImpl.saveApiKey`, and which routes and listeners reach it? | **1** vs 9 | **21 s** vs 22 s | **24k** vs 75k (**-68%**) |
+| [fineract](https://github.com/apache/fineract) | Spring | 7,482 Java | 2.3 s | 29 ms | If I change how percentage-based charges are detected, what calls `ChargeCalculationType.isPercentageBased`, and which routes and listeners reach it? | **3** vs 14 | **21 s** vs 34 s | **111k** vs 139k (**-20%**) |
+| [broadleaf](https://github.com/BroadleafCommerce/BroadleafCommerce) | Spring | 2,983 Java | 0.7 s | 10 ms | If I change how categories are loaded, what calls `CategoryDao.readCategoryById`, and which routes and listeners reach it? | **3** vs 10 | **15 s** vs 23 s | **43k** vs 59k (**-27%**) |
+| [openlmis-requisition](https://github.com/OpenLMIS/openlmis-requisition) | Spring | 672 Java | 0.3 s | 1 ms | If I change the permission check, what calls `BaseRequisitionController.checkPermission`, and which routes and listeners reach it? | **3** vs 10 | **15 s** vs 24 s | **57k** vs 77k (**-26%**) |
 
-`<repo>` is the repository root to index; without it the server uses the client's workspace roots. The flag
-silences a warning from the bundled tree-sitter natives.
+## Support & maturity
 
-Any MCP client works. To try it without a client:
+**Well-supported & tested**
+- **Java backends (no build required):** Spring Web (MVC, functional routes), JAX-RS, Spring and Kafka listeners,
+  `@Scheduled`, `@Value` and configuration keys, Lombok-generated members, multi-module Maven and Gradle layouts.
+- **Web frontends (TypeScript, JavaScript, TSX, JSX):** read only to join browser requests to Java routes.
+  `fetch`, `axios`, Angular `HttpClient`, the wrappers and generated clients around them, React Router and Angular
+  route tables, and the types and schemas a request names (zod, yup, joi, valibot).
 
-    java --enable-native-access=ALL-UNNAMED -jar target/javablaze-mcp.jar ask --source <repo> "entry_points"
+**Partial / not read**
+- **Vue:** `.vue` single-file components are not read; their requests are recorded misses.
+- **Out of scope:** reflection, runtime wiring, string contents as facts, dynamic URLs, and types from outside the
+  sources (known by simple name only).
 
-## The four tools
+## Platforms
 
-| Tool | Answers | Example |
+| Platform | Supported |
+|---|:---:|
+| macOS | ✅ |
+| Linux | ✅ |
+| Windows | ✅ |
+
+## See it in action
+
+Two questions cover most pre-change discovery.
+
+#### `used_by` — who is affected if I change this
+```text
+$ ask "used_by OrderService.place(Order)"
+used_by (3)
+  src/main/java/shop/OrderController.java:11  OrderController.create(Order)
+  src/main/java/shop/OrderListener.java:9  OrderListener.onOrder(Order)
+  src/test/java/shop/OrderServiceTest.java:3  OrderServiceTest.places()  [test]
+```
+
+#### `used_by` on a route — who calls it, including the browser
+```text
+$ ask "used_by GET /api/orders/{id}"
+target  OrderController.get(Long)  src/main/java/shop/OrderController.java:13
+used_by (1)
+  web/src/api/orders.ts:11  GET /api/orders/{}
+```
+
+#### `entry_points` — what runs without being called
+```text
+$ ask "entry_points"
+routes (2)
+  src/main/java/shop/OrderController.java:10  POST /orders -> OrderController.create
+  src/main/java/shop/OrderController.java:8   GET /orders/{id} -> OrderController.get
+listeners (1)
+  src/main/java/shop/OrderListener.java:8     KafkaListener -> OrderListener.onOrder(Order)
+scheduled (3)
+  src/main/java/shop/PurgeJob.java:8          Scheduled -> PurgeJob.run()  cron=0 0 * * * *
+  src/main/java/shop/RateJob.java:7           Scheduled -> RateJob.poll()
+  src/main/java/shop/RateJob.java:9           Scheduled -> RateJob.sweep()  fixedDelayString=${shop.delay:10}
+```
+
+(`ask` stands for `java --enable-native-access=ALL-UNNAMED -jar javablaze-mcp.jar ask --source <repo>`.)
+
+## Quick start (MCP)
+
+### 1. Requirements
+
+- **JDK 21 or later.** Nothing else: no Node.js, no project build, no cached dependencies.
+
+### 2. Download `javablaze-mcp.jar`
+
+Download `javablaze-mcp.jar` from the [latest release](https://github.com/dragonsoftworks/javablaze-mcp/releases/latest) and save it anywhere, for example
+`~/tools/javablaze-mcp.jar`. It is one self-contained file.
+
+```sh
+java -jar ~/tools/javablaze-mcp.jar --version
+```
+
+To build it yourself instead, run `mvn -q verify` in a clone of this repository; the jar lands in `target/`.
+
+### 3. Add javablaze MCP to your AI assistant
+
+The examples assume the jar is at `~/tools/javablaze-mcp.jar` and your Java project is at `~/code/my-app`. Use your own
+paths; they must be absolute or start with `~`.
+
+**Claude Code**: run this once in a terminal.
+
+```sh
+claude mcp add javablaze -- java --enable-native-access=ALL-UNNAMED -jar ~/tools/javablaze-mcp.jar mcp ~/code/my-app
+```
+
+Check with `claude mcp list`, or type `/mcp` inside Claude Code. `javablaze` should show as connected.
+
+**Codex**: run this once in a terminal.
+
+```sh
+codex mcp add javablaze -- java --enable-native-access=ALL-UNNAMED -jar ~/tools/javablaze-mcp.jar mcp ~/code/my-app
+```
+
+Check with `codex mcp list`, or type `/mcp` inside Codex. The same server can be written by hand in
+`~/.codex/config.toml`:
+
+```toml
+[mcp_servers.javablaze]
+command = "java"
+args = ["--enable-native-access=ALL-UNNAMED", "-jar", "/Users/you/tools/javablaze-mcp.jar", "mcp", "/Users/you/code/my-app"]
+```
+
+**Cursor and other stdio clients**: add the server to the client's MCP settings file (Cursor: `.cursor/mcp.json`).
+
+```json
+{
+  "mcpServers": {
+    "javablaze": {
+      "command": "java",
+      "args": ["--enable-native-access=ALL-UNNAMED", "-jar", "/Users/you/tools/javablaze-mcp.jar", "mcp", "/Users/you/code/my-app"]
+    }
+  }
+}
+```
+
+Leave out the last argument (the project path) and the server reads the client's workspace folders. The
+`--enable-native-access` flag silences a warning from the bundled tree-sitter natives.
+
+### 4. Instruct your AI assistant to use it (optional)
+
+The server already sends the assistant short usage instructions, but a line in your project's instruction file makes it
+reach for javablaze first. Add this to `CLAUDE.md` (Claude Code), `AGENTS.md` (Codex and others) or your Cursor rules:
+
+```markdown
+## Java code navigation
+Use the `javablaze` MCP tools before `grep` or reading files for Java questions:
+- `search` to find a type, method, route or config key by name.
+- `used_by` before changing anything: who calls or uses it, up to routes and listeners.
+- `calls` to see what a method or route handler calls, down to repositories.
+- `entry_points` to list routes, listeners and scheduled jobs.
+Rows are `file:line`: read only those lines. A missing row means "not found by name", not "does not exist". Use
+`grep` for string literals, config values and non-Java files.
+```
+
+## MCP tools
+
+Four tools, one row shape: `file:line  Subject  [tag]`, 100 rows per page.
+
+| Tool | When to use it | Example |
 |---|---|---|
-| `search(pattern)` | Where is it: types, members, routes, config keys by name. `*` and `?` match, case-blind. `Type.*` lists members. | `search("Order*")` |
-| `used_by(target, depth)` | Who uses a type, method, field, constant, route or config key, walking up to routes and listeners (depth 1 to 5). | `used_by("Order.status")` |
-| `calls(target, depth)` | What a method or route handler calls, down to repositories (depth 1 to 3). An interface method lists its implementations. | `calls("OrderController.create(Order)")` |
-| `entry_points(filter)` | What runs on its own: routes, listeners, scheduled jobs, UI routes. | `entry_points("scheduled")` |
+| `search` | Where is it: types, members, routes and config keys by name. `*` and `?` match, case-blind; `Type.*` lists members. | `search("Order*")` |
+| `used_by` | Before changing a type, method, field, constant, route or config key: who uses it, level by level up to routes and listeners (`depth` 1 to 5). | `used_by("Order.status")` |
+| `calls` | What a method or route handler calls, down to repositories (`depth` 1 to 3). An interface method lists its implementations. | `calls("OrderController.create(Order)")` |
+| `entry_points` | What runs on its own: routes, listeners, scheduled jobs, UI routes. Takes an optional filter word. | `entry_points("scheduled")` |
 
-All tools take `page` (100 rows per page) and `root` (another repository to query). Tags appear only when they
-change how far a row is trusted: `depth N`, `test`, `outside sources`, `library supertype`, `ambiguous`.
+All tools take `page` and `root` (another repository to query). A tag prints only where it changes how far a row is
+trusted: `depth N`, `test`, `outside sources`, `library supertype`, `ambiguous`.
 
-Ask these before grep for who-uses and where-is questions. grep and Read stay right for source text, string
+Ask these before `grep` for who-uses and where-is questions. `grep` and `Read` stay right for source text, string
 literals and copying a code pattern.
 
-## Examples
+## Further reading
 
-What a handler reaches:
+- [ARCHITECTURE.md](ARCHITECTURE.md): layers, the index, rules as tables, the web join, determinism.
+- [corpus/README.md](corpus/README.md): the scorer, the pinned applications and the gate (`mvn verify -Pcorpus`).
+- [corpus/LIMITS.md](corpus/LIMITS.md): every recorded miss and why.
 
-    $ ask "calls OrderController.create(Order)"
-    calls (2)
-      src/main/java/shop/OrderController.java:11  OrderService.place(Order)
-      src/main/java/shop/OrderService.java:9      Order.setStatus(String)  [depth 2]
+## Author & Licence
 
-What runs without being called:
+[Dimitrios Bouzoukas](https://github.com/imbacraft) (Dragon Softworks).
 
-    $ ask "entry_points"
-    routes (2)
-      src/main/java/shop/OrderController.java:10  POST /orders -> OrderController.create
-      src/main/java/shop/OrderController.java:8   GET /orders/{id} -> OrderController.get
-    listeners (1)
-      src/main/java/shop/OrderListener.java:8     KafkaListener -> OrderListener.onOrder(Order)
-    scheduled (3)
-      src/main/java/shop/PurgeJob.java:8          Scheduled -> PurgeJob.run()  cron=0 0 * * * *
-      src/main/java/shop/RateJob.java:7           Scheduled -> RateJob.poll()
-      src/main/java/shop/RateJob.java:9           Scheduled -> RateJob.sweep()  fixedDelayString=${shop.delay:10}
-
-Who calls a route from the browser:
-
-    $ ask "used_by GET /api/orders/{id}"
-    target  OrderController.get(Long)  src/main/java/shop/OrderController.java:13
-    used_by (1)
-      web/src/api/orders.ts:11  GET /api/orders/{}
-
-(`ask` stands for `java --enable-native-access=ALL-UNNAMED -jar target/javablaze-mcp.jar ask --source <repo>`.)
-
-## What it reads
-
-- **Java:** classes, members, calls, Lombok-generated members, and framework annotations through rule tables:
-  Spring Web, JAX-RS, Kafka and Spring listeners, scheduled jobs, configuration keys.
-- **Web code (TypeScript, JavaScript, TSX, JSX):** only to join requests to Java routes. It reads `fetch`, `axios`,
-  Angular `HttpClient`, the wrappers around them, React Router and Angular route tables, and the types and
-  schemas a request names (TypeScript types, zod, yup, joi, valibot).
-- **Not read:** reflection, runtime wiring, string contents as facts, and Vue single-file components. Halo's
-  frontend is largely Vue, so its browser requests score low (87 overall); its Java scores 95 to 100.
-- **Known misses** are listed one by one in [corpus/LIMITS.md](corpus/LIMITS.md), with the reason each cannot be
-  settled by a general rule.
-
-## Add a framework
-
-Framework knowledge lives in tables under `src/main/java/.../rules/`, one per framework (`SpringWeb`, `Jaxrs`).
-A table is a list of `Rule` records: the annotation, what it means (`endpoint`, `endpoint-base`, `endpoint-path`),
-where it may stand and its HTTP verb and path arguments. One interpreter reads each meaning, so a new framework
-is a new table, a fixture and a golden file, not new scanning code. See [ARCHITECTURE.md](ARCHITECTURE.md).
-
-## Scoring
-
-`mvn verify -Pcorpus` clones the pinned applications, scores the index against reference answers, and fails
-below 95 or when time grows. See [corpus/README.md](corpus/README.md).
-
-## License
-
-Apache-2.0, see `LICENSE`. `NOTICE` credits the bundled libraries and the MIT-licensed logic ported from
-codegraph.
+Apache-2.0, copyright 2026 Dimitrios Bouzoukas (Dragon Softworks). 
+See [LICENSE](LICENSE), [NOTICE](NOTICE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the bundled libraries.

@@ -83,11 +83,6 @@
     </dependency>
     <dependency>
       <groupId>io.github.bonede</groupId>
-      <artifactId>tree-sitter-javascript</artifactId>
-      <version>0.25.0</version>
-    </dependency>
-    <dependency>
-      <groupId>io.github.bonede</groupId>
       <artifactId>tree-sitter-html</artifactId>
       <version>0.23.2</version>
     </dependency>
@@ -143,10 +138,14 @@
       <resource>
         <directory>src/main/resources</directory>
       </resource>
-      <!-- The codegraph licence travels in the jar. -->
+      <!-- The licence and notices travel in the jar. -->
       <resource>
         <directory>${project.basedir}</directory>
-        <includes><include>NOTICE</include></includes>
+        <includes>
+          <include>LICENSE</include>
+          <include>NOTICE</include>
+          <include>THIRD-PARTY-NOTICES.md</include>
+        </includes>
         <targetPath>META-INF</targetPath>
       </resource>
     </resources>

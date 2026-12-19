@@ -144,6 +144,10 @@ final class Wrappers {
             this.word = Pattern.compile("\\b(" + alternatives + ")\\b");
         }
 
+        String query(boolean withMembers) {
+            return withMembers ? queryWithMembers : query;
+        }
+
         /** A file that declares a wrapper method calls it elsewhere than on this only rarely. */
         private Pattern callsOf(String file) {
             return declaring.contains(file) ? own : member;
@@ -236,8 +240,13 @@ final class Wrappers {
 
         Found read() {
             List<Map<String, WebNode>> calls = new ArrayList<>();
-            for (Map<String, WebNode> row :
-                    syntax.query(file, text, members ? pass.queryWithMembers : pass.query)) {
+            List<Map<String, WebNode>> found =
+                    new ArrayList<>(syntax.query(file, text, pass.query(members)));
+            found.addAll(syntax.query(file, text, HttpRules.wrapperContext()));
+            if (members) {
+                found.addAll(syntax.query(file, text, HttpRules.wrapperTypes()));
+            }
+            for (Map<String, WebNode> row : found) {
                 if (row.containsKey("args")) {
                     addIfWanted(calls, row);
                 } else if (row.containsKey("margs")) {

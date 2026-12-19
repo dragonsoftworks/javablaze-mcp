@@ -4,6 +4,7 @@ import com.dragonsoftworks.javablaze.model.web.UiRoute;
 import com.dragonsoftworks.javablaze.model.web.WebNode;
 import com.dragonsoftworks.javablaze.rules.web.AngularRouter;
 import com.dragonsoftworks.javablaze.rules.web.Fold;
+import com.dragonsoftworks.javablaze.rules.web.HttpRules;
 import com.dragonsoftworks.javablaze.rules.web.ReactRouter;
 
 import org.jspecify.annotations.Nullable;
@@ -93,6 +94,8 @@ final class Routes {
                             syntax.warm(f, objectsQuery());
                             syntax.warm(f, ReactRouter.decls());
                             syntax.warm(f, callsQuery(Syntax.langOf(f)));
+                            syntax.warm(f, HttpRules.wrapperContext());
+                            syntax.warm(f, HttpRules.wrapperTypes());
                             if (Syntax.langOf(f) != Syntax.Lang.TS) {
                                 syntax.warm(f, ReactRouter.jsx());
                             }
