@@ -64,7 +64,9 @@ public final class HttpRules {
                     + " arguments: (arguments . (object) @url))";
 
     /**
-     * A generated typescript-axios method: its {@code localVarPath} and the verb in its options.
+     * A generated client method: its {@code localVarPath}, the verb in its options or in
+     * {@code request('verb', ...)}, and the operation that encloses them: an object-literal arrow
+     * of typescript-axios or a class method of typescript-angular.
      */
     private static final String GENERATED =
             "(variable_declarator name: (identifier) @gname (#eq? @gname \"localVarPath\") value:"
@@ -72,8 +74,14 @@ public final class HttpRules {
                     + " object: (template_string) @gurl))])"
                     + " (pair key: (property_identifier) @gkey (#eq? @gkey \"method\") value:"
                     + " (string) @gverb)"
+                    + " (call_expression function: (member_expression object: [(identifier)"
+                    + " (member_expression object: (this) property: (property_identifier))] property:"
+                    + " (property_identifier) @greq (#eq? @greq \"request\")) arguments: (arguments ."
+                    + " (string) @gverb))"
                     // the operation an object-literal arrow stands for: its key and its extent
-                    + " (pair key: (property_identifier) @gop value: (arrow_function) @gspan)";
+                    + " (pair key: (property_identifier) @gop value: (arrow_function) @gspan)"
+                    // the operation a generated class method stands for
+                    + " (method_definition name: (property_identifier) @gop body: (statement_block) @gspan)";
 
     /** A name a constant or local may stand for, in the arguments of a wrapper call. */
     private static final String VALUES =
