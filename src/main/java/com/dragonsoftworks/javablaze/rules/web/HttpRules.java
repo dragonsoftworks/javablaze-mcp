@@ -50,12 +50,14 @@ public final class HttpRules {
             "(call_expression function: (identifier) @fn (#match? @fn \"^(fetch|axios)$\")"
                     + " arguments: (arguments . %1$s @url . (_)? @opts))"
                     + " (call_expression function: (member_expression object: [(identifier) @recv"
-                    + " (member_expression object: (this) property: (property_identifier) @field)]"
+                    + " (member_expression object: (this) property: [(property_identifier)"
+                    + " (private_property_identifier)] @field)]"
                     + " property: (property_identifier) @verb (#match? @verb"
                     + " \"^(get|post|put|delete|patch|head|options|request)$\")) @span_fn"
                     + " arguments: (arguments . %1$s @url))"
                     + " (call_expression function: (member_expression object: [(identifier) @recv"
-                    + " (member_expression object: (this) property: (property_identifier) @field)]"
+                    + " (member_expression object: (this) property: [(property_identifier)"
+                    + " (private_property_identifier)] @field)]"
                     + " property: (property_identifier) @verb (#eq? @verb \"request\")) @span_fn"
                     + " arguments: (arguments . (string) @rm . %1$s @url))"
                     // request by object: this.request({path, method, ...}) in a client class
@@ -123,11 +125,12 @@ public final class HttpRules {
                     + " (assignment_expression left: (identifier) @an right: (_) @av)"
                     + " (augmented_assignment_expression left: (identifier) @an operator: \"+=\""
                     + " right: (_) @pv)"
-                    + " (public_field_definition name: (property_identifier) @fd value: "
+                    + " (public_field_definition name: [(property_identifier)"
+                    + " (private_property_identifier)] @fd value: "
                     + VALUES
                     + " @fv)"
                     + " (assignment_expression left: (member_expression object: (this) property:"
-                    + " (property_identifier) @fa))";
+                    + " [(property_identifier) (private_property_identifier)] @fa))";
 
     /** {@code const x = axios.create({...})}: the instance and its config. */
     private static final String INSTANCES =
@@ -140,9 +143,11 @@ public final class HttpRules {
     private static final String HTTP_CLIENTS =
             "(required_parameter pattern: (identifier) @name type: (type_annotation"
                     + " (type_identifier) @t (#eq? @t \"HttpClient\")))"
-                    + " (public_field_definition name: (property_identifier) @name type:"
+                    + " (public_field_definition name: [(property_identifier)"
+                    + " (private_property_identifier)] @name type:"
                     + " (type_annotation (type_identifier) @t (#eq? @t \"HttpClient\")))"
-                    + " (public_field_definition name: (property_identifier) @name value:"
+                    + " (public_field_definition name: [(property_identifier)"
+                    + " (private_property_identifier)] @name value:"
                     + " (call_expression function: (identifier) @inj (#eq? @inj \"inject\")"
                     + " arguments: (arguments (identifier) @t (#eq? @t \"HttpClient\"))))";
 
@@ -212,10 +217,20 @@ public final class HttpRules {
     private static final String TYPED =
             "(required_parameter pattern: (identifier) @pn type: (type_annotation"
                     + " (type_identifier) @pt))"
-                    + " (public_field_definition name: (property_identifier) @pn type:"
+                    + " (public_field_definition name: [(property_identifier)"
+                    + " (private_property_identifier)] @pn type:"
                     + " (type_annotation (type_identifier) @pt))"
-                    + " (public_field_definition name: (property_identifier) @pn value:"
+                    + " (public_field_definition name: [(property_identifier)"
+                    + " (private_property_identifier)] @pn value:"
                     + " (call_expression function: (identifier) @inj (#eq? @inj \"inject\")"
+                    + " arguments: (arguments . (identifier) @pt)))"
+                    + " (variable_declarator name: (identifier) @pn value:"
+                    + " (call_expression function: (identifier) @inj (#eq? @inj \"inject\")"
+                    + " arguments: (arguments . (identifier) @pt)))"
+                    + " (variable_declarator name: (identifier) @pn value:"
+                    + " (call_expression function: (member_expression object: (identifier) @obj"
+                    + " property: (property_identifier) @get)"
+                    + " (#eq? @obj \"injector\") (#eq? @get \"get\")"
                     + " arguments: (arguments . (identifier) @pt)))";
 
     /**
@@ -247,7 +262,8 @@ public final class HttpRules {
         String names = alternatives(methods);
         return "(call_expression function: (member_expression object: [(identifier) @mr"
                 + " (this) @mt (member_expression object: (this) property:"
-                + " (property_identifier) @mf)] property: (property_identifier) @mn"
+                + " [(property_identifier) (private_property_identifier)] @mf)]"
+                + " property: (property_identifier) @mn"
                 + " (#match? @mn \"^("
                 + names
                 + ")$\")) arguments: (arguments) @margs) "
