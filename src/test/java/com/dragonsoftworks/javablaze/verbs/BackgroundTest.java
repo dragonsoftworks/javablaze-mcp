@@ -109,6 +109,33 @@ class BackgroundTest {
     }
 
     @Test
+    void aSchedulesListBindsItsPlaceholderKeys(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/CleanupJobs.java",
+                "package p;\n"
+                        + "import org.springframework.scheduling.annotation.Schedules;\n"
+                        + "import org.springframework.scheduling.annotation.Scheduled;\n"
+                        + "class CleanupJobs {\n"
+                        + "  @Schedules({ @Scheduled(cron = \"${jobs.cleanup.cron:0 0 2 * *"
+                        + " *}\"), @Scheduled(fixedRateString = \"${jobs.cleanup.rate:PT1H}\")"
+                        + " })\n"
+                        + "  void sweep() {}\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "src/main/resources/application.yml",
+                "jobs:\n  cleanup:\n    cron: \"0 0 2 * * *\"\n    rate: PT1H\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String cron = g.answer("used_by jobs.cleanup.cron");
+        assertTrue(cron.contains("CleanupJobs.sweep"), cron);
+        assertTrue(cron.contains("application.yml:3"), cron);
+        String rate = g.answer("used_by jobs.cleanup.rate");
+        assertTrue(rate.contains("CleanupJobs.sweep"), rate);
+        assertTrue(rate.contains("application.yml:4"), rate);
+    }
+
+    @Test
     void aConstantFoldsAndANonLiteralStaysUnknown(@TempDir Path root) throws Exception {
         Grammar ask = project(root);
         assertTrue(ask.answer("search shop.customer-limit").contains("Billing.limit"));

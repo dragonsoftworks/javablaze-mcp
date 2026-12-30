@@ -178,7 +178,7 @@ final class SpringConstants {
                 : inType(same, member, new HashSet<>(), new HashSet<>());
     }
 
-    private String qualifyType(TypeDeclaration scope, String name) {
+    String qualifyType(TypeDeclaration scope, String name) {
         if (name == null || name.isEmpty()) {
             return null;
         }
