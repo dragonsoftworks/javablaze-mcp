@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.verbs;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
@@ -58,8 +59,8 @@ class RouteCallersTest {
     void methodRefOfAnotherTypeIsNotAUser(@TempDir Path root) throws Exception {
         String out = project(root).answer("used_by Money.same");
         assertTrue(out.contains("Use.java:2"), out);
-        assertFalse(out.contains("Use.java:4"), out);
-        assertFalse(out.contains("Use.java:5"), out);
+        assertFalse(FlatRows.of(out).contains("Use.java:4"), out);
+        assertFalse(FlatRows.of(out).contains("Use.java:5"), out);
     }
 
     private static Grammar sameNamed(Path root) throws Exception {

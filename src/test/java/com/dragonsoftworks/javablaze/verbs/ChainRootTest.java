@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.verbs;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
@@ -44,8 +45,8 @@ class ChainRootTest {
     @Test
     void otherReturnTypesAreNotAttributed(@TempDir Path root) throws Exception {
         String out = project(root).answer("used_by Pricing.rate(String)");
-        assertFalse(out.contains("Lookup.java:6"), out);
-        assertFalse(out.contains("Lookup.java:7"), out);
+        assertFalse(FlatRows.of(out).contains("Lookup.java:6"), out);
+        assertFalse(FlatRows.of(out).contains("Lookup.java:7"), out);
     }
 
     @Test

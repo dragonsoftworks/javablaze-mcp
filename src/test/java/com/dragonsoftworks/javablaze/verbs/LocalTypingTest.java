@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.verbs;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
@@ -32,7 +33,7 @@ class LocalTypingTest {
     void varLocalTakesTheTypeOfItsCallInitializer(@TempDir Path root) throws Exception {
         Grammar g = project(root);
         assertTrue(g.answer("used_by Spec.publish").contains("Use.java:2"));
-        assertFalse(g.answer("used_by Other.publish").contains("Use.java:2"));
+        assertFalse(FlatRows.of(g.answer("used_by Other.publish")).contains("Use.java:2"));
     }
 
     @Test

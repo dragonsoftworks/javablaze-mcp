@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.verbs;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
@@ -33,8 +34,8 @@ class ScopedLocalsTest {
         String a = g.answer("used_by A.go()");
         String b = g.answer("used_by B.go()");
         // one row per method: the first line and the count of lines
-        assertTrue(a.contains("U.java:4  U.m(List) x2"), a);
-        assertTrue(b.contains("U.java:5  U.m(List) x2"), b);
+        assertTrue(FlatRows.of(a).contains("U.java:4  U.m(List) x2"), a);
+        assertTrue(FlatRows.of(b).contains("U.java:5  U.m(List) x2"), b);
     }
 
     @Test
@@ -61,11 +62,13 @@ class ScopedLocalsTest {
                         + "}");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
         String repo = g.answer("used_by Repo.persist");
-        assertTrue(repo.contains("Use.java:5"), repo);
+        assertTrue(FlatRows.of(repo).contains("Use.java:5"), repo);
         String other = g.answer("used_by Other.persist");
-        assertTrue(other.contains("Use.java:11"), other);
-        assertFalse(other.contains("Use.java:5"), other);
-        assertFalse(g.answer("used_by Other.store").contains("Use.java:5"), "captured local");
+        assertTrue(FlatRows.of(other).contains("Use.java:11"), other);
+        assertFalse(FlatRows.of(other).contains("Use.java:5"), other);
+        assertFalse(
+                FlatRows.of(g.answer("used_by Other.store")).contains("Use.java:5"),
+                "captured local");
     }
 
     @Test
@@ -90,11 +93,11 @@ class ScopedLocalsTest {
                         + "}");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
         String circle = g.answer("used_by Circle.area()");
-        assertTrue(circle.contains("U.java:4"), circle);
-        assertTrue(circle.contains("U.java:9"), circle);
+        assertTrue(FlatRows.of(circle).contains("U.java:4"), circle);
+        assertTrue(FlatRows.of(circle).contains("U.java:9"), circle);
         String square = g.answer("used_by Square.area()");
-        assertTrue(square.contains("U.java:5"), square);
-        assertTrue(square.contains("U.java:10"), square);
+        assertTrue(FlatRows.of(square).contains("U.java:5"), square);
+        assertTrue(FlatRows.of(square).contains("U.java:10"), square);
     }
 
     @Test
@@ -111,6 +114,6 @@ class ScopedLocalsTest {
                         + "  }\n"
                         + "}");
         String a = new Grammar(SourceIndex.build(root, 2)).answer("used_by A.go()");
-        assertTrue(a.contains("U.java:3  U.m(List) x2"), a);
+        assertTrue(FlatRows.of(a).contains("U.java:3  U.m(List) x2"), a);
     }
 }

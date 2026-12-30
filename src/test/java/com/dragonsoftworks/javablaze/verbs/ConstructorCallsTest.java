@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.verbs;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
@@ -67,7 +68,9 @@ class ConstructorCallsTest {
         assertTrue(g.answer("used_by Fail(String,Throwable)").contains("Fail.make"));
         assertFalse(g.answer("used_by Fail(String,Duration)").contains("Fail.make"));
         assertTrue(g.answer("used_by Fail.report(String)").contains("Fail.report(Fail)"));
-        assertFalse(g.answer("used_by Fail.report(Fail)").contains("Fail.java:5  Fail.report"));
+        assertFalse(
+                FlatRows.of(g.answer("used_by Fail.report(Fail)"))
+                        .contains("Fail.java:5  Fail.report"));
     }
 
     @Test

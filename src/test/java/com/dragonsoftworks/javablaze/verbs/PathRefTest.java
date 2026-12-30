@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.verbs;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
@@ -66,7 +67,7 @@ class PathRefTest {
         Grammar g = project(root);
         String got = g.answer("used_by GET /api/a/settings");
         assertFalse(got.contains("/more"), got);
-        assertFalse(got.contains("reg.ts:4"), got);
+        assertFalse(FlatRows.of(got).contains("reg.ts:4"), got);
         assertFalse(g.answer("used_by GET /api/twin").contains("reg.ts"));
     }
 
@@ -89,7 +90,7 @@ class PathRefTest {
         assertTrue(g.answer("used_by GET /api/a/{id}").contains("web/src/tpl.ts:1"));
         String got = g.answer("used_by GET /api/a/settings");
         assertTrue(got.contains("web/src/tpl.ts:3"), got);
-        assertFalse(got.contains("web/src/tpl.ts:2"), got);
+        assertFalse(FlatRows.of(got).contains("web/src/tpl.ts:2"), got);
     }
 
     @Test
@@ -116,9 +117,9 @@ class PathRefTest {
         Grammar g = new Grammar(SourceIndex.build(root, 2));
         String get = g.answer("used_by GET /api/a/settings");
         assertTrue(get.contains("web/src/page.ts:3"), get);
-        assertFalse(get.contains("web/src/page.ts:4"), get);
+        assertFalse(FlatRows.of(get).contains("web/src/page.ts:4"), get);
         String put = g.answer("used_by PUT /api/a/settings");
         assertTrue(put.contains("web/src/page.ts:4"), put);
-        assertFalse(put.contains("web/src/page.ts:3"), put);
+        assertFalse(FlatRows.of(put).contains("web/src/page.ts:3"), put);
     }
 }

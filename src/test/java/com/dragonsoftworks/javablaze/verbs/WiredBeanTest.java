@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.verbs;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
@@ -49,7 +50,7 @@ class WiredBeanTest {
     void aFieldWiredToAnotherBeanDoesNotReachTheTarget(@TempDir Path root) throws Exception {
         String out = project(root).answer("used_by CartProcessor.process(String)");
         assertTrue(out.contains("Login.java:8  "), out);
-        assertFalse(out.contains("Login.java:7  "), out);
+        assertFalse(FlatRows.of(out).contains("Login.java:7  "), out);
     }
 
     @Test

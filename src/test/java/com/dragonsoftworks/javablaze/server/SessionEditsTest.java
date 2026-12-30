@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -73,7 +75,7 @@ class SessionEditsTest {
                 "@PutMapping(\"/x\") public void x() {}\n  @PostMapping");
         assertTrue(s.ask(root, "entry_points routes").text().contains("PUT /api/orders/x"));
 
-        assertFalse(s.ask(root, "used_by GET /invoices").text().contains("App.tsx:1"));
+        assertFalse(FlatRows.of(s.ask(root, "used_by GET /invoices").text()).contains("App.tsx:1"));
         replace(
                 app,
                 "await fetch('/api/orders', { method: 'POST' });",

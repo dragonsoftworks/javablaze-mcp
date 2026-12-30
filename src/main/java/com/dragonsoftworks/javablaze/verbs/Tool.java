@@ -67,9 +67,9 @@ public enum Tool {
             "source",
             "target",
             "What to read: a method, constructor such as `Month(LocalDate)`, field, type or file"
-                + " path, such as `Order.place(Order)`, `shop/Order.java`,, `Order`,"
-                + " `Order.status`. Give up to 10 targets separated by commas (commas inside (), <>"
-                + " or {} do not split).",
+                + " path, such as `Order.place(Order)`, `shop/Order.java`, `Order`, `Order.status`."
+                + " Give up to 10 targets separated by commas (commas inside (), <> or {} do not"
+                + " split).",
             null,
             "Outline of a file or type, or the code of one method. Ask this before reading a file."
                 + " A type or path lists members with signatures and doc sentences. A method or"

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
@@ -58,7 +59,7 @@ class SuggestionsTest {
         String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by Foo.getId");
         assertTrue(out.contains("p/FooService.java:1  FooService.getId()"), out);
         assertFalse(out.contains("Invoice.getId"), out);
-        assertFalse(out.contains("p/Foo.java:1  p.Foo"), out);
+        assertFalse(FlatRows.of(out).contains("p/Foo.java:1  p.Foo"), out);
     }
 
     @Test
@@ -104,7 +105,9 @@ class SuggestionsTest {
                 out.indexOf("ConnectionService.verify") < out.indexOf("ConnectionServiceFactory"),
                 out);
         assertFalse(
-                out.contains("did you mean  p/ConnectionService.java:1  p.ConnectionService"), out);
+                FlatRows.of(out)
+                        .contains("did you mean  p/ConnectionService.java:1  p.ConnectionService"),
+                out);
     }
 
     @Test

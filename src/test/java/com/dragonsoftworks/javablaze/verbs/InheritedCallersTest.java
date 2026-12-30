@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.verbs;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
@@ -35,7 +36,7 @@ class InheritedCallersTest {
                         + "}");
         String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by OrderRepo.findById");
         assertTrue(out.contains("Use.java:4"), out);
-        assertFalse(out.contains("Use.java:5"), out);
+        assertFalse(FlatRows.of(out).contains("Use.java:5"), out);
     }
 
     @Test
@@ -62,7 +63,7 @@ class InheritedCallersTest {
         String out = ask.answer("used_by OrderRepo.findById");
         assertTrue(out.contains("Use.java:4"), out);
         assertTrue(out.contains("library supertype"), out);
-        assertFalse(out.contains("Use.java:5"), out);
+        assertFalse(FlatRows.of(out).contains("Use.java:5"), out);
     }
 
     @Test

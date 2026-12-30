@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.verbs;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
@@ -27,8 +28,8 @@ class EnumImplicitTest {
         Grammar g = new Grammar(SourceIndex.build(root, 2));
         String values = g.answer("used_by Kind.values");
         assertTrue(values.contains("Use.java:2"), values);
-        assertFalse(values.contains("Use.java:4"), values);
+        assertFalse(FlatRows.of(values).contains("Use.java:4"), values);
         assertTrue(g.answer("used_by Kind.valueOf").contains("Use.java:3"));
-        assertFalse(g.answer("used_by Other.values").contains("Use.java:2"));
+        assertFalse(FlatRows.of(g.answer("used_by Other.values")).contains("Use.java:2"));
     }
 }
