@@ -409,4 +409,27 @@ class CallsTargetsTest {
         assertTrue(out.contains("Strict.check()"), out);
         assertTrue(out.contains("Rule.note()"), out);
     }
+
+    @Test
+    void theImplementationsStandBeforeWhatTheyCall(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root, "src/main/java/p/Step.java", "package p; interface Step { void run(); }");
+        StringBuilder calls = new StringBuilder();
+        StringBuilder methods = new StringBuilder();
+        for (int i = 0; i < 120; i++) {
+            calls.append(" m").append(i).append("();");
+            methods.append(" void m").append(i).append("() {}\n");
+        }
+        Fixtures.write(
+                root,
+                "src/main/java/p/Long.java",
+                "package p; class Long implements Step { public void run() {"
+                        + calls
+                        + " }\n"
+                        + methods
+                        + "}");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("calls Step.run");
+        assertTrue(out.contains("more (page 2)"), out);
+        assertTrue(out.contains("Long.run()"), out);
+    }
 }

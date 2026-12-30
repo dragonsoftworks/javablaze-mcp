@@ -87,8 +87,9 @@ record Calls(Lookup lookup) {
         }
         Map<String, Callee> rows = new LinkedHashMap<>();
         walk(targets, max, rows);
-        List<Reply.Row> texts = new ArrayList<>(rows.values().stream().map(Callee::text).toList());
-        texts.addAll(implementations(targets));
+        // what runs stands before what it calls, which may fill pages
+        List<Reply.Row> texts = new ArrayList<>(implementations(targets));
+        rows.values().stream().map(Callee::text).forEach(texts::add);
         Reply.sectionOrZero(out, "calls", texts, page);
         return out.toString();
     }
