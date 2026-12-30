@@ -49,9 +49,10 @@ at query time and is memoised per site. It is the front of the classes that do t
 `MethodSearch`, `NameGuess` and `LibraryValues` (the target of a site), and `Dispatch` (overrides, overloads, bean
 wiring).
 
-Type variables go through a `Substitution`. `TypeArguments` builds it from a receiver's type arguments and carries it up
-through those written on `extends` and `implements`; `CallVariables` adds a method's own variables, read from the call's
-arguments: a value, a `Class`, or what a lambda gives back. Method results, fields and lambda parameters read their
+Type variables go through a `Substitution`. `TypeArguments` builds it from a receiver's type arguments, an inner
+type's from those of its enclosing type too, and carries it up through those written on `extends` and `implements`;
+`CallVariables` adds a method's own variables, read from the call's arguments: a value, a `Class`, or what a lambda
+gives back. Method results, fields and lambda parameters read their
 types through it. A lambda and a static generic call also take the type expected where they are written (`Site.wanted`,
 `TExpr.LambdaParam`): of a variable, field, return, cast or assignment, or of the parameter they are passed to. A library
 type takes the same path as one of the sources: `LibraryTypes` reads the JDK's generic signatures by reflection from the
@@ -234,7 +235,9 @@ recorded in `corpus/LIMITS.md`. Plain `mvn verify` never runs it.
 - A receiver is typed from locals, fields, parameters, imports, supertypes and written type arguments. Of generic
   library code the JDK's public types and those written in `rules/LibrarySignatures` are followed; a receiver of a known type that lacks the method gives no row.
 - Other types outside the sources are known by simple name only.
-- Overloads are told apart by argument count and argument types known by name.
+- Overloads are told apart by argument count and argument types, literals and promoted arithmetic and unary
+  expressions included, with primitive widening before boxing and varargs last; a call whose argument types leave
+  several is unresolved.
 - A path or constant that is neither a literal nor a same-file or imported constant gives no route.
 - Generated sources are read when their folder is kept by the ignore rules.
 - Web: `fetch`, `axios` and Angular client calls, React Router and Angular route tables; no dynamic URLs; no Next.js file routes; no Vue.

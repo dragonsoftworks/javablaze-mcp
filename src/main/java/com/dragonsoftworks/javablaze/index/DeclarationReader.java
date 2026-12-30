@@ -141,6 +141,12 @@ final class DeclarationReader {
         t.isAnnotation = TypeDeclaration.kind(td.modifiers) == TypeDeclaration.ANNOTATION_TYPE_DECL;
         t.isEnum = TypeDeclaration.kind(td.modifiers) == TypeDeclaration.ENUM_DECL;
         t.isRecord = TypeDeclaration.kind(td.modifiers) == TypeDeclaration.RECORD_DECL;
+        t.isStatic =
+                outer != null
+                        && ((td.modifiers & ClassFileConstants.AccStatic) != 0
+                                || t.isInterface
+                                || t.isEnum
+                                || t.isRecord);
         t.local = (td.bits & ASTNode.IsLocalType) != 0 || anon;
         t.access = access(td.modifiers, unwritten(outer));
         if (anon && td.allocation != null && td.allocation.type != null) {
@@ -324,11 +330,12 @@ final class DeclarationReader {
                 depth--;
             }
         } while (depth > 0 && start > 0);
-        int brackets = simple == null ? -1 : simple.indexOf('[');
+        int cut = simple == null ? -1 : simple.indexOf('[');
+        if (cut < 0 && simple != null) {
+            cut = simple.indexOf("...");
+        }
         String args = text.substring(start, end).replace(", ", ",");
-        return brackets < 0
-                ? simple + args
-                : simple.substring(0, brackets) + args + simple.substring(brackets);
+        return cut < 0 ? simple + args : simple.substring(0, cut) + args + simple.substring(cut);
     }
 
     private void addImplicitConstructor(

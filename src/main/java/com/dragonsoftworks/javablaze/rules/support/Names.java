@@ -62,12 +62,16 @@ public final class Names {
     }
 
     /**
-     * The simple name with every dimension, less the one that varargs adds; null when the type has
+     * The simple name with every dimension, varargs written as {@code ...}; null when the type has
      * no name.
      */
     public static String dimensionedName(TypeReference tr, boolean varargs) {
         String name = typeName(tr);
-        return name == null ? null : name + "[]".repeat(tr.dimensions() - (varargs ? 1 : 0));
+        if (name == null) {
+            return null;
+        }
+        int dims = tr.dimensions() - (varargs ? 1 : 0);
+        return name + "[]".repeat(dims) + (varargs ? "..." : "");
     }
 
     /** A written type without type arguments: its path, with {@code []} behind it for an array. */
@@ -93,19 +97,24 @@ public final class Names {
      * null for an unbounded wildcard. Empty when it has none or a diamond.
      */
     public static List<String> typeArgs(TypeReference tr) {
-        TypeReference[] args = null;
-        if (tr instanceof ParameterizedSingleTypeReference p) {
-            args = p.typeArguments;
-        } else if (tr instanceof ParameterizedQualifiedTypeReference q && q.typeArguments != null) {
-            args = q.typeArguments[q.typeArguments.length - 1];
-        }
         List<String> out = new ArrayList<>();
-        if (args != null) {
-            for (TypeReference a : args) {
-                out.add(writtenInFull(a instanceof Wildcard w ? w.bound : a));
+        if (tr instanceof ParameterizedSingleTypeReference p) {
+            addTypeArgs(out, p.typeArguments);
+        } else if (tr instanceof ParameterizedQualifiedTypeReference q && q.typeArguments != null) {
+            for (TypeReference[] segment : q.typeArguments) {
+                addTypeArgs(out, segment);
             }
         }
         return out;
+    }
+
+    private static void addTypeArgs(List<String> out, TypeReference[] args) {
+        if (args == null) {
+            return;
+        }
+        for (TypeReference a : args) {
+            out.add(writtenInFull(a instanceof Wildcard w ? w.bound : a));
+        }
     }
 
     /** The words of a space-separated list, as a set. */

@@ -197,6 +197,16 @@ class ReceiverTypingTest {
     }
 
     @Test
+    void anOverloadTheArgumentTypesLeaveOpenResolvesToNothing() throws Exception {
+        assertEquals(
+                List.of("-"),
+                targets(
+                        "save",
+                        "class Ov {\n void save(Number n) {}\n void save(Comparable<?> c) {}\n"
+                                + " void go() { save(1); }\n}"));
+    }
+
+    @Test
     void aQualifiedSuperCallsTheNamedSupertype() throws Exception {
         List<String> got =
                 targets(
@@ -400,6 +410,40 @@ class ReceiverTypingTest {
     }
 
     @Test
+    void aGenericInnerClassInheritsItsOuterTypeArguments() throws Exception {
+        List<String> got =
+                targets(
+                        "touch",
+                        "class Item { void touch() {} }",
+                        "class Outer<T> {\n"
+                                + " T value;\n"
+                                + " class Inner { T get() { return value; } }\n"
+                                + "}",
+                        "class Use {\n Outer<Item> o;\n void f() {\n"
+                                + "  Outer<Item>.Inner i = o.new Inner();\n"
+                                + "  i.get().touch();\n"
+                                + "  o.new Inner().get().touch();\n"
+                                + " }\n}");
+        assertEquals(List.of("Item.touch()", "Item.touch()"), got);
+    }
+
+    @Test
+    void aVarargsParameterKeepsItsSignature() throws Exception {
+        assertEquals(
+                List.of("Var.a(String)", "Var.a(String...)"),
+                targets(
+                        "a",
+                        "class Var {\n"
+                                + " static void a(String s) {}\n"
+                                + " static void a(String... s) {}\n"
+                                + " void call() {\n"
+                                + "  a(\"x\");\n"
+                                + "  a(\"x\", \"y\");\n"
+                                + " }\n"
+                                + "}"));
+    }
+
+    @Test
     void everyDimensionOfAParameterTellsOverloadsApart() throws Exception {
         write(
                 "record Grid(int[][] cells) { Grid {} }",
@@ -415,7 +459,7 @@ class ReceiverTypingTest {
                         .toList();
         assertEquals(
                 List.of(
-                        "Box.add(String[])",
+                        "Box.add(String[]...)",
                         "Box.put(String[])",
                         "Box.put(String[][])",
                         "Grid.<init>(int[][])"),

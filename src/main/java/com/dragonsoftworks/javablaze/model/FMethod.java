@@ -134,9 +134,27 @@ public final class FMethod {
         return !implicit && !recordAccessor && lombokField == null;
     }
 
+    /** A parameter type with a varargs marker written as its array type. */
+    public static String signatureParam(String param) {
+        return param == null ? null : param.replace("...", "[]");
+    }
+
+    /** The parameters under signature identity: an array and its varargs form are the same. */
+    public static String signatureOf(List<String> params) {
+        return String.join(",", params.stream().map(FMethod::signatureParam).toList());
+    }
+
+    /** Whether two parameter lists are the same signature. */
+    public static boolean sameParams(List<String> a, List<String> b) {
+        return signatureOf(a).equals(signatureOf(b));
+    }
+
     /** True when the written name is a type parameter of this method or of a type around it. */
     public boolean declaresTypeVar(String written) {
-        String name = Optional.ofNullable(written).map(w -> w.replace("[]", "")).orElse("");
+        String name =
+                Optional.ofNullable(written)
+                        .map(w -> w.replace("...", "").replace("[]", ""))
+                        .orElse("");
         if (typeParams.containsKey(name)) {
             return true;
         }
@@ -161,8 +179,8 @@ public final class FMethod {
             return false;
         }
         for (int i = 0; i < params.size(); i++) {
-            String x = params.get(i);
-            String y = other.params.get(i);
+            String x = signatureParam(params.get(i));
+            String y = signatureParam(other.params.get(i));
             if (!Objects.equals(x, y) && !declaresTypeVar(x) && !other.declaresTypeVar(y)) {
                 return false;
             }

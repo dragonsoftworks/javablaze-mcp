@@ -38,6 +38,9 @@ public sealed interface TExpr {
     /** A field read off a receiver. */
     record FieldOf(TExpr recv, String field) implements TExpr {}
 
+    /** An inner type of the receiver's type, with its own written type arguments. */
+    record Nested(TExpr outer, String name, List<String> args) implements TExpr {}
+
     /** The result of a call. */
     record CallOf(Site site) implements TExpr {}
 
@@ -62,6 +65,12 @@ public sealed interface TExpr {
 
     /** One of two expressions ({@code c ? a : b}). */
     record Either(TExpr a, TExpr b) implements TExpr {}
+
+    /** A unary expression, kept for its operand type and promotion. */
+    record Unary(String op, TExpr operand) implements TExpr {}
+
+    /** A binary expression, kept for its operand types and promotion. */
+    record Binary(String op, TExpr left, TExpr right) implements TExpr {}
 
     /** A type that cannot be told. */
     record Unknown() implements TExpr {}

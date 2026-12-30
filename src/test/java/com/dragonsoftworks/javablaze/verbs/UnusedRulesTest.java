@@ -90,7 +90,7 @@ class UnusedRulesTest {
                         "Allowed.b()",
                         "Allowed.c()",
                         "Allowed.d()",
-                        "Allowed.e(String)"));
+                        "Allowed.e(String...)"));
         return t;
     }
 

@@ -1,6 +1,7 @@
 package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
+import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FType;
 
 import org.jspecify.annotations.Nullable;
@@ -31,8 +32,42 @@ final class TypeArguments {
 
     /** What the type variables of {@code owner}, the value's type or a supertype, stand for. */
     Substitution of(T value, FType owner) {
-        T as = owner.typeParams.isEmpty() ? null : viewed(value, owner);
+        T as = variables(owner).isEmpty() ? null : viewed(value, owner);
         return as == null ? Substitution.NONE : bound(as);
+    }
+
+    /** The type variables in scope of a type: those of its non-static enclosing types first. */
+    static List<String> variables(FType type) {
+        List<String> out = new ArrayList<>();
+        addVariables(type, out);
+        return out;
+    }
+
+    private static void addVariables(FType type, List<String> out) {
+        if (type == null) {
+            return;
+        }
+        if (type.outer != null && !type.isStatic) {
+            addVariables(type.outer, out);
+        }
+        out.addAll(type.typeParams.keySet());
+    }
+
+    private static List<String> outerVariables(FType type) {
+        List<String> out = new ArrayList<>();
+        if (type.outer != null && !type.isStatic) {
+            addVariables(type.outer, out);
+        }
+        return out;
+    }
+
+    /** The one type a written parameter type names there, or null. */
+    @Nullable T paramType(String name, Ctx ctx) {
+        if (name == null) {
+            return null;
+        }
+        List<T> types = written.declared(name, List.of(), ctx, Substitution.NONE);
+        return types.size() == 1 ? types.get(0) : null;
     }
 
     /** The value as {@code type}, its own or a supertype; null when it is no such thing. */
@@ -133,7 +168,7 @@ final class TypeArguments {
     /** The type itself, its variables read through what is known of them. */
     T self(FType type, Substitution known) {
         List<T> args = new ArrayList<>();
-        type.typeParams.keySet().forEach(v -> args.add(known.of(v)));
+        variables(type).forEach(v -> args.add(known.of(v)));
         boolean library = type.file.library;
         return new T(type.simple, library ? null : type, List.of(), library ? type : null)
                 .with(args);
@@ -175,10 +210,11 @@ final class TypeArguments {
         if (!lacksArguments(bare) || as == null || as.type() == null) {
             return bare;
         }
+        List<String> names = variables(bare.type());
         List<T> args = new ArrayList<>();
-        for (String variable : bare.type().typeParams.keySet()) {
+        for (String variable : names) {
             List<T> asked = new ArrayList<>();
-            for (String other : bare.type().typeParams.keySet()) {
+            for (String other : names) {
                 asked.add(other.equals(variable) ? WANTED : null);
             }
             args.add(read(viewed(bare.with(asked), as.type()), as));
@@ -187,14 +223,33 @@ final class TypeArguments {
     }
 
     static boolean lacksArguments(T t) {
-        return t.type() != null && t.args().isEmpty() && !t.type().typeParams.isEmpty();
+        return t.type() != null && t.args().isEmpty() && !variables(t.type()).isEmpty();
     }
 
     /** What the type variables of the value's own type stand for. */
     static Substitution bound(T t) {
-        List<String> variables = new ArrayList<>(t.type().typeParams.keySet());
-        return variables.size() == t.args().size()
-                ? name -> WrittenTypes.typeArg(t, variables.indexOf(name))
+        FType type = t.type();
+        if (type == null) {
+            return Substitution.NONE;
+        }
+        List<String> outer = outerVariables(type);
+        List<String> own = new ArrayList<>(type.typeParams.keySet());
+        List<String> all = new ArrayList<>(outer);
+        all.addAll(own);
+        List<T> args = t.args();
+        if (args.size() == all.size()) {
+            return name -> item(args, all, name);
+        }
+        if (!own.isEmpty() && args.size() == own.size()) {
+            return name -> item(args, own, name);
+        }
+        return !outer.isEmpty() && args.size() == outer.size()
+                ? name -> item(args, outer, name)
                 : Substitution.NONE;
+    }
+
+    private static @Nullable T item(List<T> args, List<String> names, String name) {
+        int at = names.indexOf(name);
+        return at < 0 ? null : args.get(at);
     }
 }

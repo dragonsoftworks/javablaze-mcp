@@ -68,7 +68,7 @@ final class CallVariables {
 
     private Substitution known(FMethod m, Site site, int asked) {
         return name -> {
-            boolean ofClass = m.owner.typeParams.containsKey(name);
+            boolean ofClass = TypeArguments.variables(m.owner).contains(name);
             if (m.typeParams.containsKey(name) || (ofClass && "<init>".equals(m.name))) {
                 return told.of(new Variable(m, name, site, asked), this::read).orElse(null);
             }

@@ -279,9 +279,7 @@ final class Lookup {
      * T...}.
      */
     private static boolean written(FMethod m, String sig) {
-        String params = String.join(",", m.params);
-        return params.equals(sig)
-                || (m.varargs && ((params + "[]").equals(sig) || (params + "...").equals(sig)));
+        return FMethod.signatureOf(m.params).equals(FMethod.signatureParam(sig));
     }
 
     /** The members a {@code Type.NAME} target names; none when it has parameters or no owner. */
