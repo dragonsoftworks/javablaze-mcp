@@ -49,12 +49,8 @@ final class Template {
     private static final Pattern FOR = Pattern.compile("(?s)\\s*([\\w$]+)\\s+of\\s+(.*)");
     private static final Pattern WHEN =
             Pattern.compile("(?s)\\s*(?:(?:prefetch|hydrate)\\s+)?when\\s+(.*)");
-    private static final Pattern AS = Pattern.compile("(?s)(.*?)\\s*\\bas\\s+([\\w$]+)\\s*");
-    private static final Pattern NAMED =
-            Pattern.compile("(?s)\\s*let\\s+([\\w$]+)(?:\\s*=\\s*([\\w$]+))?\\s*");
     private static final Pattern OUTLET = Pattern.compile("(?s)(.+?)[\\s;,]+context\\b\\s*:?(.*)");
     private static final Pattern KEY = Pattern.compile("[\\w$]+");
-    private static final Pattern EACH = Pattern.compile("(?s)\\s*let\\s+([\\w$]+)\\s+of\\s+(.*)");
     private static final String VOID =
             "area base br col embed hr img input link meta param source track wbr";
 
@@ -457,33 +453,6 @@ final class Template {
         }
     }
 
-    /**
-     * {@code *ngFor="let x of xs; let i = index"}, {@code *ngIf="a; else b"}, {@code *own="x as
-     * y"}.
-     */
-    private void structural(Attribute a) {
-        // Angular reads *own="..." as an ng-template with the attribute own, and ownOf for "of"
-        String name = Selector.plain(a.name());
-        List<Attribute> on = new ArrayList<>(List.of(new Attribute(name, a.value(), a.line())));
-        List<String> parts = TemplateText.split(a.value(), ';');
-        if (EACH.matcher(parts.get(0)).matches()) {
-            on.add(new Attribute(name + "Of", "", a.line()));
-        }
-        Element template = new Element("ng-template", on, a.line());
-        Matcher outlet = OUTLET.matcher(a.value());
-        boolean given = false;
-        if ("ngTemplateOutlet".equals(name) && outlet.matches()) {
-            parts = TemplateText.split(outlet.group(2), ';');
-            expression(outlet.group(1), a.line());
-            outlets.put(named(parts.get(0), a.line()), outlet.group(1));
-            parts = parts.subList(1, parts.size());
-            given = true;
-        }
-        for (int i = 0; i < parts.size(); i++) {
-            structural(parts.get(i), template, a.line(), i == 0 && !given ? name : null);
-        }
-    }
-
     /** A {@code let}: what the context of a directive holds under a key, or by default. */
     private void variable(String name, String key, Element on, int from) {
         String context = CONTEXT + contexts.size();
@@ -492,40 +461,71 @@ final class Template {
         emit("let " + name + " = " + context + "." + member + ";", from);
     }
 
-    /** One part of a structural directive, between its semicolons. */
-    private void structural(String part, Element on, int from, String binding) {
-        Matcher each = EACH.matcher(part);
-        if (each.matches()) {
-            String items =
-                    binding == null
-                            ? code(each.group(2), from)
-                            : inputValue(on, binding + "Of", each.group(2), from);
-            emit("for (const " + each.group(1) + " of (" + items + ")) {", from);
-            scopes.peek().braces++;
+    /**
+     * {@code *ngFor="let o of orders$ | async as all; let i = index"}, {@code *ngIf="a; else b"},
+     * {@code *own="x as y"}.
+     */
+    private void structural(Attribute a) {
+        // Angular reads *own="..." as an ng-template with the attribute own, and ownOf for "of"
+        String name = Selector.plain(a.name());
+        List<Attribute> on = new ArrayList<>(List.of(new Attribute(name, a.value(), a.line())));
+        Element template = new Element("ng-template", on, a.line());
+        Matcher outlet = OUTLET.matcher(a.value());
+        if ("ngTemplateOutlet".equals(name) && outlet.matches()) {
+            outlet(outlet, template, a.line());
             return;
         }
-        Matcher named = NAMED.matcher(part);
-        if (named.matches()) {
-            variable(named.group(1), Objects.requireNonNullElse(named.group(2), ""), on, from);
-            return;
+        for (Microsyntax.Binding b : Microsyntax.parse(a.value(), name, a.line())) {
+            bind(b, template, on);
         }
-        Matcher as = AS.matcher(part);
-        if (as.matches()) {
-            String value =
-                    binding == null
-                            ? code(as.group(1), from)
-                            : inputValue(on, binding, as.group(1), from);
-            emit("const " + as.group(2) + " = (" + value + ");", from);
-            return;
-        }
-        String s = part.strip();
-        if (!s.isEmpty()) {
-            String value = s.replaceFirst("^(else|then|trackBy)\\b:?\\s*", "");
-            if (binding == null) {
-                expression(value, from);
-            } else {
-                inputValue(on, binding, value, from);
+    }
+
+    /** The outlet's template and the context object it is given; returns nothing. */
+    private void outlet(Matcher outlet, Element template, int from) {
+        List<String> parts = TemplateText.split(outlet.group(2), ';');
+        expression(outlet.group(1), from);
+        outlets.put(named(parts.get(0), from), outlet.group(1));
+        for (String part : parts.subList(1, parts.size())) {
+            String s = part.strip();
+            if (!s.isEmpty()) {
+                expression(s, from);
             }
+        }
+    }
+
+    /** One microsyntax binding: a variable, a loop, or an input expression with an alias. */
+    private void bind(Microsyntax.Binding binding, Element template, List<Attribute> on) {
+        switch (binding) {
+            case Microsyntax.Var v -> variable(v.name(), v.key(), template, v.line());
+            case Microsyntax.Loop l -> loop(l, template, on);
+            case Microsyntax.Expr x -> expressionBinding(x, template, on);
+        }
+    }
+
+    private void loop(Microsyntax.Loop l, Element template, List<Attribute> on) {
+        addAttribute(on, l.input(), l.line());
+        String items = inputValue(template, l.input(), l.expr(), l.line());
+        emit("for (const " + l.name() + " of (" + items + ")) {", l.line());
+        scopes.peek().braces++;
+        if (l.alias() != null) {
+            emit("const " + l.alias() + " = (" + items + ");", l.line());
+        }
+    }
+
+    private void expressionBinding(Microsyntax.Expr x, Element template, List<Attribute> on) {
+        addAttribute(on, x.input(), x.line());
+        if (x.expr().isEmpty()) {
+            return;
+        }
+        String value = inputValue(template, x.input(), x.expr(), x.line());
+        if (x.alias() != null) {
+            emit("const " + x.alias() + " = (" + value + ");", x.line());
+        }
+    }
+
+    private static void addAttribute(List<Attribute> on, String name, int line) {
+        if (on.stream().noneMatch(a -> a.name().equals(name))) {
+            on.add(new Attribute(name, "", line));
         }
     }
 

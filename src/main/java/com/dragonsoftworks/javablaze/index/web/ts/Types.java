@@ -7,11 +7,9 @@ import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -133,7 +131,7 @@ final class Types {
     private @Nullable Ty read(Node e) {
         return switch (e.kind) {
             case "identifier", "shorthand_property_identifier" -> name(e, e.text);
-            case "this" -> self(e);
+            case "this" -> TyValues.self(e);
             case "super" -> {
                 Node c = Scopes.self(e);
                 List<Base> all = c == null ? List.of() : bases(c, NO_ENV, false);
@@ -152,6 +150,7 @@ final class Types {
             }
             case "call_expression" -> call(e);
             case "new_expression" -> created(e);
+            case "instantiation_expression" -> instantiation(e);
             case "await_expression" -> unwrap(of(e.first()), "Promise");
             case "parenthesized_expression", "non_null_expression" -> of(e.first());
             case "sequence_expression" -> of(e.parts().get(e.parts().size() - 1));
@@ -187,21 +186,6 @@ final class Types {
         return new Ty.Ext(name, a);
     }
 
-    /** What {@code this} is: the instance, or the class itself in a static member. */
-    private static @Nullable Ty self(Node e) {
-        Node c = Scopes.self(e);
-        if (c == null) {
-            return null;
-        }
-        Node member = e;
-        while (member.parent != null && !member.parent.is("class_body")) {
-            member = member.parent;
-        }
-        return member.of("static") != null || member.is("class_static_block")
-                ? new Ty.Stat(c)
-                : new Ty.Inst(c, List.of());
-    }
-
     private @Nullable Ty binary(Node e) {
         String o = e.kindAt("operator");
         if ("??".equals(o) || "||".equals(o)) {
@@ -228,40 +212,16 @@ final class Types {
         return unlike && !spread ? new Ty.Tuple(all) : new Ty.Ext("Array", listOf(one));
     }
 
-    /** A tuple as the array of what its items are. */
     static @Nullable Ty widened(@Nullable Ty t) {
-        if (!(t instanceof Ty.Tuple p)) {
-            return t;
-        }
-        Ty one = null;
-        for (Ty x : p.of()) {
-            one = union(one, x);
-        }
-        return new Ty.Ext("Array", listOf(one));
+        return TyValues.widened(t);
     }
 
     static List<Ty> listOf(@Nullable Ty t) {
-        List<Ty> out = new ArrayList<>(1);
-        out.add(t);
-        return out;
+        return TyValues.listOf(t);
     }
 
     static @Nullable Ty union(@Nullable Ty a, @Nullable Ty b) {
-        if (a == null || a.equals(b)) {
-            return b;
-        }
-        if (b == null) {
-            return a;
-        }
-        Set<Ty> all = new LinkedHashSet<>();
-        for (Ty t : List.of(a, b)) {
-            if (t instanceof Ty.Union u) {
-                all.addAll(u.of());
-            } else {
-                all.add(t);
-            }
-        }
-        return all.size() > 12 ? null : new Ty.Union(List.copyOf(all));
+        return TyValues.union(a, b);
     }
 
     private @Nullable Ty property(Node object, String name) {
@@ -400,8 +360,7 @@ final class Types {
     }
 
     static List<Node> arguments(Node call) {
-        Node a = call.get("arguments");
-        return a == null ? List.of() : a.parts();
+        return TyValues.arguments(call);
     }
 
     // ---- calls
@@ -427,6 +386,20 @@ final class Types {
         return name.isEmpty() ? null : Library.named(name, args);
     }
 
+    /** A value expression with type arguments, as the class with those arguments. */
+    private @Nullable Ty instantiation(Node e) {
+        Ty base = of(e.first());
+        List<Ty> args = typeArguments(e);
+        if (base instanceof Ty.Stat s) {
+            return new Ty.Inst(s.decl(), args);
+        }
+        if (base instanceof Ty.Ext x && x.name().startsWith("library:") && !args.isEmpty()) {
+            Ty named = Library.named(x.name().substring(8), args);
+            return named != null ? named : base;
+        }
+        return base;
+    }
+
     private @Nullable Ty call(Node e) {
         Node fn = e.get("function");
         if (fn == null) {
@@ -439,11 +412,18 @@ final class Types {
             return all == null ? null : ext("Promise", new Ty.Module(all.file()));
         }
         if (fn.is("member_expression")) {
-            Ty o = of(fn.get("object"));
+            Node object = fn.get("object");
+            Ty o = of(object);
             String name = fn.get("property").text;
             Ty known = Library.call(this, o, name, e, args);
             if (known != null) {
                 return known;
+            }
+            if (object.is("identifier")) {
+                Ty global = Library.namespace(this, object.text, name, e, args);
+                if (global != null) {
+                    return global;
+                }
             }
         }
         return result(of(fn), e, args);
@@ -571,7 +551,7 @@ final class Types {
     /** What a generator without an annotation hands out. */
     private Ty yielded(Node body) {
         List<Node> found = new ArrayList<>();
-        given(body, "yield_expression", found);
+        TyValues.given(body, "yield_expression", found);
         Ty out = null;
         for (Node y : found) {
             Ty one = y.first() == null ? null : of(y.first());
@@ -581,20 +561,7 @@ final class Types {
     }
 
     static void returns(Node n, List<Node> out) {
-        List<Node> found = new ArrayList<>();
-        given(n, "return_statement", found);
-        found.stream().map(Node::first).filter(Objects::nonNull).forEach(out::add);
-    }
-
-    /** The statements of a kind that belong to a function itself, not to one inside it. */
-    private static void given(Node n, String kind, List<Node> out) {
-        for (Node c : n.children) {
-            if (c.is(kind)) {
-                out.add(c);
-            } else if (!c.is(Scopes.FUNCTIONS) && !c.is(Scopes.CLASSES)) {
-                given(c, kind, out);
-            }
-        }
+        TyValues.returns(n, out);
     }
 
     /** What an argument gives when it is a function and called. */
@@ -689,31 +656,14 @@ final class Types {
     }
 
     static Ty tuple(@Nullable Ty a, @Nullable Ty b) {
-        List<Ty> of = new ArrayList<>();
-        of.add(a);
-        of.add(b);
-        return new Ty.Tuple(of);
+        return TyValues.tuple(a, b);
     }
 
-    /** The inside of a wrapper of this name, or the type itself when it is not wrapped. */
     static @Nullable Ty unwrap(@Nullable Ty t, String wrapper) {
-        return t instanceof Ty.Ext e && e.name().equals(wrapper) ? e.arg(0) : t;
+        return TyValues.unwrap(t, wrapper);
     }
 
-    /** The class a class value makes, for {@code inject(X)} and its like. */
     static @Nullable Ty instance(@Nullable Ty t) {
-        if (t instanceof Ty.Stat s) {
-            return new Ty.Inst(s.decl(), List.of());
-        }
-        if (t instanceof Ty.Group g) {
-            return g;
-        }
-        return t instanceof Ty.Ext e
-                ? "InjectionToken".equals(e.name())
-                        ? e.arg(0)
-                        : e.name().startsWith("library:")
-                                ? Library.named(e.name().substring(8), List.of())
-                                : null
-                : null;
+        return TyValues.instance(t);
     }
 }

@@ -43,7 +43,14 @@ final class Library {
                     "Extract",
                     "DeepReadonly",
                     "Mutable",
-                    "NoInfer");
+                    "NoInfer",
+                    "SpyObj",
+                    "Spy",
+                    "Mocked",
+                    "MockedObject",
+                    "MockedClass",
+                    "MockedFunction",
+                    "DeepMocked");
 
     private static final Set<String> SAME_LIST =
             Set.of(
@@ -137,6 +144,23 @@ final class Library {
             case SignalStore.STORE -> store(types, call);
             default -> null;
         };
+    }
+
+    /**
+     * A call on a test library's global namespace: {@code jasmine.createSpyObj}, {@code vi.mocked}.
+     */
+    static @Nullable Ty namespace(
+            Types types, String object, String name, Node call, List<Node> args) {
+        if ("createSpyObj".equals(name) && "jasmine".equals(object)) {
+            List<Ty> given = types.typeArguments(call);
+            return given.isEmpty() ? null : given.get(0);
+        }
+        if ("mocked".equals(name)
+                && ("vi".equals(object) || "vitest".equals(object) || "jest".equals(object))
+                && !args.isEmpty()) {
+            return types.of(args.get(0));
+        }
+        return null;
     }
 
     /** The members a signal store gathers from the feature calls it is built with. */
