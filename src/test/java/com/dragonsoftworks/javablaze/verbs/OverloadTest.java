@@ -206,4 +206,38 @@ class OverloadTest {
         String sum = g.answer("calls U.sum");
         assertTrue(sum.contains("B.add(Integer)") && !sum.contains("another"), sum);
     }
+
+    @Test
+    void superclassOverloadsCompeteWithSubclassOnes(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Base.java",
+                """
+                package p;
+                class Base {
+                  void put(CharSequence s) {}
+                  void put(Object o) {}
+                }
+                """);
+        Fixtures.write(
+                root,
+                "p/Sub.java",
+                """
+                package p;
+                class Sub extends Base {
+                  void put(String s) {}
+                  void use() {
+                    put("x");
+                    put((Object) "y");
+                    put((CharSequence) "z");
+                  }
+                }
+                """);
+        String calls = FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("calls Sub.use"));
+        assertTrue(calls.contains("Sub.put(String)"), calls);
+        assertTrue(calls.contains("Base.put(Object)"), calls);
+        assertTrue(calls.contains("Base.put(CharSequence)"), calls);
+        assertFalse(calls.contains("x3"), calls);
+        assertFalse(calls.contains("another overload"), calls);
+    }
 }

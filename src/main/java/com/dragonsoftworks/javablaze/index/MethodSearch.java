@@ -44,13 +44,13 @@ final class MethodSearch {
         this.values = Objects.requireNonNull(values);
     }
 
-    /** The type's own method, else the nearest declaration in its supertypes. */
+    /** The method of the name on the type, its supertypes' overloads included. */
     FMethod onType(FType t, Site s, int depth) {
-        FMethod best = nearest(t.methods, s);
         if ("<init>".equals(s.name)) {
-            return best;
+            return nearest(t.methods, s);
         }
-        return best != null ? best : inherited(t, s);
+        List<FMethod> candidates = methodsIn(t, s.name, -1);
+        return candidates.isEmpty() ? null : nearest(candidates, s);
     }
 
     /**
@@ -276,18 +276,6 @@ final class MethodSearch {
             return ea.equals(eb);
         }
         return paramMoreSpecific(ea, eb, ctx);
-    }
-
-    /** The nearest resolved ancestor's method of that name: exact where the supertypes resolve. */
-    private FMethod inherited(FType t, Site s) {
-        List<FType> up = scope.ancestry(t);
-        for (FType a : up.subList(Math.min(1, up.size()), up.size())) {
-            FMethod best = nearest(a.methods, s);
-            if (best != null) {
-                return best;
-            }
-        }
-        return null;
     }
 
     /**
