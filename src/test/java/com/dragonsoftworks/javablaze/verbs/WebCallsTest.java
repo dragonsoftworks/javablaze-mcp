@@ -286,4 +286,30 @@ class WebCallsTest {
         assertTrue(source.contains("web/src/store.ts:7-7  BigStore.add"), source);
         assertTrue(source.contains("save(x)"), source);
     }
+
+    @Test
+    void aCallInsideAnObjectMethodIsHeldByTheStoreMember(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"@ngrx/signals\": \"20.0.0\" } }");
+        Fixtures.write(
+                root,
+                "web/src/store.ts",
+                "import { signalStore, withMethods, withState } from '@ngrx/signals';\n"
+                        + "export function save(x: string) { return x; }\n"
+                        + "export const BigStore = signalStore(\n"
+                        + "  withState({ items: [] }),\n"
+                        + "  withMethods((store) => ({\n"
+                        + "    add(x: string) {\n"
+                        + "      save(x);\n"
+                        + "    },\n"
+                        + "  })),\n"
+                        + ");\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String used = FlatRows.of(g.answer("used_by save"));
+        assertTrue(used.contains("web/src/store.ts:7  BigStore.add"), used);
+        String calls = FlatRows.of(g.answer("calls BigStore.add"));
+        assertTrue(calls.contains("web/src/store.ts:7  save"), calls);
+    }
 }

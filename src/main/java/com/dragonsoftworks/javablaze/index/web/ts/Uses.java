@@ -623,11 +623,13 @@ final class Uses {
         String member = "";
         String top = "";
         for (Node p = n; p != null; p = p.parent) {
+            String owned = memberOf(p);
+            if (owned != null) {
+                member = owned;
+                continue;
+            }
             Node name = p.get("name");
-            boolean inClass = p.parent != null && p.parent.is("class_body", "interface_body");
-            if (inClass && name != null) {
-                member = Scopes.nameText(name);
-            } else if (name != null && namesTop(p, name)) {
+            if (name != null && namesTop(p, name)) {
                 top = name.text;
             }
         }
@@ -636,6 +638,22 @@ final class Uses {
             return f.substring(f.lastIndexOf('/') + 1);
         }
         return member.isEmpty() ? top : top + "." + member;
+    }
+
+    /** The member name a node declares in a class, interface or object, or null. */
+    private static @Nullable String memberOf(Node p) {
+        if (p.parent == null) {
+            return null;
+        }
+        if (p.parent.is("class_body", "interface_body")) {
+            Node name = p.get("name");
+            return name == null ? null : Scopes.nameText(name);
+        }
+        if (p.parent.is("object") && p.is("method_definition", "pair")) {
+            Node name = Scopes.memberName(p);
+            return name == null ? null : Scopes.nameText(name);
+        }
+        return null;
     }
 
     /** Whether a node with this name declares a top-level name. */
