@@ -2,6 +2,7 @@ package com.dragonsoftworks.javablaze.index.web;
 
 import com.dragonsoftworks.javablaze.model.web.WebNode;
 import com.dragonsoftworks.javablaze.rules.web.Fold;
+import com.dragonsoftworks.javablaze.rules.web.HttpRules;
 
 import org.jspecify.annotations.Nullable;
 
@@ -16,7 +17,8 @@ import java.util.Set;
  * The names at a place in a file: the parameters of the function around it as stand-ins, the one
  * local that declares what a name means there (kept only when its later assignments add a query),
  * the members of the class around it as an instance of {@code self} holds them, else the top of the
- * file. A declared constant it cannot fold is a base.
+ * file. What is not known but comes from outside the function (a constant, a field, the
+ * environment) is a base.
  */
 final class PlaceScope implements Fold.Scope {
 
@@ -145,7 +147,59 @@ final class PlaceScope implements Fold.Scope {
 
     private String constant(Resolve.Binding b) {
         String text = resolve.constant(b.file(), b.name());
-        return text == null ? Requests.BASE : text;
+        if (text != null) {
+            return text;
+        }
+        WebNode value = resolve.declared(b);
+        return value != null && Tokens.isToken(value)
+                ? injected(requests.tokens().of(b, value))
+                : based(b.file(), value);
+    }
+
+    /** What the providers of a token agree on, else a base. */
+    private String injected(List<Tokens.Value> values) {
+        Set<String> texts = new HashSet<>();
+        values.forEach(v -> texts.add(based(v.file(), v.node())));
+        return texts.size() == 1 ? texts.iterator().next() : Requests.BASE;
+    }
+
+    /** What an expression at the top of a file says; the leading part it cannot read is a base. */
+    private String based(String where, @Nullable WebNode node) {
+        String text =
+                node == null
+                        ? null
+                        : fold(
+                                where + ":" + node.start(),
+                                node,
+                                new PlaceScope(
+                                        requests,
+                                        where,
+                                        node.start(),
+                                        null,
+                                        null,
+                                        Map.of(),
+                                        active));
+        if (text == null) {
+            return Requests.BASE;
+        }
+        return text.startsWith(Fold.ANY)
+                ? Requests.BASE + text.substring(Fold.ANY.length())
+                : Requests.withoutUnknownHost(text);
+    }
+
+    @Override
+    public String unread(WebNode part) {
+        WebNode root = Fold.root(part);
+        boolean outside =
+                switch (root.kind()) {
+                    case "this", "import", "meta_property" -> true;
+                    case "identifier" ->
+                            root.text() != null
+                                    && !bound.containsKey(root.text())
+                                    && !local(root.text());
+                    default -> false;
+                };
+        return outside ? Requests.BASE : Fold.ANY;
     }
 
     // ---- members
@@ -178,11 +232,12 @@ final class PlaceScope implements Fold.Scope {
             return exported == null ? null : constant(exported);
         }
         ClassFacts.Type type = requests.classes().type(b);
-        String text =
-                type == null
-                        ? resolve.scope(file).member(object, property)
-                        : member(type, property, true);
-        // an imported object whose property is not a constant (a runtime config value)
+        if (type == null) {
+            String text = resolve.scope(file).member(object, property);
+            // an imported object whose property is not a constant (a runtime config value)
+            return text == null ? based(b.file(), resolve.property(b, property)) : text;
+        }
+        String text = member(type, property, true);
         return text == null ? Requests.BASE : text;
     }
 
@@ -244,6 +299,9 @@ final class PlaceScope implements Fold.Scope {
         if (THIS.equals(object)) {
             ClassFacts.Type type = instance();
             return type == null ? null : ownMethod(type, name, args);
+        }
+        if (HttpRules.INJECT.equals(callee) && !args.isEmpty() && !local(callee)) {
+            return args.get(0);
         }
         FileInfo.Function here = dot < 0 ? info().function(name, at) : property(object, name);
         if (here != null) {

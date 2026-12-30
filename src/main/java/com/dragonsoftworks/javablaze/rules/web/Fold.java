@@ -47,6 +47,11 @@ public final class Fold {
         default @Nullable String call(String callee, List<String> args) {
             return null;
         }
+
+        /** What an open fold puts for a part it cannot read. */
+        default String unread(WebNode part) {
+            return ANY;
+        }
     }
 
     private Fold() {}
@@ -60,8 +65,9 @@ public final class Fold {
     }
 
     /**
-     * As {@link #fold}, but a part that is not known becomes {@link #ANY}: for URLs, where the
-     * literal parts still tell the path. Null only for a fragment that cannot be read.
+     * As {@link #fold}, but a part that is not known becomes {@link #ANY}, or what the scope puts
+     * for it: for URLs, where the literal parts still tell the path. Null only for a fragment that
+     * cannot be read.
      */
     public static @Nullable String foldOpen(WebNode node, Scope scope) {
         return fold(node, scope, true);
@@ -69,7 +75,7 @@ public final class Fold {
 
     private static @Nullable String fold(WebNode node, Scope scope, boolean open) {
         String known = known(node, scope, open);
-        return known == null && open && !"string".equals(node.kind()) ? ANY : known;
+        return known == null && open && !"string".equals(node.kind()) ? scope.unread(node) : known;
     }
 
     private static @Nullable String known(WebNode node, Scope scope, boolean open) {
@@ -100,6 +106,24 @@ public final class Fold {
             }
         }
         return null;
+    }
+
+    /** What a chain of members, calls and fallbacks starts from ({@code a} in {@code a.b().c}). */
+    public static WebNode root(WebNode node) {
+        WebNode at = unwrap(node);
+        WebNode next =
+                switch (at.kind()) {
+                    case "member_expression", "subscript_expression" -> at.child("object");
+                    case "call_expression" -> at.child("function");
+                    case "binary_expression" -> fallback(at) ? at.child("left") : null;
+                    default -> null;
+                };
+        return next == null ? at : root(next);
+    }
+
+    private static boolean fallback(WebNode node) {
+        WebNode op = node.child("operator");
+        return op != null && ("??".equals(op.kind()) || "||".equals(op.kind()));
     }
 
     /**

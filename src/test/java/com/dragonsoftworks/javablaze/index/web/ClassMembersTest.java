@@ -297,4 +297,125 @@ class ClassMembersTest {
                         "GET /api/users/list src/base.ts:6 list"),
                 rows("src/base.ts", "src/svc.ts"));
     }
+
+    @Test
+    void anInjectedTokenHoldsWhatItsFactoryReturns() throws Exception {
+        write("src/env.ts", "export const environment = { apiUrl: '/env' };\n");
+        write(
+                "src/tokens.ts",
+                """
+                import { InjectionToken } from '@angular/core';
+                import { environment } from './env';
+                export const MADE = new InjectionToken<string>('a', { factory: () => '/api' });
+                export const BLOCK = new InjectionToken<string>('b', {
+                  providedIn: 'root',
+                  factory() { return `${environment.apiUrl}/v1`; },
+                });
+                """);
+        write(
+                "src/svc.ts",
+                """
+                import { HttpClient } from '@angular/common/http';
+                import { MADE, BLOCK } from './tokens';
+                export class A {
+                  private http = inject(HttpClient);
+                  private made = inject(MADE);
+                  private readonly url = `${inject(BLOCK, { optional: true })}/block`;
+                  a() { return this.http.get(`${this.made}/a`); }
+                  b() { return this.http.get(this.url); }
+                }
+                """);
+        assertEquals(
+                List.of("GET /api/a src/svc.ts:7 a", "GET /env/v1/block src/svc.ts:8 b"),
+                rows("src/tokens.ts", "src/env.ts", "src/svc.ts"));
+    }
+
+    @Test
+    void anInjectedTokenHoldsTheOneValueItIsProvided() throws Exception {
+        write(
+                "src/tokens.ts",
+                """
+                export const GIVEN = new InjectionToken<string>('c');
+                export const TWICE = new InjectionToken<string>('d');
+                export const NEVER = new InjectionToken<string>('e');
+                """);
+        write(
+                "src/main.ts",
+                """
+                import { GIVEN as G, TWICE } from './tokens';
+                export const providers = [
+                  { provide: G, useValue: '/given' },
+                  { provide: TWICE, useValue: '/one' },
+                  { provide: TWICE, useValue: '/two' },
+                ];
+                """);
+        write(
+                "src/svc.ts",
+                """
+                import { HttpClient } from '@angular/common/http';
+                import { GIVEN, TWICE, NEVER } from './tokens';
+                export class B {
+                  constructor(
+                    private http: HttpClient,
+                    @Inject(GIVEN) private given: string,
+                    @Inject(TWICE) private twice: string,
+                    @Inject(NEVER) private never: string,
+                    @Inject(GIVEN) made: string,
+                  ) { this.own = `${made}/own`; }
+                  c() { return this.http.get(`${this.given}/c`); }
+                  d() { return this.http.get(`${this.twice}/d`); }
+                  e() { return this.http.get(this.never + '/e'); }
+                  f() { return this.http.get(this.own); }
+                }
+                export class C extends B {}
+                """);
+        assertEquals(
+                List.of(
+                        "GET /d src/svc.ts:12 d",
+                        "GET /e src/svc.ts:13 e",
+                        "GET /given/c src/svc.ts:11 c",
+                        "GET /given/own src/svc.ts:14 f"),
+                rows("src/tokens.ts", "src/main.ts", "src/svc.ts"));
+    }
+
+    @Test
+    void aLeadingPartThatCannotBeReadIsABase() throws Exception {
+        write(
+                "src/base.ts",
+                """
+                export const API = `${import.meta.env.VITE_API_URL}/api`;
+                export const conf = { url: `${process.env.API_URL}/conf` };
+                """);
+        write(
+                "src/svc.ts",
+                """
+                import { HttpClient } from '@angular/common/http';
+                import { API, conf } from './base';
+                export class A {
+                  private url = this.cfg.apiUrl + '/field';
+                  constructor(private http: HttpClient, private cfg: Config) {}
+                  a() { return this.http.get(`${this.cfg.apiUrl}/api/a`); }
+                  b() { return this.http.get(this.url); }
+                  c() { return this.http.get(this.cfg.apiUrl); }
+                  d(id: string) { return this.http.get('/api/' + this.cfg.kind + '/d'); }
+                }
+                export function e() { return fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/e`); }
+                export function f() { return fetch(import.meta.env.VITE_API + '/api/f'); }
+                export function g() { return fetch(`${process.env.API ?? ''}/api/g`); }
+                export function h() { return fetch(`${API}/h`); }
+                export function i() { return fetch(`${conf.url}/i`); }
+                export function j(order: Order) { return fetch(`${order.href}/api/j`); }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/a src/svc.ts:6 a",
+                        "GET /api/e src/svc.ts:11 e",
+                        "GET /api/f src/svc.ts:12 f",
+                        "GET /api/g src/svc.ts:13 g",
+                        "GET /api/h src/svc.ts:14 h",
+                        "GET /api/{}/d src/svc.ts:9 d",
+                        "GET /conf/i src/svc.ts:15 i",
+                        "GET /field src/svc.ts:7 b"),
+                rows("src/base.ts", "src/svc.ts"));
+    }
 }

@@ -261,6 +261,23 @@ public final class HttpRules {
                         + (names.isEmpty() ? "" : "|\\b(?:" + names + ")\\b"));
     }
 
+    /** The angular class of an injection token. */
+    public static final String TOKEN = "InjectionToken";
+
+    /** The angular function that gives what a token or class holds. */
+    public static final String INJECT = "inject";
+
+    /** A text a file holds that provides the value of a token. */
+    public static final String PROVIDER_HINT = "useValue";
+
+    /** The tokens a file provides a value for: {@code token} and {@code given}. */
+    public static String providers() {
+        return "(object (pair key: (property_identifier) @k (#eq? @k \"provide\") value:"
+                + " (identifier) @token) (pair key: (property_identifier) @u (#eq? @u \""
+                + PROVIDER_HINT
+                + "\") value: (_) @given))";
+    }
+
     /** A text a class must hold to send a request through a client its base class declares. */
     public static final Pattern INHERITED_CLIENT =
             // regex: a text test before the parse, not code reading

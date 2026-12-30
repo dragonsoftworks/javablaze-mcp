@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
  */
 final class Requests {
 
-    /** Stands for a constant that is declared but not known (an environment base URL). */
+    /** Stands for a value that is not known but may be a base URL (an environment constant). */
     static final String BASE = "\u0004";
 
     private final Syntax syntax;
@@ -34,6 +34,7 @@ final class Requests {
     private final Set<String> instanceNames = ConcurrentHashMap.newKeySet();
     private final Wrappers wrappers;
     private final Classes classes;
+    private final Tokens tokens;
     private final AtomicReference<Pattern> hint = new AtomicReference<>(HttpRules.hint(Set.of()));
 
     Requests(Syntax syntax, Resolve resolve, Path root) {
@@ -42,6 +43,7 @@ final class Requests {
         this.root = Objects.requireNonNull(root);
         this.wrappers = new Wrappers(syntax, resolve, this);
         this.classes = new Classes(syntax, resolve, this);
+        this.tokens = new Tokens(syntax, resolve, this);
     }
 
     /** Finds the axios instances and who extends what, before any request is read. */
@@ -58,6 +60,7 @@ final class Requests {
             return;
         }
         classes.prepare(file, text);
+        tokens.prepare(file, text);
         if (text.contains(HttpRules.INSTANCE_HINT) && info(file).hasAnyInstance()) {
             instanceFiles.add(file);
             instanceNames.addAll(info(file).instanceNames());
@@ -383,18 +386,23 @@ final class Requests {
     /** The value node of the property {@code key} of an object literal, or null. */
     static @Nullable WebNode pair(WebNode object, String key) {
         for (WebNode c : object.children()) {
-            if ("pair".equals(c.kind())) {
-                WebNode k = c.child("key");
-                String name = k == null ? null : Fold.fold(k, Fold.Scope.NONE);
-                if (name == null && k != null && "property_identifier".equals(k.kind())) {
-                    name = k.text();
-                }
-                if (key.equals(name)) {
-                    return c.child("value");
-                }
+            if ("pair".equals(c.kind()) && key.equals(keyOf(c.child("key")))) {
+                return c.child("value");
+            }
+            if ("method_definition".equals(c.kind()) && key.equals(keyOf(c.child("name")))) {
+                return c;
             }
         }
         return null;
+    }
+
+    private static @Nullable String keyOf(@Nullable WebNode key) {
+        if (key == null) {
+            return null;
+        }
+        return "property_identifier".equals(key.kind())
+                ? key.text()
+                : Fold.fold(key, Fold.Scope.NONE);
     }
 
     /**
@@ -479,6 +487,16 @@ final class Requests {
                 : null;
     }
 
+    /** A URL whose host is not known in full: its path behind a base. */
+    static String withoutUnknownHost(String url) {
+        int hostStart = isAbsolute(url) ? url.indexOf("//") + 2 : -1;
+        int slash = hostStart < 0 ? -1 : url.indexOf('/', hostStart);
+        String host =
+                hostStart < 0 ? "" : url.substring(hostStart, slash < 0 ? url.length() : slash);
+        boolean unknown = host.contains(Fold.ANY) || host.contains(BASE);
+        return unknown ? BASE + (slash < 0 ? "" : url.substring(slash)) : url;
+    }
+
     /** The name of the function around an offset, "" when none. */
     String functionAt(String file, int at) {
         return info(file).functionAt(at);
@@ -495,6 +513,10 @@ final class Requests {
 
     Classes classes() {
         return classes;
+    }
+
+    Tokens tokens() {
+        return tokens;
     }
 
     /** The wrappers found so far and what finds the rest. */

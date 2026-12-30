@@ -226,8 +226,22 @@ public final class Resolve {
         return b == null ? null : constant(b, new HashSet<>());
     }
 
+    /** The value a top-level constant is declared with, or null when it is not read. */
+    @Nullable WebNode declared(Binding b) {
+        return values(b.file()).consts().get(b.name());
+    }
+
+    /** The value of a property of a top-level constant object literal, or null. */
+    @Nullable WebNode property(Binding object, String property) {
+        WebNode value = declared(object);
+        WebNode literal = value == null ? null : Fold.unwrap(value);
+        return literal == null || !"object".equals(literal.kind())
+                ? null
+                : Requests.pair(literal, property);
+    }
+
     private @Nullable String constant(Binding b, Set<Binding> active) {
-        WebNode value = values(b.file()).consts().get(b.name());
+        WebNode value = declared(b);
         if (value == null || !active.add(b)) {
             return null;
         }
@@ -260,12 +274,7 @@ public final class Resolve {
 
         /** A property of a constant object literal, folded in the file that declares it. */
         private @Nullable String objectMember(Binding object, String property) {
-            WebNode value = values(object.file()).consts().get(object.name());
-            WebNode literal = value == null ? null : Fold.unwrap(value);
-            WebNode member =
-                    literal == null || !"object".equals(literal.kind())
-                            ? null
-                            : Requests.pair(literal, property);
+            WebNode member = property(object, property);
             if (member == null || !active.add(object)) {
                 return null;
             }

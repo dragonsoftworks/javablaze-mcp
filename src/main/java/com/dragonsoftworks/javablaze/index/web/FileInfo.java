@@ -57,6 +57,9 @@ final class FileInfo {
     private static final Set<String> MEMBERS =
             Set.of("method_definition", "public_field_definition");
 
+    private static final Set<String> FUNCTIONS =
+            Set.of("arrow_function", "function_expression", "method_definition");
+
     /** A class and the range it covers. */
     record Cls(String name, int start, int end, boolean isAbstract) {
 
@@ -140,7 +143,7 @@ final class FileInfo {
 
     /** Whether a value is a function that {@link #function} reads. */
     static boolean isFunction(WebNode value) {
-        return "arrow_function".equals(value.kind()) || "function_expression".equals(value.kind());
+        return FUNCTIONS.contains(value.kind());
     }
 
     /** The function a value is, or null. */

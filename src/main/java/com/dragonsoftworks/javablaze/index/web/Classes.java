@@ -216,7 +216,8 @@ final class Classes {
 
     /**
      * What the constructor parameter {@code index} of {@code owner} holds in an instance of {@code
-     * self}: the argument the nearest class below passes to {@code super}, else its default.
+     * self}: the argument the nearest class below passes to {@code super}, else the token it
+     * injects, else its default.
      */
     @Nullable Given given(ClassFacts.Type self, ClassFacts.Type owner, int index) {
         List<ClassFacts.Type> chain = chain(self);
@@ -230,7 +231,31 @@ final class Classes {
                         : byDefault(owner, index);
             }
         }
-        return byDefault(owner, index);
+        Given token = injected(owner, index);
+        return token == null ? byDefault(owner, index) : token;
+    }
+
+    /** The token a parameter is decorated with ({@code @Inject(TOKEN)}), or null. */
+    private static @Nullable Given injected(ClassFacts.Type owner, int index) {
+        ClassFacts.Constructor own = owner.constructor();
+        if (own == null || index >= own.params().size()) {
+            return null;
+        }
+        return own.params().get(index).children().stream()
+                .filter(c -> "decorator".equals(c.kind()))
+                .flatMap(c -> FileInfo.named(c).stream())
+                .filter(Classes::injects)
+                .flatMap(c -> c.children().stream())
+                .filter(c -> "arguments".equals(c.field()))
+                .flatMap(c -> FileInfo.named(c).stream())
+                .findFirst()
+                .map(token -> new Given(owner, token))
+                .orElse(null);
+    }
+
+    private static boolean injects(WebNode decorator) {
+        WebNode name = decorator.child("function");
+        return name != null && "Inject".equals(name.text());
     }
 
     private static @Nullable Given byDefault(ClassFacts.Type owner, int index) {
