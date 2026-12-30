@@ -4,6 +4,7 @@ import com.dragonsoftworks.javablaze.index.TestValues.Piece;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr;
+import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import org.jspecify.annotations.Nullable;
 
@@ -136,8 +137,8 @@ record RequestRules(
     }
 
     private static boolean staticallyImported(Site s) {
-        String owner = s.ctx.file.staticMembers.get(s.name);
-        return owner != null ? ASSURED.equals(owner) : s.ctx.file.staticOwners.contains(ASSURED);
+        return s.ctx.file.staticOwners(s.name).stream()
+                .anyMatch(owner -> ASSURED.equals(Names.simple(owner)));
     }
 
     /** Whether the receiver chain starts a request, names RestAssured or is a specification. */

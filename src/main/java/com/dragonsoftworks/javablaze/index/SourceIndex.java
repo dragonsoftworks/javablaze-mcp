@@ -335,6 +335,7 @@ public final class SourceIndex implements Corpus {
             add(p, memberNames);
             keepTypeUses(p, typeNames, p.file().test ? testTypeUses : typeUses);
         }
+        RecordPatterns.index(this, parsed);
         inheritLombokBuilders(parsed);
         readRoutes(parsed, generated, pool);
     }
@@ -511,7 +512,7 @@ public final class SourceIndex implements Corpus {
     private void add(Parsed p, Set<String> memberNames) {
         FFile file = p.file();
         if (file.test) {
-            for (Site s : p.sites()) {
+            for (Site s : RecordPatterns.written(p.sites())) {
                 testSitesByName.computeIfAbsent(s.name, k -> new ArrayList<>()).add(s);
             }
             keepUses(p, memberNames, testMemberUses);
@@ -529,7 +530,7 @@ public final class SourceIndex implements Corpus {
                 methodsByName.computeIfAbsent(m.name, k -> new ArrayList<>()).add(m);
             }
         }
-        for (Site s : p.sites()) {
+        for (Site s : RecordPatterns.written(p.sites())) {
             sitesByName.computeIfAbsent(s.name, k -> new ArrayList<>()).add(s);
         }
         keepUses(p, memberNames, memberUsesByName);

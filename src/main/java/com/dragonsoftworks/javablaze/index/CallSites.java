@@ -89,15 +89,32 @@ final class CallSites {
         sites.add(site);
     }
 
-    /** The {@code close()} a try-with-resources runs on each resource when it ends. */
-    void implicitClose(TExpr resource, Ctx ctx, int line) {
+    /**
+     * A call without arguments the language makes with no name written: the {@code close()} of a
+     * try-with-resources, the {@code iterator()} of a for-each.
+     */
+    void implicitCall(String name, TExpr receiver, Ctx ctx, int line) {
         Site site = new Site();
         site.ctx = ctx;
         site.line = line;
-        site.name = "close";
-        site.recv = resource;
+        site.name = name;
+        site.recv = receiver;
         site.unwritten = true;
         sites.add(site);
+    }
+
+    /** A record pattern calls the accessor of the component at each position. */
+    void recordPattern(TExpr record, int positions, int line) {
+        for (int i = 0; i < positions; i++) {
+            Site site = new Site();
+            site.ctx = cursor.ctx();
+            site.line = line;
+            site.name = "";
+            site.component = i;
+            site.recv = record;
+            site.unwritten = true; // the pattern's written type already names the record
+            sites.add(site);
+        }
     }
 
     void messageSend(MessageSend ms) {
@@ -116,15 +133,20 @@ final class CallSites {
     }
 
     void methodReference(ReferenceExpression re) {
+        Expression lhs = re.lhs;
+        boolean array = lhs instanceof TypeReference t && t.dimensions() > 0;
+        if (array && re.isConstructorReference()) {
+            return; // {@code T[]::new} makes an array and calls no constructor
+        }
         Site site = expressions.site(re);
         site.ctx = cursor.ctx();
         site.line = cursor.line(re.sourceStart);
         site.name = re.isConstructorReference() ? "<init>" : new String(re.selector);
         site.argc = -1;
         site.methodRef = true;
-        Expression lhs = re.lhs;
         if (lhs instanceof TypeReference tr) {
-            site.recv = new Named(Names.typePath(tr));
+            site.recv =
+                    array ? ExpressionReader.declaredOrArray(tr) : new Named(Names.typePath(tr));
         } else {
             site.recv = expressions.read(lhs);
             site.exactReceiver = lhs instanceof AllocationExpression a && a.type != null;

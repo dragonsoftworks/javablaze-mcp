@@ -2,7 +2,6 @@ package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
 import com.dragonsoftworks.javablaze.model.Ctx;
-import com.dragonsoftworks.javablaze.model.FMember;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
@@ -77,12 +76,8 @@ final class FieldTypes {
             return List.of();
         }
         FType type = records.get(0).decl();
-        List<String> names =
-                type.members.stream()
-                        .map(FMember::name)
-                        .filter(n -> !type.statics.contains(n))
-                        .toList();
-        return type.isRecord && at < names.size() ? fieldOf(records, names.get(at)) : List.of();
+        List<String> names = type.components();
+        return at < names.size() ? fieldOf(records, names.get(at)) : List.of();
     }
 
     /** Empty when no ancestor declares the field. */

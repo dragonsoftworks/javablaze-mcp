@@ -66,6 +66,7 @@ import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -145,14 +146,13 @@ final class Extractor extends TypeVisitor {
             return;
         }
         if (star) {
-            file.staticOwners.add(Names.simple(name));
-            file.staticPaths.put(Names.simple(name), name);
+            file.staticDemand.add(name);
             return;
         }
         String owner = name.substring(0, Math.max(0, name.lastIndexOf('.')));
-        file.staticMembers.put(Names.simple(name), Names.simple(owner));
-        file.staticPaths.put(Names.simple(owner), owner);
-        file.staticPaths.putIfAbsent(Names.simple(name), name);
+        file.staticSingles
+                .computeIfAbsent(Names.simple(name), k -> new LinkedHashSet<>())
+                .add(owner);
     }
 
     static String join(char[][] tokens) {
@@ -315,6 +315,8 @@ final class Extractor extends TypeVisitor {
     @Override
     public boolean visit(ForeachStatement f, BlockScope s) {
         eachOf.put(f.elementVariable, f.collection);
+        TExpr over = expressions.read(f.collection);
+        calls.implicitCall("iterator", over, cursor.ctx(), cursor.line(f.collection.sourceStart));
         return open(f);
     }
 
@@ -423,7 +425,7 @@ final class Extractor extends TypeVisitor {
                     entry instanceof LocalDeclaration ld
                             ? ld.initialization
                             : entry instanceof Expression e ? e : null;
-            calls.implicitClose(expressions.read(value), cursor.ctx(), line);
+            calls.implicitCall("close", expressions.read(value), cursor.ctx(), line);
         }
     }
 
@@ -478,6 +480,9 @@ final class Extractor extends TypeVisitor {
     @Override
     public boolean visit(RecordPattern r, BlockScope s) {
         TExpr type = ExpressionReader.declared(r.type);
+        String written = Names.typePath(r.type);
+        calls.recordPattern(
+                new TExpr.Named(written), r.patterns.length, cursor.line(r.sourceStart));
         for (int i = 0; i < r.patterns.length; i++) {
             if (r.patterns[i] instanceof TypePattern p && p.local != null) {
                 componentOf.put(p.local, new Component(type, i));

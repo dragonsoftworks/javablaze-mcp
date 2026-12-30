@@ -167,4 +167,11 @@ public final class FType {
     public String display() {
         return outer == null ? simple : outer.display() + "." + simple;
     }
+
+    /** The names of a record's components, in order; none for another type. */
+    public List<String> components() {
+        return isRecord
+                ? members.stream().map(FMember::name).filter(n -> !statics.contains(n)).toList()
+                : List.of();
+    }
 }

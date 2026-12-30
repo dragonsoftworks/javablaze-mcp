@@ -531,7 +531,7 @@ final class ExpressionTypes {
     private boolean isValue(String id, int pos, Ctx ctx) {
         return LocalScopes.is(ctx, id, pos)
                 || fields.fieldOwner(id, ctx) != null
-                || ctx.file.staticMembers.containsKey(id);
+                || ctx.file.staticSingles.containsKey(id);
     }
 
     private static boolean startsUpper(String id) {
