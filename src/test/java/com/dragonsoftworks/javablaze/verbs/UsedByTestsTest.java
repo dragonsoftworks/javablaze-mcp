@@ -489,6 +489,35 @@ class UsedByTestsTest {
     }
 
     @Test
+    void aMapperMapsTheElementsOfACollection(@TempDir Path root) throws Exception {
+        write(root, "b/Order.java", "package b; class Order { String email; }");
+        write(root, "b/OrderView.java", "package b; class OrderView { String email; }");
+        write(
+                root,
+                "b/OrderViewMapper.java",
+                "package b; "
+                        + MAPPER
+                        + "@Mapper interface OrderViewMapper {\n"
+                        + "  OrderView toView(Order o);\n"
+                        + "  java.util.List<OrderView> toViews(java.util.List<Order> os);\n"
+                        + "  java.util.Map<String, OrderView> toMap(java.util.Map<String, Order>"
+                        + " os);\n"
+                        + "}");
+        assertUsers(
+                root,
+                "b.Order.email",
+                "OrderViewMapper.toView",
+                "OrderViewMapper.toViews",
+                "OrderViewMapper.toMap");
+        assertUsers(
+                root,
+                "b.OrderView.email",
+                "OrderViewMapper.toView",
+                "OrderViewMapper.toViews",
+                "OrderViewMapper.toMap");
+    }
+
+    @Test
     void aMapperReadsEachOfItsSources(@TempDir Path root) throws Exception {
         write(root, "b/User.java", "package b; class User { String email; Home home; }");
         write(root, "b/Home.java", "package b; class Home { String city; String zip; }");
