@@ -502,6 +502,7 @@ public final class LibrarySignatures {
                             CLIENTS,
                             DataSignatures.REPOSITORIES,
                             AssertSignatures.ASSERTJ,
+                            AssertSignatures.JUNIT,
                             PersistenceSignatures.JDBC)
                     .flatMap(text -> Arrays.stream(text.split("\n\n")))
                     .map(String::strip)
