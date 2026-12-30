@@ -170,6 +170,43 @@ class WebLibraryTypesTest {
     }
 
     @Test
+    void anIndexSignatureOnAnInterfaceOrItsBaseGivesTheElementType(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(
+                root,
+                "web/src/api.ts",
+                """
+                export interface Order { total: number }
+                export interface Price { amount: number }
+                export interface PriceMap { [sku: string]: Price }
+                export interface MorePrices extends PriceMap { extra: string }
+                export class Shelf { [id: string]: Price }
+                """);
+        Fixtures.write(
+                root,
+                "web/src/code.ts",
+                """
+                import { createEntityAdapter, EntityState } from '@ngrx/entity';
+                import { createFeatureSelector, createSelector } from '@ngrx/store';
+                import { MorePrices, Order, PriceMap, Shelf } from './api';
+                export interface OrderState extends EntityState<Order> { selected: number }
+                export const adapter = createEntityAdapter<Order>({ selectId: o => o.total });
+                export const { selectEntities } = adapter.getSelectors(createFeatureSelector<OrderState>('orders'));
+                export const pickTotal = createSelector(selectEntities, entities => entities['a']?.total);
+                export function price(map: PriceMap) { return map['sku'].amount; }
+                export function more(map: MorePrices) { return map['sku'].amount; }
+                export function shelf(s: Shelf) { return s['sku'].amount; }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertTrue(FlatRows.of(g.answer("used_by Order.total")).contains("code.ts:7"));
+        String amounts = FlatRows.of(g.answer("used_by Price.amount"));
+        for (int at : List.of(8, 9, 10)) {
+            assertTrue(amounts.contains("code.ts:" + at), at + "\n" + amounts);
+        }
+    }
+
+    @Test
     void classicNgrxActionsAndFeaturesCarryTheirTypes(@TempDir Path root) throws Exception {
         Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
         Fixtures.write(

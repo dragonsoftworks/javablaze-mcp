@@ -171,7 +171,7 @@ final class Members {
                     t instanceof Ty.Group g && g.state().contains(m.decls().get(0)) && one != null;
             out = Types.union(out, state ? Library.signal(one) : one);
         }
-        return found.isEmpty() && t instanceof Ty.Obj ? element(t, null) : out;
+        return found.isEmpty() ? element(t, null) : out;
     }
 
     /** A member whose {@code this} stands for the value it is read off. */
@@ -391,9 +391,35 @@ final class Members {
         if (t instanceof Ty.Ext e) {
             return libraryElement(e, index);
         }
+        if (t instanceof Ty.Inst i) {
+            return instanceElement(i, 0);
+        }
         if (t instanceof Ty.Obj o) {
             Node sig = o.node().of("index_signature");
             return sig == null ? null : types.type(sig.get("type"), o.env());
+        }
+        return null;
+    }
+
+    /** What indexing a class or interface gives: its index signature, else an inherited one. */
+    private @Nullable Ty instanceElement(Ty.Inst i, int depth) {
+        if (depth > Types.DEPTH) {
+            return null;
+        }
+        Map<String, Ty> env = WrittenTypes.environment(i.decl(), i.args());
+        Node body = i.decl().get("body");
+        Node sig = body == null ? null : body.of("index_signature");
+        if (sig != null) {
+            Ty given = types.type(sig.get("type"), env);
+            if (given != null) {
+                return given;
+            }
+        }
+        for (Base b : bases(i.decl(), env, false)) {
+            Ty one = instanceElement(new Ty.Inst(b.decl(), b.args()), depth + 1);
+            if (one != null) {
+                return one;
+            }
         }
         return null;
     }
