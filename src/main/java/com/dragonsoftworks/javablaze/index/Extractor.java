@@ -73,20 +73,30 @@ final class Extractor extends TypeVisitor {
         this.names = new NameUses(cursor, expressions);
     }
 
-    /** Parses one file with the JDT compiler parser (no bindings) and extracts its rows. */
-    static SourceIndex.Parsed extract(
-            Parser parser, String path, String source, Endpoint endpoint) {
+    /** One file's source as parsed, with the positions where its lines end. */
+    record Unit(CompilationUnitDeclaration tree, char[] chars, int[] lineEnds) {}
+
+    static Unit parse(Parser parser, String path, String source) {
         char[] chars = source.toCharArray();
         CompilationUnit unit = new CompilationUnit(chars, path, "UTF-8");
         CompilationResult result = new CompilationResult(unit, 0, 1, 100);
-        CompilationUnitDeclaration cu = parser.parse(unit, result);
+        CompilationUnitDeclaration tree = parser.parse(unit, result);
+        int[] ends = result.lineSeparatorPositions;
+        return new Unit(tree, chars, ends == null ? new int[0] : ends);
+    }
+
+    /** Parses one file with the JDT compiler parser (no bindings) and extracts its rows. */
+    static SourceIndex.Parsed extract(
+            Parser parser, String path, String source, Endpoint endpoint) {
+        Unit unit = parse(parser, path, source);
+        CompilationUnitDeclaration cu = unit.tree();
         FFile file = new FFile(path);
         file.test = Sources.isTest(path);
         if (cu.currentPackage != null) {
             file.pkg = join(cu.currentPackage.tokens);
         }
         readImports(file, cu.imports);
-        Extractor ex = new Extractor(new Cursor(file, lineEnds(result), chars));
+        Extractor ex = new Extractor(new Cursor(file, unit.lineEnds(), unit.chars()));
         cu.traverse(ex, cu.scope);
         String slashed = path.replace('\\', '/');
         return new SourceIndex.Parsed(
@@ -94,13 +104,10 @@ final class Extractor extends TypeVisitor {
                 ex.calls.sites,
                 ex.names.types,
                 ex.names.members,
-                SpringRules.extract(cu, file, slashed, chars, ex.cursor::line, Map.of(), endpoint),
+                SpringRules.extract(
+                        cu, file, slashed, unit.chars(), ex.cursor::line, Map.of(), endpoint),
                 ex.calls.argValues,
                 ex.cursor.constDefs);
-    }
-
-    static int[] lineEnds(CompilationResult result) {
-        return result.lineSeparatorPositions == null ? new int[0] : result.lineSeparatorPositions;
     }
 
     private static void readImports(FFile file, ImportReference[] imports) {
