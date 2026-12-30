@@ -9,14 +9,12 @@ import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr.Implicit;
 import com.dragonsoftworks.javablaze.model.TExpr.Name;
 
-import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 
 /** The one target of a call site, memoised. */
 final class CallTargets {
 
-    private final SourceIndex index;
     private final TypeScope scope;
     private final ExpressionTypes values;
     private final MethodSearch methods;
@@ -30,7 +28,6 @@ final class CallTargets {
             MethodSearch methods,
             Once.Depth depth) {
         this.known = new Once<>(depth, new Res(List.of(), "cycle"));
-        this.index = Objects.requireNonNull(index);
         this.scope = Objects.requireNonNull(scope);
         this.values = Objects.requireNonNull(values);
         this.methods = Objects.requireNonNull(methods);
@@ -82,7 +79,7 @@ final class CallTargets {
     private Res computeImplicit(Site s) {
         boolean library = false;
         for (FType t = s.ctx.type; t != null; t = t.outer) {
-            FMethod m = methods.onType(t, s, 0);
+            FMethod m = methods.onType(t, s);
             if (m != null) {
                 return one(m, "exact-match");
             }
@@ -104,7 +101,7 @@ final class CallTargets {
     private FMethod staticImportTarget(Site s) {
         Ctx ctx = s.ctx;
         for (FType d : scope.staticOwnersOf(s.name, ctx)) {
-            FMethod m = methods.onType(d, s, 0);
+            FMethod m = methods.onType(d, s);
             if (m != null) {
                 return m;
             }
@@ -114,7 +111,8 @@ final class CallTargets {
 
     private Res computeTyped(Site s, List<T> types) {
         for (T t : types) {
-            FMethod m = onReceiverType(t, s);
+            // a name that is no source type in scope is a library's, whoever shares its simple name
+            FMethod m = t.decl() == null ? null : methods.onType(t.decl(), s);
             if (m != null) {
                 return one(m, "receiver type");
             }
@@ -128,19 +126,6 @@ final class CallTargets {
         return WrittenTypes.allTypeVariables(types, s.ctx.file)
                 ? guess.byNameOnly(s, NameGuess.recvText(s.recv))
                 : new Res(List.of(), "outside sources");
-    }
-
-    /** javaTypeRef: a source type out of scope (e.g. nested) still names the type. */
-    private FMethod onReceiverType(T t, Site s) {
-        if (t.decl() != null) {
-            return methods.onType(t.decl(), s, 0);
-        }
-        if (t.library() == null
-                && index.types(t.simple()).size() == 1
-                && !s.ctx.file.single.containsKey(t.simple())) {
-            return methods.onName(t.simple(), s, 0, new HashSet<>());
-        }
-        return null;
     }
 
     static Res one(FMethod m, String how) {

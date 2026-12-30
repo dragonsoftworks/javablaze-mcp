@@ -232,7 +232,7 @@ final class LibraryMethods {
                 || value.type() == null
                 || param.type() == null
                 || arguments.viewed(value, param.type()) != null
-                || scope.hasOutsideSuper(value.decl());
+                || scope.hasUnknownSuper(value.decl());
     }
 
     private boolean takesElements(@Nullable T param, @Nullable T arg) {

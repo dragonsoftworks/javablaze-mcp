@@ -27,7 +27,6 @@ final class MethodSearch {
     /** The phase of the overload choice that lets arguments fill a varargs parameter. */
     private static final int VARARGS = 3;
 
-    private final SourceIndex index;
     private final TypeScope scope;
     private final FieldTypes fields;
     private final TypeArguments arguments;
@@ -35,13 +34,8 @@ final class MethodSearch {
     private final LambdaFit lambdas;
 
     MethodSearch(
-            SourceIndex index,
-            TypeScope scope,
-            FieldTypes fields,
-            TypeArguments arguments,
-            ExpressionTypes values) {
+            TypeScope scope, FieldTypes fields, TypeArguments arguments, ExpressionTypes values) {
         this.arguments = Objects.requireNonNull(arguments);
-        this.index = Objects.requireNonNull(index);
         this.scope = Objects.requireNonNull(scope);
         this.fields = Objects.requireNonNull(fields);
         this.values = Objects.requireNonNull(values);
@@ -49,7 +43,7 @@ final class MethodSearch {
     }
 
     /** The method of the name on the type, its supertypes' overloads included. */
-    FMethod onType(FType t, Site s, int depth) {
+    FMethod onType(FType t, Site s) {
         if ("<init>".equals(s.name)) {
             return nearest(t.methods, s);
         }
@@ -439,45 +433,6 @@ final class MethodSearch {
             return ea.equals(eb);
         }
         return paramMoreSpecific(ea, eb, m, n);
-    }
-
-    /**
-     * resolveMethodOnType: methods named so on any type of that simple name, call-site file first;
-     * none = the supertypes of those types by simple name, to depth 4.
-     */
-    FMethod onName(String type, Site s, int depth, Set<String> tried) {
-        FMethod first = sameNamed(type, s);
-        if (first != null || depth >= 4) {
-            return first;
-        }
-        for (FType t : index.types(type)) {
-            for (String sup : t.supers) {
-                if (sup != null && tried.add(sup)) {
-                    FMethod m = onName(sup, s, depth + 1, tried);
-                    if (m != null) {
-                        return m;
-                    }
-                }
-            }
-        }
-        return null;
-    }
-
-    /** A method of that name on a type of that simple name, the call-site file's own first. */
-    private FMethod sameNamed(String type, Site s) {
-        FMethod first = null;
-        for (FMethod m : index.methodsByName.getOrDefault(s.name, List.of())) {
-            if (!m.owner.simple.equals(type)) {
-                continue;
-            }
-            if (m.owner.file == s.ctx.file) {
-                return m;
-            }
-            if (first == null) {
-                first = m;
-            }
-        }
-        return first;
     }
 
     /** Methods named so in a type's hierarchy, nearest declaration per signature. */

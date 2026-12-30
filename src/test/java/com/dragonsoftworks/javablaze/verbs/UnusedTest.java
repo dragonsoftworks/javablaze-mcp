@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 import com.dragonsoftworks.javablaze.server.Session;
 
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.List;
 
 class UnusedTest {
 
@@ -265,5 +267,74 @@ class UnusedTest {
         String out = project(root).answer("unused");
         assertFalse(out.contains("  SearchFragImpl\n"), out);
         assertFalse(out.contains("  BookRepositoryImpl\n"), out);
+    }
+
+    private static void tax(Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Tax.java",
+                """
+                package p;
+                public class Tax {
+                  public void inLineComment() {}
+                  public void inBlockComment() {}
+                  public void inJavadoc() {}
+                  public void inLastComment() {}
+                  public void afterCharQuote() {}
+                  public void afterEscapedQuote() {}
+                  public void afterBackslash() {}
+                  public void afterDivision() {}
+                  public void inEscapedString() {}
+                  public void inTextBlock() {}
+                  public void afterQuotesInBlock() {}
+                  public void afterBlock() {}
+                  public void afterSlashString() {}
+                }
+                """);
+    }
+
+    @Test
+    void aNameInAStringIsAUseAndOneInACommentIsNot(@TempDir Path root) throws Exception {
+        tax(root);
+        Fixtures.write(
+                root,
+                "p/Use.java",
+                """
+                package p;
+                @SpringBootApplication
+                class Use {
+                  Tax tax;
+                  // see "inLineComment" and 'inLineComment'
+                  /* "inBlockComment" ** / " */
+                  /** It's {@code "inJavadoc"}. */
+                  char a = '"'; int afterCharQuote; char a2 = '"';
+                  char b = '\\''; int afterEscapedQuote; char b2 = '\\'';
+                  String c = "\\\\"; int afterBackslash; String c2 = "\\\\";
+                  int d = 6 / 2; int afterDivision = 4 /2;
+                  String e = "say \\"inEscapedString\\"";
+                  String f = \"""
+                      call "inTextBlock" or \\\""" then ""\\" afterQuotesInBlock ""
+                      \"""; int afterBlock;
+                  String g = "http://x/*"; int afterSlashString; String h = "*/";
+                }
+                // "inLastComment"
+                """);
+        assertEquals(
+                List.of(
+                        "p/Tax.java:3  Tax.inLineComment()",
+                        "p/Tax.java:4  Tax.inBlockComment()",
+                        "p/Tax.java:5  Tax.inJavadoc()",
+                        "p/Tax.java:6  Tax.inLastComment()",
+                        "p/Tax.java:7  Tax.afterCharQuote()",
+                        "p/Tax.java:8  Tax.afterEscapedQuote()",
+                        "p/Tax.java:9  Tax.afterBackslash()",
+                        "p/Tax.java:10  Tax.afterDivision()",
+                        "p/Tax.java:14  Tax.afterBlock()",
+                        "p/Tax.java:15  Tax.afterSlashString()"),
+                FlatRows.of(project(root).answer("unused"))
+                        .lines()
+                        .filter(l -> l.startsWith("  "))
+                        .map(String::strip)
+                        .toList());
     }
 }

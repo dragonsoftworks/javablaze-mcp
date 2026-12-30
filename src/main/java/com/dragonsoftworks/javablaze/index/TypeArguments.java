@@ -185,13 +185,15 @@ final class TypeArguments {
         if (value.type() == null) {
             return value.simple().equals(simple) ? value : null;
         }
-        return lineage(value)
-                .flatMap(t ->
-                        IntStream.range(0, t.type().supers.size())
-                                .filter(i -> simple.equals(t.type().supers.get(i)))
-                                .mapToObj(i -> new T(simple, null, toSupertype(t, i))))
-                .findFirst()
-                .orElse(null);
+        List<T> as =
+                lineage(value)
+                        .flatMap(t ->
+                                IntStream.range(0, t.type().supers.size())
+                                        .filter(i -> simple.equals(t.type().supers.get(i)))
+                                        .mapToObj(i -> new T(simple, null, toSupertype(t, i))))
+                        .limit(1)
+                        .toList();
+        return as.isEmpty() ? null : as.get(0);
     }
 
     /** The part of the value that stands where the pattern has the wanted variable, or null. */

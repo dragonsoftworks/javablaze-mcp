@@ -52,6 +52,20 @@ final class UnusedRules {
     private static final Set<String> IMPLICIT_SUPERS =
             Set.of("Object", "Record", "Enum", "Serializable", "Cloneable");
 
+    /** The methods of Object a class may override, as name and parameter types. */
+    private static final Set<String> OBJECT_METHODS =
+            Set.of("toString[]", "hashCode[]", "equals[Object]", "clone[]", "finalize[]");
+
+    private static final Set<String> SERIALIZATION_METHODS =
+            Set.of(
+                    "writeObject[ObjectOutputStream]",
+                    "readObject[ObjectInputStream]",
+                    "readObjectNoData[]",
+                    "readResolve[]",
+                    "writeReplace[]");
+
+    private static final Set<String> AGENT_STARTS = Set.of("premain", "agentmain");
+
     private final Lookup lookup;
     private final Set<FType> framework = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<FType> frameworkMembers = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -396,7 +410,25 @@ final class UnusedRules {
 
     /** Whether the type is started from outside. */
     static boolean starts(FType t) {
-        return t.methods.stream().anyMatch(m -> m.isStatic && "main".equals(m.name));
+        return t.methods.stream()
+                .anyMatch(m -> m.isStatic && ("main".equals(m.name) || startsAgent(m)));
+    }
+
+    private static boolean startsAgent(FMethod m) {
+        return m.isStatic
+                && AGENT_STARTS.contains(m.name)
+                && !m.params.isEmpty()
+                && "String".equals(m.params.get(0));
+    }
+
+    /** Whether the JDK calls the method: an override of Object, a serialization hook, an agent. */
+    private boolean calledByJdk(FType t, FMethod m) {
+        if (m.isStatic) {
+            return startsAgent(m);
+        }
+        String signature = m.name + m.params;
+        return OBJECT_METHODS.contains(signature)
+                || SERIALIZATION_METHODS.contains(signature) && implementsSerializable(t);
     }
 
     boolean skipType(FType t, Set<String> blocked) {
@@ -463,7 +495,8 @@ final class UnusedRules {
                 || blocked.contains(m.name)
                 || annotatedOtherThanAllowed(m.annotations, m.annotationLines, m.paramAnnotations)
                 || m.annotations.contains("Override")
-                || overrides.contains(m);
+                || overrides.contains(m)
+                || calledByJdk(t, m);
     }
 
     private boolean outsidePublic(FType t, FMethod m) {
