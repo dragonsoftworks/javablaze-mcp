@@ -49,6 +49,7 @@ import org.eclipse.jdt.internal.compiler.ast.OperatorIds;
 import org.eclipse.jdt.internal.compiler.ast.QualifiedAllocationExpression;
 import org.eclipse.jdt.internal.compiler.ast.QualifiedNameReference;
 import org.eclipse.jdt.internal.compiler.ast.QualifiedSuperReference;
+import org.eclipse.jdt.internal.compiler.ast.QualifiedThisReference;
 import org.eclipse.jdt.internal.compiler.ast.ReferenceExpression;
 import org.eclipse.jdt.internal.compiler.ast.ReturnStatement;
 import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
@@ -269,8 +270,11 @@ final class ExpressionReader {
         if (e instanceof QualifiedSuperReference q) {
             return new Super(Names.typePath(q.qualification));
         }
+        if (e instanceof QualifiedThisReference q) {
+            return new This(Names.typePath(q.qualification));
+        }
         if (e instanceof ThisReference tr) {
-            return tr.isImplicitThis() ? new Implicit() : new This();
+            return tr.isImplicitThis() ? new Implicit() : new This(null);
         }
         if (e instanceof SingleNameReference n) {
             return new Name(new String(n.token), n.sourceStart);

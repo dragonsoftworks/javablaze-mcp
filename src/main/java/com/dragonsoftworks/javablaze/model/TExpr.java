@@ -8,8 +8,8 @@ public sealed interface TExpr {
     /** The receiver of a call with none written. */
     record Implicit() implements TExpr {}
 
-    /** {@code this}. */
-    record This() implements TExpr {}
+    /** {@code this}, or {@code X.this} with X as written; null when bare. */
+    record This(String qualifier) implements TExpr {}
 
     /** {@code super}, or {@code X.super} with X as written; null when bare. */
     record Super(String qualifier) implements TExpr {}

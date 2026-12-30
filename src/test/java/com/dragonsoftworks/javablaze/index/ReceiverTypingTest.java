@@ -303,6 +303,21 @@ class ReceiverTypingTest {
     }
 
     @Test
+    void aQualifiedThisCallsTheEnclosingType() throws Exception {
+        List<String> got =
+                targets(
+                        "doWork",
+                        "class InnerBase { void doWork() {} }",
+                        "class OuterBox {\n"
+                                + " void doWork() {}\n"
+                                + " class Inner extends InnerBase {\n"
+                                + "  void f() { OuterBox.this.doWork(); }\n"
+                                + " }\n"
+                                + "}");
+        assertEquals(List.of("OuterBox.doWork()"), got);
+    }
+
+    @Test
     void anElementOfAnArrayIsTypedAsItsElementType() throws Exception {
         List<String> got =
                 targets(
