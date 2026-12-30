@@ -96,8 +96,9 @@ A change updates the index from the `Snapshot` of the old one:
 3. Everything derived from parsed files (the by-name maps, constants, inherited routes) is made again from nothing.
 4. `WebFacts` stand when no web file and no setting changed. Otherwise a new `WebFacts` over the same `Syntax` is
    made: the query results it holds stand per web file whose text stands, keyed by path, pattern and a SHA-256 digest
-   of the text, and are dropped for files that changed or are gone; declarations, symbols, requests, routes and joins
-   are made again from nothing.
+   of the text, and are dropped for files that changed or are gone. `Parses` hands over the parsed TypeScript files
+   whose text stands, after clearing the types noted on their nodes, since a type may come from another file.
+   Declarations, symbols, requests, routes and joins are made again from nothing.
 
 A `Parsed` is never written to after its parse, and a held query result is never written to. So an update and a build
 from nothing give the same answers, and `SessionEditsTest` compares them after each kind of edit.

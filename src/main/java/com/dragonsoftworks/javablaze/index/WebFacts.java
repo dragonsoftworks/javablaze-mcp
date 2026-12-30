@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.index;
 import com.dragonsoftworks.javablaze.index.web.Decls;
 import com.dragonsoftworks.javablaze.index.web.Syntax;
 import com.dragonsoftworks.javablaze.index.web.WebIndex;
+import com.dragonsoftworks.javablaze.index.web.ts.Parses;
 import com.dragonsoftworks.javablaze.index.web.ts.Symbols;
 import com.dragonsoftworks.javablaze.model.web.WebDecl;
 
@@ -16,6 +17,7 @@ import java.util.Objects;
  */
 final class WebFacts {
     private final Syntax syntax;
+    private final Parses parses;
     private final Path root;
     private final List<String> files;
     private final List<String> tests;
@@ -24,8 +26,9 @@ final class WebFacts {
     private List<WebDecl> decls;
     private Symbols symbols;
 
-    WebFacts(Syntax syntax, Path root, List<String> files, List<String> tests) {
+    WebFacts(Syntax syntax, Parses parses, Path root, List<String> files, List<String> tests) {
         this.syntax = Objects.requireNonNull(syntax);
+        this.parses = Objects.requireNonNull(parses);
         this.root = Objects.requireNonNull(root);
         this.files = List.copyOf(files);
         this.tests = List.copyOf(tests);
@@ -34,6 +37,11 @@ final class WebFacts {
     /** The query reader and its per-file results, kept by the next index of the same tree. */
     Syntax syntax() {
         return syntax;
+    }
+
+    /** The parsed files, kept by the next index of the same tree. */
+    Parses parses() {
+        return parses;
     }
 
     /** The web files listed, tests aside, relative to the root. */
@@ -60,7 +68,7 @@ final class WebFacts {
     /** The names and what uses them; files are parsed as questions reach them. */
     synchronized Symbols symbols() {
         if (symbols == null) {
-            symbols = new Symbols(syntax, root, files, tests);
+            symbols = new Symbols(syntax, parses, root, files, tests);
         }
         return symbols;
     }

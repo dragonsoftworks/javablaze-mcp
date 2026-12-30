@@ -10,6 +10,7 @@ import com.dragonsoftworks.javablaze.index.web.PathRefs;
 import com.dragonsoftworks.javablaze.index.web.RepoFiles;
 import com.dragonsoftworks.javablaze.index.web.Syntax;
 import com.dragonsoftworks.javablaze.index.web.WebIndex;
+import com.dragonsoftworks.javablaze.index.web.ts.Parses;
 import com.dragonsoftworks.javablaze.index.web.ts.Symbols;
 import com.dragonsoftworks.javablaze.model.Corpus;
 import com.dragonsoftworks.javablaze.model.FFile;
@@ -213,7 +214,8 @@ public final class SourceIndex implements Corpus {
             if (earlier != null) {
                 syntax.keep(files, changed);
             }
-            return new WebFacts(syntax, root, listing.web(), listing.webTests());
+            Parses parses = earlier == null ? new Parses() : earlier.web.parses();
+            return new WebFacts(syntax, parses, root, listing.web(), listing.webTests());
         }
 
         private Optional<Parsed> java(String rel, Freshness freshness) {

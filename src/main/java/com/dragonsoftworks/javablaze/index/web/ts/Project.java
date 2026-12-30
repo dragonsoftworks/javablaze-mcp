@@ -28,9 +28,6 @@ final class Project {
     /** A name declared in a file, or in a library when {@code library}. */
     record Symbol(String file, String name, boolean library) {}
 
-    /** A cached parse; the source is null when the file does not parse. */
-    private record Parsed(@Nullable Source source) {}
-
     /** A cached export; the symbol is null when the file exports no such name. */
     private record Exported(@Nullable Symbol symbol) {}
 
@@ -52,21 +49,29 @@ final class Project {
     private final Set<String> tests;
     private final List<String> declarationFiles;
     final Map<String, String> texts = new LinkedHashMap<>();
-    private final Map<String, Parsed> sources = new ConcurrentHashMap<>();
+    private final Parses parses;
     private final Map<String, Exported> exported = new ConcurrentHashMap<>();
     private final Map<String, Boolean> generated = new ConcurrentHashMap<>();
 
-    Project(Syntax syntax, Resolve resolve, Path root, List<String> main, List<String> tests) {
+    Project(
+            Syntax syntax,
+            Parses parses,
+            Resolve resolve,
+            Path root,
+            List<String> main,
+            List<String> tests) {
         this.tests = Set.copyOf(tests);
         List<String> files = Stream.concat(main.stream(), tests.stream()).sorted().toList();
         this.declarationFiles = files.stream().filter(f -> f.endsWith(".d.ts")).toList();
         this.syntax = syntax;
+        this.parses = parses;
         this.resolve = resolve;
         this.root = root;
         List<String> read = files.parallelStream().map(this::read).toList();
         for (int i = 0; i < files.size(); i++) {
             texts.put(files.get(i), read.get(i));
         }
+        parses.begin(texts);
     }
 
     private String read(String file) {
@@ -108,7 +113,8 @@ final class Project {
 
     /** The parsed file, or null when it is no TypeScript or does not parse. */
     @Nullable Source source(String file) {
-        return sources.computeIfAbsent(file, f -> new Parsed(parse(f, text(f)))).source();
+        String text = text(file);
+        return text == null || !code(file) ? null : parses.source(file, text, this::parse);
     }
 
     private @Nullable String text(String file) {
@@ -120,10 +126,7 @@ final class Project {
         files.parallelStream().forEach(this::source);
     }
 
-    @Nullable Source parse(String file, @Nullable String text) {
-        if (text == null || !code(file)) {
-            return null;
-        }
+    private @Nullable Source parse(String file, String text) {
         Source out = new Source(file);
         if (!build(out, file, text)) {
             return null;

@@ -307,4 +307,31 @@ class SessionEditsTest {
             assertNotEquals(before, fresh, edit.getKey() + " shows in no answer");
         }
     }
+
+    @Test
+    void aTypeChangedInOneFileShowsInTheFilesThatStand() throws Exception {
+        Path root = copy();
+        Path web = root.resolve("web");
+        write(
+                web,
+                "src/parts.ts",
+                "export class Bolt { size = 1; }\nexport class Nut { size = 2; }\n");
+        write(
+                web,
+                "src/box.ts",
+                "import { Bolt, Nut } from './parts';\nexport class Box { item!: Bolt; }\n");
+        write(
+                web,
+                "src/use-box.ts",
+                "import { Box } from './box';\n"
+                        + "export function weigh(box: Box) { return box.item.size; }\n");
+        Session held = new Session();
+        assertTrue(held.ask(root, "used_by Bolt.size").text().contains("weigh"));
+        assertFalse(held.ask(root, "used_by Nut.size").text().contains("weigh"));
+
+        replace(web.resolve("src/box.ts"), "item!: Bolt", "item!: Nut");
+
+        assertFalse(held.ask(root, "used_by Bolt.size").text().contains("weigh"));
+        assertTrue(held.ask(root, "used_by Nut.size").text().contains("weigh"));
+    }
 }

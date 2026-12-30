@@ -92,10 +92,17 @@ public final class Symbols {
     private @Nullable List<UiRoute> screens;
 
     public Symbols(Syntax syntax, Path root, List<String> files, List<String> tests) {
+        this(syntax, new Parses(), root, files, tests);
+    }
+
+    /** As above, over what an earlier index of the same tree has parsed. */
+    public Symbols(
+            Syntax syntax, Parses parses, Path root, List<String> files, List<String> tests) {
         this.syntax = syntax;
         this.project =
                 new Project(
                         syntax,
+                        parses,
                         new Resolve(
                                 syntax,
                                 root,
