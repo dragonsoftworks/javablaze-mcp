@@ -77,13 +77,16 @@ final class Project {
 
     /** Whether a file was written by a client generator: it declares, it is no user. */
     boolean generated(String file) {
-        return generated.computeIfAbsent(
-                file,
-                f -> {
-                    String t = texts.getOrDefault(f, "");
-                    return GENERATED.matcher(t.substring(0, Math.min(600, t.length()))).find()
-                            || (f.endsWith("/index.ts") && generatedFolder(f));
-                });
+        // computed outside the map: an index.ts asks about its neighbour
+        Boolean known = generated.get(file);
+        if (known == null) {
+            String t = texts.getOrDefault(file, "");
+            known =
+                    GENERATED.matcher(t.substring(0, Math.min(600, t.length()))).find()
+                            || (file.endsWith("/index.ts") && generatedFolder(file));
+            generated.put(file, known);
+        }
+        return known;
     }
 
     private boolean generatedFolder(String index) {

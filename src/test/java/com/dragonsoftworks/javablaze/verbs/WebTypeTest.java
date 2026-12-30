@@ -244,4 +244,18 @@ class WebTypeTest {
                 g.answer("used_by customerSchema")
                         .contains("GET /api/customers  [type customerSchema]"));
     }
+
+    @Test
+    void aHandWrittenIndexBesideAConfigurationFileIsRead(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"react\": \"18.0.0\" } }");
+        Fixtures.write(root, "web/src/options/configuration.ts", "export const c = 1;\n");
+        Fixtures.write(root, "web/src/options/index.ts", "export function option() {}\n");
+        Fixtures.write(
+                root, "web/src/options/use.ts", "import { option } from './index';\noption();\n");
+        String got = new Grammar(SourceIndex.build(root, 2)).answer("used_by option");
+        assertTrue(got.contains("options/use.ts:2"), got);
+    }
 }
