@@ -395,7 +395,7 @@ final class PlaceScope implements Fold.Values {
         FileInfo.Function here =
                 dot < 0 ? info().function(name, at) : function(inObject(object, name));
         if (here != null) {
-            return run(file, here.params(), here.body(), args, self);
+            return run(file, here.params(), here.defaults(), here.body(), args, self);
         }
         if (local(head(callee))) {
             return List.of();
@@ -415,7 +415,7 @@ final class PlaceScope implements Fold.Values {
             FileInfo.Function made = function(held.node());
             return made == null
                     ? List.of()
-                    : run(held.file(), made.params(), made.body(), args, null);
+                    : run(held.file(), made.params(), made.defaults(), made.body(), args, null);
         }
         Resolve.Binding b = resolve.bind(file, object.isEmpty() ? name : object);
         if (b != null && FileFacts.NAMESPACE.equals(b.name())) {
@@ -424,7 +424,9 @@ final class PlaceScope implements Fold.Values {
             return List.of();
         }
         FileInfo.Function made = b == null ? null : requests.info(b.file()).function(b.name(), -1);
-        return made == null ? List.of() : run(b.file(), made.params(), made.body(), args, null);
+        return made == null
+                ? List.of()
+                : run(b.file(), made.params(), made.defaults(), made.body(), args, null);
     }
 
     private ClassFacts.@Nullable Type classNamed(String name) {
@@ -445,6 +447,7 @@ final class PlaceScope implements Fold.Values {
                 : run(
                         from.owner().file(),
                         from.member().params(),
+                        from.member().defaults(),
                         from.member().node(),
                         args,
                         type);
@@ -454,6 +457,7 @@ final class PlaceScope implements Fold.Values {
     private List<String> run(
             String where,
             List<String> params,
+            Map<Integer, WebNode> defaults,
             @Nullable WebNode body,
             List<String> args,
             ClassFacts.@Nullable Type as) {
@@ -462,11 +466,27 @@ final class PlaceScope implements Fold.Values {
         }
         Map<String, String> given = new HashMap<>();
         for (int i = 0; i < params.size(); i++) {
-            given.put(params.get(i), i < args.size() ? args.get(i) : Fold.ANY);
+            String value;
+            if (i < args.size()) {
+                value = args.get(i);
+            } else {
+                WebNode fallback = defaults.get(i);
+                value = fallback == null ? Fold.ANY : defaultValue(where, fallback, as, given);
+            }
+            given.put(params.get(i), value);
         }
         return fold(
                 where + ":" + body.start(),
                 body,
                 new PlaceScope(requests, where, body.start(), null, as, given, active));
+    }
+
+    private String defaultValue(
+            String where, WebNode value, ClassFacts.@Nullable Type as, Map<String, String> given) {
+        List<String> texts =
+                Fold.foldOpen(
+                        value,
+                        new PlaceScope(requests, where, value.start(), null, as, given, active));
+        return texts.size() == 1 ? texts.get(0) : Fold.ANY;
     }
 }

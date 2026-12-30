@@ -271,6 +271,27 @@ class ClientsTest {
     }
 
     @Test
+    void enumMembersAndDefaultParametersFoldInAHelper() throws Exception {
+        write(
+                "src/api.ts",
+                """
+                import { HttpClient } from '@angular/common/http';
+                enum ApiPaths { Base = '/api', V1Items = Base + '/v1/items' }
+                export class Api {
+                  private http = inject(HttpClient);
+                  items() { return this.http.get(ApiPaths.V1Items); }
+                  v8(path = '/v8/items', base = '/api') { return this.http.get(`${base}${path}`); }
+                  callV8() { return this.v8(); }
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/v1/items src/api.ts:5 items",
+                        "GET /api/v8/items src/api.ts:7 callV8"),
+                rows("src/api.ts"));
+    }
+
+    @Test
     void anHttpResourceSendsWhatItsFunctionGives() throws Exception {
         write(
                 "src/page.ts",
