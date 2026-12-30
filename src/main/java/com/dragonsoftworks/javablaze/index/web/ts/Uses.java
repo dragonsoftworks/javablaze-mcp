@@ -371,14 +371,10 @@ final class Uses {
     /** Finds what declares a member in the target's file, and the types that hold it. */
     private void declaring(
             WebSymbol target, String owner, String name, Set<Node> owners, Set<Node> decls) {
-        for (WebSymbol o : symbols.declared()) {
-            if (o.name().equals(owner)) {
-                symbols.membersOf(o, name).stream()
-                        .filter(m -> m.decls().get(0).source.path.equals(target.file()))
-                        .forEach(m -> {
-                            owners.add(m.owner());
-                            decls.addAll(m.decls());
-                        });
+        for (Types.Member m : symbols.membersNamed(owner, name)) {
+            if (m.decls().get(0).source.path.equals(target.file())) {
+                owners.add(m.owner());
+                decls.addAll(m.decls());
             }
         }
     }
