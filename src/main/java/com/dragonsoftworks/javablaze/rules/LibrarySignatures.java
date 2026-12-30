@@ -22,7 +22,8 @@ public final class LibrarySignatures {
             Stream.of(
                             "java.lang.Class java.lang.Iterable java.lang.Object java.lang.String",
                             "java.lang.Throwable java.util.Collection java.util.Comparator",
-                            "java.util.Iterator java.util.List java.util.Map java.util.Optional java.util.Set",
+                            "java.util.Iterator java.util.List java.util.Map java.util.Optional"
+                                + " java.util.Set",
                             "java.util.concurrent.Callable java.util.concurrent.CompletableFuture",
                             "java.util.concurrent.CompletionStage java.util.function.BiConsumer",
                             "java.util.function.BiFunction java.util.function.BiPredicate",

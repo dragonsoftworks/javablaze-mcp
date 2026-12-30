@@ -57,7 +57,8 @@ class AssertionLibraryTypingTest {
                   }
                 }
                 """);
-        String out = FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("used_by Bad.code"));
+        String out =
+                FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("used_by Bad.code"));
         for (String caller :
                 new String[] {
                     "aThrows", "bThrowsDirect", "cThrowsExactly", "dInstanceOf", "eDoesNotThrow",

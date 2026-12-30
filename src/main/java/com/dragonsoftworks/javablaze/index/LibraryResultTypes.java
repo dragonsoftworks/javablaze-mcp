@@ -87,8 +87,9 @@ final class LibraryResultTypes {
     }
 
     /**
-     * GUESS: a library call no table knows, handed exactly one class literal of a source type, gives
-     * a value of that type. A member not declared by it or a source supertype then finds none.
+     * GUESS: a library call no table knows, handed exactly one class literal of a source type,
+     * gives a value of that type. A member not declared by it or a source supertype then finds
+     * none.
      */
     List<T> fromClassLiteral(Site site) {
         List<T> found = null;

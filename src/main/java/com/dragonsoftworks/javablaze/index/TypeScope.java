@@ -338,10 +338,11 @@ final class TypeScope {
             return false;
         }
         for (FType a : ancestry(t)) {
-            for (String s : a.supers) {
+            for (int i = 0; i < a.supers.size(); i++) {
+                String s = a.supers.get(i);
                 if (s != null
                         && !IMPLICIT_OUTSIDE_SUPERS.contains(s)
-                        && typeInScope(s, a.file, a.outer).isEmpty()) {
+                        && superType(a, i).isEmpty()) {
                     return true;
                 }
             }

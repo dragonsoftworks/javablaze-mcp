@@ -81,7 +81,8 @@ class DataMessagingTypingTest {
                   void c23() { mongo.save(item, "items").getA(); }
                 }
                 """);
-        String out = FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("used_by Item.getA"));
+        String out =
+                FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("used_by Item.getA"));
         for (int i = 0; i <= 23; i++) {
             assertTrue(out.contains("Use.c" + i + "()"), "c" + i + " in " + out);
         }
