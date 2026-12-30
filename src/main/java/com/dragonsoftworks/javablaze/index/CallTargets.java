@@ -70,7 +70,7 @@ final class CallTargets {
             return (s.recv instanceof Name n && libraries.untypedLocal(n, ctx))
                             || libraries.fromLibrary(s.recv, ctx, 0)
                     ? new Res(List.of(), ReceiverTyping.GUESS)
-                    : guess.byNameOnly(s, NameGuess.recvText(s.recv));
+                    : /* GUESS */ guess.byNameOnly(s, NameGuess.recvText(s.recv));
         }
         return computeTyped(s, types);
     }
@@ -124,7 +124,7 @@ final class CallTargets {
         // a source type without the method says so (an enum's name()): another type's is no answer;
         // a type variable (E, T2, ID) is no known type: the by-name strategies decide
         return WrittenTypes.allTypeVariables(types, s.ctx.file)
-                ? guess.byNameOnly(s, NameGuess.recvText(s.recv))
+                ? /* GUESS */ guess.byNameOnly(s, NameGuess.recvText(s.recv))
                 : new Res(List.of(), "outside sources");
     }
 
