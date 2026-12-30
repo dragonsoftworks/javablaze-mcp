@@ -1,0 +1,197 @@
+package com.dragonsoftworks.javablaze.index;
+
+import com.dragonsoftworks.javablaze.model.FFile;
+import com.dragonsoftworks.javablaze.model.FType;
+import com.dragonsoftworks.javablaze.rules.support.Names;
+
+import org.jspecify.annotations.Nullable;
+
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+/** String constants of project types, resolved across files, supers and imports. */
+final class TestConsts {
+
+    record Found(boolean there, @Nullable String value) {
+        static Found missing() {
+            return new Found(false, null);
+        }
+
+        static Found unknown() {
+            return new Found(true, null);
+        }
+    }
+
+    private final SourceIndex index;
+    private final Map<FType, Map<String, ArgExpr>> defs;
+    private final Map<FType, Map<String, Found>> cache = new IdentityHashMap<>();
+    private final Set<String> active = new HashSet<>();
+
+    TestConsts(SourceIndex index, Map<FType, Map<String, ArgExpr>> defs) {
+        this.index = Objects.requireNonNull(index);
+        this.defs = Objects.requireNonNull(defs);
+    }
+
+    Found simple(FType type, String name) {
+        Found scope = inScope(type, name);
+        if (scope.there()) {
+            return scope;
+        }
+        Found imported = imported(type.file, name);
+        return imported.there() ? imported : Found.missing();
+    }
+
+    Found qualified(FType type, List<String> ids) {
+        if (ids.size() < 2) {
+            return ids.isEmpty() ? Found.missing() : simple(type, ids.get(0));
+        }
+        String member = ids.get(ids.size() - 1);
+        String path = String.join(".", ids.subList(0, ids.size() - 1));
+        FType owner = findType(index, path, type.file);
+        return owner == null ? Found.missing() : field(owner, member);
+    }
+
+    private Found imported(FFile file, String name) {
+        String owner = file.staticMembers.get(name);
+        if (owner != null) {
+            Found f = fieldOf(owner, name, file);
+            if (f.there()) {
+                return f;
+            }
+        }
+        for (String star : file.staticOwners) {
+            Found f = fieldOf(star, name, file);
+            if (f.there()) {
+                return f;
+            }
+        }
+        return Found.missing();
+    }
+
+    private Found fieldOf(String ownerSimple, String member, FFile from) {
+        FType owner = findType(index, ownerSimple, from);
+        return owner == null ? Found.missing() : field(owner, member);
+    }
+
+    static @Nullable FType findType(SourceIndex index, String name, FFile from) {
+        FType exact = index.type(name, from);
+        if (exact != null) {
+            return exact;
+        }
+        String simple = Names.simple(name);
+        int dot = name.indexOf('.');
+        FType byImport =
+                dot < 0
+                        ? samePackageOrImport(index, simple, from)
+                        : importedFirst(index, name, dot, from);
+        if (byImport != null) {
+            return byImport;
+        }
+        return SourceIndex.nearest(index.types(simple, from), from);
+    }
+
+    private static @Nullable FType samePackageOrImport(
+            SourceIndex index, String simple, FFile from) {
+        String imported = from.single.get(simple);
+        if (imported != null) {
+            FType t = index.type(imported, from);
+            if (t != null) {
+                return t;
+            }
+        }
+        return from.pkg.isEmpty() ? null : index.type(from.pkg + "." + simple, from);
+    }
+
+    private static @Nullable FType importedFirst(
+            SourceIndex index, String name, int dot, FFile from) {
+        String imported = from.single.get(name.substring(0, dot));
+        return imported == null ? null : index.type(imported + name.substring(dot), from);
+    }
+
+    private Found inScope(FType type, String name) {
+        Set<FType> seen = new HashSet<>();
+        for (FType t = type; t != null; t = t.outer) {
+            Found f = hierarchy(t, name, seen);
+            if (f.there()) {
+                return f;
+            }
+        }
+        return Found.missing();
+    }
+
+    private Found hierarchy(FType type, String name, Set<FType> seen) {
+        if (!seen.add(type)) {
+            return Found.missing();
+        }
+        Found own = own(type, name);
+        if (own.there()) {
+            return own;
+        }
+        for (String sup : type.supers) {
+            FType t = findType(index, sup, type.file);
+            if (t == null) {
+                continue;
+            }
+            Found f = hierarchy(t, name, seen);
+            if (f.there()) {
+                return f;
+            }
+        }
+        return Found.missing();
+    }
+
+    private Found own(FType type, String name) {
+        Map<String, ArgExpr> map = defs.get(type);
+        if (map == null || !map.containsKey(name)) {
+            return type.member(name) == null ? Found.missing() : Found.unknown();
+        }
+        Map<String, Found> per = cache.computeIfAbsent(type, k -> new HashMap<>());
+        if (per.containsKey(name)) {
+            return per.get(name);
+        }
+        String key = type.fqn + "." + name;
+        if (!active.add(key)) {
+            return Found.unknown();
+        }
+        try {
+            String value = evaluate(map.get(name), type, type.file);
+            Found f = value == null ? Found.unknown() : new Found(true, value);
+            per.put(name, f);
+            return f;
+        } finally {
+            active.remove(key);
+        }
+    }
+
+    private Found field(FType type, String member) {
+        return hierarchy(type, member, new HashSet<>());
+    }
+
+    private @Nullable String evaluate(ArgExpr e, FType type, FFile file) {
+        if (e instanceof ArgExpr.Lit l) {
+            return l.text();
+        }
+        if (e instanceof ArgExpr.Plus p) {
+            String left = evaluate(p.left(), type, file);
+            if (left == null) {
+                return null;
+            }
+            String right = evaluate(p.right(), type, file);
+            return right == null ? null : left + right;
+        }
+        if (e instanceof ArgExpr.Ref r) {
+            Found f = simple(type, r.id());
+            return f.there() ? f.value() : null;
+        }
+        if (e instanceof ArgExpr.Qual q) {
+            Found f = qualified(type, q.ids());
+            return f.there() ? f.value() : null;
+        }
+        return null;
+    }
+}

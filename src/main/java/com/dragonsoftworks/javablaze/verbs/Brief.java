@@ -85,7 +85,7 @@ final class Brief {
     }
 
     /** The direct users of a target in main code and what tests are sought for it. */
-    record Uses(List<UsedBy.Reach> rows, List<Tests.Target> tests) {
+    record Uses(List<Reach> rows, List<Tests.Target> tests) {
 
         static final Uses NONE = new Uses(List.of(), List.of());
     }
@@ -214,13 +214,13 @@ final class Brief {
 
     /** The users each member has beside the code shown, a user of several members once. */
     private static String users(Map<String, Uses> uses, Set<String> members, List<Piece> shown) {
-        Map<String, List<UsedBy.Reach>> found = new LinkedHashMap<>();
+        Map<String, List<Reach>> found = new LinkedHashMap<>();
         Map<String, Set<String>> targets = new LinkedHashMap<>();
         uses.forEach((name, u) -> {
             if (!members.contains(name)) {
                 return;
             }
-            for (UsedBy.Reach r : u.rows()) {
+            for (Reach r : u.rows()) {
                 String who = r.who().replaceFirst(" x\\d+$", "");
                 String file = Lookup.rel(r.file());
                 if (shown.stream()
@@ -249,8 +249,8 @@ final class Brief {
     }
 
     /** One row for the lines at which a user names several targets. */
-    private static UsedBy.Reach merged(List<UsedBy.Reach> reaches) {
-        UsedBy.Reach first = reaches.get(0);
+    private static Reach merged(List<Reach> reaches) {
+        Reach first = reaches.get(0);
         if (reaches.size() == 1) {
             return first;
         }
@@ -261,7 +261,7 @@ final class Brief {
                         .sorted()
                         .toList();
         String who = first.who().replaceFirst(" x\\d+$", "");
-        return new UsedBy.Reach(
+        return new Reach(
                 first.file(),
                 at.get(0),
                 at.size() > 1 ? who + " x" + at.size() : who,
@@ -275,7 +275,7 @@ final class Brief {
         List<Tests.Target> sought =
                 uses.values().stream().flatMap(u -> u.tests().stream()).toList();
         StringBuilder out = new StringBuilder();
-        Tests.limited(out, new Tests(lookup).rows(sought), TEST_ROWS);
+        new Tests(lookup).nearest(out, sought, TEST_ROWS);
         return out.toString();
     }
 

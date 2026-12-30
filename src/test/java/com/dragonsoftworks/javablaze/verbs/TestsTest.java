@@ -10,6 +10,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
 
 class TestsTest {
 
@@ -70,9 +71,10 @@ class TestsTest {
         return SourceIndex.build(root, 2);
     }
 
-    private static String section(Lookup lookup, String target, int classes) {
+    private static String section(Lookup lookup, String target, String... shown) {
         Tests.Target asked =
                 new Tests.Target(
+                        List.of(),
                         lookup.findMethods(target),
                         List.of(),
                         List.of(),
@@ -81,30 +83,60 @@ class TestsTest {
                         false,
                         lookup.webSymbols(target));
         StringBuilder out = new StringBuilder();
-        new Tests(lookup).section(out, asked, classes);
+        new Tests(lookup).section(out, asked, Set.of(shown), 1);
         return out.toString();
     }
 
     @Test
     void directHelperSetUpAndMainCallersReachTheTarget(@TempDir Path root) throws Exception {
-        String r = section(new Lookup(project(root)), "Ship.ship", 20);
+        String r = section(new Lookup(project(root)), "Ship.ship");
         assertEquals(
                 "tests (2)\n"
-                        + "  src/test/java/p/ShipTest.java:5  ShipTest  two, one, three, +1\n"
-                        + "  src/test/java/p/SubTest.java:3  SubTest  a  [through setUp]\n",
+                        + "  src/test/java/p/ShipTest.java:5  two, +3\n"
+                        + "  src/test/java/p/SubTest.java:3  a  [through setUp]\n",
                 r);
     }
 
     @Test
-    void classesPastTheLimitAreCountedAndNoTestIsZero(@TempDir Path root) throws Exception {
+    void theNearestFiveAreNamedAndNoTestIsZero(@TempDir Path root) throws Exception {
+        for (int i = 0; i < 6; i++) {
+            Fixtures.write(
+                    root,
+                    "src/test/java/p/More" + i + "Test.java",
+                    "package p; class More"
+                            + i
+                            + "Test {\n"
+                            + "  @org.junit.jupiter.api.Test void m() { new Front().go(new Ship());"
+                            + " }\n"
+                            + "}\n");
+        }
         Lookup lookup = new Lookup(project(root));
-        assertTrue(section(lookup, "Ship.ship", 1).endsWith("\n  +1 more\n"));
-        assertEquals("tests (0)\n", section(lookup, "Ship.idle", 5));
+        String r = section(lookup, "Ship.ship");
+        assertTrue(r.startsWith("tests (8)\n") && r.endsWith("\n  +3 more (page 2)\n"), r);
+        String next = new Grammar(lookup.index).answer("used_by Ship.ship page 2");
+        assertTrue(
+                next.matches(
+                        "(?s).*used_by \\(\\d+\\)\n"
+                                + "tests \\(8\\)\n"
+                                + "(  src/test/java/p/\\S+  .*?\n"
+                                + ")+"),
+                next);
+        assertTrue(next.contains("More5Test") && !next.contains("ShipTest"), next);
+        assertEquals("tests (0)\n", section(lookup, "Ship.idle"));
+    }
+
+    @Test
+    void aClassTheReplyAlreadyHasIsOnlyCounted(@TempDir Path root) throws Exception {
+        String r = section(new Lookup(project(root)), "Ship.ship", "src/test/java/p/ShipTest.java");
+        assertEquals(
+                "tests (2)\n  1 in the [test] rows\n"
+                        + "  src/test/java/p/SubTest.java:3  a  [through setUp]\n",
+                r);
     }
 
     @Test
     void protectedComponentMemberShowsTheSpecsOfItsClass(@TempDir Path root) throws Exception {
-        String r = section(new Lookup(project(root)), "PageComponent.go", 5);
+        String r = section(new Lookup(project(root)), "PageComponent.go");
         assertEquals("tests (1)\n  web/src/page.spec.ts:2  [through renderPage]\n", r);
     }
 }

@@ -156,7 +156,7 @@ class BriefTest {
     @Test
     void theTestsOfAllTargetsFollow(@TempDir Path root) throws Exception {
         String r = used(root).answer("brief Shop.{ship,get}");
-        assertTrue(r.contains("## tests\n  src/test/java/p/ShopTest.java:2  ShopTest  ships\n"), r);
+        assertTrue(r.contains("## tests\n  src/test/java/p/ShopTest.java:2  ships\n"), r);
     }
 
     @Test

@@ -35,44 +35,9 @@ import java.util.stream.Stream;
 record UsedBy(Lookup lookup) {
 
     static final int DEPTH = 5;
-    private static final int TEST_ROWS = 20;
     static final int ROW_BUDGET = 1200;
 
     private static final String PATH_REF = "path reference";
-
-    /** One row: where it is, who, how deep, and the tag that says how far it is trusted. */
-    record Reach(
-            String file,
-            int line,
-            String who,
-            int depth,
-            String how,
-            boolean fold,
-            List<Integer> also) {
-
-        Reach(String file, int line, String who, int depth, String how) {
-            this(file, line, who, depth, how, false, List.of());
-        }
-
-        Reach(String file, int line, String who, int depth, String how, boolean fold) {
-            this(file, line, who, depth, how, fold, List.of());
-        }
-
-        static Reach at(Site s, int depth, String how) {
-            return new Reach(
-                    Lookup.rel(s.ctx.file.path), s.line, Lookup.who(s.ctx), depth, how, true);
-        }
-
-        static Reach at(TypeUse u, String how) {
-            return new Reach(
-                    Lookup.rel(u.ctx().file.path), u.line(), Lookup.who(u.ctx()), 1, how, true);
-        }
-
-        static Reach at(MemberUse u, String how) {
-            return new Reach(
-                    Lookup.rel(u.ctx().file.path), u.line(), Lookup.who(u.ctx()), 1, how, true);
-        }
-    }
 
     /** The rows so far, the methods already walked, and the callers left for the next level. */
     private static final class Walk {
@@ -149,14 +114,7 @@ record UsedBy(Lookup lookup) {
         }
         StringBuilder out = new StringBuilder();
         targetLines(out, target, r);
-        // several web declarations, or one the name only selects: say which answer
-        boolean shown =
-                r.none()
-                        && webTypes.isEmpty()
-                        && (web.size() > 1 || web.stream().anyMatch(d -> !d.name().equals(target)));
-        if (shown) {
-            web.forEach(d -> out.append(Lookup.targetRow(d.name(), d.file(), d.line())));
-        }
+        boolean shown = r.none() && webTypes.isEmpty() && webTargetLines(out, target, web);
         List<FMethod> generated = generatedFor(r.members());
         Walk w = walk(target, r, generated, webTypes, web, max);
         List<Reach> rows = sorted(w.rows);
@@ -164,9 +122,14 @@ record UsedBy(Lookup lookup) {
         if (rows.isEmpty()) {
             unusedTarget(out, r, shown ? List.of() : web);
         }
-        Reply.sectionOrZero(out, "used_by", rows.stream().map(UsedBy::text).toList(), page);
-        appendTests(out, page, r, generated, w, web, webTypes);
-        return out.toString();
+        String tests = tests(r, testsTarget(r, generated, w, web, webTypes), rows, page);
+        if (page > 1 && !tests.isEmpty() && rows.size() <= (page - 1) * Reply.CAP) {
+            // only the tests go on
+            out.append("used_by (").append(rows.size()).append(")\n");
+        } else {
+            Reply.sectionOrZero(out, "used_by", rows.stream().map(UsedBy::text).toList(), page);
+        }
+        return out.append(tests).toString();
     }
 
     private Walk walk(
@@ -210,23 +173,31 @@ record UsedBy(Lookup lookup) {
         return new Brief.Uses(sorted(w.rows), List.of(testsTarget(r, generated, w, web, types)));
     }
 
-    /** The tests of the target on the first page; none for a config key or test code. */
-    private void appendTests(
-            StringBuilder out,
-            int page,
-            Resolved r,
-            List<FMethod> generated,
-            Walk w,
-            List<WebSymbol> web,
-            List<WebDecl> types) {
-        boolean testOnly =
-                r.none()
-                        && types.isEmpty()
-                        && web.stream().allMatch(d -> lookup.index.symbols().test(d));
-        if (page <= 1 && !r.key() && !testOnly) {
-            Tests.Target target = testsTarget(r, generated, w, web, types);
-            new Tests(lookup).section(out, target, TEST_ROWS);
+    /** Several web declarations, or one the name only selects: says which answer. */
+    private static boolean webTargetLines(StringBuilder out, String target, List<WebSymbol> web) {
+        boolean open = web.size() > 1 || web.stream().anyMatch(d -> !d.name().equals(target));
+        if (open) {
+            web.forEach(d -> out.append(Lookup.targetRow(d.name(), d.file(), d.line())));
         }
+        return open;
+    }
+
+    private static Set<String> testFiles(List<Reach> rows) {
+        return rows.stream()
+                .filter(u -> u.how() != null && u.how().endsWith("test"))
+                .map(Reach::file)
+                .collect(Collectors.toSet());
+    }
+
+    /** The tests of the target; a config key and test code have none. */
+    private String tests(Resolved r, Tests.Target target, List<Reach> rows, int page) {
+        boolean testOnly =
+                r.none() && target.web().stream().allMatch(d -> lookup.index.symbols().test(d));
+        StringBuilder out = new StringBuilder();
+        if (!r.key() && !testOnly) {
+            new Tests(lookup).section(out, target, testFiles(rows), Math.max(page, 1));
+        }
+        return out.toString();
     }
 
     private Tests.Target testsTarget(
@@ -241,7 +212,14 @@ record UsedBy(Lookup lookup) {
         Set<WebSymbol> declared = new LinkedHashSet<>(web);
         types.forEach(t -> declared.addAll(lookup.index.symbols().find(t.name())));
         return new Tests.Target(
-                methods, r.types(), r.members(), w.named, users, onward(r), List.copyOf(declared));
+                r.routes(),
+                methods,
+                r.types(),
+                r.members(),
+                w.named,
+                users,
+                onward(r),
+                List.copyOf(declared));
     }
 
     /** What goes on from a field beside a method of its name would drown that method's callers. */
