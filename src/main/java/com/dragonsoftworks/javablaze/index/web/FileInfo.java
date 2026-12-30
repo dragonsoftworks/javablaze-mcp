@@ -18,6 +18,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** What a web file declares that its requests need: functions, axios instances, client names. */
 final class FileInfo {
@@ -552,7 +553,9 @@ final class FileInfo {
     /** The values declared for what a name means at a use. */
     List<Decl> declared(String name, int use) {
         readBody();
-        return seen(decls, name, use);
+        return Stream.concat(decls.stream(), objects.stream())
+                .filter(d -> d.name().equals(name) && scopes().sees(name, d.at(), use))
+                .toList();
     }
 
     /** The top-level constant declared with the value at an offset, or null. */
@@ -567,17 +570,10 @@ final class FileInfo {
         return names.isEmpty() ? null : names.get(0);
     }
 
-    private List<Decl> seen(List<Decl> all, String name, int use) {
-        return all.stream()
-                .filter(d -> d.name().equals(name) && scopes().sees(name, d.at(), use))
-                .toList();
-    }
-
-    /** The one object literal a name means at a use, or null. */
-    @Nullable Decl object(String name, int use) {
-        readBody();
-        List<Decl> hits = seen(objects, name, use);
-        return hits.size() == 1 ? hits.get(0) : null;
+    /** The one value a name that never changes means at a use, or null. */
+    @Nullable Decl held(String name, int use) {
+        List<Decl> hits = declared(name, use);
+        return hits.size() == 1 && assigned(name, hits.get(0).at()).isEmpty() ? hits.get(0) : null;
     }
 
     /** The one function a name means at a use, or null. */

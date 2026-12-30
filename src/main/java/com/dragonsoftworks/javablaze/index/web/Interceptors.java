@@ -566,21 +566,16 @@ final class Interceptors {
         }
 
         @Override
-        public List<String> members(String object, String property) {
-            if ("url".equals(property) && body.requests.containsKey(object)) {
-                Alias alias = body.requests.get(object);
+        public List<String> members(WebNode object, String property) {
+            if ("url".equals(property) && body.requests.containsKey(object.text())) {
+                Alias alias = body.requests.get(object.text());
                 return body.urlValue(alias.url(), this);
             }
             return base.members(object, property);
         }
 
         @Override
-        public List<String> calls(String callee, List<String> args) {
-            return base.calls(callee, args);
-        }
-
-        @Override
-        public List<String> calls(String callee, List<String> args, List<WebNode> nodes) {
+        public List<String> calls(WebNode callee, List<String> args, List<WebNode> nodes) {
             return base.calls(callee, args, nodes);
         }
 

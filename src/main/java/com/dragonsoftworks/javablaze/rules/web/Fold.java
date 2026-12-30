@@ -35,20 +35,15 @@ public final class Fold {
 
         /**
          * The strings {@code object.property} can hold (a namespace import, a barrel, a class,
-         * {@code this}, or a chain of names {@code a.b}).
+         * {@code this}, or any expression that stands for an object).
          */
-        List<String> members(String object, String property);
+        List<String> members(WebNode object, String property);
 
         /**
          * The strings a call of {@code callee} ({@code f}, {@code object.f} or {@code this.f}) can
-         * give for these arguments.
+         * give for these arguments, folded from {@code nodes}.
          */
-        List<String> calls(String callee, List<String> args);
-
-        /** The same, with the argument nodes the values were folded from. */
-        default List<String> calls(String callee, List<String> args, List<WebNode> nodes) {
-            return calls(callee, args);
-        }
+        List<String> calls(WebNode callee, List<String> args, List<WebNode> nodes);
 
         /** What an open fold puts for a part it cannot read. */
         default String unread(WebNode part) {
@@ -73,12 +68,13 @@ public final class Fold {
         }
 
         @Override
-        default List<String> members(String object, String property) {
-            return one(member(object, property));
+        default List<String> members(WebNode object, String property) {
+            String names = chain(object);
+            return names == null ? List.of() : one(member(names, property));
         }
 
         @Override
-        default List<String> calls(String callee, List<String> args) {
+        default List<String> calls(WebNode callee, List<String> args, List<WebNode> nodes) {
             return List.of();
         }
     }
@@ -327,26 +323,20 @@ public final class Fold {
                 return urls;
             }
         }
-        String holder = object == null ? null : chain(object);
-        return holder == null || property == null || !named(object, property)
+        return object == null || property == null || !named(object, property)
                 ? List.of()
-                : scope.members(holder, property.text());
+                : scope.members(object, property.text());
     }
 
     private static List<String> subscript(WebNode node, Values scope, boolean open) {
         WebNode object = node.child("object");
-        WebNode index = node.child("index");
-        String key = index == null ? null : indexName(index);
+        String key = key(node);
         if (object == null || key == null) {
             return List.of();
         }
-        String holder = chain(object);
-        if (holder != null) {
-            return scope.members(holder, key);
-        }
         WebNode inner = unwrap(object);
         if (!"array".equals(inner.kind()) || !key.matches("\\d+")) {
-            return List.of();
+            return scope.members(object, key);
         }
         List<WebNode> items =
                 inner.children().stream()
@@ -354,6 +344,13 @@ public final class Fold {
                         .toList();
         int at = Integer.parseInt(key);
         return at < items.size() ? fold(items.get(at), scope, open) : List.of();
+    }
+
+    /** The property a member or subscript reads, or null when it is not stated. */
+    public static @Nullable String key(WebNode read) {
+        WebNode property = read.child("property");
+        WebNode index = read.child("index");
+        return property != null ? property.text() : index == null ? null : indexName(index);
     }
 
     private static @Nullable String indexName(WebNode index) {
@@ -375,8 +372,7 @@ public final class Fold {
 
     private static @Nullable String subscriptChain(WebNode node) {
         WebNode object = node.child("object");
-        WebNode index = node.child("index");
-        String key = index == null ? null : indexName(index);
+        String key = key(node);
         String holder = object == null ? null : chain(object);
         return holder == null || key == null ? null : holder + "." + key;
     }
@@ -417,8 +413,7 @@ public final class Fold {
                 return literal;
             }
         }
-        String name = callee == null ? null : calleeName(callee);
-        if (name == null || arguments == null) {
+        if (callee == null || arguments == null || !names(callee)) {
             return List.of();
         }
         List<WebNode> given = arguments(arguments);
@@ -431,8 +426,11 @@ public final class Fold {
                                                 : fold(a, scope, open))
                                 .toList());
         return ways.size() == 1
-                ? scope.calls(name, ways.get(0), given)
-                : either(ways.stream().flatMap(w -> scope.calls(name, w, given).stream()).toList());
+                ? scope.calls(callee, ways.get(0), given)
+                : either(
+                        ways.stream()
+                                .flatMap(w -> scope.calls(callee, w, given).stream())
+                                .toList());
     }
 
     private static List<WebNode> arguments(WebNode arguments) {
@@ -621,8 +619,10 @@ public final class Fold {
         return replace && placeholder ? object : null;
     }
 
-    private static @Nullable String calleeName(WebNode callee) {
-        return "this".equals(callee.kind()) ? null : chain(callee);
+    /** Whether a callee is a name or a property that is stated. */
+    private static boolean names(WebNode callee) {
+        return "identifier".equals(callee.kind())
+                || callee.child("object") != null && key(callee) != null;
     }
 
     private static List<String> template(WebNode node, Values scope, boolean open) {

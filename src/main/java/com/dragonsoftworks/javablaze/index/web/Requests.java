@@ -41,6 +41,7 @@ final class Requests {
     private final Classes classes;
     private final Clients clients;
     private final Tokens tokens;
+    private final Nodes nodes;
     private final Interceptors interceptors;
     private final AtomicReference<Pattern> hint = new AtomicReference<>(HttpRules.hint(Set.of()));
 
@@ -52,6 +53,7 @@ final class Requests {
         this.classes = new Classes(syntax, resolve, this);
         this.clients = new Clients(syntax, resolve, this);
         this.tokens = new Tokens(syntax, resolve, this);
+        this.nodes = new Nodes(resolve, this);
         this.interceptors = new Interceptors(syntax, resolve, this);
     }
 
@@ -619,6 +621,10 @@ final class Requests {
 
     Tokens tokens() {
         return tokens;
+    }
+
+    Nodes nodes() {
+        return nodes;
     }
 
     /** The wrappers found so far and what finds the rest. */
