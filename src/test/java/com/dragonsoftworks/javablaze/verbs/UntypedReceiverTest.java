@@ -193,4 +193,56 @@ class UntypedReceiverTest {
         assertEquals(List.of(), rows("calls Books.run"));
         assertEquals(List.of(), rows("used_by Cart.total"));
     }
+
+    @Test
+    void theOneAccessorOfThatNameIsTheRecords() throws Exception {
+        Fixtures.write(root, "p/Letter.java", "package p; public record Letter(String body) {}");
+        Fixtures.write(
+                root,
+                "p/Page.java",
+                "package p; class Page extends ext.BasePage { void run() { sent.body(); } }");
+        assertEquals(List.of("p/Page.java:1  Letter.body()"), rows("calls Page.run"));
+        assertEquals(List.of("p/Page.java:1  Page.run()"), rows("used_by Letter.body"));
+    }
+
+    @Test
+    void aClassNamedLikeTheReceiverIsNoAnswerWhenOthersHaveTheMethod() throws Exception {
+        Fixtures.write(root, "p/Till.java", "package p; class Till { int total() { return 0; } }");
+        Fixtures.write(
+                root,
+                "p/Page.java",
+                "package p; class Page extends ext.BasePage { void run() { cart.total(); } }");
+        assertEquals(List.of(), rows("calls Page.run"));
+    }
+
+    @Test
+    void methodsOfMapEntriesAndPatternsAreTheLibrarys() throws Exception {
+        Fixtures.write(
+                root,
+                "p/Setting.java",
+                """
+                package p;
+                public class Setting {
+                  public String getKey() { return ""; }
+                  public String getValue() { return ""; }
+                  public boolean matches(String s) { return true; }
+                }
+                """);
+        Fixtures.write(
+                root,
+                "p/Page.java",
+                """
+                package p;
+                class Page extends ext.BasePage {
+                  void run() {
+                    entry.getKey();
+                    entry.getValue();
+                    shape.matches("x");
+                  }
+                  void own() { setting.getKey(); }
+                }
+                """);
+        assertEquals(List.of(), rows("calls Page.run"));
+        assertEquals(List.of("p/Page.java:8  Setting.getKey()"), rows("calls Page.own"));
+    }
 }

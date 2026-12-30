@@ -30,12 +30,10 @@ import java.util.Set;
 final class NameGuess {
 
     private final SourceIndex index;
-    private final MethodSearch methods;
     private final TypeScope scope;
 
-    NameGuess(SourceIndex index, MethodSearch methods, TypeScope scope) {
+    NameGuess(SourceIndex index, TypeScope scope) {
         this.index = Objects.requireNonNull(index);
-        this.methods = Objects.requireNonNull(methods);
         this.scope = Objects.requireNonNull(scope);
     }
 
@@ -49,7 +47,8 @@ final class NameGuess {
                         + " toLowerCase toUpperCase replace format valueOf map filter orElse"
                         + " orElseGet orElseThrow ifPresent isPresent collect findFirst anyMatch"
                         + " allMatch postDelayed removeCallbacks obtainMessage getResources"
-                        + " getSystemService findViewById setVisibility startActivity");
+                        + " getSystemService findViewById setVisibility startActivity getKey"
+                        + " getValue matches");
 
     static String recvText(TExpr e) {
         if (e instanceof Name n) {
@@ -199,15 +198,8 @@ final class NameGuess {
         return memberReachable(m.access, m.owner, s) && typeReachable(m.owner, s);
     }
 
-    /**
-     * GUESS: receiver not typed: a class named like the receiver, else the one reachable method of
-     * that name.
-     */
+    /** GUESS: receiver not typed: the one reachable method of that name. */
     Res byNameOnly(Site s, String recv) {
-        FMethod viaType = recvNamedType(s, recv);
-        if (viaType != null) {
-            return CallTargets.one(viaType, ReceiverTyping.GUESS);
-        }
         Res none = new Res(List.of(), ReceiverTyping.GUESS);
         List<FMethod> all = index.methodsByName.getOrDefault(s.name, List.of());
         if (recv == null || namesClass(recv)) {
@@ -228,39 +220,5 @@ final class NameGuess {
         return hidden || unrelated || !fits || only == s.ctx.method
                 ? none
                 : CallTargets.one(only, ReceiverTyping.GUESS);
-    }
-
-    /**
-     * GUESS: a class named like the receiver (its first letter upper-cased) that has the method.
-     */
-    private FMethod recvNamedType(Site s, String recv) {
-        if (recv == null || recv.isEmpty() || recv.contains(".")) {
-            return null;
-        }
-        String cap = Character.toUpperCase(recv.charAt(0)) + recv.substring(1);
-        if (cap.equals(recv)) {
-            return null;
-        }
-        boolean prod = !testFile(s.ctx.file);
-        List<FType> named = index.types(cap);
-        // several types of that name: the receiver's name does not tell which
-        for (FType t : named.size() == 1 ? named : List.<FType>of()) {
-            FMethod m = reachableOnNamedType(t, s, prod);
-            if (m != null) {
-                return m;
-            }
-        }
-        return null;
-    }
-
-    private FMethod reachableOnNamedType(FType t, Site s, boolean prod) {
-        if ((anon(t) && t.file != s.ctx.file) || (prod && testFile(t.file))) {
-            return null;
-        }
-        if (!typeReachable(t, s)) {
-            return null;
-        }
-        FMethod m = methods.onType(t, s);
-        return m != null && reachable(m, s) ? m : null;
     }
 }

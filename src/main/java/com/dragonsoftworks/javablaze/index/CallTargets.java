@@ -31,32 +31,14 @@ final class CallTargets {
         this.scope = Objects.requireNonNull(scope);
         this.values = Objects.requireNonNull(values);
         this.methods = Objects.requireNonNull(methods);
-        this.guess = new NameGuess(index, methods, scope);
+        this.guess = new NameGuess(index, scope);
         this.libraries = new LibraryValues(scope, values, this::resolve);
     }
 
     private final Once<Site, Res> known;
 
     Res resolve(Site s) {
-        return known.of(s, x -> guessedAccessor(x, compute(x)));
-    }
-
-    /**
-     * isGuessedRecordAccessor: a by-name or nearest-owner guess that lands on an implicit record
-     * accessor counts only inside that record.
-     */
-    private static Res guessedAccessor(Site s, Res r) {
-        if (r.candidates().size() != 1 || !(r.how().isEmpty() || "exact-match".equals(r.how()))) {
-            return r;
-        }
-        FMethod m = r.candidates().get(0);
-        if (!m.recordAccessor) {
-            return r;
-        }
-        FType rec = m.owner;
-        boolean inside =
-                rec.file == s.ctx.file && rec.firstLine <= s.line && rec.lastLine >= s.line;
-        return inside ? r : new Res(List.of(), ReceiverTyping.GUESS);
+        return known.of(s, this::compute);
     }
 
     private Res compute(Site s) {
@@ -95,7 +77,9 @@ final class CallTargets {
         if (library && imported == null) {
             return new Res(List.of(), "library");
         }
-        return imported != null ? one(imported, "import") : guess.byNameOnly(s, null);
+        return imported != null
+                ? one(imported, "import")
+                : new Res(List.of(), ReceiverTyping.GUESS);
     }
 
     private FMethod staticImportTarget(Site s) {
