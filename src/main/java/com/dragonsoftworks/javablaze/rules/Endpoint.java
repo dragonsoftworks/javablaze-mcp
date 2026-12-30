@@ -68,12 +68,14 @@ public final class Endpoint {
     /** A route annotation read off a supertype method, applied to the method overriding it. */
     public record Inherited(String signature, String verb, List<String> paths) {}
 
-    /** What a project annotation declaration contributes when another file uses it. */
-    public record Meta(List<String> bases, List<RouteMeta> routes) {}
+    /**
+     * What a project annotation declaration contributes when another file uses it: the class paths
+     * (null without a class-level mapping), the members that alias a path, and the routes.
+     */
+    public record Meta(List<String> bases, List<String> pathAttrs, List<RouteMeta> routes) {}
 
-    /** One route a meta-annotation declares: verb, fixed paths and aliased path attributes. */
-    public record RouteMeta(
-            String verb, List<String> paths, List<String> pathAttrs, List<String> unlessOwnerHas) {}
+    /** One route a meta-annotation declares: verb and fixed paths. */
+    public record RouteMeta(String verb, List<String> paths, List<String> unlessOwnerHas) {}
 
     private final Map<String, List<Rule>> bySimple = new HashMap<>();
 
@@ -147,8 +149,11 @@ public final class Endpoint {
         }
         for (Annotation a : anns) {
             Meta meta = metaFor(a, s);
-            if (meta != null && !meta.bases().isEmpty()) {
-                return Optional.of(new Prefix(a.sourceStart, meta.bases()));
+            if (meta != null && meta.bases() != null) {
+                List<String> paths = MetaAliases.paths(a, meta.pathAttrs(), meta.bases(), s);
+                return paths.isEmpty()
+                        ? Optional.empty()
+                        : Optional.of(new Prefix(a.sourceStart, paths));
             }
         }
         return Optional.empty();
@@ -158,9 +163,7 @@ public final class Endpoint {
         boolean limited =
                 referenceLimits.test(rule)
                         && !classLike(td)
-                        && TypeDeclaration.kind(td.modifiers) != TypeDeclaration.INTERFACE_DECL
-                        && TypeDeclaration.kind(td.modifiers)
-                                != TypeDeclaration.ANNOTATION_TYPE_DECL;
+                        && TypeDeclaration.kind(td.modifiers) != TypeDeclaration.INTERFACE_DECL;
         return a instanceof MarkerAnnotation || limited
                 ? Optional.empty()
                 : Optional.of(new Prefix(a.sourceStart, paths(a, rule.pathArgs(), s)));
@@ -171,31 +174,37 @@ public final class Endpoint {
         if (TypeDeclaration.kind(td.modifiers) != TypeDeclaration.ANNOTATION_TYPE_DECL) {
             return null;
         }
-        List<String> bases = prefix(td, s).map(Prefix::paths).orElseGet(List::of);
-        List<RouteMeta> routes = metaRoutes(td, s, MetaAliases.paths(td, s));
-        if (bases.isEmpty() && routes.isEmpty()) {
+        List<String> bases = null;
+        List<RouteMeta> routes = new ArrayList<>();
+        for (int i = 0; td.annotations != null && i < td.annotations.length; i++) {
+            Annotation a = td.annotations[i];
+            Rule base = rule(a, s.file(), Rule.ENDPOINT_BASE);
+            if (base != null && bases == null) {
+                bases = a instanceof MarkerAnnotation ? List.of() : paths(a, base.pathArgs(), s);
+            }
+            Rule rule = rule(a, s.file(), Rule.ENDPOINT);
+            if (rule != null) {
+                addMetaRoutesOf(a, rule, s, routes);
+            }
+        }
+        if (bases == null && routes.isEmpty()) {
             return null;
         }
-        return new Meta(List.copyOf(bases), List.copyOf(routes));
+        return new Meta(bases, MetaAliases.members(td, s, this::mapping), routes);
     }
 
-    private List<RouteMeta> metaRoutes(TypeDeclaration td, Source s, List<String> attrs) {
-        List<RouteMeta> routes = new ArrayList<>();
-        if (td.annotations == null) {
-            return routes;
+    /** Whether an annotation of this simple name maps a class or a method. */
+    private boolean mapping(String simple) {
+        return bySimple.getOrDefault(simple, List.of()).stream()
+                .anyMatch(r ->
+                        Rule.ENDPOINT.equals(r.means()) || Rule.ENDPOINT_BASE.equals(r.means()));
+    }
+
+    private void addMetaRoutesOf(Annotation a, Rule rule, Source s, List<RouteMeta> routes) {
+        List<String> fixed = rule.pathArgs() == null ? List.of("") : paths(a, rule.pathArgs(), s);
+        for (String verb : verbs(a, rule)) {
+            routes.add(new RouteMeta(verb, fixed, rule.unlessOwnerHas()));
         }
-        for (Annotation a : td.annotations) {
-            Rule rule = rule(a, s.file(), Rule.ENDPOINT);
-            if (rule == null) {
-                continue;
-            }
-            List<String> fixed =
-                    rule.pathArgs() == null ? List.of("") : paths(a, rule.pathArgs(), s);
-            for (String verb : verbs(a, rule)) {
-                routes.add(new RouteMeta(verb, fixed, attrs, rule.unlessOwnerHas()));
-            }
-        }
-        return routes;
     }
 
     private Meta metaFor(Annotation a, Source s) {
@@ -356,8 +365,7 @@ public final class Endpoint {
             if (clientOwner(route.unlessOwnerHas(), type.anns(), s.file())) {
                 continue;
             }
-            List<String> subs =
-                    hasAny(a, route.pathAttrs()) ? paths(a, route.pathAttrs(), s) : route.paths();
+            List<String> subs = MetaAliases.paths(a, meta.pathAttrs(), route.paths(), s);
             found.addAll(routesAt(a, route.verb(), subs, md, type, s, seen));
         }
     }
@@ -508,23 +516,6 @@ public final class Endpoint {
             }
         }
         return out;
-    }
-
-    private static boolean hasAny(Annotation a, List<String> attrs) {
-        if (attrs.isEmpty()) {
-            return false;
-        }
-        if (a instanceof SingleMemberAnnotation) {
-            return attrs.contains("value");
-        }
-        if (a instanceof NormalAnnotation na && na.memberValuePairs != null) {
-            for (MemberValuePair p : na.memberValuePairs) {
-                if (attrs.contains(new String(p.name))) {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     private static boolean clientOwner(Rule r, Annotation[] ownerAnns, FFile file) {

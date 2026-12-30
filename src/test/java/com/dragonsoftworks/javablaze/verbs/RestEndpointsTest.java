@@ -242,6 +242,44 @@ class RestEndpointsTest {
     }
 
     @Test
+    void anAliasForARequestMappingPathGivesTheClassPrefix(@TempDir Path root) throws Exception {
+        Path p = root.resolve("src/main/java/p");
+        Files.createDirectories(p);
+        Files.writeString(
+                p.resolve("ApiController.java"),
+                "package p;\n"
+                        + "import org.springframework.core.annotation.AliasFor;\n"
+                        + "import org.springframework.web.bind.annotation.RequestMapping;\n"
+                        + "@RequestMapping\n"
+                        + "@interface ApiController {\n"
+                        + "  @AliasFor(annotation = RequestMapping.class, attribute = \"path\")\n"
+                        + "  String value() default \"\";\n"
+                        + "}\n");
+        Files.writeString(
+                p.resolve("NamedGet.java"),
+                "package p;\n"
+                        + "import org.springframework.core.annotation.AliasFor;\n"
+                        + "import org.springframework.stereotype.Component;\n"
+                        + "import org.springframework.web.bind.annotation.GetMapping;\n"
+                        + "@GetMapping\n"
+                        + "@interface NamedGet {\n"
+                        + "  @AliasFor(annotation = Component.class)\n"
+                        + "  String value() default \"\";\n"
+                        + "}\n");
+        Files.writeString(
+                p.resolve("Orders.java"),
+                "package p;\n"
+                        + "@ApiController(\"/orders\")\n"
+                        + "class Orders {\n"
+                        + "  @NamedGet(\"bean\")\n"
+                        + "  String list() { return \"\"; }\n"
+                        + "}\n");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("entry_points");
+        assertTrue(out.contains("GET /orders -> Orders.list"), out);
+        assertFalse(out.contains("bean"), out);
+    }
+
+    @Test
     void feignClientInterfaceIsNotAnEndpoint(@TempDir Path root) throws Exception {
         String out =
                 entries(
