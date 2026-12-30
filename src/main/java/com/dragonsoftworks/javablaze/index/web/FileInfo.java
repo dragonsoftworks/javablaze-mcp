@@ -8,7 +8,6 @@ import org.jspecify.annotations.Nullable;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -59,7 +58,24 @@ final class FileInfo {
             Set.of("method_definition", "public_field_definition");
 
     /** A class and the range it covers. */
-    record Cls(String name, int start, int end) {}
+    record Cls(String name, int start, int end, boolean isAbstract) {
+
+        /** The class a query row stands for ({@code span_c}, {@code cname}). */
+        static Cls of(Map<String, WebNode> row) {
+            WebNode span = row.get("span_c");
+            return new Cls(
+                    row.get("cname").text(),
+                    span.start(),
+                    span.end(),
+                    "abstract_class_declaration".equals(span.kind()));
+        }
+    }
+
+    /** A function by its parameter names and the one expression it returns, null when not one. */
+    record Function(List<String> params, @Nullable WebNode body) {}
+
+    /** A small function declared under a name at an offset. */
+    private record Named(String name, int at, Function function) {}
 
     /** A name declared with a value, or assigned one, at an offset. */
     record Decl(String name, int at, WebNode value) {}
@@ -107,23 +123,57 @@ final class FileInfo {
             return List.of(params.text());
         }
         List<String> out = new ArrayList<>();
-        for (WebNode p : params.children()) {
-            if (parameter(p)) {
-                WebNode pattern = p.child("pattern");
-                WebNode id = pattern == null ? p : pattern;
-                out.add("identifier".equals(id.kind()) ? id.text() : "");
-            }
+        for (WebNode p : named(params)) {
+            WebNode pattern = p.child("pattern");
+            WebNode id = pattern == null ? p : pattern;
+            out.add("identifier".equals(id.kind()) ? id.text() : "");
         }
         return out;
     }
 
-    private static boolean parameter(WebNode node) {
-        return node.named() && !"comment".equals(node.kind());
+    /** The named nodes of a list or block, comments left out. */
+    static List<WebNode> named(WebNode node) {
+        return node.children().stream()
+                .filter(c -> c.named() && !"comment".equals(c.kind()))
+                .toList();
+    }
+
+    /** Whether a value is a function that {@link #function} reads. */
+    static boolean isFunction(WebNode value) {
+        return "arrow_function".equals(value.kind()) || "function_expression".equals(value.kind());
+    }
+
+    /** The function a value is, or null. */
+    static @Nullable Function function(WebNode value) {
+        if (!isFunction(value)) {
+            return null;
+        }
+        WebNode params = value.child("parameters");
+        WebNode given = params == null ? value.child("parameter") : params;
+        return new Function(
+                given == null ? List.of() : paramNames(given), returned(value.child("body")));
+    }
+
+    /**
+     * The one expression a function body returns, after nothing but constants; null when it does
+     * anything else.
+     */
+    static @Nullable WebNode returned(@Nullable WebNode body) {
+        if (body == null || !"statement_block".equals(body.kind())) {
+            return body;
+        }
+        List<WebNode> rest =
+                named(body).stream().filter(s -> !"lexical_declaration".equals(s.kind())).toList();
+        if (rest.size() != 1 || !"return_statement".equals(rest.get(0).kind())) {
+            return null;
+        }
+        List<WebNode> value = named(rest.get(0));
+        return value.size() == 1 ? value.get(0) : null;
     }
 
     /** The default value of each parameter of a list that states one. */
     private static Map<Integer, WebNode> paramDefaults(WebNode params) {
-        List<WebNode> all = params.children().stream().filter(FileInfo::parameter).toList();
+        List<WebNode> all = named(params);
         Map<Integer, WebNode> out = new HashMap<>();
         for (int i = 0; i < all.size(); i++) {
             WebNode value = all.get(i).child("value");
@@ -138,8 +188,8 @@ final class FileInfo {
     private final List<Cls> classes = new ArrayList<>();
     private final List<Decl> decls = new ArrayList<>();
     private final List<Assign> assigns = new ArrayList<>();
-    private final List<Decl> fields = new ArrayList<>();
-    private final Set<String> assignedFields = new HashSet<>();
+    private final List<Decl> objects = new ArrayList<>();
+    private final List<Named> functions = new ArrayList<>();
     private final List<WebNode> generatedPaths = new ArrayList<>();
     private final List<WebNode> generatedVerbs = new ArrayList<>();
     private final List<Fn> operations = new ArrayList<>();
@@ -147,10 +197,16 @@ final class FileInfo {
     private final List<Instance> instances = new ArrayList<>();
     private final List<Client> clients = new ArrayList<>();
 
+    private final String file;
+    private final String text;
+    private final Syntax syntax;
     private boolean bodyRead;
     private final Supplier<Scopes> scopes;
 
     private FileInfo(Syntax syntax, String file, String text) {
+        this.syntax = syntax;
+        this.file = file;
+        this.text = text;
         // read only when a name needs to be told apart
         AtomicReference<@Nullable Scopes> read = new AtomicReference<>();
         this.scopes = () -> read.updateAndGet(s -> s != null ? s : Scopes.of(syntax, file, text));
@@ -188,8 +244,7 @@ final class FileInfo {
             } else if (row.containsKey("span_f")) {
                 info.fns.add(Fn.of(row));
             } else if (row.containsKey("span_c")) {
-                WebNode span = row.get("span_c");
-                info.classes.add(new Cls(row.get("cname").text(), span.start(), span.end()));
+                info.classes.add(Cls.of(row));
             } else {
                 info.receiver(row);
             }
@@ -210,7 +265,7 @@ final class FileInfo {
     }
 
     /** Reads what names hold in a file: the rows of {@link HttpRules#body}; once per file. */
-    synchronized void readBody(Syntax syntax, String file, String text) {
+    private synchronized void readBody() {
         if (bodyRead) {
             return;
         }
@@ -224,11 +279,13 @@ final class FileInfo {
                 boolean plus = row.containsKey("pv");
                 assigns.add(
                         new Assign(name.text(), name.start(), plus, row.get(plus ? "pv" : "av")));
-            } else if (row.containsKey("fd")) {
-                WebNode name = row.get("fd");
-                fields.add(new Decl(name.text(), name.start(), row.get("fv")));
-            } else if (row.containsKey("fa")) {
-                assignedFields.add(row.get("fa").text());
+            } else if (row.containsKey("on")) {
+                WebNode name = row.get("on");
+                objects.add(new Decl(name.text(), name.start(), row.get("ov")));
+            } else if (row.containsKey("tn")) {
+                WebNode name = row.get("tn");
+                Function made = new Function(paramNames(row.get("tp")), returned(row.get("tb")));
+                functions.add(new Named(name.text(), name.start(), made));
             }
         }
     }
@@ -305,13 +362,37 @@ final class FileInfo {
 
     /** The values declared for what a name means at a use. */
     List<Decl> declared(String name, int use) {
-        return decls.stream()
+        readBody();
+        return seen(decls, name, use);
+    }
+
+    private List<Decl> seen(List<Decl> all, String name, int use) {
+        return all.stream()
                 .filter(d -> d.name().equals(name) && scopes().sees(name, d.at(), use))
                 .toList();
     }
 
+    /** The one object literal a name means at a use, or null. */
+    @Nullable Decl object(String name, int use) {
+        readBody();
+        List<Decl> hits = seen(objects, name, use);
+        return hits.size() == 1 ? hits.get(0) : null;
+    }
+
+    /** The one function a name means at a use, or null. */
+    @Nullable Function function(String name, int use) {
+        readBody();
+        List<Function> hits =
+                functions.stream()
+                        .filter(f -> f.name().equals(name) && scopes().sees(name, f.at(), use))
+                        .map(Named::function)
+                        .toList();
+        return hits.size() == 1 ? hits.get(0) : null;
+    }
+
     /** The assignments to the name declared at an offset. */
     List<Assign> assigned(String name, int declared) {
+        readBody();
         return assigns.stream()
                 .filter(a -> a.name().equals(name) && scopes().sees(name, declared, a.at()))
                 .toList();
@@ -326,21 +407,6 @@ final class FileInfo {
             }
         }
         return in;
-    }
-
-    /** The value of the one field of the class around {@code at}, or null when not exactly one. */
-    @Nullable WebNode field(String name, int at) {
-        Cls in = classAt(classes, at);
-        if (in == null || assignedFields.contains(name)) {
-            return null;
-        }
-        List<WebNode> hits = new ArrayList<>();
-        for (Decl d : fields) {
-            if (d.name().equals(name) && in.start() <= d.at() && d.at() < in.end()) {
-                hits.add(d.value());
-            }
-        }
-        return hits.size() == 1 ? hits.get(0) : null;
     }
 
     boolean hasAnyInstance() {

@@ -34,12 +34,15 @@ public final class Fold {
         /** The string a constant name holds, or null. */
         @Nullable String value(String name);
 
-        /** The string held by {@code object.property} (a namespace import or barrel), or null. */
+        /**
+         * The string held by {@code object.property} (a namespace import, a barrel, a class or
+         * {@code this}), or null.
+         */
         @Nullable String member(String object, String property);
 
         /**
-         * The string a call of {@code callee} ({@code f} or {@code object.f}) gives for these
-         * arguments, or null.
+         * The string a call of {@code callee} ({@code f}, {@code object.f} or {@code this.f}) gives
+         * for these arguments, or null.
          */
         default @Nullable String call(String callee, List<String> args) {
             return null;
@@ -138,12 +141,19 @@ public final class Fold {
         if (object == null
                 || property == null
                 || !("identifier".equals(object.kind()) || "this".equals(object.kind()))
-                || !"property_identifier".equals(property.kind())
+                || !named(object, property)
                 || object.text() == null
                 || property.text() == null) {
             return null;
         }
         return scope.member(object.text(), property.text());
+    }
+
+    /** Whether a member is named plainly; only {@code this} has private ones. */
+    private static boolean named(WebNode object, WebNode property) {
+        return "property_identifier".equals(property.kind())
+                || "this".equals(object.kind())
+                        && "private_property_identifier".equals(property.kind());
     }
 
     private static @Nullable String call(WebNode node, Scope scope, boolean open) {
@@ -208,8 +218,8 @@ public final class Fold {
                 "member_expression".equals(callee.kind())
                         && object != null
                         && property != null
-                        && "identifier".equals(object.kind())
-                        && "property_identifier".equals(property.kind());
+                        && ("identifier".equals(object.kind()) || "this".equals(object.kind()))
+                        && named(object, property);
         return plain ? object.text() + "." + property.text() : null;
     }
 

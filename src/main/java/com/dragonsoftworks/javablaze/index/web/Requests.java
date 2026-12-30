@@ -9,7 +9,6 @@ import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -34,6 +33,7 @@ final class Requests {
     private final Set<String> instanceFiles = ConcurrentHashMap.newKeySet();
     private final Set<String> instanceNames = ConcurrentHashMap.newKeySet();
     private final Wrappers wrappers;
+    private final Classes classes;
     private final AtomicReference<Pattern> hint = new AtomicReference<>(HttpRules.hint(Set.of()));
 
     Requests(Syntax syntax, Resolve resolve, Path root) {
@@ -41,6 +41,7 @@ final class Requests {
         this.resolve = Objects.requireNonNull(resolve);
         this.root = Objects.requireNonNull(root);
         this.wrappers = new Wrappers(syntax, resolve, this);
+        this.classes = new Classes(syntax, resolve, this);
     }
 
     private boolean mayDeclareInstance(String file) {
@@ -73,12 +74,11 @@ final class Requests {
         }
         FileInfo.Scan scan = FileInfo.read(syntax, file, text);
         infos.put(file, scan.info());
-        Runnable body = () -> scan.info().readBody(syntax, file, text);
         List<Request> out = new ArrayList<>();
         Map<Integer, String> typed =
                 scan.calls().isEmpty() ? Map.of() : CallTypes.of(syntax, file, text);
         for (Map<String, WebNode> call : scan.calls()) {
-            Request r = request(file, scan.info(), call, body, typed);
+            Request r = request(file, scan.info(), call, typed);
             if (r != null) {
                 out.add(r);
             }
@@ -94,7 +94,7 @@ final class Requests {
      * of the same name is the wrapper, and its calls are the requests.
      */
     private void generated(String file, FileInfo info, FileInfo.Generated g) {
-        String folded = Fold.foldOpen(g.path(), new UrlScope(file));
+        String folded = Fold.foldOpen(g.path(), at(file, g.path(), null));
         String verb = HttpRules.method(Fold.fold(g.verb(), Fold.Scope.NONE));
         FileInfo.Fn method = info.classMethod(g.operation());
         if (folded != null && method != null && verb != null) {
@@ -107,7 +107,7 @@ final class Requests {
     }
 
     /** What an imported file declares: read once, whether or not it sends requests itself. */
-    private FileInfo info(String file) {
+    FileInfo info(String file) {
         return infos.computeIfAbsent(
                 file,
                 f -> {
@@ -118,11 +118,7 @@ final class Requests {
     }
 
     private @Nullable Request request(
-            String file,
-            FileInfo info,
-            Map<String, WebNode> call,
-            Runnable body,
-            Map<Integer, String> typed) {
+            String file, FileInfo info, Map<String, WebNode> call, Map<Integer, String> typed) {
         WebNode fn = call.containsKey("fn") ? call.get("fn") : call.get("span_fn");
         WebNode word = call.get("verb");
         WebNode arg = call.get("url");
@@ -136,7 +132,7 @@ final class Requests {
         }
         FileInfo.Fn around = info.enclosing(fn.start());
         List<String> params = around == null ? List.of() : around.params();
-        String folded = Fold.foldOpen(urlNode, scopeAt(file, info, around, urlNode, body));
+        String folded = Fold.foldOpen(urlNode, at(file, urlNode, around));
         if (folded == null) {
             return null;
         }
@@ -168,9 +164,8 @@ final class Requests {
     }
 
     /** The names visible where a node stands. */
-    private Fold.Scope scopeAt(
-            String file, FileInfo info, FileInfo.@Nullable Fn around, WebNode at, Runnable body) {
-        return new BodyScope(info, around, at.start(), new UrlScope(file), new HashSet<>(), body);
+    Fold.Scope at(String file, WebNode node, FileInfo.@Nullable Fn around) {
+        return new PlaceScope(this, file, node.start(), around, null);
     }
 
     /** A function that sends its parameter as the URL: its calls are requests. */
@@ -313,10 +308,7 @@ final class Requests {
         }
         WebNode config = made.config();
         WebNode value = config == null ? null : pair(config, "baseURL");
-        String folded =
-                value == null
-                        ? ""
-                        : Fold.foldOpen(value, scopeAt(where, owner, null, value, () -> {}));
+        String folded = value == null ? "" : Fold.foldOpen(value, at(where, value, null));
         String base = folded == null ? "" : tidy(folded);
         return new Receiver(base);
     }
@@ -438,141 +430,16 @@ final class Requests {
         return info(file).textOf(name, text);
     }
 
+    Resolve resolve() {
+        return resolve;
+    }
+
+    Classes classes() {
+        return classes;
+    }
+
     /** The wrappers found so far and what finds the rest. */
     Wrappers wrappers() {
         return wrappers;
-    }
-
-    /** The names visible at the top of a file; a declared constant it cannot fold is a base. */
-    Fold.Scope urlScope(String file) {
-        return new UrlScope(file);
-    }
-
-    /**
-     * The names at a place in a file: the parameters of the function around it as stand-ins, the
-     * one local that declares what a name means there (kept only when its later assignments add a
-     * query), else the top of the file, and the fields of the class.
-     */
-    private record BodyScope(
-            FileInfo info,
-            FileInfo.@Nullable Fn around,
-            int at,
-            Fold.Scope names,
-            Set<String> active,
-            Runnable body)
-            implements Fold.Scope {
-
-        private BodyScope moved(int to) {
-            return new BodyScope(info, around, to, names, active, body);
-        }
-
-        @Override
-        public @Nullable String value(String name) {
-            if (!info.scopes().local(name, at)) {
-                return names.value(name);
-            }
-            int slot = around == null ? -1 : around.params().indexOf(name);
-            if (slot >= 0 && info.scopes().boundBy(name, around.start(), around.end(), at)) {
-                return Slots.of(slot);
-            }
-            body.run();
-            List<FileInfo.Decl> hits = info.declared(name, at);
-            if (hits.size() != 1) {
-                return null;
-            }
-            FileInfo.Decl hit = hits.get(0);
-            String key = "v:" + hit.at();
-            if (!active.add(key)) {
-                return null;
-            }
-            try {
-                String base = Fold.foldOpen(hit.value(), moved(hit.at()));
-                return base != null && addsQueryOnly(name, hit.at(), base) ? base : null;
-            } finally {
-                active.remove(key);
-            }
-        }
-
-        /** Whether every later assignment to a name only appends a query to what it held. */
-        private boolean addsQueryOnly(String name, int declared, String base) {
-            for (FileInfo.Assign a : info.assigned(name, declared)) {
-                Fold.Scope here = moved(a.at());
-                Fold.Scope seen = a.plus() ? here : new Held(name, base, here);
-                String text = Fold.foldOpen(a.value(), seen);
-                String tail = text == null ? null : a.plus() ? text : after(text, base);
-                if (tail == null || !(tail.startsWith("?") || tail.startsWith("&"))) {
-                    return false;
-                }
-            }
-            return true;
-        }
-
-        private static @Nullable String after(String text, String base) {
-            return text.startsWith(base) ? text.substring(base.length()) : null;
-        }
-
-        @Override
-        public @Nullable String member(String object, String property) {
-            if (!"this".equals(object)) {
-                // a local object is not the one of that name at the top
-                return info.scopes().local(object, at) ? null : names.member(object, property);
-            }
-            body.run();
-            WebNode value = info.field(property, at);
-            String key = "f:" + property;
-            if (value == null || !active.add(key)) {
-                return null;
-            }
-            try {
-                return Fold.foldOpen(value, moved(value.start()));
-            } finally {
-                active.remove(key);
-            }
-        }
-    }
-
-    /** A name that holds a known text, the rest as the scope has it. */
-    private record Held(String name, String text, Fold.Scope rest) implements Fold.Scope {
-        @Override
-        public @Nullable String value(String n) {
-            return name.equals(n) ? text : rest.value(n);
-        }
-
-        @Override
-        public @Nullable String member(String object, String property) {
-            return rest.member(object, property);
-        }
-    }
-
-    private final class UrlScope implements Fold.Scope {
-        private final String file;
-        private final Fold.Scope constants;
-
-        UrlScope(String file) {
-            this.file = file;
-            this.constants = resolve.scope(file);
-        }
-
-        @Override
-        public @Nullable String value(String name) {
-            String v = constants.value(name);
-            return v != null || resolve.bind(file, name) == null ? v : BASE;
-        }
-
-        @Override
-        public @Nullable String member(String object, String property) {
-            String v = constants.member(object, property);
-            if (v != null) {
-                return v;
-            }
-            Resolve.Binding ns = resolve.bind(file, object);
-            boolean known =
-                    ns != null
-                            && "*".equals(ns.name())
-                            && resolve.export(ns.file(), property) != null;
-            // an imported object whose property is not a constant (a runtime config value)
-            boolean imported = ns != null && !"*".equals(ns.name()) && !"this".equals(object);
-            return known || imported ? BASE : null;
-        }
     }
 }

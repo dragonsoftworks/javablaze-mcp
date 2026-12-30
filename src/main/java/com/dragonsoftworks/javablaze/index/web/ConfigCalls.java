@@ -71,7 +71,7 @@ final class ConfigCalls {
             return;
         }
         for (WebNode one : branches(url)) {
-            String folded = Fold.foldOpen(one, requests.urlScope(file));
+            String folded = Fold.foldOpen(one, requests.at(file, one, null));
             String path = folded == null ? null : Requests.full("", folded);
             if (path != null) {
                 String caller = requests.functionAt(file, fn.start());

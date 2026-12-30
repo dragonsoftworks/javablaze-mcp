@@ -63,13 +63,6 @@ final class Wrappers {
         static final Found NONE = new Found(List.of(), Map.of());
     }
 
-    private record Local(String name, int at, WebNode value) {}
-
-    private record Template(List<String> params, @Nullable WebNode body) {}
-
-    /** A small function declared under a name at an offset. */
-    private record Named(String name, int at, Template template) {}
-
     private final Syntax syntax;
     private final Resolve resolve;
     private final Requests requests;
@@ -218,13 +211,8 @@ final class Wrappers {
         private final List<FileInfo.Cls> classes = new ArrayList<>();
         private final List<Map<String, WebNode>> memberCalls = new ArrayList<>();
         private final List<FileInfo.Decl> types = new ArrayList<>();
-        private final List<Local> locals = new ArrayList<>();
-        private final List<Local> objects = new ArrayList<>();
-        private final List<Named> templates = new ArrayList<>();
-        private @Nullable Scopes scopes;
         private final List<Request> rows = new ArrayList<>();
         private final Map<Resolve.Binding, Set<Sink>> grown = new HashMap<>();
-        private final Fold.Scope top;
 
         Site(
                 String file,
@@ -233,11 +221,10 @@ final class Wrappers {
                 Pass pass,
                 boolean members) {
             this.members = members;
-            this.file = file;
-            this.text = text;
-            this.wanted = wanted;
-            this.pass = pass;
-            this.top = requests.urlScope(file);
+            this.file = Objects.requireNonNull(file);
+            this.text = Objects.requireNonNull(text);
+            this.wanted = Objects.requireNonNull(wanted);
+            this.pass = Objects.requireNonNull(pass);
         }
 
         private void addIfWanted(List<Map<String, WebNode>> calls, Map<String, WebNode> row) {
@@ -263,21 +250,9 @@ final class Wrappers {
                     WebNode name = row.get("pn");
                     types.add(new FileInfo.Decl(name.text(), name.start(), row.get("pt")));
                 } else if (row.containsKey("span_c")) {
-                    WebNode span = row.get("span_c");
-                    classes.add(
-                            new FileInfo.Cls(row.get("cname").text(), span.start(), span.end()));
+                    classes.add(FileInfo.Cls.of(row));
                 } else if (row.containsKey("span_f")) {
                     fns.add(FileInfo.Fn.of(row));
-                } else if (row.containsKey("ln")) {
-                    WebNode name = row.get("ln");
-                    locals.add(new Local(name.text(), name.start(), row.get("lv")));
-                } else if (row.containsKey("on")) {
-                    WebNode name = row.get("on");
-                    objects.add(new Local(name.text(), name.start(), row.get("ov")));
-                } else if (row.containsKey("tn")) {
-                    WebNode name = row.get("tn");
-                    Template t = template(row.get("tp"), row.get("tb"));
-                    templates.add(new Named(name.text(), name.start(), t));
                 }
             }
             fns = FileInfo.owned(fns, classes);
@@ -433,10 +408,6 @@ final class Wrappers {
             return null;
         }
 
-        private Template template(WebNode params, WebNode body) {
-            return new Template(FileInfo.paramNames(params), returned(body));
-        }
-
         private void site(Map<String, WebNode> call) {
             WebNode name = call.get("fn");
             Resolve.Binding wrapper = wanted.get(name.text());
@@ -446,12 +417,11 @@ final class Wrappers {
         }
 
         private void site(WebNode name, Resolve.Binding wrapper, WebNode argList, boolean self) {
-            List<WebNode> args = named(argList);
+            List<WebNode> args = FileInfo.named(argList);
             FileInfo.Fn around = FileInfo.enclosing(fns, name.start());
             List<@Nullable String> values = new ArrayList<>();
             for (WebNode a : args) {
-                values.add(
-                        Fold.foldOpen(a, new Names(around, Map.of(), new HashSet<>(), a.start())));
+                values.add(Fold.foldOpen(a, requests.at(file, a, around)));
             }
             for (Sink s : pass.frontier.get(wrapper)) {
                 send(s, args, values, around, name.line(), self);
@@ -528,7 +498,7 @@ final class Wrappers {
         private int passedOptions(WebNode call, FileInfo.Fn around, int lead) {
             WebNode args = call.child("arguments");
             List<Integer> found = new ArrayList<>();
-            for (WebNode a : args == null ? List.<WebNode>of() : named(args)) {
+            for (WebNode a : args == null ? List.<WebNode>of() : FileInfo.named(args)) {
                 int at = "identifier".equals(a.kind()) ? around.params().indexOf(a.text()) : -1;
                 if (at >= 0 && at != lead && HttpRules.OPTION_PARAMS.contains(a.text())) {
                     found.add(at);
@@ -536,133 +506,6 @@ final class Wrappers {
             }
             return found.size() == 1 ? found.get(0) : -1;
         }
-
-        private Scopes scopes() {
-            if (scopes == null) {
-                scopes = Scopes.of(syntax, file, text);
-            }
-            return scopes;
-        }
-
-        /** The names an argument may use: parameters as slots, locals, objects, small functions. */
-        private final class Names implements Fold.Scope {
-            private final FileInfo.@Nullable Fn around;
-            private final Map<String, String> bound;
-            private final Set<String> active;
-            private final int at;
-
-            Names(
-                    FileInfo.@Nullable Fn around,
-                    Map<String, String> bound,
-                    Set<String> active,
-                    int at) {
-                this.around = around;
-                this.bound = Objects.requireNonNull(bound);
-                this.active = Objects.requireNonNull(active);
-                this.at = at;
-            }
-
-            @Override
-            public @Nullable String value(String name) {
-                String given = bound.get(name);
-                if (given != null) {
-                    return given;
-                }
-                if (!scopes().local(name, at)) {
-                    return top.value(name);
-                }
-                int slot = around == null ? -1 : around.params().indexOf(name);
-                if (slot >= 0 && scopes().boundBy(name, around.start(), around.end(), at)) {
-                    return Slots.of(slot);
-                }
-                Local hit = only(locals, name, at);
-                return hit != null && active.add("v:" + hit.at()) ? foldLocal(hit) : null;
-            }
-
-            private @Nullable String foldLocal(Local local) {
-                try {
-                    return Fold.foldOpen(
-                            local.value(), new Names(around, bound, active, local.at()));
-                } finally {
-                    active.remove("v:" + local.at());
-                }
-            }
-
-            @Override
-            public @Nullable String member(String object, String property) {
-                Local held = only(objects, object, at);
-                WebNode value = held == null ? null : property(held.value(), property);
-                if (value != null && !function(value)) {
-                    return Fold.foldOpen(value, new Names(around, bound, active, value.start()));
-                }
-                // a local object is not the one of that name at the top
-                return scopes().local(object, at) ? null : top.member(object, property);
-            }
-
-            @Override
-            public @Nullable String call(String callee, List<String> args) {
-                Template t = templateOf(callee, at);
-                if (t == null || t.body() == null || !active.add("c:" + callee)) {
-                    return null;
-                }
-                try {
-                    Map<String, String> given = new HashMap<>();
-                    for (int i = 0; i < t.params().size(); i++) {
-                        given.put(t.params().get(i), i < args.size() ? args.get(i) : Fold.ANY);
-                    }
-                    return Fold.foldOpen(
-                            t.body(), new Names(null, given, active, t.body().start()));
-                } finally {
-                    active.remove("c:" + callee);
-                }
-            }
-        }
-
-        /** The one declaration the name means at a use, or null. */
-        private @Nullable Local only(List<Local> declared, String name, int use) {
-            List<Local> hits =
-                    declared.stream()
-                            .filter(l -> l.name().equals(name) && scopes().sees(name, l.at(), use))
-                            .toList();
-            return hits.size() == 1 ? hits.get(0) : null;
-        }
-
-        private @Nullable Template templateOf(String callee, int use) {
-            int dot = callee.indexOf('.');
-            if (dot < 0) {
-                List<Template> hits =
-                        templates.stream()
-                                .filter(t -> t.name().equals(callee))
-                                .filter(t -> scopes().sees(callee, t.at(), use))
-                                .map(Named::template)
-                                .toList();
-                return hits.size() == 1 ? hits.get(0) : null;
-            }
-            Local held = only(objects, callee.substring(0, dot), use);
-            WebNode value = held == null ? null : property(held.value(), callee.substring(dot + 1));
-            return value == null || !function(value)
-                    ? null
-                    : template(
-                            Objects.requireNonNullElse(
-                                    value.child("parameters"),
-                                    Objects.requireNonNullElse(value.child("parameter"), value)),
-                            value.child("body"));
-        }
-    }
-
-    private static boolean function(WebNode value) {
-        return "arrow_function".equals(value.kind()) || "function_expression".equals(value.kind());
-    }
-
-    private static @Nullable WebNode property(@Nullable WebNode object, String key) {
-        return object == null ? null : Requests.pair(object, key);
-    }
-
-    /** The named arguments of an argument list, comments left out. */
-    private static List<WebNode> named(WebNode arguments) {
-        return arguments.children().stream()
-                .filter(c -> c.named() && !"comment".equals(c.kind()))
-                .toList();
     }
 
     /** The one expression a function body returns, or null when it does anything else. */
@@ -670,11 +513,11 @@ final class Wrappers {
         if (body == null || !"statement_block".equals(body.kind())) {
             return body;
         }
-        List<WebNode> statements = named(body);
+        List<WebNode> statements = FileInfo.named(body);
         if (statements.size() != 1 || !"return_statement".equals(statements.get(0).kind())) {
             return null;
         }
-        List<WebNode> value = named(statements.get(0));
+        List<WebNode> value = FileInfo.named(statements.get(0));
         return value.size() == 1 ? value.get(0) : null;
     }
 }
