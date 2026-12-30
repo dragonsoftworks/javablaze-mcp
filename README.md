@@ -188,12 +188,16 @@ Four tools, one row shape: `file:line  Subject  [tag]`, 100 rows per page.
 | Tool | When to use it | Example |
 |---|---|---|
 | `search` | Where is it: types, members, routes and config keys by name. `*` and `?` match, case-blind; `Type.*` lists members. | `search("Order*")` |
-| `used_by` | Before changing a type, method, field, constant, route or config key: who uses it, level by level up to routes and listeners (`depth` 1 to 5). | `used_by("Order.status")` |
-| `calls` | What a method or route handler calls, down to repositories (`depth` 1 to 3). An interface method lists its implementations. | `calls("OrderController.create(Order)")` |
+| `used_by` | Before changing a type, method, constructor, field, constant, route or config key: who uses it, level by level up to routes and listeners (`depth` 1 to 5). A constructor is `Type(A,B)` or `Type()`; up to 10 names may be comma-separated. | `used_by("Order.status")` |
+| `calls` | What a method, constructor or route handler calls, down to repositories (`depth` 1 to 3). An interface method lists its implementations. A constructor is `Type(A,B)` or `Type()`; up to 10 names may be comma-separated. | `calls("OrderController.create(Order)")` |
 | `entry_points` | What runs on its own: routes, listeners, scheduled jobs, UI routes. Takes an optional filter word. | `entry_points("scheduled")` |
 
 All tools take `page` and `root` (another repository to query). A tag prints only where it changes how far a row is
-trusted: `depth N`, `test`, `outside sources`, `library supertype`, `ambiguous`.
+trusted: `depth N`, `test`, `outside sources`, `library supertype`, `ambiguous`. Several comma-separated targets on
+`used_by` or `calls` (up to 10, commas inside (), <> or {} not splitting) each answer under `== name`; one target
+answers as before. A name not found prints `Not found: X` and up to five `did you mean  file:line  name` rows of real
+names from the index, in fixed order: same member name with other parameters or on another type, same type or
+member ignoring case, then a small edit distance. A suggestion never answers for the name asked.
 
 Ask these before `grep` for who-uses and where-is questions. `grep` and `Read` stay right for source text, string
 literals and copying a code pattern.

@@ -22,8 +22,11 @@ public enum Tool {
             "used_by",
             "target",
             "What to find the users of: a type, `Type.field`, `Type.CONSTANT`, a method, a "
-                    + "route such as `GET /api/items`, or a config key. Names are case-sensitive; "
-                    + "add parameter types to pick one overload: `Order.place(Order)`.",
+                    + "constructor such as `Month(LocalDate)` or `Month()`, a route such as "
+                    + "`GET /api/items`, or a config key. Give up to 10 targets separated by "
+                    + "commas (commas inside (), <> or {} do not split); each gets its own answer. "
+                    + "Names are case-sensitive; add parameter types to pick one overload: "
+                    + "`Order.place(Order)`. Type arguments on a parameter match as if left out.",
             "How many levels of users to follow, 1 to 5; default 1 (direct users only). "
                     + "A larger number is cut to 5.",
             "Who uses it. Ask this before grep, and before you change a DTO, entity, "
@@ -41,8 +44,11 @@ public enum Tool {
     CALLS(
             "calls",
             "target",
-            "A method or a route such as `POST /orders`. Names are case-sensitive; add "
-                    + "parameter types to pick one overload: `Order.place(Order)`.",
+            "A method, constructor such as `Month(LocalDate)` or `Month()`, type or a route such "
+                    + "as `POST /orders`. Give up to 10 targets separated by commas (commas inside "
+                    + "(), <> or {} do not split); each gets its own answer. Names are "
+                    + "case-sensitive; add parameter types to pick one overload: "
+                    + "`Order.place(Order)`. Type arguments on a parameter match as if left out.",
             "How many levels of calls to follow, 1 to 3; default 3. A larger number is cut to 3.",
             "What it reaches: what a method or route handler calls in the source, then what "
                     + "those call, 3 levels by default. A route starts at its handler; an interface method lists "
@@ -74,7 +80,11 @@ public enum Tool {
                     + "only those lines. A row with no tag is a plain match. A first `target` row, or "
                     + "several, names the methods a route or an overloaded name resolved to. "
                     + "`x3` means the row stands for 3 uses, and only the first line shows. "
-                    + "`Not found: name` means no such name: check the spelling or try `search` with `*`. "
+                    + "`Not found: name` means no such name: rows below it starting `did you mean` "
+                    + "are real names from the index to try, never answers for the name asked; "
+                    + "check the spelling or try `search` with `*`. "
+                    + "`used_by` and `calls` take up to 10 comma-separated targets, each answered "
+                    + "under `== name`; a constructor is written `Type(A,B)` or `Type()`. "
                     + "`label (0)` means the name exists and nothing was found for it: for `used_by` the "
                     + "definition has no users in the source, so grep for string literals before "
                     + "concluding it is unused. Several "

@@ -82,16 +82,24 @@ interpreter, never a branch in the index.
 
 ## The verbs
 
-`Grammar` parses `<tool> <target> [depth N] [page N]`; `Tool` holds each word, argument and description. `Lookup` owns
-target resolution and how a hit reads. A target that resolves but has no rows answers its own row and an empty
-section; only an unresolved name is not found. Replies are text rows `file:line  subject  [tags]` in sections of
-100 rows (`Reply`).
+`Grammar` parses `<tool> <target> [depth N] [page N]`; `Tool` holds each word, argument and description. For
+`used_by` and `calls` the target may list up to 10 names separated by commas (commas inside (), <> or {} do not
+split): one name answers as before; several answer each name under `== name`, in the asked order, a repeated name
+once, with depth and page applied to each; an unknown name leaves the others answered, and more than 10 says so in
+one line and answers the first 10. `Lookup` owns target resolution and how a hit reads. A constructor is named
+`Type(A,B)` or `Type()` as `Type.<init>(A,B)` is; a nested type `Outer.Inner(A)` too, and a method that really has
+that name wins; type arguments written on a parameter are ignored. A target that resolves but has no rows answers
+its own row and an empty section; only an unresolved name is not found: `Not found: X` is followed by up to five
+`did you mean  file:line  name` rows of real names from the index, first the same member name with other parameters
+or on another type, then the same type or member ignoring case, then a small edit distance, in fixed order; a
+suggestion never answers for the name asked, and no suggestion leaves the reply as before. Replies are text rows
+`file:line  subject  [tags]` in sections of 100 rows (`Reply`).
 
 | tool | argument | answers |
 |---|---|---|
 | `search` | pattern | types, members, routes, config keys by name |
-| `used_by` | method, type, member, route or key; `depth` 1 to 5 | who uses it, level by level, up to routes and listeners |
-| `calls` | method, type or route; `depth` 1 to 3 | what it calls; an interface method lists its implementations |
+| `used_by` | method, constructor, type, member, route or key, up to 10 comma-separated; `depth` 1 to 5 | who uses it, level by level, up to routes and listeners |
+| `calls` | method, constructor, type or route, up to 10 comma-separated; `depth` 1 to 3 | what it calls; an interface method lists its implementations |
 | `entry_points` | optional word or group | routes, listeners, scheduled methods, UI routes |
 
 A field's users include the call sites of its Lombok getter, setter and builder method.
