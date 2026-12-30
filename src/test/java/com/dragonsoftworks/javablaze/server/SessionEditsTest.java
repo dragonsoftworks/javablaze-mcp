@@ -180,4 +180,131 @@ class SessionEditsTest {
         QUESTIONS.forEach(q -> out.put(q, s.ask(root, q).text()));
         return out;
     }
+
+    private static void write(Path root, String rel, String text) throws IOException {
+        Path p = root.resolve(rel);
+        Files.createDirectories(p.getParent());
+        Files.writeString(p, text);
+    }
+
+    private static final List<String> WEB_QUESTIONS =
+            List.of(
+                    "entry_points",
+                    "entry_points ui routes",
+                    "search *",
+                    "used_by POST /api/orders",
+                    "used_by GET /api/orders/{id}",
+                    "used_by Orders",
+                    "used_by useBarrel",
+                    "used_by useWrapper",
+                    "used_by useAlias",
+                    "used_by load",
+                    "calls Orders");
+
+    private static Map<String, String> webAnswers(Session s, Path root) {
+        Map<String, String> out = new LinkedHashMap<>();
+        WEB_QUESTIONS.forEach(q -> out.put(q, s.ask(root, q).text()));
+        return out;
+    }
+
+    private static Map<String, Edit> webEdits() {
+        Map<String, Edit> edits = new LinkedHashMap<>();
+        edits.put(
+                "an edited web file",
+                (java, web) ->
+                        replace(
+                                web.resolve("src/App.tsx"),
+                                "await fetch('/api/orders', { method: 'POST' });",
+                                "await fetch('/api/invoices', { method: 'POST' });"));
+        edits.put(
+                "a new web file",
+                (java, web) ->
+                        write(
+                                web,
+                                "src/added.ts",
+                                "export const added = () => fetch('/api/orders', { method: 'POST'"
+                                        + " });"));
+        edits.put("a deleted web file", (java, web) -> Files.delete(web.resolve("src/added.ts")));
+        edits.put(
+                "a renamed web file",
+                (java, web) ->
+                        Files.move(
+                                web.resolve("src/use-wrapper.ts"),
+                                web.resolve("src/use-wrapper-renamed.ts")));
+        edits.put(
+                "a barrel another file imports through",
+                (java, web) ->
+                        replace(
+                                web.resolve("src/barrel.ts"),
+                                "export * from './wrapper-a';",
+                                "export * from './wrapper-b';"));
+        edits.put(
+                "a wrapper another file calls",
+                (java, web) ->
+                        replace(
+                                web.resolve("src/wrapper.ts"),
+                                "method: 'POST'",
+                                "method: 'PATCH'"));
+        edits.put(
+                "a tsconfig path another file resolves through",
+                (java, web) ->
+                        replace(web.resolve("tsconfig.json"), "./src/alias/*", "./src/other/*"));
+        return edits;
+    }
+
+    @Test
+    void webEditsAnswerLikeABuildFromNothing() throws Exception {
+        Path root = copy();
+        Path web = root.resolve("web");
+        write(
+                web,
+                "src/wrapper-a.ts",
+                "export const send = (path: string) => fetch(path, { method: 'POST' });");
+        write(
+                web,
+                "src/wrapper-b.ts",
+                "export const send = (path: string) => fetch(path, { method: 'PATCH' });");
+        write(web, "src/barrel.ts", "export * from './wrapper-a';");
+        write(
+                web,
+                "src/use-barrel.ts",
+                "import { send } from './barrel'; export const useBarrel = () =>"
+                        + " send('/api/orders');");
+        write(
+                web,
+                "src/wrapper.ts",
+                "export const wrap = (path: string) => fetch(path, { method: 'POST' });");
+        write(
+                web,
+                "src/use-wrapper.ts",
+                "import { wrap } from './wrapper'; export const useWrapper = () =>"
+                        + " wrap('/api/orders');");
+        write(
+                web,
+                "src/alias/endpoint.ts",
+                "export const call = (path: string) => fetch(path, { method: 'POST' });");
+        write(
+                web,
+                "src/other/endpoint.ts",
+                "export const call = (path: string) => fetch(path, { method: 'PATCH' });");
+        write(
+                web,
+                "src/use-alias.ts",
+                "import { call } from '@app/endpoint'; export const useAlias = () =>"
+                        + " call('/api/orders');");
+        write(
+                web,
+                "tsconfig.json",
+                "{\"compilerOptions\":{\"paths\":{\"@app/*\":[\"./src/alias/*\"]}}}");
+
+        Session held = new Session();
+        held.ask(root, "entry_points");
+        for (Map.Entry<String, Edit> edit : webEdits().entrySet()) {
+            Map<String, String> before = webAnswers(held, root);
+            edit.getValue().apply(root.resolve("src/main/java/shop"), web);
+            Map<String, String> fresh = webAnswers(new Session(), root);
+            assertEquals(fresh, webAnswers(held, root), edit.getKey());
+            assertNotEquals(before, fresh, edit.getKey() + " shows in no answer");
+        }
+    }
 }

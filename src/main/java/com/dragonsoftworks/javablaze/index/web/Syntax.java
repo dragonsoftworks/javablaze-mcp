@@ -18,14 +18,19 @@ import org.treesitter.TreeSitterTsx;
 import org.treesitter.TreeSitterTypescript;
 
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -33,7 +38,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * The one importer of tree-sitter. Natives load on the first web file; one parser per thread; the
  * native tree is queried natively, only captures become {@link WebNode}, and the tree is closed
  * before the call returns. A platform with no native turns the frontend off once, and Java facts
- * are unaffected.
+ * are unaffected. A query's result depends only on the language, pattern and file text, so it is
+ * kept per file while that text stands and handed to the next index of the same tree.
  */
 public final class Syntax {
 
@@ -94,6 +100,33 @@ public final class Syntax {
     private final Map<Key, TSQuery> queries = new ConcurrentHashMap<>();
     private final AtomicReference<@Nullable String> off = new AtomicReference<>();
 
+    private static final ThreadLocal<MessageDigest> DIGESTS =
+            ThreadLocal.withInitial(() -> {
+                try {
+                    return MessageDigest.getInstance("SHA-256");
+                } catch (NoSuchAlgorithmException e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+
+    /** The digest of a file's text: the cache's proof that the text still stands. */
+    private static byte[] digest(String text) {
+        return DIGESTS.get().digest(text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** One file's text digest and the query results already read from that text. */
+    private record FileQueries(byte[] hash, Map<String, List<Map<String, WebNode>>> rows) {
+        FileQueries(byte[] hash) {
+            this(hash, new ConcurrentHashMap<>());
+        }
+    }
+
+    /** What each file's current text has answered, by file and pattern. */
+    private final Map<String, FileQueries> results = new ConcurrentHashMap<>();
+
+    /** One shared instance for each leaf text, so many rows of a file hold one copy. */
+    private final Map<String, String> leafTexts = new ConcurrentHashMap<>();
+
     /** The syntax reader over the bundled grammars. */
     public static Syntax standard() {
         return new Syntax(DEFAULT);
@@ -135,6 +168,32 @@ public final class Syntax {
         if (lang == null || off.get() != null) {
             return List.of();
         }
+        byte[] hash = digest(text);
+        FileQueries file =
+                results.compute(
+                        path,
+                        (p, old) ->
+                                old != null && Arrays.equals(old.hash(), hash)
+                                        ? old
+                                        : new FileQueries(hash));
+        List<Map<String, WebNode>> hit = file.rows().get(pattern);
+        if (hit != null) {
+            return hit;
+        }
+        List<Map<String, WebNode>> made = compute(lang, text, pattern);
+        List<Map<String, WebNode>> prior = file.rows().putIfAbsent(pattern, made);
+        return prior != null ? prior : made;
+    }
+
+    /** Drops what was read of files that are gone or whose text has changed. */
+    public void keep(Collection<String> files, Collection<String> changed) {
+        Set<String> kept = new HashSet<>(files);
+        kept.removeAll(changed);
+        results.keySet().retainAll(kept);
+        leafTexts.clear();
+    }
+
+    private List<Map<String, WebNode>> compute(Lang lang, String text, String pattern) {
         try {
             TSParser parser = parser(lang);
             TSQuery query = queries.computeIfAbsent(new Key(lang, pattern), this::compile);
@@ -159,10 +218,10 @@ public final class Syntax {
                                         ? span(c.getNode(), lines)
                                         : convert(c.getNode(), bytes, lines));
                     }
-                    out.add(row);
+                    out.add(Map.copyOf(row));
                 }
             }
-            return out;
+            return List.copyOf(out);
         } catch (LinkageError e) {
             // UnsatisfiedLinkError, or the class-init error after it: no native on this platform
             off.compareAndSet(
@@ -331,11 +390,11 @@ public final class Syntax {
                 List.of());
     }
 
-    private static WebNode convert(TSNode n, byte[] bytes, int[] lines) {
+    private WebNode convert(TSNode n, byte[] bytes, int[] lines) {
         return convert(n, "", bytes, lines);
     }
 
-    private static WebNode convert(TSNode n, String field, byte[] bytes, int[] lines) {
+    private WebNode convert(TSNode n, String field, byte[] bytes, int[] lines) {
         int count = n.getChildCount();
         List<WebNode> kids = new ArrayList<>(count);
         boolean broken = false;
@@ -347,7 +406,11 @@ public final class Syntax {
         }
         int s = n.getStartByte();
         int e = n.getEndByte();
-        String text = count == 0 ? new String(bytes, s, e - s, StandardCharsets.UTF_8) : null;
+        String text = null;
+        if (count == 0) {
+            text = new String(bytes, s, e - s, StandardCharsets.UTF_8);
+            text = leafTexts.computeIfAbsent(text, k -> k);
+        }
         String kind = n.getType();
         return new WebNode(
                 kind,

@@ -54,8 +54,7 @@ public final class HttpRules {
 
     private static final String CLIENT_CALLS = FETCH + "|" + AXIOS;
 
-    private static final String VERB_METHODS =
-            String.join("|", VERBS.keySet()) + "|" + REQUEST;
+    private static final String VERB_METHODS = String.join("|", VERBS.keySet()) + "|" + REQUEST;
 
     private static final String CALLS =
             "(call_expression function: (identifier) @fn (#match? @fn \"^("
@@ -97,14 +96,14 @@ public final class HttpRules {
                 + " (call_expression function: (member_expression object: [(identifier)"
                 + " (member_expression object: (this) property: (property_identifier))] property:"
                 + " (property_identifier) @greq (#eq? @greq \""
-                + REQUEST
-                + "\")) arguments: (arguments ."
-                + " (string) @gverb))"
+                    + REQUEST
+                    + "\")) arguments: (arguments ."
+                    + " (string) @gverb))"
                     // the operation an object-literal arrow stands for: its key and its extent
-                    + " (pair key: (property_identifier) @gop value: (arrow_function) @gspan)"
+                    + " (pair key: (property_identifier) @gop value: (arrow_function) @span_g)"
                     // the operation a generated class method stands for
                     + " (method_definition name: (property_identifier) @gop body: (statement_block)"
-                    + " @gspan)";
+                    + " @span_g)";
 
     /** A name a constant or local may stand for, in the arguments of a wrapper call. */
     private static final String VALUES =
@@ -192,7 +191,12 @@ public final class HttpRules {
                         .collect(Collectors.joining("|"));
         // regex: a text test before the parse, not code reading
         return Pattern.compile(
-                FETCH + "|" + AXIOS + "|this\\." + REQUEST + "\\b|"
+                FETCH
+                        + "|"
+                        + AXIOS
+                        + "|this\\."
+                        + REQUEST
+                        + "\\b|"
                         + HTTP_CLIENT
                         + (names.isEmpty() ? "" : "|\\b(?:" + names + ")\\b"));
     }

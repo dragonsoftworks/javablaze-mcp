@@ -173,7 +173,7 @@ final class FileInfo {
                 info.generatedPaths.add(row.get("gurl"));
             } else if (row.containsKey("gop")) {
                 WebNode op = row.get("gop");
-                WebNode span = row.get("gspan");
+                WebNode span = row.get("span_g");
                 info.operations.add(
                         new Fn(
                                 op.text(),

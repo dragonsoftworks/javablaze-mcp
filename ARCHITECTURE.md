@@ -55,12 +55,14 @@ supertype chain to the nearest declaration.
 ### Web files
 
 Web files (`.ts`, `.tsx`, `.js`, `.jsx`, `.html`, under a folder with `package.json` and no Java build file, and
-TypeScript with its templates outside such folders) are listed at build and parsed when a question needs them, not held between asks. `Syntax` runs tree-sitter queries; only captures
-become `WebNode`s and the native tree is closed before return. `Requests`, `Routes`, `Wrappers`, `Resolve` and
-`FileInfo` turn nodes into `Request` and `UiRoute` rows. `Resolve` follows imports by path and name (tsconfig `paths`,
-`baseUrl`, barrels to a fixed depth) without types; a relative path to no file means the one file that ends in most of it. Inside a file a name
-means what the innermost block or function around it binds (`Scopes`), else the top level. Where tree-sitter has no native library the frontend is off and
-Java answers do not change.
+TypeScript with its templates outside such folders) are listed at build and parsed when a question needs them. `Syntax`
+runs tree-sitter queries; only captures become `WebNode`s and the native tree is closed before return. A query's result
+depends only on the file text, language and pattern, so `Syntax` keeps it, immutable, per file while that text stands.
+`Requests`, `Routes`, `Wrappers`, `Resolve` and `FileInfo` turn nodes into `Request` and `UiRoute` rows. `Resolve`
+follows imports by path and name (tsconfig `paths`, `baseUrl`, barrels to a fixed depth) without types; a relative path
+to no file means the one file that ends in most of it. Inside a file a name means what the innermost block or function
+around it binds (`Scopes`), else the top level. Where tree-sitter has no native library the frontend is off and Java
+answers do not change.
 
 Config keys (`ConfigKeys`) are read from the files on the first question that names a key. A key is bound by
 `@ConfigurationProperties` (nested project types included), `@Value` on a field or parameter, `@Scheduled` and
@@ -79,10 +81,13 @@ A change updates the index from the `Snapshot` of the old one:
 1. The tree is listed again.
 2. A file whose content stands keeps its `Parsed`; the others are parsed.
 3. Everything derived from parsed files (the by-name maps, constants, inherited routes) is made again from nothing.
-4. `WebFacts` stand when no web file and no setting changed.
+4. `WebFacts` stand when no web file and no setting changed. Otherwise a new `WebFacts` over the same `Syntax` is
+   made: the query results it holds stand per web file whose text stands, keyed by path, pattern and a SHA-256 digest
+   of the text, and are dropped for files that changed or are gone; declarations, symbols, requests, routes and joins
+   are made again from nothing.
 
-A `Parsed` is never written to after its parse. So an update and a build from nothing give the same answers, and
-`SessionEditsTest` compares them after each kind of edit.
+A `Parsed` is never written to after its parse, and a held query result is never written to. So an update and a build
+from nothing give the same answers, and `SessionEditsTest` compares them after each kind of edit.
 
 ## Rules as tables
 
