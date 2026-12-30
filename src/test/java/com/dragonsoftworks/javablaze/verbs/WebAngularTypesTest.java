@@ -281,6 +281,29 @@ class WebAngularTypesTest {
                 lines(g, "Line.total", "code.ts"));
     }
 
+    @Test
+    void aComponentMadeFromItsClassIsAnInstance(@TempDir Path root) throws Exception {
+        Grammar g =
+                code(
+                        root,
+                        """
+                        import { Component, Type, ViewContainerRef, createComponent, inject } from '@angular/core';
+                        @Component({ selector: 'app-card', template: '' })
+                        export class Card { refresh() {} }
+                        export class Page {
+                          host = inject(ViewContainerRef);
+                          constructor(private other: ViewContainerRef) {}
+                          a() { const ref = this.host.createComponent(Card); ref.instance.refresh(); }
+                          b() { this.other.createComponent(Card, { index: 0 }).instance.refresh(); }
+                          c() { createComponent(Card, { environmentInjector: null }).instance.refresh(); }
+                          d() { this.make(Card).refresh(); }
+                          make<T>(type: Type<T>): T { return this.host.createComponent(type).instance; }
+                          e() { this.host.createComponent<Card>(Card).instance.refresh(); }
+                        }
+                        """);
+        assertEquals(Set.of(7, 8, 9, 10, 12), lines(g, "Card.refresh", "code.ts"));
+    }
+
     /** A project of one file beside the lines. */
     private static Grammar code(Path root, String text) throws Exception {
         Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");

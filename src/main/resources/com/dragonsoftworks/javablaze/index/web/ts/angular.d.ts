@@ -1,6 +1,14 @@
 // The parts of Angular that a declaration can say; Library knows inject, signals and queries.
 import { MonoTypeOperatorFunction, Observable, Subject } from 'rxjs';
 
+export interface Type<T> {
+  new (...args: any[]): T;
+}
+export declare class ViewContainerRef {
+  createComponent<T>(component: Type<T>, options?: any): ComponentRef<T>;
+}
+export declare function createComponent<T>(component: Type<T>, options: any): ComponentRef<T>;
+
 export interface OutputRef<T> {
   subscribe(callback: (value: T) => void): any;
 }
