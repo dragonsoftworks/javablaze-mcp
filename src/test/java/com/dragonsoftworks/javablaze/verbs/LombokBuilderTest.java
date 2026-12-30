@@ -134,6 +134,22 @@ class LombokBuilderTest {
     }
 
     @Test
+    void aBuilderOnACompactConstructorBuildsByTheRecordsComponents(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(
+                root, "p/Rec.java", "package p; record Rec(String n) { @lombok.Builder Rec {} }");
+        Fixtures.write(
+                root,
+                "p/Use.java",
+                "package p; class Use {\n  void a() { Rec.builder().n(\"x\").build(); }\n}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        for (String target : List.of("RecBuilder.n", "Rec.<init>(String)")) {
+            String out = FlatRows.of(g.answer("used_by " + target));
+            assertTrue(out.contains("Use.java:2  Use.a"), target + ": " + out);
+        }
+    }
+
+    @Test
     void toBuilderOnAVarWithAKnownInitializerType(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,

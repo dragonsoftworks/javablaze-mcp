@@ -225,7 +225,7 @@ public record Lombok(FFile file, IntUnaryOperator line) {
                 int nameLine = line.applyAsInt(md.sourceStart);
                 FType b = builder(td, t, taken, nameLine, md.annotations);
                 if (b != null) {
-                    parameterMethods(md, b, constructorAt(t, nameLine));
+                    parameterMethods(td, md, b, constructorAt(t, nameLine));
                 }
                 return;
             }
@@ -239,8 +239,13 @@ public record Lombok(FFile file, IntUnaryOperator line) {
                 .orElseThrow();
     }
 
-    private void parameterMethods(AbstractMethodDeclaration md, FType b, FMethod constructor) {
+    private void parameterMethods(
+            TypeDeclaration td, AbstractMethodDeclaration md, FType b, FMethod constructor) {
         Set<String> bt = new HashSet<>();
+        // a compact constructor writes no parameters: they are the components of the record
+        if (md.arguments == null && !constructor.params.isEmpty()) {
+            componentMethods(td, b, bt);
+        }
         if (md.arguments != null) {
             for (Argument a : md.arguments) {
                 builderMethod(b, new String(a.name), simpleType(a.type), bt);
@@ -309,12 +314,16 @@ public record Lombok(FFile file, IntUnaryOperator line) {
                 builderMethod(b, new String(f.name), simpleType(f.type), bt);
             }
         }
+        componentMethods(td, b, bt);
+        synth(b, "build", List.of(), b.outer.simple, b.line, bt);
+    }
+
+    private void componentMethods(TypeDeclaration td, FType b, Set<String> taken) {
         if (td.recordComponents != null) {
             for (RecordComponent rc : td.recordComponents) {
-                builderMethod(b, new String(rc.name), simpleType(rc.type), bt);
+                builderMethod(b, new String(rc.name), simpleType(rc.type), taken);
             }
         }
-        synth(b, "build", List.of(), b.outer.simple, b.line, bt);
     }
 
     private static boolean toBuilder(Annotation[] written) {
