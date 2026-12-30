@@ -1,7 +1,9 @@
 package com.dragonsoftworks.javablaze.rules;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.index.SourceIndex;
 import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.Rule;
 
@@ -14,7 +16,11 @@ import org.eclipse.jdt.internal.compiler.ast.SingleTypeReference;
 import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
 import org.eclipse.jdt.internal.compiler.batch.CompilationUnit;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -82,5 +88,22 @@ class EndpointTest {
                                 source,
                                 new LinkedHashSet<>(),
                                 new ArrayList<>()));
+    }
+
+    @Test
+    void aFailedReadNamesItsFile(@TempDir Path root) throws IOException {
+        Files.writeString(
+                root.resolve("R.java"),
+                "import jakarta.ws.rs.GET;\n"
+                        + "@Deprecated\n"
+                        + "class R { @GET public String a() { return null; } }");
+        Rule rule = Rule.endpoint(List.of("jakarta.ws.rs.GET"), "GET", null, null, new Throwing());
+        Endpoint endpoint = new Endpoint(List.of(rule), r -> false);
+
+        IllegalStateException e =
+                assertThrows(
+                        IllegalStateException.class, () -> SourceIndex.build(root, 1, endpoint));
+
+        assertTrue(e.getMessage().contains("R.java"), e.getMessage());
     }
 }
