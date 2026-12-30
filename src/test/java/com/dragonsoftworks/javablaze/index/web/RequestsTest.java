@@ -20,16 +20,7 @@ class RequestsTest {
 
     private List<String> rows(String... files) throws Exception {
         return WebIndex.build(Syntax.standard(), root, List.of(files)).requests().stream()
-                .map(r ->
-                        r.verb()
-                                + " "
-                                + r.url()
-                                + " "
-                                + r.file()
-                                + ":"
-                                + r.line()
-                                + " "
-                                + r.function())
+                .map(RequestsTest::text)
                 .toList();
     }
 
@@ -73,16 +64,7 @@ class RequestsTest {
                 WebIndex.build(Syntax.standard(), angular, List.of("src/app/orders.service.ts"))
                         .requests()
                         .stream()
-                        .map(r ->
-                                r.verb()
-                                        + " "
-                                        + r.url()
-                                        + " "
-                                        + r.file()
-                                        + ":"
-                                        + r.line()
-                                        + " "
-                                        + r.function())
+                        .map(RequestsTest::text)
                         .toList());
     }
 
@@ -240,6 +222,24 @@ class RequestsTest {
                         "GET /api/one/{} w/api.ts:7 one",
                         "GET /api/all w/api.ts:8 all"),
                 rows("w/http.ts", "w/api.ts"));
+    }
+
+    @Test
+    void destructuredFrozenAndIndexedConstantsFold() throws Exception {
+        write(
+                "src/service.ts",
+                """
+                const CFG = { api: { prefix: '/api' } }, { api: { prefix: DESTR_PREFIX } } = CFG, FROZEN = Object.freeze({ prefix: '/api' }), PATHS = ['/api/v2/items'] as const;
+                export function destr() { return fetch(`${DESTR_PREFIX}/destr`); }
+                export function frozen() { return fetch(`${FROZEN.prefix}/frozen`); }
+                export function v2() { return fetch(PATHS[0]); }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/destr src/service.ts:2 destr",
+                        "GET /api/frozen src/service.ts:3 frozen",
+                        "GET /api/v2/items src/service.ts:4 v2"),
+                rows("src/service.ts"));
     }
 
     @Test

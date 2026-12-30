@@ -126,15 +126,23 @@ public final class Resolve {
         return named ? bind(home.file(), ctor.text()) : null;
     }
 
-    /** The value at the end of a property chain through nested object literals, or null. */
+    /** The value at the end of a property chain through nested objects and arrays, or null. */
     static @Nullable WebNode descend(@Nullable WebNode start, List<String> props) {
         WebNode value = start;
         for (String p : props) {
             WebNode object = value == null ? null : Fold.unwrap(value);
-            value =
-                    object == null || !"object".equals(object.kind())
-                            ? null
-                            : Requests.pair(object, p);
+            if (object == null) {
+                return null;
+            }
+            if ("object".equals(object.kind())) {
+                value = Requests.pair(object, p);
+            } else if ("array".equals(object.kind()) && p.matches("\\d+")) {
+                List<WebNode> items = FileInfo.named(object);
+                int index = Integer.parseInt(p);
+                value = index < items.size() ? items.get(index) : null;
+            } else {
+                return null;
+            }
         }
         return value;
     }
