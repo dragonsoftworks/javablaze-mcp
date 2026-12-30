@@ -128,4 +128,102 @@ class ClientsTest {
                         "POST /api/users src/use.ts:2 usersApi.add"),
                 rows("src/make.ts", "src/use.ts"));
     }
+
+    @Test
+    void aClientAFunctionInjectsSends() throws Exception {
+        write(
+                "src/resolvers.ts",
+                """
+                import { inject } from '@angular/core';
+                import { HttpClient } from '@angular/common/http';
+                export const usersResolver = () => {
+                  const http = inject(HttpClient);
+                  return http.get('/api/users');
+                };
+                export function authGuard() {
+                  const http = inject(HttpClient);
+                  return http.get('/api/me');
+                }
+                export const other = (http: Map<string, string>) => http.get('/api/no');
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/me src/resolvers.ts:9 authGuard",
+                        "GET /api/users src/resolvers.ts:5 usersResolver"),
+                rows("src/resolvers.ts"));
+    }
+
+    @Test
+    void aBaseUrlWrittenAsShorthandIsRead() throws Exception {
+        write(
+                "src/api.ts",
+                """
+                import axios from 'axios';
+                const baseURL = '/api';
+                export default axios.create({ baseURL });
+                """);
+        write("src/a.ts", "import api from './api';\nexport const a = () => api.get('/items');\n");
+        assertEquals(List.of("GET /api/items src/a.ts:2 a"), rows("src/api.ts", "src/a.ts"));
+    }
+
+    @Test
+    void aClientAFunctionIsGivenSendsNoRequestWithAGuessedBase() throws Exception {
+        write(
+                "src/api.ts",
+                """
+                import type { AxiosInstance } from 'axios';
+                export function createApi(client: AxiosInstance) {
+                  return { list: () => client.get('/items') };
+                }
+                """);
+        write(
+                "src/a.ts",
+                """
+                import axios from 'axios';
+                import { createApi } from './api';
+                const http = axios.create({ baseURL: '/api' });
+                export const items = createApi(http);
+                """);
+        assertEquals(List.of(), rows("src/api.ts", "src/a.ts"));
+    }
+
+    @Test
+    void aBaseUrlTheConstructorIsGivenIsWhatItIsMadeWith() throws Exception {
+        write(
+                "src/a.ts",
+                """
+                import axios from 'axios';
+                export class A {
+                  private http = axios.create({ baseURL: this.base });
+                  constructor(private base: string) {}
+                  load() { return this.http.get('/a'); }
+                }
+                export class B {
+                  private http;
+                  constructor(baseURL: string) { this.http = axios.create({ baseURL }); }
+                  load() { return this.http.get('/b'); }
+                }
+                export class C {
+                  private http = axios.create({ baseURL: this.base });
+                  constructor(private base: string) {}
+                  load() { return this.http.get('/c'); }
+                }
+                export class D {
+                  private http = axios.create({ baseURL: this.base });
+                  constructor(private base: string) {}
+                  load() { return this.http.get('/never-made'); }
+                }
+                """);
+        write(
+                "src/use.ts",
+                """
+                import { A, B, C } from './a';
+                export const a = new A('/api');
+                export const b = new B('/v1');
+                export const c = new C('/' + pick());
+                """);
+        assertEquals(
+                List.of("GET /api/a src/a.ts:5 load", "GET /v1/b src/a.ts:10 load"),
+                rows("src/a.ts", "src/use.ts"));
+    }
 }

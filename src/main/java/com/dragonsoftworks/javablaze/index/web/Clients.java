@@ -32,6 +32,13 @@ final class Clients {
     /** The arguments of one {@code new Cls(...)} and the file it stands in. */
     private record Making(String file, List<WebNode> args) {}
 
+    private record Parameter(ClassFacts.Type owner, int index) {}
+
+    /** What one expression of a file says, for an instance of a class. */
+    private interface Reader {
+        List<String> read(String file, WebNode node, ClassFacts.@Nullable Type type);
+    }
+
     private final Syntax syntax;
     private final Resolve resolve;
     private final Requests requests;
@@ -112,9 +119,12 @@ final class Clients {
             return field(file, field, self);
         }
         WebNode recv = call.get("recv");
-        return requests.info(file).isClient(recv.text(), recv.start())
-                ? HERE
-                : named(file, recv.text(), recv.start());
+        String type = requests.info(file).clientName(recv.text(), recv.start());
+        if (type == null) {
+            return named(file, recv.text(), recv.start());
+        }
+        // the base of an instance handed in is not known here: a guess would be a wrong request
+        return HttpRules.AXIOS_INSTANCE.equals(type) ? List.of() : HERE;
     }
 
     /** An instance by name, which may be {@code axios} too, or axios itself. */
@@ -141,13 +151,66 @@ final class Clients {
             return List.of();
         }
         WebNode config = made.config();
-        WebNode value = config == null ? null : Requests.pair(config, "baseURL");
+        WebNode value = config == null ? null : Requests.stated(config, "baseURL");
         return value == null ? HERE : bases(value, requests.at(where, value, null));
     }
 
     private static List<String> bases(WebNode value, Fold.Values names) {
-        List<String> bases = Fold.certain(Fold.foldOpen(value, names));
-        return bases.isEmpty() ? HERE : bases.stream().map(Requests::tidy).distinct().toList();
+        List<String> bases = texts(value, names);
+        return bases.isEmpty() ? HERE : bases;
+    }
+
+    private static List<String> texts(WebNode value, Fold.Values names) {
+        return Fold.certain(Fold.foldOpen(value, names)).stream()
+                .map(Requests::tidy)
+                .distinct()
+                .toList();
+    }
+
+    private Fold.Values names(String file, WebNode node, ClassFacts.@Nullable Type type) {
+        return requests.at(file, node, requests.info(file).enclosing(node.start()), type);
+    }
+
+    /**
+     * The base of a client an instance of {@code type} makes. One its constructor is given is what
+     * it is made with, and none is known when that cannot be read.
+     */
+    private List<String> createdBases(String file, WebNode base, ClassFacts.@Nullable Type type) {
+        Parameter given = type == null ? null : constructorParameter(file, Fold.unwrap(base), type);
+        return given == null
+                ? bases(base, names(file, base, type))
+                : supplied(
+                        type,
+                        given.owner(),
+                        given.index(),
+                        (f, node, t) ->
+                                texts(node, names(f, node, t)).stream()
+                                        .filter(b -> !Slots.blank(b))
+                                        .toList());
+    }
+
+    /** The constructor parameter a name or {@code this.name} holds, or null. */
+    private @Nullable Parameter constructorParameter(
+            String file, WebNode node, ClassFacts.Type type) {
+        WebNode object = node.child("object");
+        WebNode property = node.child("property");
+        if (object != null && property != null && "this".equals(object.kind())) {
+            Classes.Source from = requests.classes().value(type, property.text(), false);
+            if (from == null) {
+                return null;
+            }
+            WebNode held = from.member().node();
+            return held == null
+                    ? new Parameter(from.owner(), from.member().index())
+                    : constructorParameter(from.owner().file(), held, type);
+        }
+        if (!"identifier".equals(node.kind())
+                && !"shorthand_property_identifier".equals(node.kind())) {
+            return null;
+        }
+        int index = parameter(file, node);
+        ClassFacts.Type owner = index < 0 ? null : requests.classes().facts(file).at(node.start());
+        return owner == null ? null : new Parameter(owner, index);
     }
 
     // ---- fields
@@ -203,8 +266,7 @@ final class Clients {
             WebNode config =
                     args == null ? null : FileInfo.named(args).stream().findFirst().orElse(null);
             WebNode base = config == null ? null : Requests.stated(config, "baseURL");
-            FileInfo.Fn around = requests.info(file).enclosing(at.start());
-            return base == null ? HERE : bases(base, requests.at(file, base, around, type));
+            return base == null ? HERE : createdBases(file, base, type);
         }
         if (!"identifier".equals(at.kind())) {
             return List.of();
@@ -249,6 +311,12 @@ final class Clients {
         if (depth <= 0 || !mayHold(owner, index)) {
             return List.of();
         }
+        return supplied(type, owner, index, (file, node, t) -> value(file, node, t, depth - 1));
+    }
+
+    /** What {@code read} makes of each expression a constructor parameter is given. */
+    private List<String> supplied(
+            ClassFacts.Type type, ClassFacts.Type owner, int index, Reader read) {
         List<ClassFacts.Type> chain = requests.classes().chain(type);
         boolean direct =
                 chain.subList(0, Math.max(0, chain.indexOf(owner))).stream()
@@ -256,16 +324,14 @@ final class Clients {
         Set<String> out = new LinkedHashSet<>();
         for (Making m : direct ? makings(type.binding()) : List.<Making>of()) {
             if (index < m.args().size()) {
-                out.addAll(value(m.file(), m.args().get(index), null, depth - 1));
+                out.addAll(read.read(m.file(), m.args().get(index), null));
             }
         }
         if (!out.isEmpty()) {
             return List.copyOf(out);
         }
         Classes.Given given = requests.classes().given(type, owner, index);
-        return given == null
-                ? List.of()
-                : value(given.owner().file(), given.node(), type, depth - 1);
+        return given == null ? List.of() : read.read(given.owner().file(), given.node(), type);
     }
 
     /** Whether a constructor parameter states no type but that of an axios instance. */

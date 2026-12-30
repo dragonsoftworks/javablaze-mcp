@@ -509,10 +509,13 @@ final class FileInfo {
         return types.isEmpty() ? null : types.get(0);
     }
 
-    /** Whether a name at an offset is a parameter typed as the client. */
-    boolean isClient(String name, int use) {
-        return clients.stream()
-                .anyMatch(c ->
-                        !c.field() && c.name().equals(name) && scopes().sees(name, c.at(), use));
+    /** The client type of a parameter or injected name that a use at an offset means, or null. */
+    @Nullable String clientName(String name, int use) {
+        for (Client c : clients) {
+            if (!c.field() && c.name().equals(name) && scopes().sees(name, c.at(), use)) {
+                return c.type();
+            }
+        }
+        return null;
     }
 }

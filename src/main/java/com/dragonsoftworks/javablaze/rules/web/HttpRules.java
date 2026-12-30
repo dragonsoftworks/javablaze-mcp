@@ -268,7 +268,7 @@ public final class HttpRules {
 
     private static final String CLIENT_TYPES = HTTP_CLIENT + "|" + AXIOS_INSTANCE;
 
-    /** Fields and parameters whose stated type is a client (typescript only). */
+    /** Fields, parameters and injected names whose stated type is a client (typescript only). */
     private static final String HTTP_CLIENTS =
             "(required_parameter pattern: (identifier) @name type: (type_annotation"
                     + " (type_identifier) @t (#match? @t \"^("
@@ -283,6 +283,11 @@ public final class HttpRules {
                     + " (private_property_identifier)] @name value:"
                     + " (call_expression function: (identifier) @inj (#eq? @inj \"inject\")"
                     + " arguments: (arguments (identifier) @t (#eq? @t \""
+                    + HTTP_CLIENT
+                    + "\"))))"
+                    + " (variable_declarator name: (identifier) @name value:"
+                    + " (call_expression function: (identifier) @inj (#eq? @inj \"inject\")"
+                    + " arguments: (arguments . (identifier) @t (#eq? @t \""
                     + HTTP_CLIENT
                     + "\"))))";
 
