@@ -412,8 +412,7 @@ final class Brief {
     }
 
     private Piece method(FMethod m) {
-        boolean written = !m.implicit && !m.recordAccessor && m.lombokField == null;
-        if (!written) {
+        if (!m.written()) {
             String field = m.recordAccessor ? m.name : m.lombokField;
             return Optional.ofNullable(field)
                     .map(m.owner::member)
@@ -449,9 +448,7 @@ final class Brief {
 
     private void addWeb(WebSymbol d, List<Piece> pieces) {
         List<WebSpan> spans = lookup.index.symbols().spans(d);
-        boolean type =
-                "class".equals(d.kind())
-                        || "type".equals(d.kind()) && !source.webMembers(d).isEmpty();
+        boolean type = source.webType(d);
         boolean whole =
                 !type
                         || spans.size() == 1

@@ -164,8 +164,7 @@ record Source(Lookup lookup) {
     /** A web declaration: its code; a class by its members' rows, as a Java type. */
     private void appendWeb(StringBuilder out, WebSymbol d, int[] budget) {
         List<WebSpan> spans = lookup.index.symbols().spans(d);
-        // an interface and a type alias share a kind; only the interface has members
-        if ("class".equals(d.kind()) || "type".equals(d.kind()) && !webMembers(d).isEmpty()) {
+        if (webType(d)) {
             if (spans.size() == 1 && isShort(spans.get(0).first(), spans.get(0).last(), budget)) {
                 appendSpan(out, d, spans.get(0), budget);
             } else {
@@ -254,11 +253,7 @@ record Source(Lookup lookup) {
     }
 
     private static boolean written(FMethod m) {
-        return !m.implicit
-                && !m.recordAccessor
-                && m.lombokField == null
-                && m.firstLine > 0
-                && m.lastLine - m.firstLine < CODE_LINES;
+        return m.written() && m.firstLine > 0 && m.lastLine - m.firstLine < CODE_LINES;
     }
 
     /** The tests of one web declaration that is shown as code, not by its members. */
@@ -311,9 +306,7 @@ record Source(Lookup lookup) {
 
     /** How many members the outline of a type lists. */
     private static String size(FType t) {
-        long count =
-                t.members.size()
-                        + t.methods.stream().filter(m -> !m.implicit && !m.recordAccessor).count();
+        int count = t.memberCount();
         return count == 1 ? "1 member" : count + " members";
     }
 
@@ -328,6 +321,12 @@ record Source(Lookup lookup) {
         }
         appendCode(out, typeHeader(t, first), t.file.path, first, t.lastLine, budget);
         return true;
+    }
+
+    /** Whether a web declaration is listed by its members: a class, or a type with members. */
+    boolean webType(WebSymbol d) {
+        // an interface and a type alias share a kind; only the interface has members
+        return "class".equals(d.kind()) || "type".equals(d.kind()) && !webMembers(d).isEmpty();
     }
 
     List<WebSymbol> webMembers(WebSymbol d) {
@@ -511,23 +510,10 @@ record Source(Lookup lookup) {
 
     /** An interface method's implementations, one row each. */
     private void appendImplementations(StringBuilder out, FMethod target, Set<Object> said) {
-        List<FMethod> impls = new ArrayList<>();
-        for (FMethod m : lookup.index.methods(target.name)) {
-            if (m != target
-                    && !impls.contains(m)
-                    && m.owner != target.owner
-                    && !said.contains(m)
-                    && lookup.typing.reaches(m, target)) {
-                impls.add(m);
-            }
-        }
-        impls.sort(
-                Comparator.comparing((FMethod m) -> m.owner.file.path)
-                        .thenComparingInt(m -> m.line)
-                        .thenComparing(FMethod::display));
         Reply.rows(
                 out,
-                impls.stream()
+                lookup.typing.implementations(List.of(target)).stream()
+                        .filter(m -> !said.contains(m))
                         .map(m -> Lookup.row(m.owner.file.path, m.line, m.display()))
                         .toList());
     }

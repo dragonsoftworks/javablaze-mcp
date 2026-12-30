@@ -130,8 +130,7 @@ record SourceLines(Source source, Lookup lookup) {
         }
         for (FMethod m : t.methods) {
             // a generated method stands where its field or type does
-            boolean written = !m.implicit && !m.recordAccessor && m.lombokField == null;
-            if (written && holds(asked, m.firstLine, m.lastLine)) {
+            if (m.written() && holds(asked, m.firstLine, m.lastLine)) {
                 holders.add(
                         member(
                                 m.lastLine - m.firstLine,
@@ -219,9 +218,7 @@ record SourceLines(Source source, Lookup lookup) {
             if (!d.file().equals(asked.file())) {
                 continue;
             }
-            boolean type =
-                    "class".equals(d.kind())
-                            || "type".equals(d.kind()) && !source.webMembers(d).isEmpty();
+            boolean type = source.webType(d);
             for (WebSpan s : symbols.spans(d)) {
                 if (s.file().equals(asked.file())
                         && s.first() <= asked.first()

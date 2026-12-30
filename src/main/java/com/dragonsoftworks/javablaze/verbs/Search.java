@@ -207,15 +207,9 @@ record Search(Lookup lookup) {
     /** The first type that shows a member count tells where its members are. */
     private static void membersLine(List<FType> found, List<FType> named, StringBuilder out) {
         found.stream()
-                .filter(t -> named.contains(t) && memberCount(t) > 0)
+                .filter(t -> named.contains(t) && t.memberCount() > 0)
                 .findFirst()
                 .ifPresent(t -> out.append("members: search ").append(t.display()).append(".*\n"));
-    }
-
-    private static int memberCount(FType t) {
-        return Math.toIntExact(
-                        t.methods.stream().filter(m -> !m.implicit && !m.recordAccessor).count())
-                + t.members.size();
     }
 
     /**
@@ -228,7 +222,7 @@ record Search(Lookup lookup) {
         List<Reply.Row> rows = new ArrayList<>();
         for (FType t : found) {
             String name = fqns.get(t.simple).size() > 1 ? t.fqn : t.display();
-            int count = memberCount(t);
+            int count = t.memberCount();
             // a type matched by name is one row; its members come with `search Type.*`
             if (named.contains(t) && count > 0) {
                 name += " (" + count + (count == 1 ? " member)" : " members)");

@@ -286,6 +286,22 @@ class CallsTargetsTest {
     }
 
     @Test
+    void anInterfaceOwnOverloadIsNotAnImplementation(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/Gen.java",
+                "package p; interface Gen { <T> void m(T t); void m(String s); }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/Impl.java",
+                "package p; class Impl implements Gen {"
+                        + " public <T> void m(T t) {} public void m(String s) {} }");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("calls Gen.m(String)");
+        assertTrue(out.contains("Impl.m(String)"), out);
+        assertFalse(out.contains("Gen.m(T)"), out);
+    }
+
+    @Test
     void anImplementationOfTwoInterfacesIsListedOnce(@TempDir Path root) throws Exception {
         String out = project(root).answer("calls Twin");
         assertEquals(1, out.split("Both.area\\(\\)", -1).length - 1, out);
