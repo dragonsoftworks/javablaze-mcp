@@ -441,7 +441,7 @@ final class Types {
         if (fn.is("member_expression")) {
             Ty o = of(fn.get("object"));
             String name = fn.get("property").text;
-            Ty known = Library.call(this, o, name, e, args);
+            Ty known = Library.call(this, o, name, args);
             if (known != null) {
                 return known;
             }
@@ -458,13 +458,8 @@ final class Types {
             }
             return out;
         }
-        if (f instanceof Ty.Ext e) {
-            if ("Signal".equals(e.name())) {
-                return e.arg(0);
-            }
-            return e.name().startsWith("library:")
-                    ? Library.library(this, e.name().substring(8), call, args)
-                    : null;
+        if (f instanceof Ty.Ext e && e.name().startsWith("library:")) {
+            return Library.library(this, e.name().substring(8), call, args);
         }
         return callable(f, "call_signature") instanceof Ty.Fn g
                 ? returned(instantiated(g, call, args, null))
@@ -475,6 +470,9 @@ final class Types {
     Ty.@Nullable Fn callable(@Nullable Ty t, String signature) {
         if (t instanceof Ty.Fn f) {
             return f;
+        }
+        if (t instanceof Ty.Ext e) {
+            return callable(memberTable.described(e), signature);
         }
         if (t instanceof Ty.Inst i) {
             return signature(

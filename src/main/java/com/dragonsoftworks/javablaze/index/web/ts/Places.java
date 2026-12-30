@@ -174,6 +174,9 @@ final class Places {
             case "parenthesized_expression", "non_null_expression", "ternary_expression" ->
                     passedOn(e, up, asking);
             case "binary_expression" -> operand(e, up, asking);
+            case "spread_element" ->
+                    up.parent.is("object", "array") ? expected(up.parent, asking) : null;
+            case "await_expression" -> orPromised(expected(up, asking));
             case "as_expression", "satisfies_expression" -> asserted(up);
             case "type_assertion" -> types.type(up.first().first(), Types.NO_ENV);
             case "return_statement" -> returnedTo(up);
@@ -185,6 +188,13 @@ final class Places {
 
     /** What a list asks of the item at a place. */
     private @Nullable Ty item(@Nullable Ty list, int at) {
+        if (list instanceof Ty.Union u) {
+            Ty out = null;
+            for (Ty t : u.of()) {
+                out = Types.union(out, item(t, at));
+            }
+            return out;
+        }
         return list instanceof Ty.Tuple t && at < t.of().size()
                 ? t.of().get(at)
                 : types.element(list, null);
@@ -226,18 +236,44 @@ final class Places {
 
     /** What a function is to return: its own annotation, or what its place wants. */
     private @Nullable Ty wanted(Node f) {
-        boolean async = f.of("async") != null;
-        Ty out;
+        Ty out = null;
         if (f.get("return_type") != null) {
             out = types.type(f.get("return_type"), Types.NO_ENV);
-        } else if (f.is("arrow_function", "function_expression", "method_definition")
-                && expected(f) instanceof Ty.Fn g
-                && g.node().get("return_type") != null) {
-            out = types.type(g.node().get("return_type"), g.env());
-        } else {
-            return null;
+        } else if (f.is("arrow_function", "function_expression", "method_definition")) {
+            out = givenBy(expected(f));
         }
-        return async ? Types.unwrap(out, "Promise") : out;
+        return f.of("async") == null ? out : orPromised(promised(out));
+    }
+
+    /** What the functions among the types of a place give as they are written. */
+    private @Nullable Ty givenBy(@Nullable Ty f) {
+        if (f instanceof Ty.Union u) {
+            Ty out = null;
+            for (Ty t : u.of()) {
+                out = Types.union(out, givenBy(t));
+            }
+            return out;
+        }
+        Ty.Fn g = types.callable(f, "call_signature");
+        Node written = g == null ? null : Types.returnType(g.node());
+        return written == null ? null : types.type(written, g.env());
+    }
+
+    /** What an async function gives where a type is asked for: the inside of each promise. */
+    private static @Nullable Ty promised(@Nullable Ty t) {
+        if (!(t instanceof Ty.Union u)) {
+            return Types.unwrap(t, "Promise");
+        }
+        Ty out = null;
+        for (Ty one : u.of()) {
+            out = Types.union(out, Types.unwrap(one, "Promise"));
+        }
+        return out;
+    }
+
+    /** A place that waits for its value takes a promise of it too. */
+    private static @Nullable Ty orPromised(@Nullable Ty t) {
+        return t == null ? null : Types.union(t, Types.ext("Promise", t));
     }
 
     private @Nullable Ty argument(@Nullable Node call, int at, Node asking) {
@@ -252,13 +288,6 @@ final class Places {
         List<Node> args = Types.arguments(call);
         if (made) {
             return constructorArgument(call, fn, at, asking);
-        }
-        if (fn.is("member_expression")) {
-            Ty o = types.of(fn.get("object"));
-            Ty known = Library.argument(types, o, fn.get("property").text, call, args, at);
-            if (known != null) {
-                return known;
-            }
         }
         return calledArgument(types.of(fn), call, args, at, asking);
     }
@@ -280,11 +309,15 @@ final class Places {
     /** What the function a value stands for takes at a place. */
     private @Nullable Ty calledArgument(
             @Nullable Ty f, Node call, List<Node> args, int at, Node asking) {
+        if (f instanceof Ty.Union u) {
+            Ty out = null;
+            for (Ty t : u.of()) {
+                out = Types.union(out, calledArgument(t, call, args, at, asking));
+            }
+            return out;
+        }
         if (f instanceof Ty.Ext e && e.name().startsWith("library:")) {
             return Library.libraryArgument(types, e.name().substring(8), call, args, at);
-        }
-        if (f instanceof Ty.Ext e && "Signal".equals(e.name())) {
-            return null;
         }
         Ty.Fn g = types.callable(f, "call_signature");
         return g == null ? null : parameterOf(types.instantiated(g, call, args, asking), at);

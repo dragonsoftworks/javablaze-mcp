@@ -149,16 +149,32 @@ final class Members {
             return types.value(project.export(m.file(), name));
         }
         if (t instanceof Ty.Ext e) {
-            return Library.member(types, e, name);
+            Ty known = Library.member(e, name);
+            return known != null ? known : describedMember(e, name);
         }
         if (t instanceof Ty.Callback) {
             // an observer object takes in its next what a plain callback takes
             return "next".equals(name) ? t : null;
         }
+        if (t instanceof Ty.Tuple) {
+            return member(Types.widened(t), name);
+        }
         if (t instanceof Ty.Obj o && types.mappedOver(o.node(), o.env()) != null) {
             return types.mappedAt(o.node(), o.env(), name);
         }
         return declaredMember(t, name);
+    }
+
+    private @Nullable Ty describedMember(Ty.Ext e, String name) {
+        Ty.Inst i = described(e);
+        List<Member> found = i == null ? List.of() : members(i, name);
+        return found.isEmpty() ? null : memberType(found.get(0));
+    }
+
+    /** The interface that holds the members of a type known by name, or null. */
+    Ty.@Nullable Inst described(Ty.Ext e) {
+        List<Node> decls = project.known(Declarations.members(e.name()));
+        return decls.isEmpty() ? null : new Ty.Inst(decls.get(0), e.args());
     }
 
     /** What the members of a type say of a name, else its index signature. */

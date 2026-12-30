@@ -55,6 +55,27 @@ final class Declarations {
                     Map.entry("rxjs", RXJS),
                     Map.entry("rxjs/operators", RXJS));
 
+    /** The types known by name whose members an interface of their name and this ending holds. */
+    private static final String MEMBERS = "Members";
+
+    private static final Map<String, String> DESCRIBED =
+            Map.of(
+                    "Array", "",
+                    "Map", "",
+                    "Set", "",
+                    "Promise", "",
+                    "Signal", "@angular/core",
+                    "QueryList", "@angular/core",
+                    "ElementRef", "@angular/core",
+                    "ComponentRef", "@angular/core",
+                    "ComponentFixture", "@angular/core");
+
+    /** The interface that holds the members of a type known by name, or null. */
+    static @Nullable Symbol members(String type) {
+        String module = DESCRIBED.get(type);
+        return module == null ? null : new Symbol(module, type + MEMBERS, true);
+    }
+
     /** The class of the pipes every template may use, by the name it has in the written text. */
     static @Nullable Symbol pipe(String name) {
         String type = PIPES.get(name);

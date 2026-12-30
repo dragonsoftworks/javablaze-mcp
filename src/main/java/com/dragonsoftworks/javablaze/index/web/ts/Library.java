@@ -11,9 +11,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The library calls no declaration in {@link Declarations} can spell out: Angular's {@code inject},
- * signals and queries, the features of a signal store, and the methods of arrays, maps and
- * promises.
+ * The library calls no declaration in {@link Declarations} can spell out: Angular's {@code inject}
+ * and signal queries, its injectors, and the features of a signal store.
  */
 final class Library {
 
@@ -45,35 +44,8 @@ final class Library {
                     "Mutable",
                     "NoInfer");
 
-    private static final Set<String> SAME_LIST =
-            Set.of(
-                    "filter",
-                    "slice",
-                    "concat",
-                    "sort",
-                    "reverse",
-                    "toSorted",
-                    "toReversed",
-                    "toSpliced",
-                    "splice",
-                    "with",
-                    "fill");
-    private static final Set<String> ONE_OF_LIST = Set.of("find", "findLast", "at", "pop", "shift");
-    private static final Set<String> LIST_CALLBACKS =
-            Set.of(
-                    "map",
-                    "filter",
-                    "find",
-                    "findLast",
-                    "findIndex",
-                    "findLastIndex",
-                    "some",
-                    "every",
-                    "forEach",
-                    "flatMap");
-    private static final Set<String> ITEM_TAKERS = Set.of("push", "unshift", "includes", "indexOf");
-    private static final Set<String> SORTS = Set.of("sort", "toSorted");
-    private static final Set<String> SAME_SIGNAL = Set.of("asReadonly");
+    private static final Set<String> INJECTORS =
+            Set.of("Injector", "EnvironmentInjector", "library:TestBed", "TestBed");
 
     private Library() {}
 
@@ -128,9 +100,6 @@ final class Library {
         return switch (name) {
             case "inject", "viewChild", "contentChild", "viewChildren", "contentChildren" ->
                     injected(types, name, args, typed, first);
-            case "signal", "input", "model" -> signal(typed != null ? typed : first);
-            case "computed" -> signal(typed != null ? typed : types.returnedBy(args, 0));
-            case "untracked", "runInInjectionContext" -> ran(types, args, first);
             case "getState" -> args.isEmpty() ? null : state(types.of(args.get(0)));
             case "createActionGroup" -> NgRx.actionGroup(call, args);
             case "createFeature" -> NgRx.feature(types, args);
@@ -340,12 +309,6 @@ final class Library {
         return signal(name.endsWith("ren") ? Types.ext("Array", one) : one);
     }
 
-    /** What a function that runs its last argument gives. */
-    private static @Nullable Ty ran(Types types, List<Node> args, @Nullable Ty first) {
-        Ty given = types.returnedBy(args, args.size() - 1);
-        return given != null ? given : Types.unwrap(first, "Signal");
-    }
-
     /** What a library function hands to the callback at a place. */
     static @Nullable Ty libraryArgument(
             Types types, String name, Node call, List<Node> args, int at) {
@@ -361,12 +324,7 @@ final class Library {
             Ty store = membersBefore(types, call);
             return args.get(0).is("object") ? Types.ext("Record", null, store) : store;
         }
-        List<Ty> given = types.typeArguments(call);
-        return switch (name) {
-            case "signal", "input", "model" -> at == 0 && !given.isEmpty() ? given.get(0) : null;
-            case SignalStore.PATCH -> at > 0 ? stateOf(types.of(args.get(0))) : null;
-            default -> null;
-        };
+        return SignalStore.PATCH.equals(name) && at > 0 ? stateOf(types.of(args.get(0))) : null;
     }
 
     /** The state a store holds, as plain values rather than signals. */
@@ -404,104 +362,20 @@ final class Library {
 
     // ---- members and methods of library values
 
-    static @Nullable Ty member(Types types, Ty.Ext e, String name) {
-        Ty a = e.arg(0);
+    /** What a member no declaration describes gives. */
+    static @Nullable Ty member(Ty.Ext e, String name) {
         return switch (e.name()) {
             case "Record" -> e.arg(1);
-            case "ElementRef" -> when("nativeElement", name, a);
-            case "ComponentFixture" -> fixtureMember(a, name);
-            case "ComponentRef" -> when("instance", name, a);
-            case "QueryList" -> queryListMember(types, e, name);
-            case "library:input", "library:model", "library:viewChild", "library:contentChild" ->
-                    when("required", name, e);
+            case "library:viewChild", "library:contentChild" -> "required".equals(name) ? e : null;
             default -> null;
         };
     }
 
-    /** What a QueryList holds besides the array methods: its ends, size, changes and copies. */
-    private static @Nullable Ty queryListMember(Types types, Ty.Ext e, String name) {
-        return switch (name) {
-            case "first", "last" -> e.arg(0);
-            case "length" -> Types.ext("number");
-            case "changes" -> types.library("rxjs", "Observable", List.of(e));
-            default -> null;
-        };
-    }
-
-    /** The type, when the name is the one a value answers to. */
-    private static @Nullable Ty when(String wanted, String name, @Nullable Ty type) {
-        return wanted.equals(name) ? type : null;
-    }
-
-    private static @Nullable Ty fixtureMember(@Nullable Ty a, String name) {
-        if ("componentInstance".equals(name)) {
-            return a;
-        }
-        return when("componentRef", name, Types.ext("ComponentRef", a));
-    }
-
-    /** What a method of a library value gives; null when the table has no answer. */
-    static @Nullable Ty call(
-            Types types, @Nullable Ty on, String name, Node call, List<Node> args) {
-        if (on instanceof Ty.Union u) {
-            Ty out = null;
-            for (Ty t : u.of()) {
-                out = Types.union(out, call(types, t, name, call, args));
-            }
-            return out;
-        }
-        if (!(Types.widened(on) instanceof Ty.Ext e)) {
-            return null;
-        }
-        Ty a = e.arg(0);
-        return switch (e.name()) {
-            case "Array" -> list(types, e, name, call, args);
-            case "QueryList" -> queryListCall(types, e, name, call, args);
-            case "Map" -> mapCall(e, name);
-            case "Set" -> setCall(a, name);
-            case "Signal" -> SAME_SIGNAL.contains(name) ? e : null;
-            case "Promise" -> promiseCall(types, e, name, args);
-            case "Injector", "EnvironmentInjector", "library:TestBed", "TestBed" ->
-                    injectorCall(types, e, name, args);
-            default -> null;
-        };
-    }
-
-    /** What a QueryList method gives: a copy or item of its own, else an array's answer. */
-    private static @Nullable Ty queryListCall(
-            Types types, Ty.Ext e, String name, Node call, List<Node> args) {
-        if ("toArray".equals(name)) {
-            return Types.ext("Array", e.arg(0));
-        }
-        if ("get".equals(name)) {
-            return e.arg(0);
-        }
-        return list(types, new Ty.Ext("Array", e.args()), name, call, args);
-    }
-
-    private static @Nullable Ty setCall(@Nullable Ty a, String name) {
-        return switch (name) {
-            case "values", "keys" -> Types.ext("Array", a);
-            case "entries" -> Types.ext("Array", Types.tuple(a, a));
-            default -> null;
-        };
-    }
-
-    private static @Nullable Ty mapCall(Ty.Ext e, String name) {
-        return switch (name) {
-            case "get" -> e.arg(1);
-            case "values" -> Types.ext("Array", e.arg(1));
-            case "keys" -> Types.ext("Array", e.arg(0));
-            case "entries" -> Types.ext("Array", Types.tuple(e.arg(0), e.arg(1)));
-            default -> null;
-        };
-    }
-
-    private static @Nullable Ty promiseCall(Types types, Ty.Ext e, String name, List<Node> args) {
-        if ("then".equals(name)) {
-            return Types.ext("Promise", Types.unwrap(types.returnedBy(args, 0), "Promise"));
-        }
-        return "catch".equals(name) || "finally".equals(name) ? e : null;
+    /** What a method of an injector gives; null for any other value. */
+    static @Nullable Ty call(Types types, @Nullable Ty on, String name, List<Node> args) {
+        return on instanceof Ty.Ext e && INJECTORS.contains(e.name())
+                ? injectorCall(types, e, name, args)
+                : null;
     }
 
     private static @Nullable Ty injectorCall(Types types, Ty.Ext e, String name, List<Node> args) {
@@ -517,95 +391,5 @@ final class Library {
     /** The instance of the class the first argument names. */
     private static @Nullable Ty made(Types types, List<Node> args) {
         return args.isEmpty() ? null : Types.instance(types.of(args.get(0)));
-    }
-
-    private static @Nullable Ty list(
-            Types types, Ty.Ext e, String name, Node call, List<Node> args) {
-        if (SAME_LIST.contains(name)) {
-            return e;
-        }
-        if (ONE_OF_LIST.contains(name)) {
-            return e.arg(0);
-        }
-        return switch (name) {
-            case "map" -> Types.ext("Array", types.returnedBy(args, 0));
-            case "flatMap" -> {
-                Ty r = types.returnedBy(args, 0);
-                Ty in = types.element(r, null);
-                yield Types.ext("Array", in == null ? r : in);
-            }
-            case "flat" -> Types.ext("Array", types.element(e.arg(0), null));
-            case "values" -> e;
-            case "entries" -> Types.ext("Array", Types.tuple(Types.ext("number"), e.arg(0)));
-            case "reduce", "reduceRight" -> gathered(types, e, call, args);
-            case "join" -> Types.ext("string");
-            default -> null;
-        };
-    }
-
-    /** What a reduce gathers: the type it writes, else the start, else an item. */
-    private static @Nullable Ty gathered(Types types, Ty.Ext e, Node call, List<Node> args) {
-        List<Ty> given = types.typeArguments(call);
-        if (!given.isEmpty()) {
-            return given.get(0);
-        }
-        return args.size() > 1 ? types.of(args.get(1)) : e.arg(0);
-    }
-
-    /** What a method of a library value hands to the callback at a place. */
-    static @Nullable Ty argument(
-            Types types, @Nullable Ty on, String name, Node call, List<Node> args, int at) {
-        if (on instanceof Ty.Union u) {
-            Ty out = null;
-            for (Ty t : u.of()) {
-                out = Types.union(out, argument(types, t, name, call, args, at));
-            }
-            return out;
-        }
-        if (!(Types.widened(on) instanceof Ty.Ext e)) {
-            return null;
-        }
-        Ty a = e.arg(0);
-        return switch (e.name()) {
-            case "Array" -> listArgument(types, e, name, call, args, at);
-            case "QueryList" ->
-                    listArgument(types, new Ty.Ext("Array", e.args()), name, call, args, at);
-            case "Set" -> "forEach".equals(name) ? callback(a, a) : when("add", name, a);
-            case "Map" -> mapArgument(e, name, at);
-            case "Signal" -> signalArgument(a, name);
-            case "Promise" -> at == 0 ? when("then", name, callback(a)) : null;
-            default -> null;
-        };
-    }
-
-    private static @Nullable Ty listArgument(
-            Types types, Ty.Ext e, String name, Node call, List<Node> args, int at) {
-        Ty a = e.arg(0);
-        if ("reduce".equals(name) || "reduceRight".equals(name)) {
-            return callback(gathered(types, e, call, args), a);
-        }
-        if (ITEM_TAKERS.contains(name)) {
-            return a;
-        }
-        if (SORTS.contains(name)) {
-            return callback(a, a);
-        }
-        return at == 0 && LIST_CALLBACKS.contains(name)
-                ? callback(a, Types.ext("number"), e)
-                : null;
-    }
-
-    private static @Nullable Ty mapArgument(Ty.Ext e, String name, int at) {
-        if ("forEach".equals(name)) {
-            return callback(e.arg(1), e.arg(0));
-        }
-        return at == 1 ? when("set", name, e.arg(1)) : null;
-    }
-
-    private static @Nullable Ty signalArgument(@Nullable Ty a, String name) {
-        if ("set".equals(name)) {
-            return a;
-        }
-        return "update".equals(name) || "subscribe".equals(name) ? callback(a) : null;
     }
 }

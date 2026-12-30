@@ -41,11 +41,32 @@ final class Generics {
         }
         Unifier u = new Unifier(types, open, env, asking);
         arguments(u, best, args);
-        Node returned = Types.returnType(best);
-        if (call.is("call_expression") && u.waits(returned) && !types.apart()) {
-            u.unify(returned, types.expected(call));
+        if (call.is("call_expression") && !types.apart()) {
+            wanted(u, best, call, asking == null ? Set.of() : open, env);
         }
         return new Ty.Fn(best, env);
+    }
+
+    /**
+     * Binds what is still open to what the place of a call asks for. One of the names that is bound
+     * to an object as written takes the type of the place too, when that has one.
+     */
+    private void wanted(Unifier u, Node f, Node call, Set<String> names, Map<String, Ty> env) {
+        Map<String, Ty> written = new HashMap<>();
+        for (String n : names) {
+            if (literal(env.get(n))) {
+                written.put(n, env.remove(n));
+            }
+        }
+        Node returned = Types.returnType(f);
+        if (u.waits(returned)) {
+            u.unify(returned, types.expected(call));
+        }
+        written.forEach(env::putIfAbsent);
+    }
+
+    private static boolean literal(@Nullable Ty t) {
+        return t instanceof Ty.Obj o && o.node().is("object");
     }
 
     /** A generic function called with arguments whose types are already read. */

@@ -2,6 +2,7 @@ package com.dragonsoftworks.javablaze.index.web.ts;
 
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -148,9 +149,52 @@ final class Unifier {
                             a instanceof Ty.Fn f && f.node().is("constructor_type")
                                     ? types.returned(f)
                                     : Types.instance(a));
-            case "object_type" -> members(t, a);
+            case "object_type" -> mapped(t, a) || members(t, a);
+            case "conditional_type" -> all(List.of(t.get("consequence"), t.get("alternative")), a);
+            case "lookup_type" -> item(t, a);
             default -> false;
         };
+    }
+
+    /** Stands behind the name of an open list for one item of it. */
+    private static final String ITEM = "[]";
+
+    /** What {@code T[K]} is, for a {@code T} that is open. */
+    private boolean item(Node t, Ty a) {
+        Node of = t.first();
+        if (!of.is("type_identifier") || !open.contains(of.text)) {
+            return false;
+        }
+        env.putIfAbsent(of.text + ITEM, a);
+        return true;
+    }
+
+    /** A list where a type is mapped over {@code keyof T}: {@code T} is the list it came from. */
+    private boolean mapped(Node t, Ty a) {
+        Node index = t.of("index_signature");
+        Node clause = index == null ? null : index.of("mapped_type_clause");
+        Node keys = clause == null ? null : clause.get("type");
+        Node of = keys != null && keys.is("index_type_query") ? keys.first() : null;
+        if (of == null || !of.is("type_identifier") || !open.contains(of.text)) {
+            return false;
+        }
+        if (a instanceof Ty.Tuple list) {
+            List<Ty> from = new ArrayList<>();
+            list.of().forEach(i -> from.add(mappedFrom(index, of.text, i)));
+            env.putIfAbsent(of.text, new Ty.Tuple(from));
+            return true;
+        }
+        if (!(a instanceof Ty.Ext e) || !"Array".equals(e.name())) {
+            return false;
+        }
+        env.putIfAbsent(of.text, Types.ext("Array", mappedFrom(index, of.text, e.arg(0))));
+        return true;
+    }
+
+    private @Nullable Ty mappedFrom(Node index, String list, @Nullable Ty item) {
+        Map<String, Ty> own = new HashMap<>(env);
+        new Unifier(types, open, own, asking, depth + 1).unify(index.get("type"), item);
+        return own.get(list + ITEM);
     }
 
     /** One of several types: each gives its part. */
@@ -311,9 +355,6 @@ final class Unifier {
     /** A function type or a signature: the parameters a function writes, then what it gives. */
     private boolean function(Node t, Ty a) {
         Node returned = Types.returnType(t);
-        if (a instanceof Ty.Ext e) {
-            return "Signal".equals(e.name()) && (unify(returned, e.arg(0)) || true);
-        }
         Ty.Fn f = types.callable(a, "call_signature");
         if (f == null) {
             return false;
