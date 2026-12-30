@@ -30,6 +30,9 @@ final class Values {
 
     record Arr(List<Value> items) implements Value {}
 
+    /** The field that stands for a spread whose own fields are not known. */
+    static final String UNREAD_SPREAD = "...";
+
     /** An object as written: each field keeps its place and is read when asked. */
     record Obj(Map<String, Field> fields) implements Value {}
 
@@ -157,6 +160,8 @@ final class Values {
             if (p.is("spread_element")) {
                 if (of(p.first(), env) instanceof Obj o) {
                     out.putAll(o.fields());
+                } else {
+                    out.put(UNREAD_SPREAD, new Field(p, env));
                 }
             } else if (p.is("pair")) {
                 out.put(Scopes.nameText(p.get("key")), new Field(p.get("value"), env));

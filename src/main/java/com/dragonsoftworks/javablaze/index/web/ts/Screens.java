@@ -46,17 +46,12 @@ final class Screens {
         List<Node> roots = arguments("provideRouter", "forRoot");
         List<Node> tables = tables();
         if (roots.isEmpty()) {
-            for (Node table : tables) {
-                routes(tableValue(table), "", 0, List.of(), false, out);
-            }
+            addTables(tables, false, Set.of());
         } else {
             for (Node root : roots) {
                 routes(tableValue(root), "", 0, List.of(), false, out);
             }
-            Set<String> mounted = places(out);
-            for (Node table : tables) {
-                addUnmounted(table, mounted);
-            }
+            addTables(tables, true, places(out));
         }
         return out.stream()
                 .sorted(
@@ -114,13 +109,36 @@ final class Screens {
         return found;
     }
 
-    private void addUnmounted(Node table, Set<String> mounted) {
-        Set<UiRoute> rows = new LinkedHashSet<>();
-        routes(tableValue(table), "", 0, List.of(), true, rows);
-        boolean reached = rows.stream().anyMatch(u -> mounted.contains(u.file() + ":" + u.line()));
-        if (!reached) {
-            out.addAll(rows);
+    /** Adds the rows of the tables that neither a mounted route nor another table reaches. */
+    private void addTables(List<Node> tables, boolean notMounted, Set<String> mounted) {
+        List<Set<UiRoute>> found = new ArrayList<>();
+        for (Node table : tables) {
+            Set<UiRoute> rows = new LinkedHashSet<>();
+            routes(tableValue(table), "", 0, List.of(), notMounted, rows);
+            if (places(rows).stream().noneMatch(mounted::contains)) {
+                found.add(rows);
+            }
         }
+        for (Set<UiRoute> rows : found) {
+            if (found.stream().noneMatch(other -> partOf(rows, other))) {
+                out.addAll(rows);
+            }
+        }
+    }
+
+    /**
+     * Whether another table builds on this one: it holds all its routes and more, or the same ones
+     * under a longer path or more guards. Alone, the part would miss the guards around it.
+     */
+    private static boolean partOf(Set<UiRoute> rows, Set<UiRoute> other) {
+        Set<String> own = places(rows);
+        Set<String> others = places(other);
+        return others.containsAll(own)
+                && (others.size() > own.size() || weight(rows) < weight(other));
+    }
+
+    private static int weight(Set<UiRoute> rows) {
+        return rows.stream().mapToInt(u -> u.path().length() + u.guards().size()).sum();
     }
 
     /** The top-level route tables of the sources. */
@@ -306,6 +324,10 @@ final class Screens {
             if (f != null) {
                 readGuard(f.at(), names);
             }
+        }
+        if (o.fields().containsKey(Values.UNREAD_SPREAD)) {
+            // the spread may bring a guard: without a word the route would read as open
+            names.add("unread");
         }
         return names;
     }

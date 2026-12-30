@@ -121,4 +121,32 @@ class AngularNotMountedTest {
         assertTrue(quoted.contains("/legacy -> DefaultPage  [not mounted]"), quoted);
         assertFalse(quoted.contains("/ -> HomePage"), quoted);
     }
+
+    @Test
+    void aTableThatFeedsAnotherHasNoRowsOfItsOwn(@TempDir Path root) throws Exception {
+        pages(root);
+        appRoutes(root);
+        Fixtures.write(
+                root,
+                "web/src/app/owner.routes.ts",
+                """
+                import { Routes } from '@angular/router';
+                import { HomePage } from './home.page';
+                import { OrdersPage } from './orders.page';
+                const CHILDREN: Routes = [{ path: 'orders', component: OrdersPage }];
+                const ONLY_GUARDED: Routes = [{ path: 'home', component: HomePage }];
+                export const ownerRoutes = (): Routes => [
+                  { path: '', canMatch: [signedInGuard], children: [...CHILDREN] },
+                ];
+                export const more: Routes = [
+                  { path: 'more', component: HomePage, canMatch: [signedInGuard],
+                    children: ONLY_GUARDED },
+                ];
+                """);
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("entry_points ui routes");
+        assertTrue(out.contains("/orders -> OrdersPage  [guard signedInGuard; not mounted]"), out);
+        assertFalse(out.contains("/orders -> OrdersPage  [not mounted]"), out);
+        assertTrue(out.contains("/more/home -> HomePage  [guard signedInGuard; not mounted]"), out);
+        assertFalse(out.contains("/home -> HomePage  [not mounted]"), out);
+    }
 }
