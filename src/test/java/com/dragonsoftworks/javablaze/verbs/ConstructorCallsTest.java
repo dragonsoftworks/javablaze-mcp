@@ -151,4 +151,30 @@ class ConstructorCallsTest {
         assertTrue(unused.contains("Task.<init>(int)"), unused);
         assertFalse(unused.contains("Task.<init>()"), unused);
     }
+
+    @Test
+    void tryWithResourcesClosesItsResource(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Res.java",
+                "package p; public class Res implements AutoCloseable {\n"
+                        + "  public void close() {}\n"
+                        + "  void use() {}\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/Use.java",
+                "package p; class Use {\n"
+                        + "  void f() {\n"
+                        + "    try (var res = new Res()) {\n"
+                        + "      res.use();\n"
+                        + "    }\n"
+                        + "  }\n"
+                        + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String used = FlatRows.of(g.answer("used_by Res.close"));
+        assertTrue(used.contains("Use.java:3  Use.f"), used);
+        String calls = g.answer("calls Use.f");
+        assertTrue(calls.contains("Res.close()"), calls);
+    }
 }

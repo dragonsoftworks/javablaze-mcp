@@ -40,18 +40,26 @@ final class TestValues {
             return new Text(l.text());
         }
         if (e instanceof ArgExpr.Ref r) {
-            int at = parameter(method, r.id());
-            if (at >= 0) {
-                return new Param(method, at);
-            }
-            TestConsts.Found f = consts.simple(type, r.id());
-            return f.there() && f.value() != null ? new Text(f.value()) : new Any();
+            return refValue(r.id(), type, method, consts);
         }
         if (e instanceof ArgExpr.Qual q) {
-            TestConsts.Found f = consts.qualified(type, q.ids());
-            return f.there() && f.value() != null ? new Text(f.value()) : new Any();
+            return text(consts.qualified(type, q.ids()));
         }
         return new Any();
+    }
+
+    private static Piece refValue(
+            String id, FType type, @Nullable FMethod method, TestConsts consts) {
+        int at = parameter(method, id);
+        if (at >= 0) {
+            return new Param(method, at);
+        }
+        TestConsts.Found local = consts.local(method, id);
+        return local.there() ? text(local) : text(consts.simple(type, id));
+    }
+
+    private static Piece text(TestConsts.Found f) {
+        return f.there() && f.value() != null ? new Text(f.value()) : new Any();
     }
 
     static List<Piece> verb(ArgExpr e, FType type, @Nullable FMethod method, TestConsts consts) {
@@ -82,9 +90,13 @@ final class TestValues {
         if (at >= 0) {
             return new Param(method, at);
         }
+        TestConsts.Found local = consts.local(method, id);
+        if (local.there()) {
+            return text(local);
+        }
         TestConsts.Found f = consts.simple(type, id);
         if (f.there()) {
-            return f.value() != null ? new Text(f.value()) : new Any();
+            return text(f);
         }
         return new Text(id.toUpperCase(Locale.ROOT));
     }

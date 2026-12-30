@@ -73,8 +73,12 @@ final class ExpressionTypes {
 
     /** Static type of an expression; empty = unknown. */
     List<T> typeOf(TExpr e, Ctx ctx) {
-        if (e instanceof Implicit || e instanceof This) {
+        if (e instanceof Implicit) {
             return List.of(new T(ctx.type.simple, ctx.type));
+        }
+        if (e instanceof This t) {
+            FType of = t.qualifier() == null ? ctx.type : enclosingThis(t.qualifier(), ctx);
+            return of == null ? List.of() : List.of(new T(of.simple, of));
         }
         if (e instanceof Super s) {
             return superTypes(s.qualifier(), ctx);
@@ -118,6 +122,11 @@ final class ExpressionTypes {
             out.add(lambdas.handed(wanted, i, ctx));
         }
         return Optional.of(out);
+    }
+
+    /** How this index reads a lambda against the parameters that may take it. */
+    LambdaFit lambdaFit() {
+        return new LambdaFit(arguments, functional, this);
     }
 
     private static boolean numeric(String type) {
@@ -220,6 +229,17 @@ final class ExpressionTypes {
         return primitive("int");
     }
 
+    /** The enclosing type a qualified {@code X.this} names; null when none matches. */
+    private static FType enclosingThis(String qualifier, Ctx ctx) {
+        String simple = qualifier.substring(qualifier.lastIndexOf('.') + 1);
+        for (FType of = ctx.type; of != null; of = of.outer) {
+            if (of.simple.equals(simple)) {
+                return of;
+            }
+        }
+        return null;
+    }
+
     /** The supertypes of the class, or of the enclosing class X; else the interface X itself. */
     private List<T> superTypes(String qualifier, Ctx ctx) {
         FType of = ctx.type;
@@ -235,10 +255,25 @@ final class ExpressionTypes {
         return arguments.supertypes(new T(of.simple, of));
     }
 
-    /** The type both sides of a choice have, else none. */
+    /** The types both sides of a choice have, else none. */
     private List<T> agreed(Either x, Ctx ctx) {
         List<T> a = typeOf(x.a(), ctx);
-        return a.equals(typeOf(x.b(), ctx)) ? a : List.of();
+        List<T> b = typeOf(x.b(), ctx);
+        if (a.equals(b)) {
+            return a;
+        }
+        if (a.size() != 1 || b.size() != 1) {
+            return List.of();
+        }
+        List<T> left = arguments.lineage(a.get(0)).toList();
+        List<T> right = arguments.lineage(b.get(0)).toList();
+        List<T> common = new ArrayList<>();
+        for (T t : left) {
+            if (right.stream().anyMatch(u -> u.simple().equals(t.simple()))) {
+                common.add(t);
+            }
+        }
+        return common;
     }
 
     /** What an array or a collection holds. */

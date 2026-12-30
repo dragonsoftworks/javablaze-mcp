@@ -368,7 +368,7 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         boolean fluent = Boolean.TRUE.equals(flag(style, "Accessors", "fluent"));
         if (getter || fa.contains("Getter")) {
             String get = getterName(name, cap, bool, isStyle, fluent);
-            accessor(t, f, get, List.of(), simpleType(f.type), taken);
+            accessor(t, f, get, List.of(), Names.written(f.type), taken);
         }
         if ((setter || fa.contains("Setter")) && !fin) {
             String set = fluent ? name : "set" + (isStyle ? name.substring(2) : cap);

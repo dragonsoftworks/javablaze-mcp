@@ -75,8 +75,8 @@ final class FileInfo {
         }
     }
 
-    /** A function by its parameter names and the one expression it returns, null when not one. */
-    record Function(List<String> params, @Nullable WebNode body) {}
+    /** A function by its parameters, their defaults and the one expression it returns. */
+    record Function(List<String> params, Map<Integer, WebNode> defaults, @Nullable WebNode body) {}
 
     /** A small function declared under a name at an offset. */
     private record Named(String name, int at, Function function) {}
@@ -155,7 +155,9 @@ final class FileInfo {
         WebNode params = value.child("parameters");
         WebNode given = params == null ? value.child("parameter") : params;
         return new Function(
-                given == null ? List.of() : paramNames(given), returned(value.child("body")));
+                given == null ? List.of() : paramNames(given),
+                given == null ? Map.of() : paramDefaults(given),
+                returned(value.child("body")));
     }
 
     /**
@@ -176,7 +178,7 @@ final class FileInfo {
     }
 
     /** The default value of each parameter of a list that states one. */
-    private static Map<Integer, WebNode> paramDefaults(WebNode params) {
+    static Map<Integer, WebNode> paramDefaults(WebNode params) {
         List<WebNode> all = named(params);
         Map<Integer, WebNode> out = new HashMap<>();
         for (int i = 0; i < all.size(); i++) {
@@ -297,7 +299,11 @@ final class FileInfo {
                 objects.add(new Decl(name.text(), name.start(), row.get("ov")));
             } else if (row.containsKey("tn")) {
                 WebNode name = row.get("tn");
-                Function made = new Function(paramNames(row.get("tp")), returned(row.get("tb")));
+                Function made =
+                        new Function(
+                                paramNames(row.get("tp")),
+                                paramDefaults(row.get("tp")),
+                                returned(row.get("tb")));
                 functions.add(new Named(name.text(), name.start(), made));
             }
         }

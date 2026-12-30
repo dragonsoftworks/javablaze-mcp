@@ -2,7 +2,6 @@ package com.dragonsoftworks.javablaze.index.web;
 
 import com.dragonsoftworks.javablaze.model.web.Request;
 import com.dragonsoftworks.javablaze.model.web.WebNode;
-import com.dragonsoftworks.javablaze.rules.web.Fold;
 import com.dragonsoftworks.javablaze.rules.web.HttpRules;
 
 import org.jspecify.annotations.Nullable;
@@ -520,6 +519,7 @@ final class Wrappers {
                     continue;
                 }
                 Call call = new Call(args, around, self, wrapper == null);
+                Requests.Defaults defaults = requests.defaults(called);
                 Map<String, Set<Sink>> byMember =
                         reached.stream()
                                 .collect(
@@ -528,7 +528,7 @@ final class Wrappers {
                 byMember.forEach((member, sinks) -> {
                     String function = function(name, member);
                     String type = statesVerb(sinks, args) ? types().get(start) : null;
-                    sent(sinks, call, called)
+                    sent(sinks, call, defaults)
                             .forEach((verb, urls) ->
                                     Requests.paths(urls.stream().sorted()).stream()
                                             .map(u ->
@@ -567,15 +567,17 @@ final class Wrappers {
 
         /** The paths one call sends through the wrapper's requests, by verb. */
         private Map<String, List<String>> sent(
-                Set<Sink> reached, Call call, Resolve.@Nullable Binding wrapper) {
-            List<List<String>> values = values(call, call.around(), wrapper);
+                Set<Sink> reached, Call call, Requests.Defaults defaults) {
+            List<List<String>> values =
+                    requests.callValues(file, call.args(), call.around(), call.self(), defaults);
             Map<String, List<String>> paths = new TreeMap<>();
             for (Sink s : reached) {
                 if (s.takes(reached, values)) {
                     List<String> filled = Slots.fills(s.template(), values);
                     Sink sink = s.behind(s.base().of(filled));
                     List<String> urls = Requests.tidy(filled);
-                    boolean outside = pass.grow && !s.through() && outside(sink, call, urls);
+                    boolean outside =
+                            pass.grow && !s.through() && outside(sink, call, urls, defaults);
                     urls.stream()
                             .filter(u -> !outside || !Factories.open(u))
                             .forEach(u -> send(sink, call, u, paths));
@@ -584,18 +586,9 @@ final class Wrappers {
             return paths;
         }
 
-        /** What the arguments of a call can be, as a function around it sees them. */
-        private List<List<String>> values(
-                Call call, FileInfo.@Nullable Fn around, Resolve.@Nullable Binding wrapper) {
-            List<List<String>> given =
-                    call.args().stream()
-                            .map(a -> Fold.foldOpen(a, requests.at(file, a, around, call.self())))
-                            .toList();
-            return wrapper == null ? given : requests.wrapperValues(wrapper, call.self(), given);
-        }
-
         /** Whether the path comes from a function further out: then that one is a wrapper. */
-        private boolean outside(Sink sink, Call call, List<String> urls) {
+        private boolean outside(
+                Sink sink, Call call, List<String> urls, Requests.Defaults defaults) {
             String verb = verb(sink, call.args(), null, -1).fixed();
             Factories.Factory factory =
                     verb == null
@@ -608,7 +601,12 @@ final class Wrappers {
                                             Requests.tidy(
                                                     Slots.fills(
                                                             sink.template(),
-                                                            values(call, f, null))));
+                                                            requests.callValues(
+                                                                    file,
+                                                                    call.args(),
+                                                                    f,
+                                                                    call.self(),
+                                                                    defaults))));
             if (factory != null) {
                 grown.computeIfAbsent(
                                 requests.wrapperOf(file, factory.fn(), call.self()),

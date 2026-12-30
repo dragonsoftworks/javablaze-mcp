@@ -390,6 +390,204 @@ class WebAngularTypesTest {
         assertEquals(Set.of(7), lines(g, "Line.id", "code.ts"));
     }
 
+    @Test
+    void theInputsOfAGenericClassTypeItsOutputs(@TempDir Path root) throws Exception {
+        Grammar g =
+                page(
+                        root,
+                        """
+                        import { Component, Directive, EventEmitter, Input, Output, input, output } from '@angular/core';
+                        import { Line } from './line';
+                        export class Rows<R> { @Input() rows: R[] = []; @Output() opened = new EventEmitter<R>(); }
+                        @Component({ selector: 'app-table', template: '' })
+                        export class Table<T> extends Rows<T> {
+                          items = input.required<T[]>();
+                          picked = output<T>();
+                        }
+                        @Directive({ selector: '[appPick]' })
+                        export class Pick<T> {
+                          kept?: T;
+                          @Input('appPick') set value(v: T) { this.kept = v; }
+                          @Output() picked = new EventEmitter<{ was: T }>();
+                        }
+                        """,
+                        "Table, Pick",
+                        """
+                        <app-table [items]="lines" (picked)="show($event.total)" />
+                        @for (l of lines; track l.id) {
+                          <p [appPick]="l" (picked)="show($event.was.total)"></p>
+                        }
+                        <app-table (picked)="show($event.total)" />
+                        <app-table [rows]="lines" (opened)="show($event.total)" />
+                        <app-table [items]="lines" (opened)="show($event.total)" />
+                        <app-table [items]="last" (picked)="show($event.total)" />
+                        """);
+        assertEquals(Set.of(1, 3, 6, 7), lines(g, "Line.total"));
+        assertEquals(Set.of(1, 7, 8), lines(g, "Table.items"));
+    }
+
+    @Test
+    void anOutletGivesTheVariablesOfItsTemplateTheirTypes(@TempDir Path root) throws Exception {
+        Grammar g =
+                page(
+                        root,
+                        """
+                        import { Directive, Input } from '@angular/core';
+                        import { Other } from './line';
+                        @Directive({ selector: 'ng-template[appSays]' })
+                        export class Says {
+                          @Input() appSays: any;
+                          static ngTemplateContextGuard(dir: Says, ctx: unknown): ctx is { $implicit: Other } { return true; }
+                        }
+                        """,
+                        "Says",
+                        """
+                        <ng-template #row let-item><b>{{ item.total }}</b></ng-template>
+                        <ng-container *ngTemplateOutlet="row; context: { $implicit: lines[0] }" />
+                        <ng-template #named let-l="line" let-n>{{ l.total }} {{ n.total }}</ng-template>
+                        @for (l of lines; track l.id) {
+                          <ng-container [ngTemplateOutlet]="named" [ngTemplateOutletContext]="{ line: l }"></ng-container>
+                        }
+                        <ng-template #tree let-node>
+                          {{ node.total }}
+                          <ng-container *ngTemplateOutlet="tree, context: { $implicit: node }" />
+                        </ng-template>
+                        <p *ngTemplateOutlet="on ? tree : other; context: { $implicit: lines[1] }"></p>
+                        <ng-template #said appSays let-o>{{ o.total }}</ng-template>
+                        <p *ngTemplateOutlet="said; context: { $implicit: lines[1] }"></p>
+                        <ng-template #alone let-o>{{ o.total }}</ng-template>
+                        <p *ngTemplateOutlet="alone"></p>
+                        <p *ngTemplateOutlet="alone; context: { $implicit: lines[0].total }"></p>
+                        """);
+        assertEquals(Set.of(1, 3, 8, 16), lines(g, "Line.total"));
+        assertEquals(Set.of(12), lines(g, "Other.total"));
+        assertEquals(Set.of(2, 4, 11, 13, 16), lines(g, "Page.lines"));
+    }
+
+    @Test
+    void whatAHostDirectiveExposesIsBoundOnItsHost(@TempDir Path root) throws Exception {
+        Grammar g =
+                page(
+                        root,
+                        """
+                        import { Component, Directive, input, model, output } from '@angular/core';
+                        import { Line } from './line';
+                        @Directive({})
+                        export class Inner { left = output<Line>(); }
+                        @Directive({ selector: '[appBadge]', hostDirectives: [{ directive: Inner, outputs: ['left'] }] })
+                        export class Badge {
+                          badge = input<Line>();
+                          hovered = output<Line>();
+                          kept = input<Line>();
+                          open = model<Line>();
+                        }
+                        @Directive({})
+                        export class Pick<T> { from = input<T[]>(); picked = output<T>(); }
+                        @Component({ selector: 'app-host', template: '', hostDirectives: [
+                          { directive: Badge, inputs: ['badge', 'open: shown'], outputs: ['hovered: over', 'openChange: shownChange'] },
+                          { directive: Pick, inputs: ['from'], outputs: ['picked'] },
+                        ] })
+                        export class Host {}
+                        @Component({ selector: 'app-bare', template: '', hostDirectives: [Badge] })
+                        export class Bare {}
+                        """,
+                        "Host, Bare",
+                        """
+                        <app-host [badge]="last" (over)="show($event.total)" />
+                        <app-host (hovered)="show($event.total)" [kept]="last" />
+                        <app-host (left)="show($event.total)" />
+                        <app-host [from]="lines" (picked)="show($event.total)" />
+                        <app-host [(shown)]="last" (shownChange)="show($event.total)" />
+                        <app-bare (hovered)="show($event.total)" [badge]="last" />
+                        """);
+        assertEquals(Set.of(1, 3, 4, 5), lines(g, "Line.total"));
+        assertEquals(Set.of(1), lines(g, "Badge.badge"));
+        assertEquals(Set.of(1), lines(g, "Badge.hovered"));
+        assertEquals(Set.of(5), lines(g, "Badge.open"));
+        assertEquals(Set.of(), lines(g, "Badge.kept"));
+        assertEquals(Set.of(3), lines(g, "Inner.left"));
+        assertEquals(Set.of(4), lines(g, "Pick.picked"));
+    }
+
+    @Test
+    void theHooksOfASignalStoreTakeTheStore(@TempDir Path root) throws Exception {
+        Grammar g =
+                code(
+                        root,
+                        """
+                        import { signalStore, withHooks, withMethods, withState } from '@ngrx/signals';
+                        import { withEntities } from '@ngrx/signals/entities';
+                        import { Line } from './line';
+                        export const Hooked = signalStore(
+                          withEntities<Line>(),
+                          withHooks({
+                            onInit(store) { store.entities()[0].total; },
+                            onDestroy: ({ entities }) => entities()[0].total,
+                          }),
+                          withState({ late: {} as Line }),
+                          withHooks((store) => ({ onInit() { store.late().total; } })),
+                          withHooks({ onInit: (store) => store.late().total }),
+                        );
+                        """);
+        assertEquals(Set.of(7, 8, 11, 12), lines(g, "Line.total", "code.ts"));
+        assertEquals(Set.of(7, 8), lines(g, "Hooked.entities", "code.ts"));
+        assertEquals(Set.of(11, 12), lines(g, "Hooked.late", "code.ts"));
+    }
+
+    @Test
+    void theMethodOfAStreamTakesItsType(@TempDir Path root) throws Exception {
+        Grammar g =
+                code(
+                        root,
+                        """
+                        import { signalStore, withMethods } from '@ngrx/signals';
+                        import { rxMethod } from '@ngrx/signals/rxjs-interop';
+                        import { map, of, pipe, switchMap, tap } from 'rxjs';
+                        import { Line } from './line';
+                        export const Store = signalStore(
+                          withMethods(() => ({
+                            log: rxMethod<Line>(pipe(tap(l => console.log(l.total)))),
+                            load: rxMethod<Line[]>(pipe(
+                              switchMap(all => of(all[0])),
+                              tap({ next: l => l.total }),
+                              map(l => l.total))),
+                            one: rxMethod<Line>(lines$ => lines$.pipe(tap(l => l.total))),
+                          })),
+                          withMethods((store) => ({ again() { store.log({ id: 1, total: 2 }); store.log.destroy(); } })),
+                        );
+                        """);
+        assertEquals(Set.of(7, 10, 11, 12, 14), lines(g, "Line.total", "code.ts"));
+        assertEquals(Set.of(14), lines(g, "Store.log", "code.ts"));
+    }
+
+    @Test
+    void theIdOfAnEntityConfigIsReadFromTheEntity(@TempDir Path root) throws Exception {
+        Grammar g =
+                code(
+                        root,
+                        """
+                        import { signalStore, type, withMethods } from '@ngrx/signals';
+                        import { entityConfig, withEntities } from '@ngrx/signals/entities';
+                        import { Line } from './line';
+                        const config = entityConfig({
+                          entity: type<Line>(),
+                          collection: 'line',
+                          selectId: (l) => l.id,
+                        });
+                        const early = entityConfig({ selectId: l => l.id, entity: type<Line>() });
+                        export const Store = signalStore(
+                          withEntities(config),
+                          withEntities(early),
+                          withMethods((store) => ({
+                            a() { store.lineEntities()[0].id; },
+                            b() { store.entities()[0].id; },
+                          })),
+                        );
+                        """);
+        assertEquals(Set.of(7, 9, 14, 15), lines(g, "Line.id", "code.ts"));
+        assertEquals(Set.of(14), lines(g, "Store.lineEntities", "code.ts"));
+    }
+
     /** A project of one file beside the lines. */
     private static Grammar code(Path root, String text) throws Exception {
         Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");

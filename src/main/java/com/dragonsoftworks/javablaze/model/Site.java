@@ -13,6 +13,9 @@ public final class Site {
     public final List<TExpr> args = new ArrayList<>();
     public boolean methodRef;
 
+    /** True when the receiver is written as an allocation ({@code new X()}). */
+    public boolean exactReceiver;
+
     /** The type arguments written before the method's name. */
     public List<String> typeArgs = List.of();
 

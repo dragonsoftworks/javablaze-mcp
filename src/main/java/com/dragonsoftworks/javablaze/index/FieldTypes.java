@@ -55,8 +55,9 @@ final class FieldTypes {
             if (o.decl() == null) {
                 continue;
             }
+            List<FType> outers = scope.ancestry(o.decl());
             for (FType n : index.types(simple)) {
-                if (n.outer == o.decl()) {
+                if (outers.contains(n.outer)) {
                     List<T> all = new ArrayList<>(o.args());
                     for (String a : args) {
                         all.add(

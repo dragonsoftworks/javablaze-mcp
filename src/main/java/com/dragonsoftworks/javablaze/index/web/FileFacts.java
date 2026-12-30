@@ -37,7 +37,8 @@ record FileFacts(
             "(string) (template_string) (binary_expression) (identifier) (member_expression)"
                     + " (parenthesized_expression) (as_expression) (satisfies_expression)"
                     + " (non_null_expression) (object) (new_expression)"
-                    + " (ternary_expression)";
+                    + " (ternary_expression) (array)"
+                    + " (call_expression function: (member_expression))";
 
     /** An import of {@code name} from {@code spec}. */
     record Imp(String spec, String name) {}
@@ -95,8 +96,20 @@ record FileFacts(
         } else if (row.containsKey("o")) {
             exports.put(DEFAULT, new Exp(null, DEFAULT));
             decls.add(DEFAULT);
+        } else if (row.containsKey("pp") || row.containsKey("epp")) {
+            readPattern(row);
         } else if (row.containsKey("n")) {
             decls.add(row.get("n").text());
+        }
+    }
+
+    private void readPattern(Map<String, WebNode> row) {
+        boolean exported = row.containsKey("epp");
+        for (String name : patternNames(row.get(exported ? "epp" : "pp"))) {
+            if (exported) {
+                exports.put(name, new Exp(null, name));
+            }
+            decls.add(name);
         }
     }
 
@@ -105,9 +118,36 @@ record FileFacts(
             calls.put(row.get("kn").text(), row.get("kv"));
         } else if (row.containsKey("dn")) {
             functions.put(row.get("dn").text(), row.get("db"));
+        } else if (row.containsKey("pn")) {
+            WebNode value = row.get("cv");
+            if (stored(value)) {
+                consts.putAll(bound(row.get("pn"), value));
+            }
         } else if (row.containsKey("cn")) {
-            consts.put(row.get("cn").text(), row.get("cv"));
+            WebNode value = row.get("cv");
+            if (stored(value)) {
+                consts.put(row.get("cn").text(), value);
+            }
         }
+    }
+
+    /** Whether a value is one this file keeps: a foldable one, or only Object.freeze of calls. */
+    private static boolean stored(WebNode value) {
+        return !"call_expression".equals(value.kind()) || frozen(value);
+    }
+
+    private static boolean frozen(WebNode value) {
+        WebNode function = value.child("function");
+        if (function == null) {
+            return false;
+        }
+        WebNode object = function.child("object");
+        WebNode property = function.child("property");
+        return object != null
+                && "identifier".equals(object.kind())
+                && "Object".equals(object.text())
+                && property != null
+                && "freeze".equals(property.text());
     }
 
     static String lightPatterns() {
@@ -118,8 +158,12 @@ record FileFacts(
                 + " @xn)))) (program (export_statement declaration: [(function_declaration name:"
                 + " (_) @xn) (class_declaration name: (_) @xn) (abstract_class_declaration name:"
                 + " (_) @xn)])) (program (lexical_declaration (variable_declarator name:"
-                + " (identifier) @n))) (program [(function_declaration name: (_) @n)"
-                + " (class_declaration name: (_) @n) (abstract_class_declaration name: (_) @n)])"
+                + " (identifier) @n))) (program (lexical_declaration (variable_declarator"
+                + " name: [(object_pattern) (array_pattern)] @pp))) (program (export_statement"
+                + " declaration: (lexical_declaration (variable_declarator name:"
+                + " [(object_pattern) (array_pattern)] @epp)))) (program [(function_declaration"
+                + " name: (_) @n) (class_declaration name: (_) @n) (abstract_class_declaration"
+                + " name: (_) @n)])"
                 + " (program (enum_declaration name: (_) @n)) (program (export_statement"
                 + " declaration: (enum_declaration name: (_) @xn)))"
                 // the default export by the name it declares or names; of other values only an
@@ -142,6 +186,14 @@ record FileFacts(
                 + " (variable_declarator name: (identifier) @cn value: ["
                 + FOLDABLE
                 + "] @cv))))"
+                + " (program (lexical_declaration kind: \"const\" (variable_declarator name:"
+                + " [(object_pattern) (array_pattern)] @pn value: ["
+                + FOLDABLE
+                + "] @cv)))"
+                + " (program (export_statement declaration: (lexical_declaration kind: \"const\""
+                + " (variable_declarator name: [(object_pattern) (array_pattern)] @pn value: ["
+                + FOLDABLE
+                + "] @cv))))"
                 + " (program (enum_declaration name: (_) @cn) @cv) (program (export_statement"
                 + " declaration: (enum_declaration name: (_) @cn) @cv))"
                 // a constant made by calling a function by name, and the functions with a body
@@ -152,6 +204,140 @@ record FileFacts(
                 + " @db))"
                 + " (program (export_statement declaration: (function_declaration"
                 + " name: (identifier) @dn body: (statement_block) @db)))";
+    }
+
+    /** The names a destructuring pattern binds, in source order. */
+    private static List<String> patternNames(WebNode pattern) {
+        List<String> out = new ArrayList<>();
+        addPatternNames(pattern, out);
+        return out;
+    }
+
+    private static void addPatternNames(WebNode pattern, List<String> out) {
+        switch (pattern.kind()) {
+            case "identifier", "shorthand_property_identifier_pattern" -> {
+                if (pattern.text() != null) {
+                    out.add(pattern.text());
+                }
+            }
+            case "pair_pattern" -> {
+                WebNode value = pattern.child("value");
+                if (value != null) {
+                    addPatternNames(value, out);
+                }
+            }
+            case "object_assignment_pattern", "assignment_pattern" -> {
+                WebNode left = pattern.child("left");
+                if (left != null) {
+                    addPatternNames(left, out);
+                }
+            }
+            case "object_pattern", "array_pattern" ->
+                    FileInfo.named(pattern).forEach(c -> addPatternNames(c, out));
+            default -> {}
+        }
+    }
+
+    /** Each name a destructuring pattern binds, and the expression it takes from {@code value}. */
+    private static Map<String, WebNode> bound(WebNode pattern, WebNode value) {
+        Map<String, WebNode> out = new HashMap<>();
+        bindPattern(pattern, value, out);
+        return out;
+    }
+
+    private static void bindPattern(WebNode pattern, WebNode value, Map<String, WebNode> out) {
+        switch (pattern.kind()) {
+            case "identifier", "shorthand_property_identifier_pattern" -> {
+                if (pattern.text() != null) {
+                    out.put(pattern.text(), value);
+                }
+            }
+            case "pair_pattern" -> bindPair(pattern, value, out);
+            case "object_assignment_pattern", "assignment_pattern" ->
+                    bindDefault(pattern, value, out);
+            case "object_pattern" -> bindObject(pattern, value, out);
+            case "array_pattern" -> bindArray(pattern, value, out);
+            default -> {}
+        }
+    }
+
+    private static void bindPair(WebNode pattern, WebNode value, Map<String, WebNode> out) {
+        WebNode key = pattern.child("key");
+        WebNode target = pattern.child("value");
+        String name = key == null ? null : Requests.keyOf(key);
+        if (name != null && target != null) {
+            bindPattern(target, access(value, name), out);
+        }
+    }
+
+    private static void bindDefault(WebNode pattern, WebNode value, Map<String, WebNode> out) {
+        WebNode left = pattern.child("left");
+        if (left == null) {
+            return;
+        }
+        if ("assignment_pattern".equals(pattern.kind())) {
+            bindPattern(left, value, out);
+        } else if (left.text() != null
+                && ("shorthand_property_identifier_pattern".equals(left.kind())
+                        || "identifier".equals(left.kind()))) {
+            bindPattern(left, access(value, left.text()), out);
+        }
+    }
+
+    private static void bindObject(WebNode pattern, WebNode value, Map<String, WebNode> out) {
+        for (WebNode c : FileInfo.named(pattern)) {
+            if ("shorthand_property_identifier_pattern".equals(c.kind()) && c.text() != null) {
+                bindPattern(c, access(value, c.text()), out);
+            } else if (!"rest_pattern".equals(c.kind())) {
+                bindPattern(c, value, out);
+            }
+        }
+    }
+
+    private static void bindArray(WebNode pattern, WebNode value, Map<String, WebNode> out) {
+        int index = 0;
+        for (WebNode c : FileInfo.named(pattern)) {
+            if (!"rest_pattern".equals(c.kind())) {
+                bindPattern(c, access(value, Integer.toString(index)), out);
+                index++;
+            }
+        }
+    }
+
+    /** A member expression reading {@code property} from {@code object}. */
+    private static WebNode access(WebNode object, String property) {
+        WebNode holder =
+                new WebNode(
+                        object.kind(),
+                        "object",
+                        object.named(),
+                        object.error(),
+                        object.start(),
+                        object.end(),
+                        object.line(),
+                        object.text(),
+                        object.children());
+        WebNode key =
+                new WebNode(
+                        "property_identifier",
+                        "property",
+                        true,
+                        false,
+                        object.start(),
+                        object.end(),
+                        object.line(),
+                        property,
+                        List.of());
+        return new WebNode(
+                "member_expression",
+                "",
+                true,
+                false,
+                object.start(),
+                object.end(),
+                object.line(),
+                null,
+                List.of(holder, key));
     }
 
     private static @Nullable String source(WebNode statement) {

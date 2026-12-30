@@ -6,12 +6,14 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * What an expression is, read from declarations: annotations, initializers, returns, and the few
@@ -106,6 +108,21 @@ final class Types {
     /** Whether an expression is read by itself. */
     boolean apart() {
         return apart;
+    }
+
+    /** The type parameters of a class seen from a node that stand for something, by name. */
+    Map<String, Ty> boundAt(Node at) {
+        if (bound.isEmpty()) {
+            return NO_ENV;
+        }
+        Map<String, Ty> out = new HashMap<>();
+        bound.forEach((p, t) -> {
+            String name = p.textAt("name");
+            if (Scopes.local(at, name) == p) {
+                out.put(name, t);
+            }
+        });
+        return out;
     }
 
     /** What a type parameter of a class stands for in the method being read, or null. */
@@ -256,13 +273,14 @@ final class Types {
         Source s = at.source;
         if (s.component != null) {
             Ty ref = s.refs.get(name);
-            return ref != null ? ref : templateName(s, name);
+            return ref != null ? ref : templateName(at, name);
         }
         return value(project.top(s, name));
     }
 
     /** A name in a template: a pipe, an event, else a member of the component. */
-    private @Nullable Ty templateName(Source s, String name) {
+    private @Nullable Ty templateName(Node at, String name) {
+        Source s = at.source;
         if (name.startsWith(PipeCalls.PIPE)) {
             Node pipe = s.pipes.get(name);
             Ty made =
@@ -272,15 +290,20 @@ final class Types {
             return member(made, "transform");
         }
         if (s.contexts.containsKey(name)) {
-            return context(s.contexts.get(name));
+            return context(at, s.contexts.get(name));
         }
-        Source.Event event = s.events.get(name);
-        return event == null ? member(new Ty.Inst(s.component, List.of()), name) : event(event);
+        List<Source.Event> events = s.events.get(name);
+        return events == null
+                ? member(new Ty.Inst(s.component, List.of()), name)
+                : event(at, events);
     }
 
-    /** What the first directive that has a context guard says its context is. */
-    private @Nullable Ty context(List<Node> directives) {
-        for (Node d : directives) {
+    /**
+     * What the first directive that has a context guard says its context is, else what the outlets
+     * of the template give it. An outlet inside the template itself passes on what it was given.
+     */
+    private @Nullable Ty context(Node at, Source.Context context) {
+        for (Node d : context.on()) {
             for (Member guard : members(new Ty.Stat(d), "ngTemplateContextGuard")) {
                 Node says = guard.decls().get(0).firstAt("return_type");
                 if (says != null && says.is("type_predicate")) {
@@ -288,14 +311,26 @@ final class Types {
                 }
             }
         }
-        return null;
+        Node own = Scopes.around(at, "statement_block");
+        Ty out = null;
+        for (String name : context.given()) {
+            Node given = at.source.given(name);
+            if (given != null && (own == null || given.start < own.start || given.end > own.end)) {
+                out = union(out, of(given));
+            }
+        }
+        return out;
     }
 
-    private @Nullable Ty event(Source.Event e) {
-        for (Node on : e.on()) {
-            String output = Bindings.member(this, on, e.name(), 0);
+    /** What an event hands over; the inputs beside it say what the class is generic in. */
+    private @Nullable Ty event(Node at, List<Source.Event> events) {
+        for (Source.Event e : events) {
+            String output = Bindings.member(this, e.on(), e.name(), 0);
             if (output != null) {
-                return places.emitted(member(new Ty.Inst(on, List.of()), output));
+                Map<String, Node> inputs = new LinkedHashMap<>();
+                e.inputs().forEach((name, given) -> inputs.put(name, at.source.given(given)));
+                List<Ty> args = generics.bound(e.on(), inputs, 0);
+                return places.emitted(member(new Ty.Inst(e.on(), args), output));
             }
         }
         return null;
@@ -437,9 +472,14 @@ final class Types {
         if (body == null || n.busy) {
             return null;
         }
-        Map<Node, Ty> own = classArguments(f);
+        return inClass(n, f.env(), () -> inferred(n, body));
+    }
+
+    /** Reads a part of a class while its type parameters stand for what an environment says. */
+    @Nullable Ty inClass(Node part, Map<String, Ty> env, Supplier<@Nullable Ty> reader) {
+        Map<Node, Ty> own = classArguments(part, env);
         if (bound.entrySet().containsAll(own.entrySet())) {
-            return inferred(n, body);
+            return reader.get();
         }
         Map<Node, Ty> outer = bound;
         Map<Node, Ty> outerMemo = memo;
@@ -447,22 +487,22 @@ final class Types {
         bound.putAll(own);
         memo = new HashMap<>();
         try {
-            return inferred(n, body);
+            return reader.get();
         } finally {
             bound = outer;
             memo = outerMemo;
         }
     }
 
-    /** The type arguments a method's environment holds for the parameters of its class. */
-    private static Map<Node, Ty> classArguments(Ty.Fn f) {
-        Node c = Scopes.self(f.node());
+    /** The type arguments a member's environment holds for the parameters of its class. */
+    private static Map<Node, Ty> classArguments(Node part, Map<String, Ty> env) {
+        Node c = env.isEmpty() ? null : Scopes.self(part);
         if (c == null || c.get("type_parameters") == null) {
             return Map.of();
         }
         Map<Node, Ty> out = new HashMap<>();
         for (Node p : c.get("type_parameters").parts()) {
-            Ty given = f.env().get(p.get("name").text);
+            Ty given = env.get(p.get("name").text);
             if (given != null) {
                 out.put(p, given);
             }

@@ -182,6 +182,37 @@ class ReceiverTypingTest {
     }
 
     @Test
+    void aVarFromAnUnknownExternalCallIsNoSourceReceiver() throws Exception {
+        List<String> got =
+                targets(
+                        "uniqueMethod",
+                        "class GuessOne { void uniqueMethod() {} }",
+                        "class GuessUse {\n"
+                                + " void viaVar() { var x = Missing.create(); x.uniqueMethod(); }\n"
+                                + " void explicit() { Missing m = null; m.uniqueMethod(); }\n"
+                                + " void chain() { Missing.create().uniqueMethod(); }\n"
+                                + "}");
+        assertEquals(List.of("-", "-", "-"), got);
+    }
+
+    @Test
+    void aWildcardStaticImportResolvesItsOwnersFullName() throws Exception {
+        Files.createDirectories(root.resolve("p1"));
+        Files.createDirectories(root.resolve("p2"));
+        Files.writeString(
+                root.resolve("p1/Holder.java"),
+                "package p1;\npublic class Holder {\n  public static void onlyHere() {}\n}");
+        Files.writeString(
+                root.resolve("p2/Holder.java"),
+                "package p2;\npublic class Holder {\n  public static void other() {}\n}");
+        Files.writeString(
+                root.resolve("Use.java"),
+                "package p;\nimport static p1.Holder.*;\nclass Use {\n"
+                        + "  void go() { onlyHere(); }\n}");
+        assertEquals(List.of(4), callersOf("Holder", "onlyHere"));
+    }
+
+    @Test
     void aTypeVariableParameterMatchesTheOverridingType() throws Exception {
         String[] src = {
             "class Foo {}",
@@ -269,6 +300,39 @@ class ReceiverTypingTest {
                         "class Outer extends Base {\n void greet() {}\n class In {\n"
                                 + " void f() { Outer.super.greet(); }\n }\n}");
         assertEquals(List.of("Greeter.greet()", "Base.greet()"), got);
+    }
+
+    @Test
+    void aQualifiedThisCallsTheEnclosingType() throws Exception {
+        List<String> got =
+                targets(
+                        "doWork",
+                        "class InnerBase { void doWork() {} }",
+                        "class OuterBox {\n"
+                                + " void doWork() {}\n"
+                                + " class Inner extends InnerBase {\n"
+                                + "  void f() { OuterBox.this.doWork(); }\n"
+                                + " }\n"
+                                + "}");
+        assertEquals(List.of("OuterBox.doWork()"), got);
+    }
+
+    @Test
+    void aVarTypedAsAnAnonymousClassKeepsItsOwnMethods() throws Exception {
+        List<String> got =
+                targets(
+                        "extra",
+                        "class Beta { void onlyBeta() {} }",
+                        "class Box<T> {\n"
+                                + " T get() { return null; }\n"
+                                + " void use() {\n"
+                                + "  var b2 = new Box<Beta>(new Beta()) {\n"
+                                + "   void extra() { get().onlyBeta(); }\n"
+                                + "  };\n"
+                                + "  b2.extra();\n"
+                                + " }\n"
+                                + "}");
+        assertEquals(List.of("Box.<anon@5>.extra()"), got);
     }
 
     @Test

@@ -179,21 +179,14 @@ record Calls(Lookup lookup) {
         }
     }
 
-    /** The bodies to walk first: the targets, or the implementations of a bodyless target. */
+    /** The bodies to walk first: the targets, and the overrides of those without a body. */
     private List<FMethod> startingLevel(List<FMethod> targets, Set<FMethod> seen) {
         List<FMethod> level = new ArrayList<>();
         for (FMethod t : targets) {
-            if (!seen.add(t)) {
-                continue;
-            }
-            if (t.isAbstract) {
-                for (FMethod impl : lookup.typing.implementations(List.of(t))) {
-                    if (seen.add(impl)) {
-                        level.add(impl);
-                    }
+            for (FMethod m : lookup.typing.runs(null, t)) {
+                if (seen.add(m)) {
+                    level.add(m);
                 }
-            } else {
-                level.add(t);
             }
         }
         return level;
@@ -288,17 +281,13 @@ record Calls(Lookup lookup) {
             return;
         }
         FMethod called = c.res().candidates().get(0);
-        if (called.isAbstract) {
-            for (FMethod impl : lookup.typing.implementations(List.of(called))) {
-                addImplementationRow(rows, depth, impl);
-                if (seen.add(impl)) {
-                    next.add(impl);
-                }
+        for (FMethod m : lookup.typing.runs(c.site(), called)) {
+            if (m != called) {
+                addImplementationRow(rows, depth, m);
             }
-            return;
-        }
-        if (seen.add(called)) {
-            next.add(called);
+            if (seen.add(m)) {
+                next.add(m);
+            }
         }
     }
 

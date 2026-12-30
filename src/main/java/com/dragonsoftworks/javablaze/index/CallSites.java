@@ -18,6 +18,7 @@ import org.eclipse.jdt.internal.compiler.ast.ExplicitConstructorCall;
 import org.eclipse.jdt.internal.compiler.ast.Expression;
 import org.eclipse.jdt.internal.compiler.ast.LambdaExpression;
 import org.eclipse.jdt.internal.compiler.ast.MessageSend;
+import org.eclipse.jdt.internal.compiler.ast.QualifiedAllocationExpression;
 import org.eclipse.jdt.internal.compiler.ast.ReferenceExpression;
 import org.eclipse.jdt.internal.compiler.ast.TypeReference;
 
@@ -50,11 +51,13 @@ final class CallSites {
         site.ctx = cursor.ctx();
         site.line = cursor.line(a.type != null ? a.type.sourceStart : a.sourceStart);
         site.name = "<init>";
-        if (a.type != null) {
+        if (a instanceof QualifiedAllocationExpression q && q.enclosingInstance != null) {
+            site.recv = expressions.read(a);
+        } else if (a.type != null) {
             site.recv = new Named(Names.typePath(a.type));
         } else {
             // an enum constant with arguments builds its own enum
-            site.recv = a.enumConstant != null ? new This() : new Unknown();
+            site.recv = a.enumConstant != null ? new This(null) : new Unknown();
         }
         arguments(site, a.arguments);
         sites.add(site);
@@ -66,7 +69,7 @@ final class CallSites {
         site.ctx = cursor.ctx();
         site.line = cursor.line(c.sourceStart);
         site.name = "<init>";
-        site.recv = c.isSuperAccess() ? new Super(null) : new This();
+        site.recv = c.isSuperAccess() ? new Super(null) : new This(null);
         arguments(site, c.arguments);
         sites.add(site);
     }
@@ -86,6 +89,17 @@ final class CallSites {
         sites.add(site);
     }
 
+    /** The {@code close()} a try-with-resources runs on each resource when it ends. */
+    void implicitClose(TExpr resource, Ctx ctx, int line) {
+        Site site = new Site();
+        site.ctx = ctx;
+        site.line = line;
+        site.name = "close";
+        site.recv = resource;
+        site.unwritten = true;
+        sites.add(site);
+    }
+
     void messageSend(MessageSend ms) {
         Site site = expressions.site(ms);
         site.ctx = cursor.ctx();
@@ -93,6 +107,7 @@ final class CallSites {
         site.line = cursor.line(Math.toIntExact(ms.nameSourcePosition >>> 32));
         site.name = new String(ms.selector);
         site.recv = expressions.read(ms.receiver);
+        site.exactReceiver = ms.receiver instanceof AllocationExpression a && a.type != null;
         if (ms.typeArguments != null) {
             site.typeArgs = Arrays.stream(ms.typeArguments).map(Names::writtenInFull).toList();
         }
@@ -112,6 +127,7 @@ final class CallSites {
             site.recv = new Named(Names.typePath(tr));
         } else {
             site.recv = expressions.read(lhs);
+            site.exactReceiver = lhs instanceof AllocationExpression a && a.type != null;
         }
         TExpr expected = references.get(re);
         if (expected != null) {

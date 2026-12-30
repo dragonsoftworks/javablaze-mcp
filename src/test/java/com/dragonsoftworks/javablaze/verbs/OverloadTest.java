@@ -1,15 +1,21 @@
 package com.dragonsoftworks.javablaze.verbs;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.dragonsoftworks.javablaze.FlatRows;
+import com.dragonsoftworks.javablaze.index.ReceiverTyping;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
+import com.dragonsoftworks.javablaze.model.FMethod;
+import com.dragonsoftworks.javablaze.model.Site;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.List;
 
 class OverloadTest {
 
@@ -294,5 +300,375 @@ class OverloadTest {
         String unused = g.answer("unused");
         assertTrue(unused.contains("Obj2.<init>(int)"), unused);
         assertFalse(unused.contains("Obj2.<init>()"), unused);
+    }
+
+    /** The rows of an answer without its header. */
+    private static List<String> rows(Grammar g, String question) {
+        return FlatRows.of(g.answer(question))
+                .lines()
+                .filter(l -> l.startsWith("  "))
+                .map(String::strip)
+                .toList();
+    }
+
+    @Test
+    void anArrayGoesToTheOverloadItIsASubtypeOf(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "p/Shape.java", "package p; class Shape {}");
+        Fixtures.write(root, "p/Circle.java", "package p; class Circle extends Shape {}");
+        Fixtures.write(
+                root,
+                "p/Print.java",
+                """
+                package p;
+                import java.io.Serializable;
+                import java.util.List;
+                class Print {
+                  void row(String[] a) {}
+                  void row(Object[] a) {}
+                  void row(Object a) {}
+                  void draw(Shape[] a) {}
+                  void draw(Circle[] a) {}
+                  void keep(Serializable a) {}
+                  void keep(Object a) {}
+                  void sort(int[] a) {}
+                  void sort(long[] a) {}
+                  <T> void sort(T[] a) {}
+                  void run(String[] names, int[] counts, String[][] table, Circle[] circles, Shape[] shapes) {
+                    row(names);
+                    row(circles);
+                    row(table);
+                    row(counts);
+                    row(names[0]);
+                    draw(circles);
+                    draw(shapes);
+                    keep(counts);
+                    keep(shapes[0]);
+                    sort(counts);
+                    sort(names);
+                  }
+                  void refs(List<int[]> counts, List<Circle[]> circles) {
+                    counts.forEach(this::row);
+                    circles.forEach(this::row);
+                  }
+                }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertEquals(
+                List.of(
+                        "p/Print.java:16  Print.row(String[])",
+                        "p/Print.java:17  Print.row(Object[]) x2  [also :18]",
+                        "p/Print.java:19  Print.row(Object) x2  [also :20]",
+                        "p/Print.java:21  Print.draw(Circle[])",
+                        "p/Print.java:22  Print.draw(Shape[])",
+                        "p/Print.java:23  Print.keep(Serializable)",
+                        "p/Print.java:24  Print.keep(Object)",
+                        "p/Print.java:25  Print.sort(int[])",
+                        "p/Print.java:26  Print.sort(T[])"),
+                rows(g, "calls Print.run"));
+        assertEquals(
+                List.of(
+                        "p/Print.java:29  Print.row(Object)",
+                        "p/Print.java:30  Print.row(Object[])"),
+                rows(g, "calls Print.refs"));
+    }
+
+    @Test
+    void varargsWaitUntilNoFixedOverloadFits(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Log.java",
+                """
+                package p;
+                class Log {
+                  void log(String s, Object a) {}
+                  void log(String s, Object... a) {}
+                  void log(String s, Throwable t) {}
+                  void sum(int... a) {}
+                  void sum(double... a) {}
+                  void join(String s, String... a) {}
+                  void join(String s, Object... a) {}
+                  void lines(Exception e, Object[] all, String[] names, int[] counts) {
+                    log("a", 1);
+                    log("a");
+                    log("a", 1, e);
+                    log("a", all);
+                    log("a", e);
+                    sum();
+                    sum(1, 2);
+                    sum(counts);
+                    sum(1, 2.0);
+                    join("a");
+                    join("a", "b");
+                    join("a", names);
+                    join("a", "b", 1);
+                    join("a", all);
+                  }
+                }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertEquals(
+                List.of(
+                        "p/Log.java:11  Log.log(String,Object)",
+                        "p/Log.java:12  Log.log(String,Object...) x3  [also :13, :14]",
+                        "p/Log.java:15  Log.log(String,Throwable)",
+                        "p/Log.java:16  Log.sum(int...) x3  [also :17, :18]",
+                        "p/Log.java:19  Log.sum(double...)",
+                        "p/Log.java:20  Log.join(String,String...) x3  [also :21, :22]",
+                        "p/Log.java:23  Log.join(String,Object...) x2  [also :24]"),
+                rows(g, "calls Log.lines"));
+    }
+
+    @Test
+    void aValueIsBoxedOnlyWhenNoOverloadTakesItAsItIs(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Box.java",
+                """
+                package p;
+                class Box {
+                  void box(long a) {}
+                  void box(Integer a) {}
+                  void box(Object a) {}
+                  void num(Number a) {}
+                  void num(Object a) {}
+                  void boxes(Integer boxed, Long big) {
+                    box(1);
+                    box(boxed);
+                    box(big);
+                    num(1);
+                    num("a");
+                  }
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "p/Box.java:9  Box.box(long)",
+                        "p/Box.java:10  Box.box(Integer)",
+                        "p/Box.java:11  Box.box(Object)",
+                        "p/Box.java:12  Box.num(Number)",
+                        "p/Box.java:13  Box.num(Object)"),
+                rows(new Grammar(SourceIndex.build(root, 2)), "calls Box.boxes"));
+    }
+
+    @Test
+    void varargsCallSitesCreditOnlyOverloadsWhoseArityFits(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Pick.java",
+                """
+                package p;
+                class Pick {
+                  void pick(int i) {}
+                  void pick(Integer i) {}
+                  void pick(int... i) {}
+                  void take(int a, String b) {}
+                  void take(int a, int b) {}
+                  void take(int a, int... b) {}
+                  void run(Integer boxed) {
+                    pick(1, 2);
+                    take(1, 2, 3);
+                    pick(boxed);
+                  }
+                }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String calls = FlatRows.of(g.answer("calls Pick.run"));
+        assertTrue(
+                calls.contains("Pick.pick(int...)") && calls.contains("Pick.take(int,int...)"),
+                calls);
+        String integer = FlatRows.of(g.answer("used_by Pick.pick(Integer)"));
+        assertFalse(integer.contains("Pick.java:10"), integer);
+        assertFalse(integer.contains("Pick.java:11"), integer);
+        assertTrue(integer.contains("Pick.java:12"), integer);
+        assertFalse(FlatRows.of(g.answer("used_by Pick.pick(int)")).contains("Pick.java:10"));
+        assertFalse(
+                FlatRows.of(g.answer("used_by Pick.take(int,String)")).contains("Pick.java:11"));
+        assertFalse(FlatRows.of(g.answer("used_by Pick.take(int,int)")).contains("Pick.java:11"));
+        assertTrue(FlatRows.of(g.answer("used_by Pick.take(int,int...)")).contains("Pick.java:11"));
+    }
+
+    @Test
+    void lambdasOfDifferentShapesPickTheirFunctionalOverload(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Submit.java",
+                """
+                package p;
+                import java.util.concurrent.Callable;
+                import java.util.function.Consumer;
+                class Submit {
+                  String workVal() { return "ok"; }
+                  void work() {}
+                  void consume(String s) {}
+                  void submit(Runnable r) {}
+                  void submit(Callable<String> c) {}
+                  void submit(Consumer<String> c) {}
+                  void run() {
+                    submit(() -> work());
+                    submit(() -> { work(); return "ok"; });
+                    submit(() -> workVal());
+                    submit(x -> consume(x));
+                  }
+                }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertEquals(
+                List.of(
+                        "p/Submit.java:12  Submit.submit(Runnable)",
+                        "p/Submit.java:12  Submit.work() x2  [also :13]",
+                        "p/Submit.java:13  Submit.submit(Callable) x2  [also :14]",
+                        "p/Submit.java:14  Submit.workVal()",
+                        "p/Submit.java:15  Submit.consume(String)",
+                        "p/Submit.java:15  Submit.submit(Consumer)"),
+                rows(g, "calls Submit.run"));
+        assertEquals(
+                List.of("p/Submit.java:12  Submit.run()"),
+                rows(g, "used_by Submit.submit(Runnable)"));
+        assertEquals(
+                List.of("p/Submit.java:13  Submit.run() x2  [also :14]"),
+                rows(g, "used_by Submit.submit(Callable)"));
+        assertEquals(
+                List.of("p/Submit.java:15  Submit.run()"),
+                rows(g, "used_by Submit.submit(Consumer)"));
+    }
+
+    @Test
+    void aConcreteOverloadBeatsAnUnboundedGenericOne(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Emit.java",
+                """
+                package p;
+                class Emit {
+                  void emit(String s) {}
+                  <T> void emit(T t) {}
+                  void useA() {
+                    emit("hello");
+                  }
+                }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertEquals(List.of("p/Emit.java:6  Emit.emit(String)"), rows(g, "calls Emit.useA"));
+        assertEquals(List.of("p/Emit.java:6  Emit.useA()"), rows(g, "used_by Emit.emit(String)"));
+        assertTrue(rows(g, "used_by Emit.emit(T)").isEmpty());
+    }
+
+    @Test
+    void boundedGenericOverloadsAreDistinguishedByTheirBounds(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Calc.java",
+                """
+                package p;
+                class Num {}
+                class Str {}
+                class Calc {
+                  <T extends Num> void calc(T t) {}
+                  <T extends Str> void calc(T t) {}
+                  void useB(Num n, Str s) {
+                    calc(n);
+                    calc(s);
+                  }
+                }
+                """);
+        SourceIndex index = SourceIndex.build(root, 2);
+        ReceiverTyping typing = new ReceiverTyping(index);
+        List<FMethod> calcs = index.methods("calc");
+        FMethod num =
+                calcs.stream()
+                        .filter(m -> "Calc".equals(m.owner.simple))
+                        .filter(m -> List.of("Num").equals(m.typeParams.get("T")))
+                        .findFirst()
+                        .orElseThrow();
+        FMethod str =
+                calcs.stream()
+                        .filter(m -> "Calc".equals(m.owner.simple))
+                        .filter(m -> List.of("Str").equals(m.typeParams.get("T")))
+                        .findFirst()
+                        .orElseThrow();
+        List<Site> calls =
+                index.sites("calc").stream().sorted(Comparator.comparingInt(s -> s.line)).toList();
+        assertEquals(2, calls.size());
+        assertEquals(num.line, typing.resolve(calls.get(0)).candidates().get(0).line);
+        assertEquals(str.line, typing.resolve(calls.get(1)).candidates().get(0).line);
+    }
+
+    @Test
+    void aConditionalTakesItsBranchesCommonSupertype(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Take.java",
+                """
+                package p;
+                class Take {
+                  void take(CharSequence s) {}
+                  void take(String s) {}
+                  void take(Object o) {}
+                  void use(boolean flag) {
+                    take(flag ? "a" : new StringBuilder("b"));
+                  }
+                }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertEquals(List.of("p/Take.java:7  Take.take(CharSequence)"), rows(g, "calls Take.use"));
+        assertEquals(
+                List.of("p/Take.java:7  Take.use(boolean)"),
+                rows(g, "used_by Take.take(CharSequence)"));
+        assertTrue(rows(g, "used_by Take.take(String)").isEmpty());
+        assertTrue(rows(g, "used_by Take.take(Object)").isEmpty());
+    }
+
+    @Test
+    void anExceptionGoesToTheNearestHandler(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/ShopException.java",
+                "package p; class ShopException extends RuntimeException {}");
+        Fixtures.write(
+                root,
+                "p/Fail.java",
+                """
+                package p;
+                import java.io.FileNotFoundException;
+                import java.io.IOException;
+                import jakarta.persistence.EntityNotFoundException;
+                import org.opentest4j.AssertionFailedError;
+                class Fail {
+                  void fail(IOException e) {}
+                  void fail(RuntimeException e) {}
+                  void fail(Exception e) {}
+                  void fail(Throwable e) {}
+                  void tell(Exception e) {}
+                  void tell(Throwable e) {}
+                  void run() {
+                    try {
+                      go();
+                    } catch (FileNotFoundException e) {
+                      fail(e);
+                    } catch (IllegalStateException | ShopException e) {
+                      fail(e);
+                    } catch (InterruptedException e) {
+                      fail(e);
+                    } catch (OutOfMemoryError e) {
+                      fail(e);
+                    } catch (EntityNotFoundException e) {
+                      tell(e);
+                    } catch (AssertionFailedError e) {
+                      tell(e);
+                    }
+                  }
+                  void go() {}
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "p/Fail.java:15  Fail.go()",
+                        "p/Fail.java:17  Fail.fail(IOException)",
+                        "p/Fail.java:19  Fail.fail(RuntimeException)",
+                        "p/Fail.java:21  Fail.fail(Exception)",
+                        "p/Fail.java:23  Fail.fail(Throwable)",
+                        "p/Fail.java:25  Fail.tell(Exception)",
+                        "p/Fail.java:27  Fail.tell(Throwable)"),
+                rows(new Grammar(SourceIndex.build(root, 2)), "calls Fail.run"));
     }
 }

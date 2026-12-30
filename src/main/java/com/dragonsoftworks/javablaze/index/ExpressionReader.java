@@ -49,6 +49,7 @@ import org.eclipse.jdt.internal.compiler.ast.OperatorIds;
 import org.eclipse.jdt.internal.compiler.ast.QualifiedAllocationExpression;
 import org.eclipse.jdt.internal.compiler.ast.QualifiedNameReference;
 import org.eclipse.jdt.internal.compiler.ast.QualifiedSuperReference;
+import org.eclipse.jdt.internal.compiler.ast.QualifiedThisReference;
 import org.eclipse.jdt.internal.compiler.ast.ReferenceExpression;
 import org.eclipse.jdt.internal.compiler.ast.ReturnStatement;
 import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
@@ -65,12 +66,18 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /** Turns the compiler's expressions into the model's, one call site per written call. */
 final class ExpressionReader {
+    private final Cursor cursor;
     private final Map<MessageSend, Site> calls = new IdentityHashMap<>();
     private final Map<AllocationExpression, Site> allocations = new IdentityHashMap<>();
     private final Map<ReferenceExpression, Site> references = new IdentityHashMap<>();
+
+    ExpressionReader(Cursor cursor) {
+        this.cursor = Objects.requireNonNull(cursor);
+    }
 
     Site site(MessageSend ms) {
         return calls.computeIfAbsent(ms, k -> new Site());
@@ -112,7 +119,9 @@ final class ExpressionReader {
         }
         if (e instanceof ReferenceExpression r) {
             return new Function(
-                    r.isConstructorReference() ? constructed(r.lhs) : new CallOf(site(r)), null);
+                    r.isConstructorReference() ? constructed(r.lhs) : new CallOf(site(r)),
+                    null,
+                    TExpr.Gives.EITHER);
         }
         if (e instanceof LambdaExpression l) {
             return function(l);
@@ -125,9 +134,14 @@ final class ExpressionReader {
         if (e instanceof ConditionalExpression c) {
             return choice(c);
         }
-        if (e instanceof QualifiedAllocationExpression q && q.enclosingInstance != null) {
-            return new Nested(
-                    read(q.enclosingInstance), Names.typePath(q.type), Names.typeArgs(q.type));
+        if (e instanceof QualifiedAllocationExpression q) {
+            if (q.enclosingInstance != null) {
+                return new Nested(
+                        read(q.enclosingInstance), Names.typePath(q.type), Names.typeArgs(q.type));
+            }
+            if (q.anonymousType != null) {
+                return new Named("<anon@" + cursor.line(q.anonymousType.sourceStart) + ">");
+            }
         }
         if (e instanceof AllocationExpression a && diamond(a)) {
             return new Diamond(site(a));
@@ -225,7 +239,7 @@ final class ExpressionReader {
         }
         Expression body = result(l);
         TExpr back = body == null && endsWithoutValue(l) ? new Named("void") : read(body);
-        return new Function(back, params);
+        return new Function(back, params, LambdaBody.gives(l));
     }
 
     /** Either branch of a conditional; a null branch says nothing about the type. */
@@ -269,8 +283,11 @@ final class ExpressionReader {
         if (e instanceof QualifiedSuperReference q) {
             return new Super(Names.typePath(q.qualification));
         }
+        if (e instanceof QualifiedThisReference q) {
+            return new This(Names.typePath(q.qualification));
+        }
         if (e instanceof ThisReference tr) {
-            return tr.isImplicitThis() ? new Implicit() : new This();
+            return tr.isImplicitThis() ? new Implicit() : new This(null);
         }
         if (e instanceof SingleNameReference n) {
             return new Name(new String(n.token), n.sourceStart);

@@ -2,6 +2,7 @@ package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.FMethod;
+import com.dragonsoftworks.javablaze.model.FMethod.Returned;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TExpr.Component;
@@ -57,6 +58,7 @@ import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
 import org.eclipse.jdt.internal.compiler.lookup.ClassScope;
 import org.eclipse.jdt.internal.compiler.lookup.MethodScope;
 import org.eclipse.jdt.internal.compiler.parser.Parser;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -73,13 +75,14 @@ import java.util.Set;
 final class Extractor extends TypeVisitor {
     private final Cursor cursor;
     private final DeclarationReader declarations;
-    private final ExpressionReader expressions = new ExpressionReader();
+    private final ExpressionReader expressions;
     private final CallSites calls;
     private final NameUses names;
 
     private Extractor(Cursor cursor) {
         this.cursor = Objects.requireNonNull(cursor);
         this.declarations = new DeclarationReader(cursor);
+        this.expressions = new ExpressionReader(cursor);
         this.calls = new CallSites(cursor, expressions);
         this.names = new NameUses(cursor, expressions);
     }
@@ -118,7 +121,8 @@ final class Extractor extends TypeVisitor {
                 SpringRules.extract(
                         cu, file, slashed, unit.chars(), ex.cursor::line, Map.of(), endpoint),
                 ex.calls.argValues,
-                ex.cursor.constDefs);
+                ex.cursor.constDefs,
+                ex.cursor.localDefs);
     }
 
     private static void readImports(FFile file, ImportReference[] imports) {
@@ -183,20 +187,32 @@ final class Extractor extends TypeVisitor {
     @Override
     public boolean visit(MethodDeclaration md, ClassScope s) {
         declarations.enterMethod(md);
-        returned.push(
+        TExpr wanted =
                 md.returnType == null
                         ? new Unknown()
-                        : ExpressionReader.declaredOrArray(md.returnType));
+                        : ExpressionReader.declaredOrArray(md.returnType);
+        FMethod m = cursor.ctx().method;
+        boolean bean = m != null && m.owner.beanMethods.containsKey(m.name);
+        returned.push(new Body(wanted, bean ? m : null));
         return true;
     }
 
     /** What the methods and lambdas around the walk give back, the innermost first. */
-    private final Deque<TExpr> returned = new ArrayDeque<>();
+    private final Deque<Body> returned = new ArrayDeque<>();
+
+    /** The type a body has to give back, and the {@code @Bean} method whose own body it is. */
+    private record Body(TExpr wanted, @Nullable FMethod bean) {}
 
     @Override
     public boolean visit(ReturnStatement r, BlockScope s) {
-        if (!returned.isEmpty()) {
-            calls.want(r.expression, returned.peek());
+        Body body = returned.peek();
+        if (body != null) {
+            calls.want(r.expression, body.wanted());
+            if (body.bean() != null && r.expression != null) {
+                body.bean()
+                        .returned
+                        .add(new Returned(expressions.read(r.expression), cursor.ctx()));
+            }
         }
         return true;
     }
@@ -265,7 +281,7 @@ final class Extractor extends TypeVisitor {
     @Override
     public boolean visit(LambdaExpression l, BlockScope s) {
         boolean opened = open(l);
-        returned.push(new Unknown());
+        returned.push(new Body(new Unknown(), null));
         TExpr wanted = calls.wanted(l);
         if (wanted != null && l.arguments() != null) {
             for (int i = 0; i < l.arguments().length; i++) {
@@ -382,6 +398,7 @@ final class Extractor extends TypeVisitor {
 
     @Override
     public boolean visit(TryStatement t, BlockScope s) {
+        tryResources(t);
         if (t.catchArguments != null) {
             for (int i = 0; i < t.catchArguments.length; i++) {
                 Argument a = t.catchArguments[i];
@@ -392,6 +409,21 @@ final class Extractor extends TypeVisitor {
             }
         }
         return open(t);
+    }
+
+    /** Each resource of a try-with-resources is closed when it ends. */
+    private void tryResources(TryStatement t) {
+        if (t.resources == null) {
+            return;
+        }
+        int line = cursor.line(t.sourceStart);
+        for (Object entry : t.resources) {
+            Expression value =
+                    entry instanceof LocalDeclaration ld
+                            ? ld.initialization
+                            : entry instanceof Expression e ? e : null;
+            calls.implicitClose(expressions.read(value), cursor.ctx(), line);
+        }
     }
 
     @Override
@@ -422,6 +454,7 @@ final class Extractor extends TypeVisitor {
         }
         // a loop variable is in scope from the body on, not in what the loop goes over
         local(new String(ld.name), te, over == null ? ld.sourceStart : over.sourceEnd + 1);
+        RequestBases.captureLocal(cursor, ld);
         return true;
     }
 
@@ -494,6 +527,7 @@ final class Extractor extends TypeVisitor {
     @Override
     public boolean visit(Assignment a, BlockScope s) {
         calls.want(a.expression, expressions.read(a.lhs));
+        InjectedFields.assigned(cursor.ctx().method, a);
         if (cursor.file.test
                 && a.lhs instanceof QualifiedNameReference q
                 && RequestRules.BASE_PATH.equals(join(q.tokens))
@@ -503,6 +537,7 @@ final class Extractor extends TypeVisitor {
                             cursor.types.get(cursor.types.size() - 1), k -> new HashMap<>())
                     .putIfAbsent(RequestRules.BASE_PATH, ArgExpr.of(a.expression, cursor.src));
         }
+        RequestBases.captureAssignment(cursor, a);
         return true;
     }
 
@@ -625,6 +660,7 @@ final class Extractor extends TypeVisitor {
         if (fd.type != null) {
             calls.want(fd.initialization, ExpressionReader.declaredOrArray(fd.type));
         }
+        RequestBases.captureField(cursor, fd);
         return true;
     }
 }

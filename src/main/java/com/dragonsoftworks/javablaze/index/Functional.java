@@ -3,6 +3,8 @@ package com.dragonsoftworks.javablaze.index;
 import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
+import com.dragonsoftworks.javablaze.model.TExpr.Function;
+import com.dragonsoftworks.javablaze.model.TExpr.Gives;
 
 import org.jspecify.annotations.Nullable;
 
@@ -55,6 +57,14 @@ final class Functional {
             }
         }
         return open.size() == 1 ? open.get(0) : null;
+    }
+
+    /** Whether the interface method has the parameters and the kind of result the lambda has. */
+    static boolean takes(FMethod wanted, Function f) {
+        if (f.params() != null && f.params().size() != wanted.params.size()) {
+            return false;
+        }
+        return f.gives() != ("void".equals(wanted.ret) ? Gives.VALUE : Gives.NOTHING);
     }
 
     private static Stream<FMethod> declaredBy(FType type) {

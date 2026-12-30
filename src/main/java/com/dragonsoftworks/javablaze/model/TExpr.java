@@ -8,8 +8,8 @@ public sealed interface TExpr {
     /** The receiver of a call with none written. */
     record Implicit() implements TExpr {}
 
-    /** {@code this}. */
-    record This() implements TExpr {}
+    /** {@code this}, or {@code X.this} with X as written; null when bare. */
+    record This(String qualifier) implements TExpr {}
 
     /** {@code super}, or {@code X.super} with X as written; null when bare. */
     record Super(String qualifier) implements TExpr {}
@@ -58,7 +58,14 @@ public sealed interface TExpr {
      * gives back nothing. {@code params} has the type written on each parameter of a lambda,
      * Unknown for none written; it is null for a reference.
      */
-    record Function(TExpr result, List<TExpr> params) implements TExpr {}
+    record Function(TExpr result, List<TExpr> params, Gives gives) implements TExpr {}
+
+    /** Whether the written body of a lambda gives a value, nothing, or fits both. */
+    enum Gives {
+        VALUE,
+        NOTHING,
+        EITHER
+    }
 
     /** What {@code new T<>(..)} builds: its arguments tell the type arguments. */
     record Diamond(Site site) implements TExpr {}

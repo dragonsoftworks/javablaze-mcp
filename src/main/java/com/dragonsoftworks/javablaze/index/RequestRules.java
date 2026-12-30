@@ -92,14 +92,14 @@ record RequestRules(
 
     private @Nullable Raw apply(Rule rule, Site s, FMethod method) {
         Site at = rule.at().of(this, s);
-        if (at == null || at.argc < 1) {
+        if (at == null || (at.argc < 1 && rule.methods() != ASSURED_VERBS)) {
             return null;
         }
         ArgExpr verb = rule.verb().of(this, at, method);
         if (verb == null) {
             return null;
         }
-        ArgExpr path = arg(at, 0);
+        ArgExpr path = at.argc < 1 ? new ArgExpr.Lit("") : arg(at, 0);
         if (rule.methods() == ASSURED_VERBS) {
             path = based(at, method, path);
         }
@@ -171,7 +171,32 @@ record RequestRules(
                 return head(arg(link, 0), link, method);
             }
         }
+        String root = rootName(s.recv);
+        if (root != null) {
+            TestConsts.Found local = consts.local(method, "#" + root);
+            if (local.there()) {
+                return local.value();
+            }
+            TestConsts.Found field = consts.simple(s.ctx.type, "#" + root);
+            if (field.there()) {
+                return field.value();
+            }
+        }
         return consts.simple(s.ctx.type, BASE_PATH).value();
+    }
+
+    private static @Nullable String rootName(TExpr e) {
+        TExpr current = e;
+        while (current instanceof TExpr.CallOf call) {
+            current = call.site().recv;
+        }
+        if (current instanceof TExpr.Name n) {
+            return n.id();
+        }
+        if (current instanceof TExpr.FieldOf f) {
+            return f.field();
+        }
+        return null;
     }
 
     /** The text the expression starts with; empty when it is not known. */

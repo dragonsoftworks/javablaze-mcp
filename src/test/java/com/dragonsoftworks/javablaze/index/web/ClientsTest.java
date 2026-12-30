@@ -271,6 +271,27 @@ class ClientsTest {
     }
 
     @Test
+    void enumMembersAndDefaultParametersFoldInAHelper() throws Exception {
+        write(
+                "src/api.ts",
+                """
+                import { HttpClient } from '@angular/common/http';
+                enum ApiPaths { Base = '/api', V1Items = Base + '/v1/items' }
+                export class Api {
+                  private http = inject(HttpClient);
+                  items() { return this.http.get(ApiPaths.V1Items); }
+                  v8(path = '/v8/items', base = '/api') { return this.http.get(`${base}${path}`); }
+                  callV8() { return this.v8(); }
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/v1/items src/api.ts:5 items",
+                        "GET /api/v8/items src/api.ts:7 callV8"),
+                rows("src/api.ts"));
+    }
+
+    @Test
     void anHttpResourceSendsWhatItsFunctionGives() throws Exception {
         write(
                 "src/page.ts",
@@ -373,9 +394,23 @@ class ClientsTest {
                           const sent = req.clone({ url: base + req.url, withCredentials: true });
                           return next(sent).pipe(retry(1));
                         }
+                        """,
+                        """
+                        export const prefix: HttpInterceptorFn = (req, next) => {
+                          if (req.url.startsWith("http://") || req.url.startsWith("https://")) return next(req);
+                          return next(req.clone({ url: "/api" + req.url }));
+                        };
                         """)) {
             assertEquals(served("/api"), intercepted(plain, FUNCTIONAL), plain);
         }
+        assertEquals(
+                served("/api"),
+                intercepted(
+                        """
+                        export const prefix = (req, next) => next(req.clone({ url: '/api' + req.url }));
+                        export const Prefix = [prefix];
+                        """,
+                        "provideHttpClient(withInterceptors(Prefix))"));
         assertEquals(
                 served("/v1"),
                 intercepted(

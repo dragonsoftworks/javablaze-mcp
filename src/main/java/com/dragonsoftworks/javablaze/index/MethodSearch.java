@@ -1,13 +1,14 @@
 package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
-import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TExpr.Name;
 import com.dragonsoftworks.javablaze.model.TExpr.Named;
+
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -26,27 +27,23 @@ final class MethodSearch {
     /** The phase of the overload choice that lets arguments fill a varargs parameter. */
     private static final int VARARGS = 3;
 
-    private final SourceIndex index;
     private final TypeScope scope;
     private final FieldTypes fields;
     private final TypeArguments arguments;
     private final ExpressionTypes values;
+    private final LambdaFit lambdas;
 
     MethodSearch(
-            SourceIndex index,
-            TypeScope scope,
-            FieldTypes fields,
-            TypeArguments arguments,
-            ExpressionTypes values) {
+            TypeScope scope, FieldTypes fields, TypeArguments arguments, ExpressionTypes values) {
         this.arguments = Objects.requireNonNull(arguments);
-        this.index = Objects.requireNonNull(index);
         this.scope = Objects.requireNonNull(scope);
         this.fields = Objects.requireNonNull(fields);
         this.values = Objects.requireNonNull(values);
+        this.lambdas = values.lambdaFit();
     }
 
     /** The method of the name on the type, its supertypes' overloads included. */
-    FMethod onType(FType t, Site s, int depth) {
+    FMethod onType(FType t, Site s) {
         if ("<init>".equals(s.name)) {
             return nearest(t.methods, s);
         }
@@ -86,8 +83,11 @@ final class MethodSearch {
         return left(fitting, s).get(0);
     }
 
-    /** One argument's types; empty types means an unknown argument, nil the null literal. */
-    private record Arg(List<T> types, boolean unknown, boolean nil) {}
+    /**
+     * One argument's types; empty types means an unknown argument, nil the null literal, lambda the
+     * functional shape of a lambda written there.
+     */
+    private record Arg(List<T> types, boolean unknown, boolean nil, LambdaFit.Shape lambda) {}
 
     /** Whether a reference has no expected functional type to tell the arguments it hands. */
     private boolean noReferenceArgs(Site s) {
@@ -114,7 +114,7 @@ final class MethodSearch {
                     types.add(t);
                 }
             }
-            out.add(new Arg(types, types.isEmpty(), false));
+            out.add(new Arg(types, types.isEmpty(), false, null));
         }
         return out;
     }
@@ -135,7 +135,11 @@ final class MethodSearch {
         List<Arg> out = new ArrayList<>();
         for (TExpr a : s.args) {
             if (a instanceof TExpr.Null) {
-                out.add(new Arg(List.of(), false, true));
+                out.add(new Arg(List.of(), false, true, null));
+                continue;
+            }
+            if (a instanceof TExpr.Function f) {
+                out.add(new Arg(List.of(), false, false, lambdas.shape(f, s.ctx)));
                 continue;
             }
             List<T> types = new ArrayList<>();
@@ -144,7 +148,7 @@ final class MethodSearch {
                     types.add(t);
                 }
             }
-            out.add(new Arg(types, types.isEmpty(), false));
+            out.add(new Arg(types, types.isEmpty(), false, null));
         }
         return out;
     }
@@ -192,11 +196,24 @@ final class MethodSearch {
         int as = spread ? VARARGS - 1 : phase;
         return fits
                 && IntStream.range(0, argc)
-                        .allMatch(i -> accepts(args.get(i), paramAt(m, i, phase), as));
+                        .allMatch(i -> accepts(m, args.get(i), paramAt(m, i, phase), as));
     }
 
     /** One argument can be passed as that parameter type in this phase. */
-    private boolean accepts(Arg arg, String param, int phase) {
+    private boolean accepts(FMethod m, Arg arg, String param, int phase) {
+        if (arg.lambda() != null) {
+            return param == null
+                    || isVariable(withoutEllipsis(param), m)
+                    || lambdas.fits(arg.lambda(), withoutEllipsis(param), m.ctx);
+        }
+        if (param != null && declares(m, withoutEllipsis(param))) {
+            List<String> bounds = bounds(m, param);
+            return bounds.stream().allMatch(b -> acceptsType(arg, b, phase));
+        }
+        return acceptsType(arg, param, phase);
+    }
+
+    private boolean acceptsType(Arg arg, String param, int phase) {
         if (arg.unknown() || param == null || param.length() == 1) {
             return true;
         }
@@ -212,7 +229,8 @@ final class MethodSearch {
     }
 
     private boolean accepts(T t, String param, int phase) {
-        if (phase == 1) {
+        // an array has no box: its elements are never boxed one by one
+        if (phase == 1 || WrittenTypes.ARRAY.equals(t.simple())) {
             return strict(t, param);
         }
         return "Object".equals(param) || names(t).contains(param);
@@ -237,7 +255,16 @@ final class MethodSearch {
         if ("Object".equals(param) || "Cloneable".equals(param) || "Serializable".equals(param)) {
             return true;
         }
-        return param.endsWith(WrittenTypes.ARRAY) && names(t).contains(param);
+        if (!param.endsWith(WrittenTypes.ARRAY)) {
+            return false;
+        }
+        String elem = param.substring(0, param.length() - WrittenTypes.ARRAY.length());
+        T held = WrittenTypes.typeArg(t, 0);
+        if (held == null || Primitives.is(held.simple())) {
+            return held == null || held.simple().equals(elem);
+        }
+        // a type variable holds any reference
+        return elem.length() == 1 || strict(held, elem);
     }
 
     /** The parameter that takes argument {@code i} in this phase; varargs the last alone. */
@@ -258,33 +285,49 @@ final class MethodSearch {
 
     /** Whether every parameter of m is at least as specific as n's, and one more so. */
     private boolean moreSpecific(FMethod m, FMethod n, int phase, Site s) {
-        int argc = Math.min(argsFor(s, m).size(), argsFor(s, n).size());
+        List<Arg> args = argsFor(s, m);
+        int argc = Math.min(args.size(), argsFor(s, n).size());
+        // with no argument for the varargs parameter its type still counts
+        int compared = phase == VARARGS && n.params.size() == argc + 1 ? argc + 1 : argc;
         boolean strict = false;
-        for (int i = 0; i < argc; i++) {
+        for (int i = 0; i < compared; i++) {
             String a = paramAt(m, i, phase);
             String b = paramAt(n, i, phase);
-            if (!paramMoreSpecific(a, b, m.ctx)) {
+            LambdaFit.Shape lambda = i < argc ? args.get(i).lambda() : null;
+            if (!passedNearer(lambda, a, m, b, n)) {
                 return false;
             }
-            if (!Objects.equals(a, b)) {
+            if (!passedNearer(lambda, b, n, a, m)) {
                 strict = true;
             }
         }
         return strict;
     }
 
+    /** Whether a, a parameter type of m, is as near as b of n; a lambda tells its interfaces. */
+    private boolean passedNearer(
+            LambdaFit.@Nullable Shape lambda, String a, FMethod m, String b, FMethod n) {
+        return paramMoreSpecific(a, b, m, n)
+                || lambda != null
+                        && a != null
+                        && b != null
+                        && lambdas.nearer(lambda, a, m.ctx, b, n.ctx);
+    }
+
     /** Whether parameter type a is at least as specific as b, for Java's overload choice. */
-    private boolean paramMoreSpecific(String a, String b, Ctx ctx) {
-        if (Objects.equals(a, b)) {
-            return true;
-        }
+    private boolean paramMoreSpecific(String a, String b, FMethod m, FMethod n) {
         if (a == null || b == null) {
-            return false;
+            return a == null && b == null;
         }
         String one = withoutEllipsis(a);
         String two = withoutEllipsis(b);
-        if (one.length() == 1 || two.length() == 1) {
-            return one.equals(two);
+        boolean varOne = isVariable(one, m);
+        boolean varTwo = isVariable(two, n);
+        if (varOne || varTwo) {
+            return variableMoreSpecific(one, varOne, m, two, varTwo, n);
+        }
+        if (one.equals(two)) {
+            return true;
         }
         if (Primitives.is(one)) {
             return primitiveMoreSpecific(one, two);
@@ -293,13 +336,76 @@ final class MethodSearch {
             return false;
         }
         if (one.endsWith(WrittenTypes.ARRAY) || two.endsWith(WrittenTypes.ARRAY)) {
-            return arrayMoreSpecific(one, two, ctx);
+            return arrayMoreSpecific(one, two, m, n);
         }
         if ("Object".equals(two)) {
             return true;
         }
-        T type = arguments.paramType(one, ctx);
+        T type = arguments.paramType(one, m.ctx);
         return type != null && names(type).contains(two);
+    }
+
+    private boolean isVariable(String type, FMethod m) {
+        return declares(m, type) || type.length() == 1;
+    }
+
+    private static boolean declares(FMethod m, String written) {
+        String name = written.replace("...", "").replace("[]", "");
+        if (m == null) {
+            return false;
+        }
+        if (m.typeParams.containsKey(name)) {
+            return true;
+        }
+        for (FType t = m.owner; t != null; t = t.outer) {
+            if (t.typeParams.containsKey(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean variableMoreSpecific(
+            String one, boolean varOne, FMethod m, String two, boolean varTwo, FMethod n) {
+        if (varOne && varTwo) {
+            if (!one.equals(two) || !bounds(m, one).equals(bounds(n, two))) {
+                return bounds(m, one).stream()
+                        .allMatch(x ->
+                                bounds(n, two).stream()
+                                        .anyMatch(y -> paramMoreSpecific(x, y, m, n)));
+            }
+            return true;
+        }
+        if (varOne) {
+            return bounds(m, one).stream().anyMatch(x -> paramMoreSpecific(x, two, m, n));
+        }
+        return bounds(n, two).stream().allMatch(y -> paramMoreSpecific(one, y, m, n));
+    }
+
+    private List<String> bounds(FMethod m, String written) {
+        List<String> declared = declaredBounds(m, written);
+        if (declared.isEmpty()) {
+            return List.of("Object");
+        }
+        return declared.stream().map(b -> b.substring(b.lastIndexOf('.') + 1)).toList();
+    }
+
+    private static List<String> declaredBounds(FMethod m, String written) {
+        String name = written.replace("...", "").replace("[]", "");
+        if (m == null) {
+            return List.of();
+        }
+        if (m.typeParams.containsKey(name)) {
+            List<String> found = m.typeParams.get(name);
+            return found == null ? List.of() : found;
+        }
+        for (FType t = m.owner; t != null; t = t.outer) {
+            if (t.typeParams.containsKey(name)) {
+                List<String> found = t.typeParams.get(name);
+                return found == null ? List.of() : found;
+            }
+        }
+        return List.of();
     }
 
     private static String withoutEllipsis(String type) {
@@ -314,7 +420,7 @@ final class MethodSearch {
         return box != null && ("Object".equals(b) || names(box).contains(b));
     }
 
-    private boolean arrayMoreSpecific(String a, String b, Ctx ctx) {
+    private boolean arrayMoreSpecific(String a, String b, FMethod m, FMethod n) {
         if (!a.endsWith(WrittenTypes.ARRAY)) {
             return false;
         }
@@ -326,46 +432,7 @@ final class MethodSearch {
         if (Primitives.is(ea) || Primitives.is(eb)) {
             return ea.equals(eb);
         }
-        return paramMoreSpecific(ea, eb, ctx);
-    }
-
-    /**
-     * resolveMethodOnType: methods named so on any type of that simple name, call-site file first;
-     * none = the supertypes of those types by simple name, to depth 4.
-     */
-    FMethod onName(String type, Site s, int depth, Set<String> tried) {
-        FMethod first = sameNamed(type, s);
-        if (first != null || depth >= 4) {
-            return first;
-        }
-        for (FType t : index.types(type)) {
-            for (String sup : t.supers) {
-                if (sup != null && tried.add(sup)) {
-                    FMethod m = onName(sup, s, depth + 1, tried);
-                    if (m != null) {
-                        return m;
-                    }
-                }
-            }
-        }
-        return null;
-    }
-
-    /** A method of that name on a type of that simple name, the call-site file's own first. */
-    private FMethod sameNamed(String type, Site s) {
-        FMethod first = null;
-        for (FMethod m : index.methodsByName.getOrDefault(s.name, List.of())) {
-            if (!m.owner.simple.equals(type)) {
-                continue;
-            }
-            if (m.owner.file == s.ctx.file) {
-                return m;
-            }
-            if (first == null) {
-                first = m;
-            }
-        }
-        return first;
+        return paramMoreSpecific(ea, eb, m, n);
     }
 
     /** Methods named so in a type's hierarchy, nearest declaration per signature. */
@@ -374,9 +441,7 @@ final class MethodSearch {
         Set<String> sigs = new LinkedHashSet<>();
         for (FType a : scope.ancestry(t)) {
             for (FMethod m : a.methods) {
-                if (m.name.equals(name)
-                        && m.arityFits(argc)
-                        && sigs.add(FMethod.signatureOf(m.params))) {
+                if (m.name.equals(name) && m.arityFits(argc) && sigs.add(FMethod.signatureOf(m))) {
                     out.add(m);
                 }
             }
@@ -491,9 +556,14 @@ final class MethodSearch {
     private List<String> names(T t) {
         if (WrittenTypes.ARRAY.equals(t.simple())) {
             T held = WrittenTypes.typeArg(t, 0);
-            return held == null
-                    ? List.of()
-                    : names(held).stream().map(n -> n + WrittenTypes.ARRAY).toList();
+            if (held == null) {
+                return List.of();
+            }
+            Stream<String> elems =
+                    Primitives.is(held.simple())
+                            ? Stream.of(held.simple())
+                            : Stream.concat(names(held).stream(), Stream.of("Object"));
+            return elems.map(n -> n + WrittenTypes.ARRAY).distinct().toList();
         }
         List<String> passed = Primitives.passedAs(t);
         T box = Primitives.boxed(t);
@@ -521,9 +591,12 @@ final class MethodSearch {
                                 .toList());
     }
 
-    /** The supertypes a library type's own name tells: an exception or a stream class. */
+    /** The supertypes a library type's own name tells: an exception, an error or a stream. */
     private static Stream<String> named(String type) {
-        if (type.endsWith("Exception") || type.endsWith("Error")) {
+        if (type.endsWith("Error")) {
+            return Stream.of("Error", "Throwable");
+        }
+        if (type.endsWith("Exception")) {
             return Stream.of("Exception", "RuntimeException", "Throwable");
         }
         return type.endsWith("InputStream") ? Stream.of("InputStream") : Stream.empty();

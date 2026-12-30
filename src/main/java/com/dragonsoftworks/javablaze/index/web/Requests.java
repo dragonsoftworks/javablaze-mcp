@@ -308,6 +308,62 @@ final class Requests {
         return all.size() == 1 ? all.get(0) : "";
     }
 
+    /** The default values a called wrapper's parameters state, in the file that declares it. */
+    record Defaults(String file, Map<Integer, WebNode> values) {
+        static final Defaults NONE = new Defaults("", Map.of());
+    }
+
+    /** The parameter defaults of the wrapper a call names, by position. */
+    Defaults defaults(Resolve.Binding called) {
+        String name = called.name();
+        int dot = name.lastIndexOf('.');
+        if (dot < 0) {
+            FileInfo.Function fn = info(called.file()).function(name, -1);
+            return fn == null || fn.defaults().isEmpty()
+                    ? Defaults.NONE
+                    : new Defaults(called.file(), fn.defaults());
+        }
+        Resolve.Binding owner = resolve.bind(called.file(), name.substring(0, dot));
+        ClassFacts.Type type = classes.type(owner);
+        if (type == null) {
+            return Defaults.NONE;
+        }
+        Classes.Source source = classes.method(type, name.substring(dot + 1), false);
+        if (source == null) {
+            source = classes.method(type, name.substring(dot + 1), true);
+        }
+        return source == null || source.member().defaults().isEmpty()
+                ? Defaults.NONE
+                : new Defaults(source.owner().file(), source.member().defaults());
+    }
+
+    /** What the arguments of a call can be, with omitted ones taking their parameter default. */
+    List<List<String>> callValues(
+            String file,
+            List<WebNode> args,
+            FileInfo.@Nullable Fn around,
+            ClassFacts.@Nullable Type self,
+            Defaults defaults) {
+        int count = args.size();
+        for (int index : defaults.values().keySet()) {
+            count = Math.max(count, index + 1);
+        }
+        List<List<String>> out = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            if (i < args.size()) {
+                WebNode a = args.get(i);
+                out.add(Fold.foldOpen(a, at(file, a, around, self)));
+            } else {
+                WebNode fallback = defaults.values().get(i);
+                out.add(
+                        fallback == null
+                                ? List.of()
+                                : Fold.foldOpen(fallback, at(defaults.file(), fallback, null)));
+            }
+        }
+        return out;
+    }
+
     /** The names visible where a node stands. */
     Fold.Values at(String file, WebNode node, FileInfo.@Nullable Fn around) {
         return at(file, node, around, null);
@@ -397,41 +453,6 @@ final class Requests {
                         && inner.opts() < args.size()
                         && around.params().get(opts).equals(args.get(inner.opts()).text());
         return passed ? inner.omitted() : omittedVerb(around, opts);
-    }
-
-    /** The arguments of a wrapper call, with the defaults of the parameters it leaves out. */
-    List<List<String>> wrapperValues(
-            Resolve.Binding wrapper, ClassFacts.@Nullable Type self, List<List<String>> given) {
-        FileInfo.Fn fn = wrapperFunction(wrapper);
-        if (fn == null || fn.defaults().isEmpty() || given.size() >= fn.params().size()) {
-            return given;
-        }
-        List<List<String>> out = new ArrayList<>(given);
-        for (int i = out.size(); i < fn.params().size(); i++) {
-            WebNode value = fn.defaults().get(i);
-            if (value == null) {
-                break;
-            }
-            List<String> folded = Fold.foldOpen(value, at(wrapper.file(), value, fn, self));
-            if (folded.isEmpty()) {
-                break;
-            }
-            out.add(folded);
-        }
-        return out;
-    }
-
-    private FileInfo.@Nullable Fn wrapperFunction(Resolve.Binding wrapper) {
-        FileInfo.Fn found = null;
-        for (FileInfo.Fn fn : info(wrapper.file()).functions()) {
-            if (fn.key().equals(wrapper.name())) {
-                if (found != null) {
-                    return null;
-                }
-                found = fn;
-            }
-        }
-        return found;
     }
 
     /**

@@ -209,7 +209,7 @@ final class Members {
             "optional_parameter":
                 return d.get("type") != null
                         ? types.type(d.get("type"), m.env())
-                        : types.of(d.get("value"));
+                        : types.inClass(d, m.env(), () -> types.of(d.get("value")));
             default:
                 return null;
         }

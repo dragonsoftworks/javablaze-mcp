@@ -68,6 +68,9 @@ public final class FMethod {
     /** Written without a body; a generated member has one. */
     public boolean isAbstract;
 
+    /** Declared final, so no subtype overrides it. */
+    public boolean isFinal;
+
     public boolean recordAccessor;
 
     /** The field a Lombok-generated getter, setter or builder method stands for; else null. */
@@ -94,6 +97,15 @@ public final class FMethod {
     /** The annotations written on each parameter, by the same names as #annotationLines. */
     public final List<Map<String, Integer>> paramAnnotations = new ArrayList<>();
 
+    /** The bean name written on each annotated parameter, by parameter name. */
+    public final Map<String, String> paramWires = new HashMap<>();
+
+    /** What the body of a {@code @Bean} method returns, and where; empty for other methods. */
+    public final List<Returned> returned = new ArrayList<>();
+
+    /** One returned expression. */
+    public record Returned(TExpr value, Ctx ctx) {}
+
     /** The property mappings a mapper annotation on the method names. */
     public final List<FieldMapping> mappings = new ArrayList<>();
 
@@ -104,6 +116,9 @@ public final class FMethod {
     public int annotationLine(String simple) {
         return annotationLines.getOrDefault(simple, line);
     }
+
+    /** The literal of a method's {@code @Value} annotation, else null. */
+    public String valueLiteral;
 
     /** The event classes a listener annotation names ({@code @EventListener(X.class)}). */
     public final List<String> listens = new ArrayList<>();
@@ -154,6 +169,43 @@ public final class FMethod {
     /** Whether two parameter lists are the same signature. */
     public static boolean sameParams(List<String> a, List<String> b) {
         return signatureOf(a).equals(signatureOf(b));
+    }
+
+    /** The signature identity of a method, its type variables told apart by their bounds. */
+    public static String signatureOf(FMethod m) {
+        StringBuilder out = new StringBuilder(signatureOf(m.params));
+        for (String param : m.params) {
+            if (!m.declaresTypeVar(param)) {
+                continue;
+            }
+            String name = param.replace("...", "").replace("[]", "");
+            out.append('|').append(name).append(':').append(String.join("&", boundsOf(m, name)));
+        }
+        return out.toString();
+    }
+
+    /** Whether two methods have the same parameter signature, bounds of type variables included. */
+    public static boolean sameParams(FMethod a, FMethod b) {
+        return signatureOf(a).equals(signatureOf(b));
+    }
+
+    private static List<String> boundsOf(FMethod m, String name) {
+        if (m.typeParams.containsKey(name)) {
+            return simple(m.typeParams.get(name));
+        }
+        for (FType t = m.owner; t != null; t = t.outer) {
+            if (t.typeParams.containsKey(name)) {
+                return simple(t.typeParams.get(name));
+            }
+        }
+        return List.of("Object");
+    }
+
+    private static List<String> simple(List<String> bounds) {
+        if (bounds == null || bounds.isEmpty()) {
+            return List.of("Object");
+        }
+        return bounds.stream().map(b -> b.substring(b.lastIndexOf('.') + 1)).toList();
     }
 
     /** True when the written name is a type parameter of this method or of a type around it. */

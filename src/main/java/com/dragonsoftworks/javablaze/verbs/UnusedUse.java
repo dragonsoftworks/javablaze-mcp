@@ -50,6 +50,19 @@ final class UnusedUse {
         }
     }
 
+    /** Marks the implementations a used Spring Data repository brings by naming convention. */
+    void markFragmentImpls(Set<FType> project, Set<FType> main, Set<FType> test) {
+        List<FType> named = project.stream().filter(t -> t.simple.endsWith("Impl")).toList();
+        for (Set<FType> used : List.of(main, test)) {
+            List<FType> repositories = used.stream().filter(t -> t.isInterface).toList();
+            for (FType impl : named) {
+                if (repositories.stream().anyMatch(r -> lookup.typing.fragmentOf(impl, r))) {
+                    used.add(impl);
+                }
+            }
+        }
+    }
+
     /** A constructor called with a lambda or method reference may fit several overloads. */
     private void markFunctionalCtor(Site s, Map<FType, List<Integer>> into) {
         if (!"<init>".equals(s.name)

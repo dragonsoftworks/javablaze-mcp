@@ -74,9 +74,9 @@ public final class ReceiverTyping {
         values =
                 new ExpressionTypes(index, scope, written, fields, arguments, this::resolve, depth);
         owners = new MemberOwners(scope, values);
-        MethodSearch methods = new MethodSearch(index, scope, fields, arguments, values);
+        MethodSearch methods = new MethodSearch(scope, fields, arguments, values);
         targets = new CallTargets(index, scope, values, methods, depth);
-        dispatch = new Dispatch(index, scope, fields, values, methods);
+        dispatch = new Dispatch(index, scope, fields, values, methods, arguments);
     }
 
     /** The types a type use names; none when the written name is a value there. */
@@ -103,6 +103,11 @@ public final class ReceiverTyping {
     /** The type as a framework reads it by name, its own type variables unknown. */
     public Bean bean(FType type) {
         return new TypedBean(beans, new T(type.simple, type));
+    }
+
+    /** Whether the class implements a fragment of the Spring Data repository by its name. */
+    public boolean fragmentOf(FType impl, FType repository) {
+        return dispatch.fragmentOf(impl, repository);
     }
 
     /** Type and all its source ancestors, nearest first. */
@@ -175,7 +180,15 @@ public final class ReceiverTyping {
         return dispatch.reaches(c, target);
     }
 
-    /** The methods of other types that implement the interface methods, by place. */
+    /**
+     * The methods whose bodies run for a call at {@code site} (null for a bare query) reaching
+     * {@code target}: the target if it has a body, and its overrides.
+     */
+    public List<FMethod> runs(Site site, FMethod target) {
+        return dispatch.runs(site, target);
+    }
+
+    /** The methods of other types that implement or override the targets, by place. */
     public List<FMethod> implementations(List<FMethod> targets) {
         return dispatch.implementations(targets);
     }

@@ -395,7 +395,7 @@ final class Uses {
         for (Component c : components.all().values()) {
             for (Node o : owners) {
                 if (c.decl == o || above(c.decl, o, 0)) {
-                    inputs(c, bound, out);
+                    hostInputs(c, bound, out);
                 }
             }
         }
@@ -538,7 +538,18 @@ final class Uses {
         return false;
     }
 
-    /** The templates that bind an input, output or model of a component. */
+    /** The templates that bind an input, output or model of a class, on its hosts too. */
+    private void hostInputs(Component target, Set<String> bound, Set<WebUse> out) {
+        for (Component on : components.all().values()) {
+            for (Components.Stand s : components.stands(on)) {
+                if (s.of() == target) {
+                    inputs(on, s.outside(bound), out);
+                }
+            }
+        }
+    }
+
+    /** The templates that bind one of the names on the element of a component. */
     private void inputs(Component target, Set<String> bound, Set<WebUse> out) {
         for (Component c : components.all().values()) {
             if (c.template == null || !components.imported(c).contains(target)) {

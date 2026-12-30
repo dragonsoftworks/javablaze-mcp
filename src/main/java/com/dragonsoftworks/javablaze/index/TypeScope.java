@@ -10,6 +10,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
@@ -20,6 +21,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /** Which source types a written name can mean from one place, and how they inherit. */
 final class TypeScope {
@@ -55,26 +58,18 @@ final class TypeScope {
         }
         String viaStatic = file.staticPaths.get(simple);
         if (viaStatic != null && file.staticMembers.containsKey(simple)) {
-            FType imported = index.type(viaStatic, file);
-            if (imported != null) {
-                return List.of(imported);
+            List<FType> imported = memberOf(parent(viaStatic), all, file);
+            if (!imported.isEmpty()) {
+                return imported;
             }
         }
         return samePackageOrDemand(all, file);
     }
 
-    /** A candidate nested in an enclosing type or in one of its supertypes. */
+    /** A candidate nested in an enclosing type or inherited by one. */
     private List<FType> memberOfEnclosing(List<FType> all, FType from) {
         for (FType t = from; t != null; t = t.outer) {
-            List<FType> hit = nestedIn(all, t);
-            if (hit.isEmpty()) {
-                for (FType sup : supertypes(t)) {
-                    hit = nestedIn(all, sup);
-                    if (!hit.isEmpty()) {
-                        break;
-                    }
-                }
-            }
+            List<FType> hit = memberOf(t, all);
             if (!hit.isEmpty()) {
                 return hit;
             }
@@ -97,12 +92,37 @@ final class TypeScope {
         if (!local.isEmpty()) {
             return onePerFullName(local, file);
         }
-        List<FType> demand =
-                all.stream()
-                        .filter(t ->
-                                file.demand.contains(t.outer == null ? t.file.pkg : t.outer.fqn))
-                        .toList();
-        return onePerFullName(demand, file);
+        List<FType> demand = new ArrayList<>();
+        all.stream()
+                .filter(t -> t.outer == null && file.demand.contains(t.file.pkg))
+                .forEach(demand::add);
+        Stream.concat(file.demand.stream(), file.staticOwners.stream().map(file.staticPaths::get))
+                .forEach(owner -> demand.addAll(memberOf(owner, all, file)));
+        return onePerFullName(demand.stream().distinct().toList(), file);
+    }
+
+    /** A candidate nested in the type of that full name or inherited by it, as imports see it. */
+    private List<FType> memberOf(String owner, List<FType> all, FFile file) {
+        FType type = index.type(owner, file);
+        return type == null ? List.of() : memberOf(type, all);
+    }
+
+    /** A candidate nested in the type, else in the nearest of its supertypes. */
+    private List<FType> memberOf(FType owner, List<FType> all) {
+        if (all.stream().allMatch(t -> t.outer == null)) {
+            return List.of();
+        }
+        for (FType a : ancestry(owner)) {
+            List<FType> hit = nestedIn(all, a);
+            if (!hit.isEmpty()) {
+                return hit;
+            }
+        }
+        return List.of();
+    }
+
+    private static String parent(String path) {
+        return path.substring(0, Math.max(0, path.lastIndexOf('.')));
     }
 
     /** The nearest copy for each full name; different full names all stay. */
@@ -156,16 +176,21 @@ final class TypeScope {
             return List.of(whole);
         }
         List<FType> cur = typeInScope(ids[0], file, from);
-        for (int k = 1; k < ids.length && !cur.isEmpty(); k++) {
+        int at = 1;
+        if (cur.isEmpty()) {
+            // behind its package, the outer type of one it inherits
+            for (int k = ids.length - 1; k > 1 && cur.isEmpty(); k--) {
+                FType outer = index.type(String.join(".", Arrays.copyOf(ids, k)), file);
+                cur = outer == null ? List.of() : List.of(outer);
+                at = k;
+            }
+        }
+        for (int k = at; k < ids.length && !cur.isEmpty(); k++) {
             List<FType> next = new ArrayList<>();
             List<FType> all = index.types(ids[k], file);
             for (FType o : cur) {
                 // the type's own, else one it inherits
-                ancestry(o).stream()
-                        .map(a -> nestedIn(all, a))
-                        .filter(hit -> !hit.isEmpty())
-                        .findFirst()
-                        .ifPresent(next::addAll);
+                next.addAll(memberOf(o, all));
             }
             cur = next;
         }
@@ -237,7 +262,15 @@ final class TypeScope {
         List<String> owners =
                 owner != null ? List.of(owner) : new ArrayList<>(ctx.file.staticOwners);
         List<FType> out = new ArrayList<>();
-        owners.forEach(o -> out.addAll(typeInScopeStatic(o, ctx)));
+        for (String o : owners) {
+            String path = ctx.file.staticPaths.get(o);
+            FType exact = path == null ? null : index.type(path, ctx.file);
+            if (exact != null) {
+                out.add(exact);
+            } else {
+                out.addAll(typeInScopeStatic(o, ctx));
+            }
+        }
         return out;
     }
 
@@ -297,6 +330,23 @@ final class TypeScope {
             }
         }
         return false;
+    }
+
+    /** Whether a source type inherits from a type nothing is known of: it may be anything. */
+    boolean hasUnknownSuper(@Nullable FType t) {
+        return t != null
+                && ancestry(t).stream()
+                        .anyMatch(a ->
+                                IntStream.range(0, a.supers.size())
+                                        .anyMatch(i -> unknownSuper(a, i)));
+    }
+
+    private boolean unknownSuper(FType t, int at) {
+        String path = t.superPaths.get(at);
+        return path != null
+                && !IMPLICIT_OUTSIDE_SUPERS.contains(t.supers.get(at))
+                && superType(t, at).isEmpty()
+                && library(path, t.file) == null;
     }
 
     /**

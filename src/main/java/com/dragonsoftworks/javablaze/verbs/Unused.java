@@ -192,6 +192,7 @@ final class Unused {
         addAncestors(scope.mainTypes(), scope.projectTypes(), uses.main());
         addAncestors(scope.testTypes(), scope.projectTypes(), uses.test());
         addAnnotationUses(scope, uses);
+        use.markFragmentImpls(scope.projectTypes(), uses.main(), uses.test());
         return uses;
     }
 

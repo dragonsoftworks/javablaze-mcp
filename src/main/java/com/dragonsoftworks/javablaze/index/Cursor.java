@@ -2,6 +2,7 @@ package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FFile;
+import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 
 import org.eclipse.jdt.internal.compiler.util.Util;
@@ -19,6 +20,7 @@ final class Cursor {
     private final int[] lineEnds;
     final Map<String, String> consts = new HashMap<>();
     final Map<FType, Map<String, ArgExpr>> constDefs = new HashMap<>();
+    final Map<FMethod, Map<String, ArgExpr>> localDefs = new HashMap<>();
     final List<FType> types = new ArrayList<>();
     final List<Ctx> contexts = new ArrayList<>();
 

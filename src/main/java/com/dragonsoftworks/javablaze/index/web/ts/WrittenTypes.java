@@ -27,7 +27,8 @@ final class WrittenTypes {
         Node a = call.get("type_arguments");
         List<Ty> out = new ArrayList<>();
         if (a != null) {
-            a.parts().forEach(p -> out.add(type(p, Types.NO_ENV)));
+            Map<String, Ty> env = types.boundAt(call);
+            a.parts().forEach(p -> out.add(type(p, env)));
         }
         return out;
     }

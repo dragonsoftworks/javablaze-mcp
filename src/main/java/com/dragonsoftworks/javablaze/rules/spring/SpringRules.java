@@ -31,7 +31,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -235,23 +234,7 @@ public final class SpringRules {
 
     /** The explicit or default bean name of a stereotype on a class; null when it names none. */
     public static String beanName(Annotation[] anns, char[] src, String simple) {
-        String written = writtenName(anns, BEAN_NAMERS, src);
-        if (written != null) {
-            return written;
-        }
-        boolean bean =
-                anns != null
-                        && Arrays.stream(anns)
-                                .map(Names::annotationName)
-                                .anyMatch(n -> n != null && BEAN_NAMERS.contains(n));
-        if (!bean || simple == null || simple.isEmpty()) {
-            return null;
-        }
-        // Spring keeps a name that starts with two capitals: URLSender
-        boolean capitals = simple.length() > 1 && Character.isUpperCase(simple.charAt(1));
-        return capitals && Character.isUpperCase(simple.charAt(0))
-                ? simple
-                : Character.toLowerCase(simple.charAt(0)) + simple.substring(1);
+        return BeanNames.beanName(anns, src, simple);
     }
 
     /** The written name an annotation of the given catalog carries as value/name, or null. */
@@ -499,6 +482,36 @@ public final class SpringRules {
             conditionalKeys(a, consts, src, out);
         }
         return out;
+    }
+
+    /** The literal of a {@code @Value} annotation, else null. */
+    public static String valueLiteral(Annotation[] anns, char[] src) {
+        if (anns == null) {
+            return null;
+        }
+        for (Annotation a : anns) {
+            if ("Value".equals(Names.annotationName(a))) {
+                String literal = Literals.literal(valueMember(a), src);
+                if (literal != null) {
+                    return literal;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static Expression valueMember(Annotation a) {
+        if (a instanceof SingleMemberAnnotation sm) {
+            return sm.memberValue;
+        }
+        if (a instanceof NormalAnnotation na) {
+            for (MemberValuePair p : pairs(na)) {
+                if ("value".equals(new String(p.name))) {
+                    return p.value;
+                }
+            }
+        }
+        return null;
     }
 
     /**

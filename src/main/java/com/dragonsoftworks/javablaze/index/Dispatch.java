@@ -1,6 +1,8 @@
 package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.index.ReceiverTyping.Bound;
+import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
+import com.dragonsoftworks.javablaze.model.Access;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Site;
@@ -8,6 +10,7 @@ import com.dragonsoftworks.javablaze.model.TExpr.Name;
 import com.dragonsoftworks.javablaze.model.TExpr.Super;
 import com.dragonsoftworks.javablaze.rules.spring.SpringData;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
@@ -20,6 +23,7 @@ final class Dispatch {
     private final FieldTypes fields;
     private final ExpressionTypes values;
     private final MethodSearch methods;
+    private final TypeArguments arguments;
     private final Beans beans;
 
     Dispatch(
@@ -27,13 +31,15 @@ final class Dispatch {
             TypeScope scope,
             FieldTypes fields,
             ExpressionTypes values,
-            MethodSearch methods) {
+            MethodSearch methods,
+            TypeArguments arguments) {
         this.index = Objects.requireNonNull(index);
         this.scope = Objects.requireNonNull(scope);
         this.fields = Objects.requireNonNull(fields);
         this.values = Objects.requireNonNull(values);
         this.methods = Objects.requireNonNull(methods);
-        this.beans = new Beans(index, scope);
+        this.arguments = Objects.requireNonNull(arguments);
+        this.beans = new Beans(index, scope, values);
     }
 
     /**
@@ -54,7 +60,7 @@ final class Dispatch {
                 && (!"<init>".equals(c.name) || c.owner == target.owner)
                 && c.name.equals(target.name)
                 && c.params.size() == target.params.size()
-                && !FMethod.sameParams(c.params, target.params)
+                && !FMethod.sameParams(c, target)
                 && !c.isStatic
                 && !target.isStatic
                 && (scope.isSubtype(c.owner, target.owner)
@@ -67,6 +73,9 @@ final class Dispatch {
      * the target has no overloads at this arity.
      */
     Bound bindOverload(Site s, FMethod target, List<FMethod> targets) {
+        if (!target.arityFits(s.argc)) {
+            return new Bound(false, null);
+        }
         List<FMethod> siblings = rivals(s, target);
         if (siblings.size() < 2) {
             return new Bound(true, null);
@@ -97,7 +106,7 @@ final class Dispatch {
         if (chosen == null) {
             return new Bound(!self && mayBind(kept, target, targets), null);
         }
-        boolean same = FMethod.sameParams(chosen.params, target.params);
+        boolean same = FMethod.sameParams(chosen, target);
         return new Bound(same, "overload " + chosen.display());
     }
 
@@ -114,7 +123,7 @@ final class Dispatch {
         // overloads the receiver's own ancestry adds are rivals of the target too
         for (FType r : values.receiverTypes(s)) {
             for (FMethod m : methods.methodsIn(r, target.name, s.argc)) {
-                if (siblings.stream().noneMatch(x -> FMethod.sameParams(x.params, m.params))) {
+                if (siblings.stream().noneMatch(x -> FMethod.sameParams(x, m))) {
                     siblings.add(m);
                 }
             }
@@ -134,12 +143,10 @@ final class Dispatch {
      * stays only when a question about all of them is being answered.
      */
     private static boolean mayBind(List<FMethod> kept, FMethod target, List<FMethod> targets) {
-        boolean fitting = kept.stream().anyMatch(m -> FMethod.sameParams(m.params, target.params));
+        boolean fitting = kept.stream().anyMatch(m -> FMethod.sameParams(m, target));
         boolean all =
                 kept.stream()
-                        .allMatch(m ->
-                                targets.stream()
-                                        .anyMatch(t -> FMethod.sameParams(t.params, m.params)));
+                        .allMatch(m -> targets.stream().anyMatch(t -> FMethod.sameParams(t, m)));
         return kept.isEmpty() || (fitting && all);
     }
 
@@ -151,6 +158,9 @@ final class Dispatch {
         if (c == target || c.owner == target.owner) {
             return true;
         }
+        if (!receiverFitsOwner(s, c.owner, target.owner)) {
+            return false;
+        }
         // the nearest declaration on the receiver's ancestry is the one credited, not the
         // ancestor it overrides
         if (scope.isSubtype(c.owner, target.owner)
@@ -160,8 +170,7 @@ final class Dispatch {
         if (!scope.isSubtype(target.owner, c.owner)) {
             return true;
         }
-        // super.m() is bound statically: it never dispatches to an override below
-        if (s.recv instanceof Super) {
+        if (!dispatchesAt(s)) {
             return false;
         }
         List<FType> recv = values.receiverTypes(s);
@@ -174,7 +183,7 @@ final class Dispatch {
     }
 
     /** Whether a repository call reaches a Spring Data fragment implementation by convention. */
-    private boolean fragmentOf(FType impl, FType repository) {
+    boolean fragmentOf(FType impl, FType repository) {
         if (impl == null || impl.isInterface || !isRepository(repository)) {
             return false;
         }
@@ -211,15 +220,138 @@ final class Dispatch {
     }
 
     /**
-     * The methods of other types that implement a target without a body or override a default one,
-     * by place.
+     * The methods whose bodies run when a call at {@code site} (null for a bare query) reaches
+     * {@code target}: the target itself when it has a body, and the overrides project types write.
+     */
+    List<FMethod> runs(Site site, FMethod target) {
+        List<FMethod> out = new ArrayList<>();
+        if (!dispatchable(target)) {
+            if (!target.isAbstract) {
+                out.add(target);
+            }
+            return out;
+        }
+        if (site != null && !dispatchesAt(site)) {
+            if (!target.isAbstract) {
+                out.add(target);
+            }
+            return out;
+        }
+        if (!target.isAbstract) {
+            out.add(target);
+        }
+        out.addAll(overrides(target, site));
+        return out;
+    }
+
+    /** Whether a call to target may reach an override below it. */
+    private static boolean dispatchable(FMethod target) {
+        return !target.isStatic
+                && !target.isFinal
+                && target.access != Access.PRIVATE
+                && !"<init>".equals(target.name);
+    }
+
+    /** Whether an override below may run: not for {@code super.m()} or {@code new X().m()}. */
+    private static boolean dispatchesAt(Site site) {
+        return !(site.recv instanceof Super) && !site.exactReceiver;
+    }
+
+    /** Project methods below the target's owner that override it, by place. */
+    private List<FMethod> overrides(FMethod target, Site site) {
+        return index.methods(target.name).stream()
+                .filter(m -> m.owner != target.owner && reaches(m, target))
+                .filter(m ->
+                        target.owner.isInterface
+                                || target.isAbstract
+                                || scope.isSubtype(m.owner, target.owner))
+                .filter(m ->
+                        site == null || !wiredElsewhere(site, m) && dispatchesTo(site, target, m))
+                .distinct()
+                .sorted(
+                        Comparator.comparing((FMethod m) -> m.owner.file.path)
+                                .thenComparingInt(m -> m.line)
+                                .thenComparing(FMethod::display))
+                .toList();
+    }
+
+    /**
+     * Whether the site's receiver can be an instance of {@code candidate} seen as {@code owner}:
+     * false only when both side's type arguments are known and differ.
+     */
+    private boolean receiverFitsOwner(Site site, FType owner, FType candidate) {
+        if (site == null || owner == null || candidate == null || owner == candidate) {
+            return true;
+        }
+        if (owner.typeParams.isEmpty()) {
+            return true;
+        }
+        List<T> recv = values.typeOf(site.recv, site.ctx);
+        if (recv.size() != 1) {
+            return true;
+        }
+        T asOwner = arguments.viewed(recv.get(0), owner);
+        if (asOwner == null || asOwner.args().isEmpty()) {
+            return true;
+        }
+        T asCandidate = arguments.viewed(arguments.self(candidate, Substitution.NONE), owner);
+        if (asCandidate == null || asCandidate.args().size() != asOwner.args().size()) {
+            return true;
+        }
+        for (int i = 0; i < asOwner.args().size(); i++) {
+            if (certainlyDifferent(asOwner.args().get(i), asCandidate.args().get(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** True only when both types are known and cannot be the same. */
+    private static boolean certainlyDifferent(T a, T b) {
+        if (a == null || b == null) {
+            return false;
+        }
+        if (headDifferent(a, b)) {
+            return true;
+        }
+        if (a.args().size() != b.args().size()) {
+            return false;
+        }
+        for (int i = 0; i < a.args().size(); i++) {
+            if (certainlyDifferent(a.args().get(i), b.args().get(i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean headDifferent(T a, T b) {
+        if (a.decl() != null && b.decl() != null) {
+            return !a.decl().fqn.equals(b.decl().fqn);
+        }
+        if (a.decl() != null || b.decl() != null) {
+            return false;
+        }
+        if (a.simple() == null || b.simple() == null) {
+            return false;
+        }
+        return !a.simple().equals(b.simple());
+    }
+
+    /**
+     * The methods of other types that implement a target without a body, override a default one, or
+     * override a concrete one, by place.
      */
     List<FMethod> implementations(List<FMethod> targets) {
-        return targets.stream()
-                .filter(t -> t.isAbstract || t.owner.isInterface)
-                .flatMap(t ->
-                        index.methods(t.name).stream()
-                                .filter(m -> m.owner != t.owner && reaches(m, t)))
+        List<FMethod> out = new ArrayList<>();
+        for (FMethod t : targets) {
+            for (FMethod m : runs(null, t)) {
+                if (m.owner != t.owner) {
+                    out.add(m);
+                }
+            }
+        }
+        return out.stream()
                 .distinct()
                 .sorted(
                         Comparator.comparing((FMethod m) -> m.owner.file.path)
