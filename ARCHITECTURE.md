@@ -142,10 +142,18 @@ without a `members` section.
 | `entry_points` | optional word or group | routes, listeners, scheduled methods, UI routes |
 
 A path (whole, or an ending that names one indexed file) gives `source` the outline of the file's top-level types and
-functions; an `.html` template gives its component's. In the outline of a type or file a declaration longer than one
+functions; an `.html` template gives its component's row, then a row per landmark (`TemplateOutline`): components and
+directives, control flow, `ng-template`, forms and headings; `file.html:120` gives the smallest one around the line. In the outline of a type or file a declaration longer than one
 line reads `:first-last`, from the line it is shown at. It gives each type nested in the outlined one a row with its
 kind and member count (no anonymous or local ones), leaves out record accessors nobody wrote, and reads the entities in
 a doc sentence as their characters.
+
+`used_by` and `source` end with a `tests` section (`Tests`). `JavaTests` walks up from the target through main callers and
+test helpers, and through the routes that `TestRequests` finds Java tests to request; `WebTests` finds spec files. A test
+that mocks a service in between is still listed for the code behind it.
+
+`brief` is a question of `ask` only, not an MCP tool. `Brief` puts the code, users, tests and outlines of up to 40 targets in
+one text, nothing twice.
 
 `search`, `used_by` and `source` also take an Angular element or attribute selector, or a pipe's name, and answer for
 the class; a declaration of exactly that name wins.

@@ -45,7 +45,9 @@ public enum Tool {
                 + " by name and receiver type; `[type]` a declaration of the type in web code;"
                 + " `[type T]` a web call that names type T; `[path reference]` a string in web"
                 + " code equal to the route path, verb unknown. A test type or member answers for a"
-                + " name main code lacks, every row `[test]`. Arguments: `target` (required),"
+                + " name main code lacks, every row `[test]`. A last section `tests` names the"
+                + " nearest five test classes that reach the target through other code or a route,"
+                + " `[through X]`, the rest on the next page. Arguments: `target` (required),"
                 + " `depth`, `root`, `page`. Examples: `used_by` with `target`=`Item`;"
                 + " `target`=`Item.title`; `target`=`GET /api/items`; `target`=`Item.title` with"
                 + " `depth`=3."),
@@ -65,32 +67,32 @@ public enum Tool {
                 + " TypeScript, up to the routes its requests reach; a name both sides have adds a"
                 + " `web calls` section. Each row is a call with its first line; calls to library"
                 + " code are not listed. A test type or member answers for a name main code lacks."
-                + " A row more than one level down is tagged `[depth N]`; an"
-                + " `xN` row names its other lines as `also :a, :b`. Arguments: `target`"
-                + " (required), `depth`, `root`, `page`. Examples: `calls` with"
-                + " `target`=`Order.place()`; `target`=`POST /orders`; `target`=`Order.place()`"
-                + " with `depth`=1."),
+                + " A row more than one level down is tagged `[depth N]`; an `xN` row names its"
+                + " other lines as `also :a, :b`. Arguments: `target` (required), `depth`, `root`,"
+                + " `page`. Examples: `calls` with `target`=`Order.place()`; `target`=`POST"
+                + " /orders`; `target`=`Order.place()` with `depth`=1."),
     SOURCE(
             "source",
             "target",
             "What to read: a method, constructor such as `Month(LocalDate)`, field, type or file"
                 + " path, such as `Order.place(Order)`, `shop/Order.java`, `Order`, `Order.status`,"
-                + " or lines of a file: `Order.java:120`, `Order.java:120-140`."
-                + " Give up to 10 targets separated by commas (commas inside (), <> or {} do not"
-                + " split); `Order.{place,cancel}` names two members.",
+                + " or lines of a file: `Order.java:120`, `Order.java:120-140`. Give up to 10"
+                + " targets separated by commas (commas inside (), <> or {} do not split);"
+                + " `Order.{place,cancel}` names two members.",
             null,
             "Outline of a file or type, or the code of one method. Ask this before reading a file."
-                + " A type of up to 60 lines gives its code. A longer one, or a path, lists"
-                + " members with signatures and doc sentences; `:3-9` is a"
-                + " declaration of several lines, a nested type is one row. Test code answers,"
-                + " tagged `[test]`, for a name main code lacks or a test file path."
-                + " `Order.java:120` gives the member on that line; a name several types share"
-                + " lists them. A method or"
-                + " constructor gives its lines with annotations and Javadoc, then `uses` rows for"
-                + " its own type's fields; an overload without parameters gives all; an interface"
-                + " method adds implementations. A field gives its lines. TypeScript works the"
-                + " same. At most 400 code lines per reply. Arguments: `target` (required), `root`."
-                + " Examples: `source` with `target`=`Order.place(Order)`; `target`=`Order`."),
+                + " A type of up to 60 lines gives its code. A longer one, or a path, lists members"
+                + " with signatures and doc sentences; `:3-9` is a declaration of several lines, a"
+                + " nested type is one row. Test code answers, tagged `[test]`, for a name main"
+                + " code lacks or a test file path. `Order.java:120` gives the member on that line;"
+                + " a name several types share lists them. A method or constructor gives its lines"
+                + " with annotations and Javadoc, then `uses` rows for its own type's fields; an"
+                + " overload without parameters gives all; an interface method adds"
+                + " implementations. A field gives its lines. The tests that reach a shown method"
+                + " follow. TypeScript works the same. An `.html` template gives its components,"
+                + " blocks and headings with lines. At most 400 code lines per reply. Arguments:"
+                + " `target` (required), `root`. Examples: `source` with"
+                + " `target`=`Order.place(Order)`; `target`=`Order`."),
     ENTRY_POINTS(
             "entry_points",
             "filter",
@@ -104,9 +106,8 @@ public enum Tool {
                 + " read those lines. Angular rows name the guards of the route and its parents:"
                 + " `[guard signedInGuard]`, `unread` for one the tool cannot read; `not mounted`"
                 + " is a table no app here mounts. Arguments: `filter` (optional), `root`, `page`."
-                + " Examples:"
-                + " `entry_points` with no arguments; `filter`=`orders` (routes with `orders` in"
-                + " the path).");
+                + " Examples: `entry_points` with no arguments; `filter`=`orders` (routes with"
+                + " `orders` in the path).");
 
     /** The server instructions: how the answers are read and how to ask. */
     public static final String INSTRUCTIONS =
