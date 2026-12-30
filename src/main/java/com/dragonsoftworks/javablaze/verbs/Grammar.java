@@ -25,6 +25,11 @@ public final class Grammar {
     /** One call: the tool, its target (empty for none), the depth (0 for the default), the page. */
     public record Call(Tool tool, String target, int depth, int page) {
 
+        public Call {
+            page = Math.max(1, page);
+            depth = Math.max(0, depth);
+        }
+
         /** The call the text writes; empty when it names no tool or has the wrong argument. */
         public static Optional<Call> parse(String text) {
             String q = text.strip();

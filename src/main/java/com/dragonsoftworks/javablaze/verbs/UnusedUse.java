@@ -138,7 +138,7 @@ final class UnusedUse {
         MemberUseInfo info = memberUseInfo(f.name());
         boolean main = info.main().contains(owner);
         boolean test = info.test().contains(owner);
-        for (FMethod g : lombokAccessors(owner, f.name())) {
+        for (FMethod g : owner.lombokMethods(f.name())) {
             if (!main && mainMethodUsed(g)) {
                 main = true;
             }
@@ -147,25 +147,6 @@ final class UnusedUse {
             }
         }
         return new boolean[] {main, test};
-    }
-
-    private static List<FMethod> lombokAccessors(FType owner, String field) {
-        List<FMethod> out = new ArrayList<>();
-        for (FMethod m : owner.methods) {
-            if (field.equals(m.lombokField)) {
-                out.add(m);
-            }
-        }
-        for (FType nested : owner.file.types) {
-            if (nested.outer == owner) {
-                for (FMethod m : nested.methods) {
-                    if (field.equals(m.lombokField)) {
-                        out.add(m);
-                    }
-                }
-            }
-        }
-        return out;
     }
 
     MemberUseInfo memberUseInfo(String name) {

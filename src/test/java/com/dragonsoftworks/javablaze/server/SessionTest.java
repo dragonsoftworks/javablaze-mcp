@@ -43,6 +43,14 @@ class SessionTest {
     }
 
     @Test
+    void aPageBelowOneAndANegativeDepthAreTheDefault() throws Exception {
+        Session s = session();
+        assertEquals(
+                s.call(dir, Tool.SEARCH, "Alpha", 0, 1).text(),
+                s.call(dir, Tool.SEARCH, "Alpha", -1, 0).text());
+    }
+
+    @Test
     void aMissingRootIsAFailedCheckNeverAThrow() throws Exception {
         Session.Answer a = session().ask(dir.resolve("gone"), "search Alpha");
         assertTrue(a.failed());

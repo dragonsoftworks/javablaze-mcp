@@ -255,7 +255,7 @@ record Changed(Lookup lookup, Source source, UsedBy usedBy) {
             }
             for (Reach r : u.rows()) {
                 if (!d.own(r) && uses.keySet().stream().noneMatch(c -> c.holds(r))) {
-                    String key = Lookup.rel(r.file()) + " " + who(r);
+                    String key = Lookup.rel(r.file()) + " " + r.who();
                     users.putIfAbsent(key, r);
                     names.computeIfAbsent(key, k -> new LinkedHashSet<>()).add(d.name());
                 }
@@ -268,14 +268,10 @@ record Changed(Lookup lookup, Source source, UsedBy usedBy) {
             String some = String.join(", ", of.subList(0, Math.min(NAMES, of.size())));
             String rest = of.size() > NAMES ? ", +" + (of.size() - NAMES) : "";
             String tag = Lookup.tags("uses " + some + rest);
-            rows.add(Lookup.row(r.file(), r.line(), who(r) + tag));
+            rows.add(Lookup.row(r.file(), r.line(), r.who() + tag));
         }
         rows.sort(Comparator.comparing(Reply.Row::file).thenComparingInt(Reply.Row::line));
         return rows;
-    }
-
-    private static String who(Reach r) {
-        return r.who().replaceFirst(" x\\d+$", "");
     }
 
     /** The targets tests are looked for, joined so that one walk serves many. */

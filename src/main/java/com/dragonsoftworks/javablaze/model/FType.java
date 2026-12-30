@@ -86,6 +86,26 @@ public final class FType {
         return memberByName.get(name);
     }
 
+    /** The Lombok methods of a field, on this type and the types directly inside it. */
+    public List<FMethod> lombokMethods(String field) {
+        List<FMethod> out = new ArrayList<>();
+        for (FMethod m : methods) {
+            if (field.equals(m.lombokField)) {
+                out.add(m);
+            }
+        }
+        for (FType nested : file.types) {
+            if (equals(nested.outer)) {
+                for (FMethod m : nested.methods) {
+                    if (field.equals(m.lombokField)) {
+                        out.add(m);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
     /** The method of that name whose declaration or annotation is on that line, or null. */
     public FMethod methodAt(String name, int line) {
         for (FMethod m : methods) {

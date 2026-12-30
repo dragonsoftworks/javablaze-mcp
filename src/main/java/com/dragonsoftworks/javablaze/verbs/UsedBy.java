@@ -357,14 +357,7 @@ record UsedBy(Lookup lookup) {
     private static List<FMethod> generatedFor(List<Lookup.Member> members) {
         List<FMethod> out = new ArrayList<>();
         for (Lookup.Member m : members) {
-            FType o = m.owner();
-            Stream.concat(
-                            o.methods.stream(),
-                            o.file.types.stream()
-                                    .filter(b -> b.outer == o)
-                                    .flatMap(b -> b.methods.stream()))
-                    .filter(g -> m.member().name().equals(g.lombokField))
-                    .forEach(out::add);
+            out.addAll(m.owner().lombokMethods(m.member().name()));
         }
         return out;
     }
@@ -382,13 +375,12 @@ record UsedBy(Lookup lookup) {
             if (r.fold()) {
                 if (done.add(key(r))) {
                     List<Integer> ls = new ArrayList<>(lines.get(key(r)));
-                    String who = ls.size() > 1 ? r.who() + " x" + ls.size() : r.who();
                     List<Integer> also = ls.subList(1, ls.size());
                     out.add(
                             new Reach(
                                     r.file(),
                                     ls.get(0),
-                                    who,
+                                    r.who(),
                                     r.depth(),
                                     r.how(),
                                     true,
@@ -577,10 +569,11 @@ record UsedBy(Lookup lookup) {
 
     /** One row per using method: its first line, with {@code xN} when it uses it on N lines. */
     static Reply.Row text(Reach r) {
+        String who = r.also().isEmpty() ? r.who() : r.who() + " x" + (r.also().size() + 1);
         return Lookup.row(
                 r.file(),
                 r.line(),
-                r.who(),
+                who,
                 r.depth() > 1 ? "depth " + r.depth() : null,
                 r.how(),
                 Lookup.also(r.also()));
