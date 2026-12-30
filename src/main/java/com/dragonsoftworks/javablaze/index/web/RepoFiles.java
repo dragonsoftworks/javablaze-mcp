@@ -3,6 +3,9 @@ package com.dragonsoftworks.javablaze.index.web;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -12,10 +15,19 @@ public final class RepoFiles {
 
     private RepoFiles() {}
 
+    /**
+     * The text of a source file, without the byte order mark: neither the Java nor the web parser
+     * reads past one. Bytes that are not UTF-8 are an error.
+     */
+    public static String decode(byte[] bytes) throws CharacterCodingException {
+        String text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
+        return text.startsWith("\uFEFF") ? text.substring(1) : text;
+    }
+
     /** The text of a file, or null when it cannot be read (gone, not UTF-8, not a legal path). */
     public static @Nullable String read(Path root, String file) {
         try {
-            return Files.readString(root.resolve(file));
+            return decode(Files.readAllBytes(root.resolve(file)));
         } catch (IOException | InvalidPathException e) {
             return null;
         }

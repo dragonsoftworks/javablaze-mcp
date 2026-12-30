@@ -7,6 +7,7 @@
 package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.index.web.PathRefs;
+import com.dragonsoftworks.javablaze.index.web.RepoFiles;
 import com.dragonsoftworks.javablaze.index.web.Syntax;
 import com.dragonsoftworks.javablaze.index.web.WebIndex;
 import com.dragonsoftworks.javablaze.index.web.ts.Symbols;
@@ -39,8 +40,6 @@ import org.eclipse.jdt.internal.compiler.util.Util;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -207,12 +206,8 @@ public final class SourceIndex implements Corpus {
             try {
                 byte[] bytes = freshness.read(rel);
                 // a parser that met a syntax error skips the bodies of later files: one per file
-                String text =
-                        StandardCharsets.UTF_8
-                                .newDecoder()
-                                .decode(ByteBuffer.wrap(bytes))
-                                .toString();
-                return Optional.of(Extractor.extract(parser(), rel, text, endpoint));
+                return Optional.of(
+                        Extractor.extract(parser(), rel, RepoFiles.decode(bytes), endpoint));
             } catch (IOException e) {
                 // unreadable or not UTF-8: left out, the other files still count. The parser
                 // recovers from broken source itself, so anything else it or we throw is a bug
@@ -241,7 +236,8 @@ public final class SourceIndex implements Corpus {
             return List.of();
         }
         try {
-            return syntax.query(rel, Files.readString(rootPath.resolve(rel)), pattern);
+            String text = RepoFiles.decode(Files.readAllBytes(rootPath.resolve(rel)));
+            return syntax.query(rel, text, pattern);
         } catch (IOException e) {
             return List.of();
         }
@@ -395,11 +391,7 @@ public final class SourceIndex implements Corpus {
             FFile f, Map<String, SpringRules.TypeFacts> ctx, SpringRules.Result first) {
         try {
             char[] chars =
-                    StandardCharsets.UTF_8
-                            .newDecoder()
-                            .decode(ByteBuffer.wrap(Files.readAllBytes(rootPath.resolve(f.path))))
-                            .toString()
-                            .toCharArray();
+                    RepoFiles.decode(Files.readAllBytes(rootPath.resolve(f.path))).toCharArray();
             CompilationResult result =
                     new CompilationResult(new CompilationUnit(chars, f.path, "UTF-8"), 0, 1, 100);
             CompilationUnitDeclaration cu =

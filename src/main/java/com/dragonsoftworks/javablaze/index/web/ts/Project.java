@@ -1,5 +1,6 @@
 package com.dragonsoftworks.javablaze.index.web.ts;
 
+import com.dragonsoftworks.javablaze.index.web.RepoFiles;
 import com.dragonsoftworks.javablaze.index.web.Resolve;
 import com.dragonsoftworks.javablaze.index.web.Syntax;
 
@@ -60,7 +61,7 @@ final class Project {
 
     private String read(String file) {
         try {
-            return Files.readString(root.resolve(file));
+            return RepoFiles.decode(Files.readAllBytes(root.resolve(file)));
         } catch (IOException | InvalidPathException e) {
             return "";
         }
