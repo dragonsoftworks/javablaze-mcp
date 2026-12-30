@@ -8,6 +8,7 @@ import com.dragonsoftworks.javablaze.verbs.Tool;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 /** One held index per process, replaced when the root changes or a source file does. */
@@ -27,25 +28,33 @@ public final class Session {
      * The reply to a question written as a call; every throw becomes one reply. One ask runs at a
      * time: the index memoises what it resolves and is replaced when the tree changes.
      */
-    public synchronized Answer ask(Path root, String question) {
+    public Answer ask(Path root, String question) {
+        return onIndex(
+                root,
+                grammar ->
+                        grammar.brief(question)
+                                .map(b -> new Answer(b.text(), b.failed()))
+                                .orElseGet(() -> new Answer(grammar.answer(question), false)));
+    }
+
+    public Answer call(Path root, Tool tool, String target, int depth, int page) {
+        Grammar.Call call = new Grammar.Call(tool, target, depth, page);
+        return onIndex(root, grammar -> new Answer(grammar.answer(call), false));
+    }
+
+    /** One question at a time on the root's index; whatever goes wrong is the answer. */
+    private synchronized Answer onIndex(Path root, Function<Grammar, Answer> question) {
         if (Runtime.getRuntime().maxMemory() < MIN_HEAP_BYTES) {
             return new Answer("javablaze: needs at least 512 MB of heap", true);
         }
         try {
-            Grammar grammar = grammarFor(root);
-            return grammar.brief(question)
-                    .map(b -> new Answer(b.text(), b.failed()))
-                    .orElseGet(() -> new Answer(grammar.answer(question), false));
+            return question.apply(grammarFor(root));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return new Answer("Check failed: interrupted", true);
         } catch (Throwable t) {
             return failure(t);
         }
-    }
-
-    public Answer call(Path root, Tool tool, String target, int depth, int page) {
-        return ask(root, new Grammar.Call(tool, target, depth, page).text());
     }
 
     /** Builds the root's index ahead of the first question. */

@@ -51,6 +51,15 @@ class SessionTest {
     }
 
     @Test
+    void aTargetOfACallIsNeverReadAsADepthOrAPage() throws Exception {
+        Session s = session();
+        for (String target : List.of("Alpha page 2", "Alpha depth 2")) {
+            String text = s.call(dir, Tool.USED_BY, target, 0, 1).text();
+            assertTrue(text.startsWith("Not found: " + target), text);
+        }
+    }
+
+    @Test
     void aMissingRootIsAFailedCheckNeverAThrow() throws Exception {
         Session.Answer a = session().ask(dir.resolve("gone"), "search Alpha");
         assertTrue(a.failed());

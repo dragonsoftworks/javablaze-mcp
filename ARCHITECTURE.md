@@ -110,7 +110,9 @@ is a new table; a new meaning is a new interpreter, never a branch in the index.
 
 ## The verbs
 
-`Grammar` parses `<tool> <target> [depth N] [page N]`; `Tool` holds each word, argument and description. For `used_by`,
+`Grammar` parses `<tool> <target> [depth N] [page N]`; `Tool` holds each word, argument and description. In a
+written question a `depth` or `page` that cannot be read is said, never taken as part of a name; the MCP server hands
+the grammar a parsed call and refuses an argument the tool does not take as given. For `used_by`,
 `calls`, `search` and `source` the target may list up to 10 names separated by commas (commas inside (), <> or {} do not
 split), and `Type.{a,b}` stands for `Type.a, Type.b`: one name answers as before; several answer each name under
 `== name`, in the asked order, a repeated name once, with the tool's own limits applied to each; an unknown name leaves
