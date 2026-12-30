@@ -2,6 +2,9 @@ package com.dragonsoftworks.javablaze.verbs;
 
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
@@ -80,12 +83,85 @@ public final class Grammar {
 
     public String answer(Call call) {
         String target = call.target();
+        if (call.tool() == Tool.USED_BY || call.tool() == Tool.CALLS) {
+            List<String> names = splitTargets(target);
+            if (names.size() > 1) {
+                return answerAll(call, names);
+            }
+        }
+        return answerOne(call, target);
+    }
+
+    private String answerOne(Call call, String target) {
         return switch (call.tool()) {
             case USED_BY -> usedBy.of(target, call.depth(), call.page());
             case CALLS -> calls.of(target, call.depth(), call.page());
             case SEARCH -> search.of(target, call.page());
             case ENTRY_POINTS -> entries.of(target, call.page());
         };
+    }
+
+    /** The names of a target list: commas outside (), &lt;&gt; and {} separate them. */
+    static List<String> splitTargets(String target) {
+        List<String> parts = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        int parens = 0;
+        int angles = 0;
+        int braces = 0;
+        for (int i = 0; i < target.length(); i++) {
+            char c = target.charAt(i);
+            if (c == ',' && parens == 0 && angles == 0 && braces == 0) {
+                addTarget(parts, cur);
+                cur.setLength(0);
+                continue;
+            }
+            if (c == '(') {
+                parens++;
+            } else if (c == ')' && parens > 0) {
+                parens--;
+            } else if (c == '<') {
+                angles++;
+            } else if (c == '>' && angles > 0) {
+                angles--;
+            } else if (c == '{') {
+                braces++;
+            } else if (c == '}' && braces > 0) {
+                braces--;
+            }
+            cur.append(c);
+        }
+        addTarget(parts, cur);
+        if (parts.isEmpty()) {
+            parts.add(target.strip());
+        }
+        return parts;
+    }
+
+    private static void addTarget(List<String> parts, StringBuilder cur) {
+        String name = cur.toString().strip();
+        if (!name.isEmpty()) {
+            parts.add(name);
+        }
+    }
+
+    private String answerAll(Call call, List<String> asked) {
+        List<String> names = new ArrayList<>(new LinkedHashSet<>(asked));
+        StringBuilder out = new StringBuilder();
+        if (names.size() > 10) {
+            out.append("At most 10 targets; answering the first 10 of ")
+                    .append(names.size())
+                    .append(".\n");
+            names = names.subList(0, 10);
+        }
+        for (String name : names) {
+            out.append("== ").append(name).append('\n');
+            String reply = answerOne(call, name);
+            out.append(reply);
+            if (!reply.endsWith("\n")) {
+                out.append('\n');
+            }
+        }
+        return out.toString();
     }
 
     /** A route target is an HTTP verb and a path: {@code GET /orders/{id}}. */
