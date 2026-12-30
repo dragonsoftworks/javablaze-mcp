@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.server;
 import java.io.PrintStream;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalInt;
 
@@ -45,15 +46,16 @@ public final class Main {
     }
 
     private static int ask(List<String> args, PrintStream out, PrintStream err) {
-        boolean timing = args.contains("--timing");
-        int at = args.indexOf("--source");
-        List<String> words = args.stream().filter(a -> !"--timing".equals(a)).toList();
-        if (at < 0 || at + 1 >= args.size() || words.size() != 3) {
+        List<String> words = new ArrayList<>(args);
+        boolean timing = words.remove("--timing");
+        int at = words.indexOf("--source");
+        if (at < 0 || words.size() != 3 || at == 2) {
             return usage(err);
         }
+        words.remove(at);
+        String root = words.remove(at);
         long start = System.nanoTime();
-        Session.Answer answer =
-                new Session().ask(Paths.get(args.get(at + 1)).toAbsolutePath(), words.get(2));
+        Session.Answer answer = new Session().ask(Paths.get(root).toAbsolutePath(), words.get(0));
         out.println(answer.text());
         if (timing) {
             err.println("answer " + (System.nanoTime() - start) / 1_000_000 + " ms");
