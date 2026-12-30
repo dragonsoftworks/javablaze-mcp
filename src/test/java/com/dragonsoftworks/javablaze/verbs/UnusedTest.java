@@ -226,4 +226,44 @@ class UnusedTest {
         String out = project(root).answer("unused");
         assertTrue(out.contains("Ctl.other") && !out.contains("Ctl.leave"), out);
     }
+
+    @Test
+    void aRepositoryFragmentImplementationIsNotListedUnused(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "p/Book.java", "package p; class Book { String title; }");
+        Fixtures.write(
+                root,
+                "p/SearchFrag.java",
+                "package p; interface SearchFrag { String search(String q); }");
+        Fixtures.write(
+                root,
+                "p/BookRepository.java",
+                "package p; import org.springframework.data.jpa.repository.JpaRepository;\n"
+                        + "interface BookRepository extends JpaRepository<Book, Long>, SearchFrag"
+                        + " {}\n");
+        Fixtures.write(
+                root,
+                "p/SearchFragImpl.java",
+                "package p;\n"
+                        + "class SearchFragImpl implements SearchFrag {\n"
+                        + "  public String search(String q) { return q; }\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "p/BookRepositoryImpl.java",
+                "package p;\n"
+                        + "class BookRepositoryImpl implements SearchFrag {\n"
+                        + "  public String search(String q) { return q; }\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "p/BookService.java",
+                "package p;\n"
+                        + "@Service class BookService {\n"
+                        + "  BookRepository books;\n"
+                        + "  String find(String q) { return books.search(q); }\n"
+                        + "}\n");
+        String out = project(root).answer("unused");
+        assertFalse(out.contains("  SearchFragImpl\n"), out);
+        assertFalse(out.contains("  BookRepositoryImpl\n"), out);
+    }
 }
