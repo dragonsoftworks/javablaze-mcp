@@ -108,16 +108,21 @@ final class Places {
             }
             return out;
         }
+        if (f instanceof Ty.Ext e
+                && ("FC".equals(e.name()) || "FunctionComponent".equals(e.name()))) {
+            return at == 0 ? e.arg(0) : null;
+        }
         if (f instanceof Ty.Callback c) {
             return at >= 0 && at < c.params().size() ? c.params().get(at) : null;
         }
-        if (f instanceof Ty.Fn g) {
-            List<Node> ps = Scopes.parameters(g.node());
-            if (at >= 0 && at < ps.size() && ps.get(at).get("type") != null) {
-                return types.type(ps.get(at).get("type"), g.env());
-            }
-        }
-        return null;
+        return f instanceof Ty.Fn g ? writtenParameter(g, at) : null;
+    }
+
+    private @Nullable Ty writtenParameter(Ty.Fn g, int at) {
+        List<Node> ps = Scopes.parameters(g.node());
+        return at >= 0 && at < ps.size() && ps.get(at).get("type") != null
+                ? types.type(ps.get(at).get("type"), g.env())
+                : null;
     }
 
     // ---- what a place wants

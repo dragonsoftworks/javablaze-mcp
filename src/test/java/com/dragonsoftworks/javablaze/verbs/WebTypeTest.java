@@ -514,6 +514,42 @@ class WebTypeTest {
         assertTrue(got.contains("web/src/Home.tsx:2  Home"), got);
     }
 
+    @Test
+    void reactHooksAndFcPropsAreTyped(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(root, "web/src/user.ts", "export interface User { email: string }\n");
+        Fixtures.write(
+                root,
+                "web/src/Home.tsx",
+                "import { useState, useMemo, useContext, createContext, FC, FunctionComponent }"
+                        + " from 'react';\n"
+                        + "import { User } from './user';\n"
+                        + "export function state() { const [all] = useState<User[]>([]);\n"
+                        + "  return all.map(u => u.email); }\n"
+                        + "export function lazyState(x: User) { const [one] = useState(() => x);\n"
+                        + "  return one.email; }\n"
+                        + "export function memo(x: User) { const m = useMemo(() => x, []);\n"
+                        + "  return m.email; }\n"
+                        + "const Ctx = createContext<User | null>(null);\n"
+                        + "export function context() { return useContext(Ctx)?.email; }\n"
+                        + "export const List: FC<{ items: User[] }> = ({ items }) =>\n"
+                        + "  items.map(i => i.email);\n"
+                        + "export const One: FunctionComponent<{ user: User }> = (props) =>\n"
+                        + "  props.user.email;\n");
+        String got =
+                FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("used_by User.email"));
+        for (String row :
+                List.of(
+                        "Home.tsx:4  state",
+                        "Home.tsx:6  lazyState",
+                        "Home.tsx:8  memo",
+                        "Home.tsx:10  context",
+                        "Home.tsx:12  List",
+                        "Home.tsx:14  One")) {
+            assertTrue(got.contains(row), row + " in " + got);
+        }
+    }
+
     private static String component(String name, String selector, String uses, String template) {
         String imported =
                 uses.isEmpty()
