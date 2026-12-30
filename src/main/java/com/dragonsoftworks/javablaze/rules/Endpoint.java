@@ -157,11 +157,9 @@ public final class Endpoint {
             if (r == null || !r.inherited() || clientOwner(r, ownerAnns, s.file())) {
                 continue;
             }
-            String verb =
-                    r.httpMethod() != null ? r.httpMethod() : requestMethod(a, r.httpMethodArg());
             List<String> subs =
                     r.pathArgs() != null ? paths(a, r.pathArgs(), s) : subPaths(md.annotations, s);
-            out.add(new Inherited(signature(md), verb, subs));
+            verb(a, r).ifPresent(verb -> out.add(new Inherited(signature(md), verb, subs)));
         }
     }
 
@@ -224,7 +222,7 @@ public final class Endpoint {
             if (r != null
                     && !(r.inherited() && !hasBody(md))
                     && !clientOwner(r, type.anns(), s.file())) {
-                found.addAll(verbRoutes(a, r, md, type.owner(), type.prefixes(), s, seen));
+                verb(a, r).ifPresent(v -> found.addAll(verbRoutes(a, r, v, md, type, s, seen)));
             }
         }
         if (!mapped && hasBody(md)) {
@@ -288,21 +286,27 @@ public final class Endpoint {
     private List<Route> verbRoutes(
             Annotation a,
             Rule r,
+            String verb,
             AbstractMethodDeclaration md,
-            String owner,
-            List<String> prefixes,
+            Declaring type,
             Source s,
             Set<String> seen) {
-        String verb = r.httpMethod() != null ? r.httpMethod() : requestMethod(a, r.httpMethodArg());
         List<String> subs =
                 r.pathArgs() != null ? paths(a, r.pathArgs(), s) : subPaths(md.annotations, s);
         int l = s.line().applyAsInt(a.sourceStart);
         List<Route> out = new ArrayList<>();
-        for (String prefix : prefixes) {
+        for (String prefix : type.prefixes()) {
             for (String sub : subs) {
                 String full = joinPath(prefix, sub);
                 if (seen.add(l + ":" + verb + ":" + full)) {
-                    out.add(new Route(verb, full, s.path(), l, new String(md.selector), owner));
+                    out.add(
+                            new Route(
+                                    verb,
+                                    full,
+                                    s.path(),
+                                    l,
+                                    new String(md.selector),
+                                    type.owner()));
                 }
             }
         }
@@ -331,24 +335,31 @@ public final class Endpoint {
         return List.of("");
     }
 
-    /** The first {@code arg =} element of the verb; ANY when none is written or readable. */
-    private static String requestMethod(Annotation a, String arg) {
+    /** The verb of a route annotation; empty when one is written that cannot be read as a verb. */
+    private static Optional<String> verb(Annotation a, Rule r) {
+        return r.httpMethod() != null
+                ? Optional.of(r.httpMethod())
+                : requestMethod(a, r.httpMethodArg());
+    }
+
+    /** The first {@code arg =} element; ANY when none is written, empty when it is no verb. */
+    private static Optional<String> requestMethod(Annotation a, String arg) {
         Expression v = arg == null ? null : argument(a, arg);
         if (v instanceof ArrayInitializer ai) {
             v = ai.expressions == null || ai.expressions.length == 0 ? null : ai.expressions[0];
         }
         if (v instanceof SingleNameReference n) {
-            return new String(n.token).toUpperCase(Locale.ROOT);
+            return Optional.of(new String(n.token).toUpperCase(Locale.ROOT));
         }
         if (v instanceof QualifiedNameReference q) {
             // RequestMethod.GET or GET; any other qualifier cannot be read as a verb
             int n = q.tokens.length;
             if (n > 1 && !"RequestMethod".equals(new String(q.tokens[n - 2]))) {
-                throw new IllegalStateException("verb not readable");
+                return Optional.empty();
             }
-            return new String(q.tokens[n - 1]).toUpperCase(Locale.ROOT);
+            return Optional.of(new String(q.tokens[n - 1]).toUpperCase(Locale.ROOT));
         }
-        return "ANY";
+        return Optional.of("ANY");
     }
 
     private static Expression argument(Annotation a, String name) {
