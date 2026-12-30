@@ -86,6 +86,17 @@ final class CallSites {
         sites.add(site);
     }
 
+    /** The {@code close()} a try-with-resources runs on each resource when it ends. */
+    void implicitClose(TExpr resource, Ctx ctx, int line) {
+        Site site = new Site();
+        site.ctx = ctx;
+        site.line = line;
+        site.name = "close";
+        site.recv = resource;
+        site.unwritten = true;
+        sites.add(site);
+    }
+
     void messageSend(MessageSend ms) {
         Site site = expressions.site(ms);
         site.ctx = cursor.ctx();

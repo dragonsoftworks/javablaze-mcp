@@ -383,6 +383,7 @@ final class Extractor extends TypeVisitor {
 
     @Override
     public boolean visit(TryStatement t, BlockScope s) {
+        tryResources(t);
         if (t.catchArguments != null) {
             for (int i = 0; i < t.catchArguments.length; i++) {
                 Argument a = t.catchArguments[i];
@@ -393,6 +394,21 @@ final class Extractor extends TypeVisitor {
             }
         }
         return open(t);
+    }
+
+    /** Each resource of a try-with-resources is closed when it ends. */
+    private void tryResources(TryStatement t) {
+        if (t.resources == null) {
+            return;
+        }
+        int line = cursor.line(t.sourceStart);
+        for (Object entry : t.resources) {
+            Expression value =
+                    entry instanceof LocalDeclaration ld
+                            ? ld.initialization
+                            : entry instanceof Expression e ? e : null;
+            calls.implicitClose(expressions.read(value), cursor.ctx(), line);
+        }
     }
 
     @Override
