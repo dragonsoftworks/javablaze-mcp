@@ -40,67 +40,6 @@ final class Wrappers {
     private static final Pattern CALLED =
             Pattern.compile("(?<![\\p{L}\\p{N}_$])(" + NAME + ")\\s*[(<?/]");
 
-    /**
-     * A wrapper's request: the URL it sends with its parameters as slots, and where the verb is. A
-     * {@code through} sink sends only when called: a method of its class that calls it becomes a
-     * wrapper too and sends nothing itself. {@code omitted} is the verb of a call that leaves the
-     * options parameter out, null when its default cannot be read. {@code choice} marks one of
-     * several URLs the same call can send. {@code member} names the function that sends it when the
-     * wrapper only makes that one ({@link Factories}), else "".
-     */
-    record Sink(
-            Clients.Base base,
-            String template,
-            @Nullable String verb,
-            int opts,
-            @Nullable String omitted,
-            boolean through,
-            boolean choice,
-            String member) {
-
-        /** The same with the verb taken from the parameter {@code opts}. */
-        Sink with(int from, @Nullable String without) {
-            return new Sink(base, template, verb, from, without, through, choice, member);
-        }
-
-        Sink behind(Clients.Base other) {
-            return new Sink(other, template, verb, opts, omitted, through, choice, member);
-        }
-
-        /** What the URL puts before the parameter {@code slot} it ends with, or null. */
-        @Nullable String before(int slot) {
-            return Slots.before(head() + template, slot);
-        }
-
-        private String head() {
-            return base.prefix() ? "" : base.text();
-        }
-
-        /**
-         * Whether the request takes an argument. Of a choice between a parameter as it is and one
-         * with something put before it, an argument that has all of its URL takes the first.
-         */
-        boolean takes(Set<Sink> all, List<List<String>> values) {
-            int slot = Slots.last(head() + template);
-            String given = slot < 0 || slot >= values.size() ? "" : values.get(slot).get(0);
-            if (!choice || given.isEmpty() || Slots.leading(given) >= 0) {
-                return true;
-            }
-            List<String> put =
-                    all.stream()
-                            .filter(Sink::choice)
-                            .map(s -> s.before(slot))
-                            .filter(Objects::nonNull)
-                            .toList();
-            boolean whole =
-                    HttpRules.isAbsolute(given)
-                            || put.stream().anyMatch(p -> !p.isEmpty() && given.startsWith(p));
-            boolean asIs = put.stream().anyMatch(String::isEmpty);
-            boolean other = put.stream().anyMatch(p -> !p.isEmpty());
-            return !asIs || !other || whole == "".equals(before(slot));
-        }
-    }
-
     /** A verb read at a call: stated, or taken from the caller's own parameter {@code opts}. */
     private record Verb(@Nullable String fixed, int opts) {}
 
@@ -112,16 +51,17 @@ final class Wrappers {
             List<WebNode> args,
             FileInfo.@Nullable Fn around,
             ClassFacts.@Nullable Type self,
-            boolean own) {}
+            boolean own,
+            boolean plain) {}
 
-    private record Found(List<Request> rows, Map<Resolve.Binding, Set<Sink>> sinks) {
+    private record Found(List<Request> rows, Map<Resolve.Binding, Set<WrapperSink>> sinks) {
         static final Found NONE = new Found(List.of(), Map.of());
     }
 
     private final Syntax syntax;
     private final Resolve resolve;
     private final Requests requests;
-    private final Map<Resolve.Binding, Set<Sink>> sinks = new ConcurrentHashMap<>();
+    private final Map<Resolve.Binding, Set<WrapperSink>> sinks = new ConcurrentHashMap<>();
 
     Wrappers(Syntax syntax, Resolve resolve, Requests requests) {
         this.syntax = Objects.requireNonNull(syntax);
@@ -129,20 +69,20 @@ final class Wrappers {
         this.requests = Objects.requireNonNull(requests);
     }
 
-    void add(Resolve.Binding wrapper, Sink sink) {
+    void add(Resolve.Binding wrapper, WrapperSink sink) {
         sinks.computeIfAbsent(wrapper, k -> ConcurrentHashMap.newKeySet()).add(sink);
     }
 
     /** The requests sent by calls of the wrappers found while the files were read. */
     List<Request> rows(List<String> files) {
-        Map<Resolve.Binding, Set<Sink>> start = new HashMap<>();
+        Map<Resolve.Binding, Set<WrapperSink>> start = new HashMap<>();
         sinks.forEach((b, s) -> start.put(b, Set.copyOf(s)));
-        Map<Resolve.Binding, Set<Sink>> frontier = start;
+        Map<Resolve.Binding, Set<WrapperSink>> frontier = start;
         List<Request> out = new ArrayList<>();
         for (int depth = 1; depth <= DEPTH && !frontier.isEmpty(); depth++) {
             Pass pass = new Pass(frontier, depth < DEPTH);
             List<Found> found = files.parallelStream().map(pass::read).toList();
-            Map<Resolve.Binding, Set<Sink>> next = new HashMap<>();
+            Map<Resolve.Binding, Set<WrapperSink>> next = new HashMap<>();
             for (Found f : found) {
                 out.addAll(f.rows());
                 f.sinks().forEach((b, all) -> keepNew(b, all, next));
@@ -154,8 +94,10 @@ final class Wrappers {
 
     /** The sinks not seen before join the wrappers, and the next round. */
     private void keepNew(
-            Resolve.Binding wrapper, Set<Sink> found, Map<Resolve.Binding, Set<Sink>> next) {
-        for (Sink s : found) {
+            Resolve.Binding wrapper,
+            Set<WrapperSink> found,
+            Map<Resolve.Binding, Set<WrapperSink>> next) {
+        for (WrapperSink s : found) {
             if (sinks.computeIfAbsent(wrapper, k -> ConcurrentHashMap.newKeySet()).add(s)) {
                 next.computeIfAbsent(wrapper, k -> new HashSet<>()).add(s);
             }
@@ -164,7 +106,7 @@ final class Wrappers {
 
     /** One round: the calls of the wrappers found in the round before. */
     private final class Pass {
-        private final Map<Resolve.Binding, Set<Sink>> frontier;
+        private final Map<Resolve.Binding, Set<WrapperSink>> frontier;
         private final boolean grow;
         private final Set<String> plain;
         private final Set<String> methods;
@@ -173,7 +115,7 @@ final class Wrappers {
         private final String query;
         private final String queryWithMembers;
 
-        Pass(Map<Resolve.Binding, Set<Sink>> frontier, boolean grow) {
+        Pass(Map<Resolve.Binding, Set<WrapperSink>> frontier, boolean grow) {
             this.frontier = frontier;
             this.grow = grow;
             this.methods =
@@ -252,7 +194,7 @@ final class Wrappers {
         return out;
     }
 
-    private static Set<String> plainNames(Map<Resolve.Binding, Set<Sink>> frontier) {
+    private static Set<String> plainNames(Map<Resolve.Binding, Set<WrapperSink>> frontier) {
         return frontier.keySet().stream()
                 .map(Resolve.Binding::name)
                 .filter(n -> n.indexOf('.') < 0)
@@ -276,7 +218,7 @@ final class Wrappers {
         private final List<FileInfo.Decl> types = new ArrayList<>();
         private @Nullable Map<Integer, String> named;
         private final List<Request> rows = new ArrayList<>();
-        private final Map<Resolve.Binding, Set<Sink>> grown = new HashMap<>();
+        private final Map<Resolve.Binding, Set<WrapperSink>> grown = new HashMap<>();
 
         Site(
                 String file,
@@ -335,16 +277,16 @@ final class Wrappers {
             WebNode method = call.get("mn");
             int start = call.get("span_fn").start();
             if (call.containsKey("mt")) {
-                site(method, start, null, call.get("margs"));
+                site(method, start, null, call.get("margs"), false);
                 return;
             }
             Resolve.Binding held = objectMethod(call, method);
             Resolve.Binding t = held == null ? holder(call, method) : null;
             if (held != null) {
-                site(method, start, held, call.get("margs"));
+                site(method, start, held, call.get("margs"), false);
             } else if (t != null) {
                 String key = t.name() + "." + method.text();
-                site(method, start, new Resolve.Binding(t.file(), key), call.get("margs"));
+                site(method, start, new Resolve.Binding(t.file(), key), call.get("margs"), false);
             }
         }
 
@@ -496,7 +438,7 @@ final class Wrappers {
             WebNode name = call.get("fn");
             Resolve.Binding wrapper = wanted.get(name.text());
             if (wrapper != null) {
-                site(name, name.start(), wrapper, call.get("args"));
+                site(name, name.start(), wrapper, call.get("args"), true);
             }
         }
 
@@ -505,7 +447,11 @@ final class Wrappers {
          * null for a method of {@code this}. {@code start} is where the called expression starts.
          */
         private void site(
-                WebNode name, int start, Resolve.@Nullable Binding wrapper, WebNode argList) {
+                WebNode name,
+                int start,
+                Resolve.@Nullable Binding wrapper,
+                WebNode argList,
+                boolean plain) {
             FileInfo.Fn around = FileInfo.enclosing(fns, name.start());
             List<WebNode> args = FileInfo.named(argList);
             List<ClassFacts.@Nullable Type> running =
@@ -514,17 +460,19 @@ final class Wrappers {
             List<Classes.Sent> sent = new ArrayList<>();
             for (ClassFacts.Type self : running) {
                 Resolve.Binding called = wrapper == null ? ownMethod(name, around, self) : wrapper;
-                Set<Sink> reached = called == null ? null : pass.frontier.get(called);
+                Set<WrapperSink> reached = called == null ? null : pass.frontier.get(called);
                 if (reached == null) {
                     continue;
                 }
-                Call call = new Call(args, around, self, wrapper == null);
+                Call call = new Call(args, around, self, wrapper == null, plain);
                 Requests.Defaults defaults = requests.defaults(called);
-                Map<String, Set<Sink>> byMember =
+                Map<String, Set<WrapperSink>> byMember =
                         reached.stream()
                                 .collect(
                                         Collectors.groupingBy(
-                                                Sink::member, TreeMap::new, Collectors.toSet()));
+                                                WrapperSink::member,
+                                                TreeMap::new,
+                                                Collectors.toSet()));
                 byMember.forEach((member, sinks) -> {
                     String function = function(name, member);
                     String type = statesVerb(sinks, args) ? types().get(start) : null;
@@ -546,7 +494,7 @@ final class Wrappers {
         }
 
         /** Whether a call gives the method itself as an argument: {@code request('GET', url)}. */
-        private static boolean statesVerb(Set<Sink> reached, List<WebNode> args) {
+        private static boolean statesVerb(Set<WrapperSink> reached, List<WebNode> args) {
             return reached.stream()
                     .filter(s -> s.verb() == null && s.opts() >= 0 && s.opts() < args.size())
                     .anyMatch(s -> "string".equals(args.get(s.opts()).kind()));
@@ -567,14 +515,14 @@ final class Wrappers {
 
         /** The paths one call sends through the wrapper's requests, by verb. */
         private Map<String, List<String>> sent(
-                Set<Sink> reached, Call call, Requests.Defaults defaults) {
+                Set<WrapperSink> reached, Call call, Requests.Defaults defaults) {
             List<List<String>> values =
                     requests.callValues(file, call.args(), call.around(), call.self(), defaults);
             Map<String, List<String>> paths = new TreeMap<>();
-            for (Sink s : reached) {
+            for (WrapperSink s : reached) {
                 if (s.takes(reached, values)) {
                     List<String> filled = Slots.fills(s.template(), values);
-                    Sink sink = s.behind(s.base().of(filled));
+                    WrapperSink sink = s.behind(s.base().of(filled));
                     List<String> urls = Requests.tidy(filled);
                     boolean outside =
                             pass.grow && !s.through() && outside(sink, call, urls, defaults);
@@ -588,7 +536,7 @@ final class Wrappers {
 
         /** Whether the path comes from a function further out: then that one is a wrapper. */
         private boolean outside(
-                Sink sink, Call call, List<String> urls, Requests.Defaults defaults) {
+                WrapperSink sink, Call call, List<String> urls, Requests.Defaults defaults) {
             String verb = verb(sink, call.args(), null, -1).fixed();
             Factories.Factory factory =
                     verb == null
@@ -617,14 +565,18 @@ final class Wrappers {
         }
 
         /** Adds the path a call sends by its verb, or makes the function around a wrapper too. */
-        private void send(Sink sink, Call call, String rel, Map<String, List<String>> paths) {
+        private void send(
+                WrapperSink sink, Call call, String rel, Map<String, List<String>> paths) {
             FileInfo.Fn around = call.around();
             int lead = Slots.leading(rel);
             // a wrapper that ends in its parameter makes its caller one for that parameter too
             int slot = lead >= 0 ? lead : Slots.glued(rel);
             Verb verb = verb(sink, call.args(), around, slot);
             boolean through =
-                    sink.through() && call.own() && around != null && !around.owner().isEmpty();
+                    sink.through()
+                            && (call.own() || call.plain())
+                            && around != null
+                            && !around.owner().isEmpty();
             if (slot >= 0 || through) {
                 boolean readable = verb.fixed() != null || verb.opts() >= 0;
                 if (pass.grow && around != null && readable) {
@@ -633,7 +585,7 @@ final class Wrappers {
                                     requests.wrapperOf(file, around, call.self()),
                                     k -> new HashSet<>())
                             .add(
-                                    new Sink(
+                                    new WrapperSink(
                                             sink.base(),
                                             rel,
                                             verb.fixed(),
@@ -656,7 +608,8 @@ final class Wrappers {
         }
 
         /** The verb of a call: the wrapper's own, the one the options state, or the caller's. */
-        private Verb verb(Sink sink, List<WebNode> args, FileInfo.@Nullable Fn around, int lead) {
+        private Verb verb(
+                WrapperSink sink, List<WebNode> args, FileInfo.@Nullable Fn around, int lead) {
             if (sink.verb() != null) {
                 return new Verb(sink.verb(), -1);
             }

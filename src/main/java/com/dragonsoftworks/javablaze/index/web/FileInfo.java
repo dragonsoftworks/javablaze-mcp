@@ -355,9 +355,7 @@ final class FileInfo {
     private final List<Decl> objects = new ArrayList<>();
     private final List<WebNode> grown = new ArrayList<>();
     private final List<Named> functions = new ArrayList<>();
-    private final List<WebNode> generatedPaths = new ArrayList<>();
-    private final List<WebNode> generatedVerbs = new ArrayList<>();
-    private final List<Fn> operations = new ArrayList<>();
+    private final GeneratedPaths generated = new GeneratedPaths();
 
     private final List<Instance> instances = new ArrayList<>();
     private final List<Client> clients = new ArrayList<>();
@@ -391,11 +389,11 @@ final class FileInfo {
             if (row.containsKey("url")) {
                 calls.add(row);
             } else if (row.containsKey("gurl")) {
-                info.generatedPaths.add(row.get("gurl"));
+                info.generated.addPath(row.get("gurl"));
             } else if (row.containsKey("gop")) {
                 WebNode op = row.get("gop");
                 WebNode span = row.get("span_g");
-                info.operations.add(
+                info.generated.addOperation(
                         new Fn(
                                 op.text(),
                                 span.start(),
@@ -406,7 +404,7 @@ final class FileInfo {
                                 false,
                                 ""));
             } else if (row.containsKey("gverb")) {
-                info.generatedVerbs.add(row.get("gverb"));
+                info.generated.addVerb(row.get("gverb"));
             } else if (row.containsKey("span_f")) {
                 info.fns.add(Fn.of(row));
             } else if (row.containsKey("span_c")) {
@@ -416,6 +414,7 @@ final class FileInfo {
             }
         }
         info.fns = owned(info.fns, info.classes);
+        info.generated.read(syntax, file, text);
         return new Scan(info, calls);
     }
 
@@ -480,29 +479,28 @@ final class FileInfo {
 
     /**
      * The generated methods of this file: a {@code localVarPath} and a {@code method} in one
-     * function.
+     * function, or a {@code new RequestBuilder} in one function.
      */
     List<Generated> generated() {
-        List<Generated> out = new ArrayList<>();
-        for (WebNode path : generatedPaths) {
-            Fn around = enclosing(operations, path.start());
-            generatedVerbs.stream()
-                    .filter(v ->
-                            around != null
-                                    && Objects.equals(enclosing(operations, v.start()), around))
-                    .findFirst()
-                    .ifPresent(v ->
-                            out.add(
-                                    new Generated(
-                                            around.name(), around.start(), around.end(), path, v)));
-        }
-        return out;
+        return generated.list(fns);
+    }
+
+    /** What a generated path member means in this file, or the node itself. */
+    WebNode resolvedPath(WebNode path) {
+        return generated.resolve(path);
     }
 
     /** The one class member with this name, or null when none or several. */
     @Nullable Fn classMethod(String name) {
         List<Fn> hits =
                 fns.stream().filter(f -> !f.owner().isEmpty() && f.name().equals(name)).toList();
+        return hits.size() == 1 ? hits.get(0) : null;
+    }
+
+    /** The one top-level function with this name, or null when none or several. */
+    @Nullable Fn topFunction(String name) {
+        List<Fn> hits =
+                fns.stream().filter(f -> f.owner().isEmpty() && f.name().equals(name)).toList();
         return hits.size() == 1 ? hits.get(0) : null;
     }
 

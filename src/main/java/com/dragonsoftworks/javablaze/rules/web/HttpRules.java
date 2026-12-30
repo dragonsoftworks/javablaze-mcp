@@ -151,6 +151,21 @@ public final class HttpRules {
                     + " (method_definition name: (property_identifier) @gop body: (statement_block)"
                     + " @span_g)";
 
+    /**
+     * A generated ng-openapi-gen function: {@code new RequestBuilder(root, PATH, 'verb')}, the path
+     * constants {@code fn.PATH = ...} and static fields {@code Service.XPath = ...}.
+     */
+    public static String requestBuilders() {
+        return "(new_expression constructor: (identifier) @rbctor (#eq? @rbctor \"RequestBuilder\")"
+                + " arguments: (arguments . (_) . (_) @rbpath . (string) @rbverb)) @rb"
+                + " (assignment_expression left: (member_expression object: (identifier) @pobj"
+                + " property: (property_identifier) @pprop (#eq? @pprop \"PATH\"))"
+                + " right: [(string) (template_string)] @pset)"
+                + " (class_declaration name: (type_identifier) @cname body: (class_body"
+                + " (public_field_definition \"static\" name: (property_identifier) @cfname"
+                + " value: [(string) (template_string)] @cval)))";
+    }
+
     /** A name a constant or local may stand for, in the arguments of a wrapper call. */
     private static final String VALUES =
             "[(string) (template_string) (binary_expression) (call_expression) (identifier)"

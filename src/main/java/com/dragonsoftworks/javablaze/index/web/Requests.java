@@ -138,16 +138,37 @@ final class Requests {
     private void generated(String file, FileInfo info, FileInfo.Generated g) {
         String verb = HttpRules.method(Fold.fold(g.verb(), Fold.Scope.NONE));
         FileInfo.Fn method = info.classMethod(g.operation());
+        boolean builder = false;
+        if (method == null) {
+            method = info.topFunction(g.operation());
+            builder = method != null;
+        }
+        WebNode path = pathNode(file, info, g.path());
         if (method != null && verb != null) {
-            for (String url : Fold.certain(Fold.foldOpen(g.path(), at(file, g.path(), null)))) {
+            for (String url : Fold.certain(Fold.foldOpen(path, at(file, path, null)))) {
                 wrapper(
                         file,
                         method,
                         null,
-                        new Wrappers.Sink(
-                                Clients.Base.NONE, tidy(url), verb, -1, null, false, false, ""));
+                        new WrapperSink(
+                                Clients.Base.NONE, tidy(url), verb, -1, null, builder, false, ""));
             }
         }
+    }
+
+    /** The path a builder names: a member resolved here or in the imported service. */
+    private WebNode pathNode(String file, FileInfo info, WebNode path) {
+        WebNode local = info.resolvedPath(path);
+        if (local != path || !"member_expression".equals(path.kind())) {
+            return local;
+        }
+        WebNode object = path.child("object");
+        WebNode property = path.child("property");
+        if (object == null || property == null || !"identifier".equals(object.kind())) {
+            return path;
+        }
+        Resolve.Binding service = resolve.bind(file, object.text());
+        return service == null ? path : info(service.file()).resolvedPath(path);
     }
 
     @Nullable String text(String file) {
@@ -268,8 +289,7 @@ final class Requests {
             boolean stated = !choice || !Slots.blank(rel);
             boolean through = call.containsKey("self");
             for (Clients.Base base : bases) {
-                Wrappers.Sink sink =
-                        new Wrappers.Sink(base, rel, verb, -1, null, through, choice, "");
+                WrapperSink sink = new WrapperSink(base, rel, verb, -1, null, through, choice, "");
                 if (!passedOn(file, around, self, call, sink) && verb != null && stated) {
                     urls.add(base.full(Slots.open(rel)));
                 }
@@ -295,7 +315,7 @@ final class Requests {
             FileInfo.@Nullable Fn around,
             ClassFacts.@Nullable Type self,
             Map<String, WebNode> call,
-            Wrappers.Sink sink) {
+            WrapperSink sink) {
         if (sink.through()) {
             // a client method sends only when called: its callers are the requests
             wrapper(file, around, self, sink);
@@ -402,7 +422,7 @@ final class Requests {
             String file,
             FileInfo.@Nullable Fn fn,
             ClassFacts.@Nullable Type self,
-            Wrappers.Sink sink) {
+            WrapperSink sink) {
         boolean readable = sink.verb() != null || sink.opts() >= 0;
         if (fn != null && readable) {
             wrappers.add(wrapperOf(file, fn, self), sink);
@@ -464,7 +484,7 @@ final class Requests {
      * straight on, leaves the inner one out too.
      */
     static @Nullable String omittedVerb(
-            Wrappers.Sink inner, List<WebNode> args, FileInfo.Fn around, int opts) {
+            WrapperSink inner, List<WebNode> args, FileInfo.Fn around, int opts) {
         boolean passed =
                 opts >= 0
                         && !around.defaults().containsKey(opts)

@@ -21,10 +21,10 @@ final class Factories {
     record Factory(FileInfo.Fn fn, String member, List<String> templates) {
 
         /** What a call of the factory sends with the base and verb of a request. */
-        List<Wrappers.Sink> sinks(Clients.Base base, String verb) {
+        List<WrapperSink> sinks(Clients.Base base, String verb) {
             boolean choice = templates.size() > 1;
             return templates.stream()
-                    .map(t -> new Wrappers.Sink(base, t, verb, -1, null, false, choice, member))
+                    .map(t -> new WrapperSink(base, t, verb, -1, null, false, choice, member))
                     .toList();
         }
     }
