@@ -26,6 +26,7 @@ import org.eclipse.jdt.internal.compiler.lookup.ExtraCompilerModifiers;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -149,22 +150,22 @@ public final class Endpoint {
             if (md.annotations == null || md instanceof ConstructorDeclaration || md.isClinit()) {
                 continue;
             }
-            inheritedOf(md, td.annotations, s, out);
+            inheritedOf(md, td, s, out);
         }
         return out;
     }
 
     private void inheritedOf(
-            AbstractMethodDeclaration md, Annotation[] ownerAnns, Source s, List<Inherited> out) {
+            AbstractMethodDeclaration md, TypeDeclaration owner, Source s, List<Inherited> out) {
         for (Annotation a : md.annotations) {
             Rule r = rule(a, s.file(), Rule.ENDPOINT);
-            if (r == null || !r.inherited() || clientOwner(r, ownerAnns, s.file())) {
+            if (r == null || !r.inherited() || clientOwner(r, owner.annotations, s.file())) {
                 continue;
             }
             List<String> subs =
                     r.pathArgs() != null ? paths(a, r.pathArgs(), s) : subPaths(md.annotations, s);
             for (String verb : verbs(a, r)) {
-                out.add(new Inherited(signature(md), verb, subs));
+                out.add(new Inherited(signature(md, typeVars(owner)), verb, subs));
             }
         }
     }
@@ -195,11 +196,17 @@ public final class Endpoint {
         if (td.methods == null) {
             return;
         }
+        Set<String> typeVars = typeVars(td);
         for (AbstractMethodDeclaration md : td.methods) {
             if (md instanceof ConstructorDeclaration || md.isClinit()) {
                 continue;
             }
-            method(md, new Declaring(td.annotations, owner, prefixes, inherited), s, seen, out);
+            method(
+                    md,
+                    new Declaring(td.annotations, owner, prefixes, inherited, typeVars),
+                    s,
+                    seen,
+                    out);
         }
     }
 
@@ -208,7 +215,8 @@ public final class Endpoint {
             Annotation[] anns,
             String owner,
             List<String> prefixes,
-            Map<String, List<Inherited>> inherited) {}
+            Map<String, List<Inherited>> inherited,
+            Set<String> typeVars) {}
 
     private void method(
             AbstractMethodDeclaration md,
@@ -225,32 +233,52 @@ public final class Endpoint {
                 mapped = true;
             }
             Rule r = rule(a, s.file(), Rule.ENDPOINT);
-            if (r != null
-                    && !(r.inherited() && !hasBody(md))
-                    && !clientOwner(r, type.anns(), s.file())) {
+            if (r != null && !clientOwner(r, type.anns(), s.file())) {
                 for (String v : verbs(a, r)) {
                     found.addAll(verbRoutes(a, r, v, md, type, s, seen));
                 }
             }
         }
         if (!mapped && hasBody(md)) {
-            inheritedRoutes(md, type.inherited(), type.owner(), type.prefixes(), s, seen, found);
+            inheritedRoutes(md, type, s, seen, found);
         }
         out.addAll(found);
     }
 
     private static void inheritedRoutes(
             AbstractMethodDeclaration md,
-            Map<String, List<Inherited>> inherited,
+            Declaring type,
+            Source s,
+            Set<String> seen,
+            List<Route> out) {
+        List<Inherited> mappings =
+                matchingInherited(type.inherited(), signature(md, type.typeVars()));
+        if (!mappings.isEmpty()) {
+            addInherited(mappings, md, type.owner(), type.prefixes(), s, seen, out);
+        }
+    }
+
+    private static List<Inherited> matchingInherited(
+            Map<String, List<Inherited>> inherited, String written) {
+        List<Inherited> out = new ArrayList<>();
+        for (List<Inherited> list : inherited.values()) {
+            for (Inherited m : list) {
+                if (matchesSignature(m.signature(), written)) {
+                    out.add(m);
+                }
+            }
+        }
+        return out;
+    }
+
+    private static void addInherited(
+            List<Inherited> mappings,
+            AbstractMethodDeclaration md,
             String owner,
             List<String> prefixes,
             Source s,
             Set<String> seen,
             List<Route> out) {
-        List<Inherited> mappings = inherited.get(signature(md));
-        if (mappings == null) {
-            return;
-        }
         int l = s.line().applyAsInt(md.sourceStart);
         for (Inherited m : mappings) {
             for (String prefix : prefixes) {
@@ -276,7 +304,16 @@ public final class Endpoint {
                 && (md.modifiers & ExtraCompilerModifiers.AccSemicolonBody) == 0;
     }
 
-    private static String signature(AbstractMethodDeclaration md) {
+    private static Set<String> typeVars(TypeDeclaration td) {
+        Set<String> out = new HashSet<>();
+        for (TypeDeclaration t = td; t != null; t = t.enclosingType) {
+            out.addAll(Names.typeParams(t.typeParameters).keySet());
+        }
+        return out;
+    }
+
+    private static String signature(AbstractMethodDeclaration md, Set<String> ownerVars) {
+        Set<String> methodVars = Names.typeParams(md.typeParameters()).keySet();
         StringBuilder b = new StringBuilder(new String(md.selector)).append('(');
         if (md.arguments != null) {
             for (int i = 0; i < md.arguments.length; i++) {
@@ -284,10 +321,35 @@ public final class Endpoint {
                 if (i > 0) {
                     b.append(',');
                 }
-                b.append(Names.dimensionedName(arg.type, arg.isVarArgs()));
+                String name = Names.typeName(arg.type);
+                boolean variable =
+                        name != null && (ownerVars.contains(name) || methodVars.contains(name));
+                b.append(variable ? "*" : Names.dimensionedName(arg.type, arg.isVarArgs()));
             }
         }
         return b.append(')').toString();
+    }
+
+    private static boolean matchesSignature(String stored, String written) {
+        int s = stored.indexOf('(');
+        int w = written.indexOf('(');
+        if (s < 0 || w < 0 || !stored.substring(0, s).equals(written.substring(0, w))) {
+            return false;
+        }
+        String[] one = stored.substring(s + 1, stored.length() - 1).split(",");
+        String[] two = written.substring(w + 1, written.length() - 1).split(",");
+        if (one.length != two.length) {
+            return false;
+        }
+        if (one.length == 1 && one[0].isEmpty() && two[0].isEmpty()) {
+            return true;
+        }
+        for (int i = 0; i < one.length; i++) {
+            if (!one[i].equals(two[i]) && !"*".equals(one[i]) && !"*".equals(two[i])) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private List<Route> verbRoutes(

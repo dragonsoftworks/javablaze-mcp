@@ -33,8 +33,7 @@ public final class InheritedRoutes {
             } else if (owner.isInterface) {
                 out.addAll(servedInterface(index, r, owner, prefixOf));
             } else {
-                List<Route> served = served(index, r, owner, prefixOf);
-                out.addAll(served.isEmpty() ? List.of(r) : served);
+                out.addAll(served(index, r, owner, prefixOf));
             }
         }
         index.routes().clear();
@@ -59,20 +58,40 @@ public final class InheritedRoutes {
         if (handler == null) {
             return List.of();
         }
+        String base = baseOf(r.path(), written);
+        if (base == null) {
+            return List.of(r);
+        }
+        boolean inherited = false;
         List<Route> out = new ArrayList<>();
         for (FType t : index.allTypes()) {
             List<FType> chain = t.isAbstract || t.isInterface ? List.of() : chain(index, t);
             int at = chain.indexOf(owner);
-            if (at < 1 || chain.subList(0, at).stream().anyMatch(c -> declares(c, handler))) {
+            if (at < 1) {
                 continue;
             }
-            written.stream()
-                    .map(own -> Endpoint.joinPath(own, ""))
-                    .filter(base -> isUnder(r.path(), base))
-                    .findFirst()
-                    .ifPresent(base -> move(r, base, prefixOf(chain, prefixOf), out));
+            inherited = true;
+            List<FMethod> overrides = overrides(chain.subList(0, at), handler);
+            addServed(index, r, overrides, base, prefixOf(chain, prefixOf), out);
         }
-        return out.stream().distinct().toList();
+        return inherited ? out.stream().distinct().toList() : List.of(r);
+    }
+
+    private static void addServed(
+            Corpus index,
+            Route r,
+            List<FMethod> overrides,
+            String base,
+            List<String> prefixes,
+            List<Route> out) {
+        if (!overrides.isEmpty() && hasRoute(index, overrides.get(0))) {
+            return;
+        }
+        if (overrides.isEmpty()) {
+            move(r, base, prefixes, out);
+        } else {
+            move(r, base, prefixes, overrides.get(0), out);
+        }
     }
 
     private static List<Route> servedInterface(
@@ -96,7 +115,7 @@ public final class InheritedRoutes {
             }
             implemented = true;
             List<FMethod> overrides = overrides(chain.subList(0, at), handler);
-            if (overrides.stream().anyMatch(m -> hasOwnRoute(index, m))) {
+            if (overrides.stream().anyMatch(m -> hasRoute(index, m))) {
                 continue;
             }
             FMethod impl = overrides.isEmpty() ? null : overrides.get(0);
@@ -123,12 +142,13 @@ public final class InheritedRoutes {
         return out;
     }
 
-    private static boolean hasOwnRoute(Corpus index, FMethod m) {
+    private static boolean hasRoute(Corpus index, FMethod m) {
         String owner = m.owner.display();
         for (Route r : index.routes()) {
             if (r.owner().equals(owner)
+                    && r.file().equals(m.owner.file.path)
                     && r.handler().equals(m.name)
-                    && m.annotationLines.containsValue(r.line())) {
+                    && r.at(m)) {
                 return true;
             }
         }
@@ -231,14 +251,5 @@ public final class InheritedRoutes {
             }
         }
         return List.of("");
-    }
-
-    private static boolean declares(FType t, FMethod handler) {
-        for (FMethod m : t.methods) {
-            if (m.overrides(handler)) {
-                return true;
-            }
-        }
-        return false;
     }
 }
