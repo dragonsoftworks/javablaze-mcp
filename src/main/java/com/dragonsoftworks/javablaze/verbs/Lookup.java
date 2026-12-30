@@ -11,6 +11,7 @@ import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.MemberUse;
 import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.model.Site;
+import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TypeUse;
 import com.dragonsoftworks.javablaze.model.web.WebSymbol;
 import com.dragonsoftworks.javablaze.rules.spring.SpringListeners;
@@ -571,25 +572,65 @@ final class Lookup {
         if (r.handler() == null) {
             return List.of();
         }
+        if (r.functional() && r.recv() != null) {
+            return receiverMethods(r);
+        }
         List<FMethod> out = new ArrayList<>();
         for (FType t : index.types(Names.simple(r.owner()))) {
-            if (!routeOwner(r, t)) {
-                continue;
-            }
-            for (FMethod m : t.methods) {
-                if (m.name.equals(r.handler())) {
-                    out.add(m);
-                }
+            if (routeOwner(r, t)) {
+                t.methods.stream().filter(m -> m.name.equals(r.handler())).forEach(out::add);
             }
         }
         return out;
     }
 
+    /** A functional route's external receiver handler, when the receiver type is sure. */
+    private List<FMethod> receiverMethods(Route r) {
+        FMethod found = null;
+        for (Site s : index.sites(r.handler())) {
+            if (!s.methodRef
+                    || !rel(s.ctx.file.path).equals(rel(r.file()))
+                    || !sameEnclosing(r, s)
+                    || !matchesReceiver(r.recv(), s.recv)) {
+                continue;
+            }
+            ReceiverTyping.Res res = typing.resolve(s);
+            if (typing.receiverTypes(s).isEmpty() || !sure(res)) {
+                return List.of();
+            }
+            FMethod m = res.candidates().get(0);
+            if (found != null && found != m) {
+                return List.of();
+            }
+            found = m;
+        }
+        return found == null ? List.of() : List.of(found);
+    }
+
+    private static boolean sameEnclosing(Route r, Site s) {
+        return "(initializer)".equals(r.enclosing())
+                ? s.ctx.method == null
+                : s.ctx.method != null && r.enclosing().equals(s.ctx.method.name);
+    }
+
+    private static boolean matchesReceiver(String wanted, TExpr recv) {
+        if ("(unknown)".equals(wanted)) {
+            return false;
+        }
+        String written =
+                switch (recv) {
+                    case TExpr.Name n -> n.id();
+                    case TExpr.QName q -> q.ids().get(q.ids().size() - 1);
+                    case TExpr.Named n -> Names.simple(n.simple());
+                    default -> null;
+                };
+        return wanted.equals(written);
+    }
+
     /** Whether the route's handler is the method, or its lambda holds the line in the method. */
     boolean handles(Route r, FMethod by, int line) {
         if (r.handler() != null) {
-            return handlerMethods(r).contains(by)
-                    && (r.recv() == null || r.recv().equals(by.owner.simple));
+            return handlerMethods(r).contains(by);
         }
         if (!routeOwner(r, by.owner)) {
             return false;

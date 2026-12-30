@@ -155,4 +155,62 @@ class FunctionalTest {
         assertTrue(out.contains("GET -> Orders.x"), out);
         assertTrue(!out.contains("GET /y"), out);
     }
+
+    private static Grammar externalReceiver(Path root) throws Exception {
+        Fixtures.write(root, "pom.xml", "<project><artifactId>spring-boot</artifactId></project>");
+        Fixtures.write(
+                root,
+                "p/OrderHandler.java",
+                "package p;\n"
+                    + "public class OrderHandler {\n"
+                    + "  Helper helper;\n"
+                    + "  public Mono<ServerResponse> list(ServerRequest r) { helper.load(); return"
+                    + " null; }\n"
+                    + "}");
+        Fixtures.write(root, "p/Helper.java", "package p; public class Helper { void load() {} }");
+        Fixtures.write(
+                root,
+                "p/Routes.java",
+                "package p;\n"
+                        + "public class Routes {\n"
+                        + "  OrderHandler handler;\n"
+                        + "  RouterFunction<ServerResponse> r() {\n"
+                        + "    return route().GET(\"/x\", handler::list).build();\n"
+                        + "  }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/UnknownRoutes.java",
+                "package p;\n"
+                        + "public class UnknownRoutes {\n"
+                        + "  Mystery handler;\n"
+                        + "  RouterFunction<ServerResponse> r() {\n"
+                        + "    return route().GET(\"/u\", handler::list).build();\n"
+                        + "  }\n"
+                        + "}");
+        return new Grammar(SourceIndex.build(root, 2));
+    }
+
+    @Test
+    void aFunctionalRouteReachesItsExternalHandlerThroughTheReceiver(@TempDir Path root)
+            throws Exception {
+        Grammar g = externalReceiver(root);
+        String calls = g.answer("calls GET /x");
+        assertTrue(calls.contains("target  OrderHandler.list"), calls);
+        assertTrue(calls.contains("Helper.load()"), calls);
+        String used = g.answer("used_by GET /x");
+        assertTrue(used.contains("target  OrderHandler.list"), used);
+        assertTrue(used.contains("Routes.java"), used);
+        String helper = g.answer("used_by Helper.load depth 2");
+        assertTrue(helper.contains("GET /x"), helper);
+    }
+
+    @Test
+    void anUnknownExternalReceiverLinksNoHandler(@TempDir Path root) throws Exception {
+        Grammar g = externalReceiver(root);
+        String calls = g.answer("calls GET /u");
+        assertTrue(!calls.contains("OrderHandler.list"), calls);
+        assertTrue(!calls.contains("Helper.load"), calls);
+        assertTrue(!g.answer("used_by GET /u").contains("p/Routes.java"), calls);
+    }
 }
