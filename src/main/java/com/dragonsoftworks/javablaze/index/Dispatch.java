@@ -77,7 +77,7 @@ final class Dispatch {
                 && (!"<init>".equals(c.name) || c.owner == target.owner)
                 && c.name.equals(target.name)
                 && c.params.size() == target.params.size()
-                && !c.params.equals(target.params)
+                && !FMethod.sameParams(c.params, target.params)
                 && !c.isStatic
                 && !target.isStatic
                 && (scope.isSubtype(c.owner, target.owner)
@@ -122,7 +122,7 @@ final class Dispatch {
         if (chosen == null) {
             return new Bound(!self && mayBind(kept, target, targets), null);
         }
-        boolean same = chosen.params.equals(target.params);
+        boolean same = FMethod.sameParams(chosen.params, target.params);
         return new Bound(same, "overload " + chosen.display());
     }
 
@@ -132,7 +132,7 @@ final class Dispatch {
         // overloads the receiver's own ancestry adds are rivals of the target too
         for (FType r : values.receiverTypes(s)) {
             for (FMethod m : methods.methodsIn(r, target.name, s.argc)) {
-                if (siblings.stream().noneMatch(x -> x.params.equals(m.params))) {
+                if (siblings.stream().noneMatch(x -> FMethod.sameParams(x.params, m.params))) {
                     siblings.add(m);
                 }
             }
@@ -152,10 +152,12 @@ final class Dispatch {
      * stays only when a question about all of them is being answered.
      */
     private static boolean mayBind(List<FMethod> kept, FMethod target, List<FMethod> targets) {
-        boolean fitting = kept.stream().anyMatch(m -> m.params.equals(target.params));
+        boolean fitting = kept.stream().anyMatch(m -> FMethod.sameParams(m.params, target.params));
         boolean all =
                 kept.stream()
-                        .allMatch(m -> targets.stream().anyMatch(t -> t.params.equals(m.params)));
+                        .allMatch(m ->
+                                targets.stream()
+                                        .anyMatch(t -> FMethod.sameParams(t.params, m.params)));
         return kept.isEmpty() || (fitting && all);
     }
 

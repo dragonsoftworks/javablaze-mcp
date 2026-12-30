@@ -410,6 +410,22 @@ class ReceiverTypingTest {
     }
 
     @Test
+    void aVarargsParameterKeepsItsSignature() throws Exception {
+        assertEquals(
+                List.of("Var.a(String)", "Var.a(String...)"),
+                targets(
+                        "a",
+                        "class Var {\n"
+                                + " static void a(String s) {}\n"
+                                + " static void a(String... s) {}\n"
+                                + " void call() {\n"
+                                + "  a(\"x\");\n"
+                                + "  a(\"x\", \"y\");\n"
+                                + " }\n"
+                                + "}"));
+    }
+
+    @Test
     void everyDimensionOfAParameterTellsOverloadsApart() throws Exception {
         write(
                 "record Grid(int[][] cells) { Grid {} }",
@@ -425,7 +441,7 @@ class ReceiverTypingTest {
                         .toList();
         assertEquals(
                 List.of(
-                        "Box.add(String[])",
+                        "Box.add(String[]...)",
                         "Box.put(String[])",
                         "Box.put(String[][])",
                         "Grid.<init>(int[][])"),

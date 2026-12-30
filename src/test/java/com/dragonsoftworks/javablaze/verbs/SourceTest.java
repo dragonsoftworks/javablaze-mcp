@@ -288,7 +288,7 @@ class SourceTest {
                 out.contains(
                         "find(Map<String,Order>,List<? extends Order>[],Set<?>...): List<Order>"),
                 out);
-        assertTrue(g.answer("source A.find").contains("A.find(Map,List[],Set)"));
+        assertTrue(g.answer("source A.find").contains("A.find(Map,List[],Set...)"));
     }
 
     @Test

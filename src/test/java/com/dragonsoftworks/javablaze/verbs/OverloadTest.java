@@ -127,6 +127,36 @@ class OverloadTest {
     }
 
     @Test
+    void fixedAndVarargsOverloadsAreDistinctSignatures(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Var.java",
+                "package p; class Var {\n"
+                        + "  static void a(String s) {}\n"
+                        + "  static void a(String... s) {}\n"
+                        + "  static void b(String[] s) {}\n"
+                        + "  void call() {\n"
+                        + "    a(\"x\");\n"
+                        + "    a(\"x\", \"y\");\n"
+                        + "    b(new String[] {\"x\"});\n"
+                        + "  }\n"
+                        + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String fixed = FlatRows.of(g.answer("used_by Var.a(String)"));
+        assertTrue(fixed.contains("Var.java:6"), fixed);
+        assertFalse(fixed.contains("Var.java:7"), fixed);
+        String varargs = FlatRows.of(g.answer("used_by Var.a(String...)"));
+        assertTrue(varargs.contains("Var.java:7"), varargs);
+        assertFalse(varargs.contains("Var.java:6"), varargs);
+        assertTrue(FlatRows.of(g.answer("used_by Var.a(String[])")).contains("Var.java:7"));
+        assertTrue(FlatRows.of(g.answer("used_by Var.b(String[])")).contains("Var.java:8"));
+        assertTrue(FlatRows.of(g.answer("used_by Var.b(String...)")).contains("Var.java:8"));
+        String calls = FlatRows.of(g.answer("calls Var.call"));
+        assertTrue(calls.contains("Var.a(String)"), calls);
+        assertTrue(calls.contains("Var.a(String...)"), calls);
+    }
+
+    @Test
     void callsPicksTheOverloadAReferenceIsHanded(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,

@@ -62,12 +62,16 @@ public final class Names {
     }
 
     /**
-     * The simple name with every dimension, less the one that varargs adds; null when the type has
+     * The simple name with every dimension, varargs written as {@code ...}; null when the type has
      * no name.
      */
     public static String dimensionedName(TypeReference tr, boolean varargs) {
         String name = typeName(tr);
-        return name == null ? null : name + "[]".repeat(tr.dimensions() - (varargs ? 1 : 0));
+        if (name == null) {
+            return null;
+        }
+        int dims = tr.dimensions() - (varargs ? 1 : 0);
+        return name + "[]".repeat(dims) + (varargs ? "..." : "");
     }
 
     /** A written type without type arguments: its path, with {@code []} behind it for an array. */

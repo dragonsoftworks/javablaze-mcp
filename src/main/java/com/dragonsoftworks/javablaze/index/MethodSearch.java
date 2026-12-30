@@ -352,7 +352,7 @@ final class MethodSearch {
             for (FMethod m : a.methods) {
                 if (m.name.equals(name)
                         && m.arityFits(argc)
-                        && sigs.add(String.join(",", m.params))) {
+                        && sigs.add(FMethod.signatureOf(m.params))) {
                     out.add(m);
                 }
             }
@@ -371,11 +371,16 @@ final class MethodSearch {
                                 IntStream.range(0, args.size())
                                         .allMatch(i ->
                                                 !args.get(i).isEmpty()
-                                                        && args.get(i)
-                                                                .get(0)
-                                                                .equals(m.params.get(i))))
+                                                        && matchesParam(m, i, args.get(i).get(0))))
                         .toList();
         return own.size() == 1 ? own : fitting;
+    }
+
+    private static boolean matchesParam(FMethod m, int i, String own) {
+        String p = m.params.get(i);
+        return own.equals(p)
+                || own.equals(FMethod.signatureParam(p))
+                || (m.varargs && i == m.params.size() - 1 && own.equals(varargElement(m)));
     }
 
     /** Whether the lambda's types alone give a reference this method's parameters. */
