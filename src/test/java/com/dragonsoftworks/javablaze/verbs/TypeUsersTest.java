@@ -88,4 +88,27 @@ class TypeUsersTest {
         assertTrue(FlatRows.of(g.answer("used_by Box")).contains("Reader.lid"), out);
         assertTrue(FlatRows.of(g.answer("used_by Box.Lid")).contains("Reader.lid"), out);
     }
+
+    @Test
+    void staticImportOfANestedTypeNamesIt(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/b/Outer.java",
+                "package b; public class Outer { public enum Kind { A } }");
+        Fixtures.write(
+                root,
+                "src/main/java/b/StaticUse.java",
+                """
+                package b;
+                import static b.Outer.Kind;
+                class StaticUse {
+                  Kind k = Kind.A;
+                  void use(Kind k) {}
+                }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String out = FlatRows.of(g.answer("used_by b.Outer.Kind"));
+        assertTrue(out.contains("StaticUse.java:4"), out);
+        assertTrue(out.contains("StaticUse.use"), out);
+    }
 }
