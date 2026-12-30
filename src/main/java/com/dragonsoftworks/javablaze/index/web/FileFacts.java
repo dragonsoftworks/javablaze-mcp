@@ -294,12 +294,14 @@ record FileFacts(
         if (left == null) {
             return;
         }
+        WebNode right = pattern.child("right");
         if ("assignment_pattern".equals(pattern.kind())) {
-            bindPattern(left, value, out);
+            bindPattern(left, right == null ? value : Defaults.of(value, right), out);
         } else if (left.text() != null
                 && ("shorthand_property_identifier_pattern".equals(left.kind())
                         || "identifier".equals(left.kind()))) {
-            bindPattern(left, access(value, left.text()), out);
+            WebNode read = access(value, left.text());
+            bindPattern(left, right == null ? read : Defaults.of(read, right), out);
         }
     }
 

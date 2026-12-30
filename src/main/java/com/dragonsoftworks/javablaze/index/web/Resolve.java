@@ -87,7 +87,7 @@ public final class Resolve {
      */
     public @Nullable Binding instanceOf(String file, String name) {
         Binding b = bind(file, name);
-        WebNode value = b == null ? null : values(b.file()).consts().get(b.name());
+        WebNode value = b == null ? null : declared(b);
         WebNode ctor =
                 value != null && "new_expression".equals(value.kind())
                         ? value.child("constructor")
@@ -110,7 +110,7 @@ public final class Resolve {
         }
         FileFacts f = values(b.file());
         Binding home = b;
-        WebNode value = f.consts().get(b.name());
+        WebNode value = declared(b);
         // a constant made by calling a function by name holds what that function returns
         if (f.calls().containsKey(b.name())) {
             WebNode callee = f.calls().get(b.name()).child("function");
@@ -271,6 +271,12 @@ public final class Resolve {
 
     /** The value a top-level constant is declared with, or null when it is not read. */
     @Nullable WebNode declared(Binding b) {
+        WebNode value = stored(b);
+        return value == null ? null : Defaults.value(this, b.file(), value);
+    }
+
+    /** The same as the file keeps it, a destructuring default not yet chosen. */
+    @Nullable WebNode stored(Binding b) {
         return values(b.file()).consts().get(b.name());
     }
 

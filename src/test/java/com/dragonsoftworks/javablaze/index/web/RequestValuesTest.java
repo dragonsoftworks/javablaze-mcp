@@ -79,4 +79,36 @@ class RequestValuesTest {
                 """);
         assertEquals(List.of("GET /a src/api.ts:5 a"), rows("src/api.ts"));
     }
+
+    @Test
+    void aDestructuringDefaultHoldsWhereThePropertyIsAbsent() throws Exception {
+        write("src/cfg.ts", "export const EMPTY = {};\nexport const SET = { BASE: \"/set\" };\n");
+        write(
+                "src/api.ts",
+                """
+                import { EMPTY, SET } from "./cfg";
+                const CFG = { in: { x: 1 } };
+                const { BASE = "/api/v1" } = CFG;
+                const { BASE: other = "/api/v2" } = EMPTY;
+                const { BASE: set = "/no" } = SET;
+                const { in: { y = "/api/v3" } = {} } = CFG;
+                const { deep: { z = "/api/v4" } = {} } = CFG;
+                const { BASE: far = "/no" } = window.env;
+                export const a = () => fetch(`${BASE}/a`);
+                export const b = () => fetch(`${other}/b`);
+                export const c = () => fetch(`${set}/c`);
+                export const d = () => fetch(`${y}/d`);
+                export const e = () => fetch(`${z}/e`);
+                export const f = () => fetch(`${far}/f`);
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/v1/a src/api.ts:9 a",
+                        "GET /api/v2/b src/api.ts:10 b",
+                        "GET /set/c src/api.ts:11 c",
+                        "GET /api/v3/d src/api.ts:12 d",
+                        "GET /api/v4/e src/api.ts:13 e",
+                        "GET /f src/api.ts:14 f"),
+                rows("src/cfg.ts", "src/api.ts"));
+    }
 }
