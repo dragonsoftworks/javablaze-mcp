@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.List;
 
 class LombokBuilderTest {
 
@@ -110,6 +111,26 @@ class LombokBuilderTest {
         assertTrue(fluent.contains("Use.java:3  Use.b"), fluent);
         String getter = FlatRows.of(g.answer("used_by Flu.a()"));
         assertTrue(getter.contains("Use.java:3  Use.b"), getter);
+    }
+
+    @Test
+    void aBuilderOnAConstructorBuildsByItsParameters(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Ent.java",
+                "package p; class Ent { @lombok.Builder public Ent(String n) {} }");
+        Fixtures.write(
+                root,
+                "p/Use.java",
+                "package p; class Use {\n"
+                        + "  void a() { Ent.builder().n(\"x\").build(); }\n"
+                        + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        for (String target :
+                List.of("Ent.builder", "EntBuilder.n", "EntBuilder.build", "Ent.<init>(String)")) {
+            String out = FlatRows.of(g.answer("used_by " + target));
+            assertTrue(out.contains("Use.java:2  Use.a"), target + ": " + out);
+        }
     }
 
     @Test

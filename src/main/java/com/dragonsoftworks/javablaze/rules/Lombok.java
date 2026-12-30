@@ -7,7 +7,10 @@ import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
+import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.Annotation;
+import org.eclipse.jdt.internal.compiler.ast.Argument;
+import org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.FalseLiteral;
 import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.MemberValuePair;
@@ -64,6 +67,7 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         enumImplicit(td, t, taken);
         classLevel(td, t, taken);
         constructors(td, t);
+        constructorBuilder(td, t, taken);
         if (td.fields == null) {
             return;
         }
@@ -191,11 +195,14 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         int nameLine = line.applyAsInt(td.sourceStart);
         boolean value = t.annotations.contains("Value");
         boolean data = t.annotations.contains("Data");
-        if (t.annotations.contains("Builder") || t.annotations.contains("SuperBuilder")) {
-            builder(td, t, taken, nameLine);
+        if (t.annotations.stream().anyMatch(BUILDERS::contains)) {
+            FType b = builder(td, t, taken, nameLine, td.annotations);
+            if (b != null) {
+                fieldMethods(td, b);
+            }
         }
         if (t.member("log") == null && t.annotations.stream().anyMatch(LOGGED::contains)) {
-            int at = annotationLine(td, LOGGED);
+            int at = annotationLine(td, td.annotations, LOGGED);
             t.addMember("log", "Logger", at, List.of(), at, at);
         }
         if (data || value || t.annotations.contains("ToString")) {
@@ -207,8 +214,47 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         }
     }
 
-    /** The static builder(), the nested XBuilder type with a method per field, and build(). */
-    private void builder(TypeDeclaration td, FType t, Set<String> taken, int nameLine) {
+    /** A {@code @Builder} on a constructor: the builder has a method per parameter of it. */
+    private void constructorBuilder(TypeDeclaration td, FType t, Set<String> taken) {
+        if (td.methods == null || t.annotations.stream().anyMatch(BUILDERS::contains)) {
+            return;
+        }
+        for (AbstractMethodDeclaration md : td.methods) {
+            if (md instanceof ConstructorDeclaration
+                    && Names.annotationNames(md.annotations).contains("Builder")) {
+                int nameLine = line.applyAsInt(md.sourceStart);
+                FType b = builder(td, t, taken, nameLine, md.annotations);
+                if (b != null) {
+                    parameterMethods(md, b, constructorAt(t, nameLine));
+                }
+                return;
+            }
+        }
+    }
+
+    private static FMethod constructorAt(FType t, int nameLine) {
+        return t.methods.stream()
+                .filter(m -> "<init>".equals(m.name) && m.line == nameLine)
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private void parameterMethods(AbstractMethodDeclaration md, FType b, FMethod constructor) {
+        Set<String> bt = new HashSet<>();
+        if (md.arguments != null) {
+            for (Argument a : md.arguments) {
+                builderMethod(b, new String(a.name), simpleType(a.type), bt);
+            }
+        }
+        constructor.builtBy = synth(b, "build", List.of(), b.outer.simple, b.line, bt);
+    }
+
+    /**
+     * The static builder(), and the nested XBuilder type the caller fills; null when the type
+     * declares it.
+     */
+    private FType builder(
+            TypeDeclaration td, FType t, Set<String> taken, int nameLine, Annotation[] written) {
         String bn = t.simple + "Builder";
         FMethod entry = synth(t, "builder", List.of(), bn, nameLine, taken);
         if (entry != null) {
@@ -217,7 +263,7 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         if (td.memberTypes != null) {
             for (TypeDeclaration m : td.memberTypes) {
                 if (bn.equals(new String(m.name))) {
-                    return;
+                    return null;
                 }
             }
         }
@@ -227,18 +273,18 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         b.outer = t;
         b.file = file;
         b.fqn = t.fqn + "." + bn;
-        b.line = annotationLine(td, BUILDERS);
+        b.line = annotationLine(td, written, BUILDERS);
         b.firstLine = t.firstLine;
         b.lastLine = t.lastLine;
         file.types.add(b);
-        fieldMethods(td, b);
-        if (toBuilder(td)) {
+        if (toBuilder(written)) {
             synth(t, "toBuilder", List.of(), bn, nameLine, taken);
         }
+        return b;
     }
 
-    private int annotationLine(TypeDeclaration td, Set<String> names) {
-        for (Annotation a : td.annotations) {
+    private int annotationLine(TypeDeclaration td, Annotation[] written, Set<String> names) {
+        for (Annotation a : written) {
             if (names.contains(Names.annotationName(a))) {
                 return line.applyAsInt(a.sourceStart);
             }
@@ -271,8 +317,8 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         synth(b, "build", List.of(), b.outer.simple, b.line, bt);
     }
 
-    private static boolean toBuilder(TypeDeclaration td) {
-        return Boolean.TRUE.equals(flag(td.annotations, "Builder", "toBuilder"));
+    private static boolean toBuilder(Annotation[] written) {
+        return Boolean.TRUE.equals(flag(written, "Builder", "toBuilder"));
     }
 
     /** The boolean an annotation writes for an attribute; null when it writes none. */

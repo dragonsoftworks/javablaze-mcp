@@ -415,12 +415,13 @@ final class Lookup {
     }
 
     private List<Hit> callersIn(List<FMethod> targets, Function<String, List<Site>> sitesOf) {
+        List<FMethod> called = FMethod.withBuilds(targets);
         Set<String> names = new TreeSet<>();
-        targets.forEach(m -> names.add(m.name));
+        called.forEach(m -> names.add(m.name));
         List<Hit> hits = new ArrayList<>();
         for (String name : names) {
             for (Site s : sitesOf.apply(name)) {
-                reaching(s, typing.resolve(s), targets).ifPresent(hits::add);
+                reaching(s, typing.resolve(s), called).ifPresent(hits::add);
             }
         }
         return byPosition(hits, h -> h.site().ctx.file.path, h -> h.site().line);
