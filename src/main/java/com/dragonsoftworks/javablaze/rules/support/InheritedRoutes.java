@@ -245,7 +245,7 @@ public final class InheritedRoutes {
     private static List<String> prefixOf(
             List<FType> chain, Function<String, List<String>> prefixOf) {
         for (FType t : chain) {
-            List<String> own = prefixOf.apply(t.simple);
+            List<String> own = prefixOf.apply(t.fqn);
             if (own != null) {
                 return own;
             }

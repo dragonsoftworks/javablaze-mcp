@@ -77,7 +77,7 @@ public final class SpringRules {
             List<String> supers,
             List<Endpoint.Inherited> methods) {}
 
-    /** The facts of every type name declared once in the project; a repeated name is unknown. */
+    /** The facts of every type declared once in the project, by full name. */
     public static Map<String, TypeFacts> context(Iterable<Result> results) {
         Map<String, TypeFacts> out = new HashMap<>();
         Set<String> repeated = new HashSet<>();
@@ -118,11 +118,11 @@ public final class SpringRules {
     static List<String> supersOf(TypeDeclaration td) {
         List<String> out = new ArrayList<>();
         if (td.superclass != null) {
-            out.add(Names.typeName(td.superclass));
+            out.add(Names.typePath(td.superclass));
         }
         if (td.superInterfaces != null) {
             for (TypeReference t : td.superInterfaces) {
-                out.add(Names.typeName(t));
+                out.add(Names.typePath(t));
             }
         }
         out.removeIf(Objects::isNull);
@@ -280,8 +280,8 @@ public final class SpringRules {
         Result out = new Result();
         UnitDeclarations found = UnitDeclarations.of(cu);
         List<TypeDeclaration> types = found.types;
-        Map<TypeDeclaration, List<TypeFacts>> inherited = inheritedFacts(types, ctx);
-        SpringConstants consts = new SpringConstants(cu, types, ctx);
+        SpringConstants consts = new SpringConstants(cu, file, types, ctx);
+        Map<TypeDeclaration, List<TypeFacts>> inherited = inheritedFacts(types, ctx, consts);
         consts.resolveAll(src);
         out.staticTypes.addAll(consts.staticTypes);
         for (TypeDeclaration td : types) {
@@ -297,7 +297,7 @@ public final class SpringRules {
                         .anyMatch(n -> n != null && MARKERS.contains(n));
         Function<TypeDeclaration, Endpoint.Source> sources =
                 td -> new Endpoint.Source(file, name -> consts.resolve(td, name), src, path, line);
-        recordFacts(out, types, consts.own, sources, endpoint);
+        recordFacts(out, types, consts, sources, endpoint);
         Set<String> seen = new LinkedHashSet<>();
         for (TypeDeclaration td : types) {
             Endpoint.Source source = sources.apply(td);
@@ -330,10 +330,10 @@ public final class SpringRules {
     }
 
     private static Map<TypeDeclaration, List<TypeFacts>> inheritedFacts(
-            List<TypeDeclaration> types, Map<String, TypeFacts> ctx) {
+            List<TypeDeclaration> types, Map<String, TypeFacts> ctx, SpringConstants consts) {
         Map<TypeDeclaration, List<TypeFacts>> inherited = new HashMap<>();
         for (TypeDeclaration td : types) {
-            inherited.put(td, ancestors(supersOf(td), ctx, new HashSet<>()));
+            inherited.put(td, ancestors(consts.superFqns(td), ctx, new HashSet<>()));
         }
         return inherited;
     }
@@ -341,23 +341,23 @@ public final class SpringRules {
     private static void recordFacts(
             Result out,
             List<TypeDeclaration> types,
-            Map<TypeDeclaration, Map<String, String>> own,
+            SpringConstants consts,
             Function<TypeDeclaration, Endpoint.Source> sources,
             Endpoint endpoint) {
         for (TypeDeclaration td : types) {
             Endpoint.Source source = sources.apply(td);
             if (td.name != null && td.name.length > 0) {
                 out.facts.put(
-                        new String(td.name),
+                        consts.fqn(td),
                         new TypeFacts(
-                                own.get(td),
+                                consts.own.get(td),
                                 endpoint.prefix(td, source)
                                         .map(Endpoint.Prefix::paths)
                                         .orElse(null),
-                                supersOf(td),
+                                consts.superFqns(td),
                                 endpoint.inheritedMethods(td, source)));
             }
-            if (!supersOf(td).isEmpty() && endpoint.mapped(td, source.file())) {
+            if (!consts.superFqns(td).isEmpty() && endpoint.mapped(td, source.file())) {
                 out.inheritCandidate = true;
             }
         }
