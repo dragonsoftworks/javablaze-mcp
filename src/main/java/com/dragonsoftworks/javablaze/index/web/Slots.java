@@ -2,8 +2,7 @@ package com.dragonsoftworks.javablaze.index.web;
 
 import com.dragonsoftworks.javablaze.rules.web.Fold;
 
-import org.jspecify.annotations.Nullable;
-
+import java.util.ArrayList;
 import java.util.List;
 
 /** The stand-in for a parameter inside a URL template: a function's parameter by position. */
@@ -44,7 +43,7 @@ final class Slots {
     }
 
     /** The template with each parameter replaced by its value (an unknown one by the wildcard). */
-    static String fill(String template, List<@Nullable String> values) {
+    private static String fill(String template, List<String> values) {
         StringBuilder out = new StringBuilder();
         int i = 0;
         while (i < template.length()) {
@@ -55,12 +54,29 @@ final class Slots {
                 i++;
             } else {
                 int slot = Integer.parseInt(template.substring(i + 1, end));
-                String v = slot < values.size() ? values.get(slot) : null;
-                out.append(v == null ? Fold.ANY : v);
+                out.append(slot < values.size() ? values.get(slot) : Fold.ANY);
                 i = end + 1;
             }
         }
         return out.toString();
+    }
+
+    /**
+     * The template for each way to take one of the values each parameter can have; a value the
+     * template does not use makes no other.
+     */
+    static List<String> fills(String template, List<List<String>> values) {
+        int lead = leading(template);
+        List<List<String>> used = new ArrayList<>();
+        for (int i = 0; i < values.size(); i++) {
+            List<String> all = values.get(i);
+            boolean stands = template.contains(of(i));
+            used.add(
+                    all.isEmpty() || !stands
+                            ? List.of(Fold.ANY)
+                            : i == lead ? Fold.certain(all) : all);
+        }
+        return Fold.ways(used).stream().map(w -> fill(template, w)).distinct().toList();
     }
 
     /** The template with every parameter unknown. */

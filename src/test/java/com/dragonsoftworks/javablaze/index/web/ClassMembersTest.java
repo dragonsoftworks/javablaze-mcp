@@ -433,4 +433,38 @@ class ClassMembersTest {
                 List.of("GET /api/admin/comments/{} src/a.ts:2 a", "GET /api/b src/a.ts:3 b"),
                 rows("src/a.ts"));
     }
+
+    @Test
+    void aChoiceInAClassMemberIsARequestForEachValue() throws Exception {
+        write(
+                "src/crud.ts",
+                """
+                import { inject } from '@angular/core';
+                import { HttpClient } from '@angular/common/http';
+                export abstract class Crud {
+                  protected abstract path: string;
+                  protected http = inject(HttpClient);
+                  private root = environment.api ?? '/api';
+                  one(id: number) { return this.http.get(this.url(id)); }
+                  all() { return this.http.get(this.list); }
+                  protected get list() { return this.old ? `/old/${this.path}` : `/new/${this.path}`; }
+                  protected url(id?: number) {
+                    return id ? `${this.root}/${this.path}/${id}` : `${this.root}/${this.path}`;
+                  }
+                }
+                """);
+        write(
+                "src/items.ts",
+                """
+                import { Crud } from './crud';
+                export class ItemApi extends Crud { protected path = 'items'; }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/items src/crud.ts:7 one",
+                        "GET /api/items/{} src/crud.ts:7 one",
+                        "GET /new/items src/crud.ts:8 all",
+                        "GET /old/items src/crud.ts:8 all"),
+                rows("src/crud.ts", "src/items.ts"));
+    }
 }

@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -138,17 +139,19 @@ public final class PathRefs {
             WebNode k = row.get("k");
             // a quoted key has no text of its own
             boolean screen = k != null && k.text() != null && SCREEN_KEYS.contains(k.text());
-            String folded = screen ? null : Fold.foldOpen(f, Fold.Scope.NONE);
-            String key = folded == null ? null : path(folded);
-            List<Route> hit = key == null ? null : byPath.get(key);
-            if (hit == null
-                    || ambiguous(hit)
-                    || sent.stream().anyMatch(s -> covers(s, key, f.line()))) {
-                continue;
+            Map<String, String> urls = new LinkedHashMap<>();
+            for (String url : screen ? List.<String>of() : Fold.foldOpen(f, Fold.Scope.NONE)) {
+                String key = path(url);
+                if (key != null && sent.stream().noneMatch(s -> covers(s, key, f.line()))) {
+                    urls.putIfAbsent(key, url);
+                }
             }
-            for (Route r : hit) {
-                out.add(new PathRef(folded, file, f.line(), r));
-            }
+            urls.forEach((key, url) -> {
+                List<Route> hit = byPath.getOrDefault(key, List.of());
+                if (!ambiguous(hit)) {
+                    hit.forEach(r -> out.add(new PathRef(url, file, f.line(), r)));
+                }
+            });
         }
         return out.stream().distinct().toList();
     }

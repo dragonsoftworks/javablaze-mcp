@@ -32,7 +32,8 @@ record FileFacts(
     private static final String FOLDABLE =
             "(string) (template_string) (binary_expression) (identifier) (member_expression)"
                     + " (parenthesized_expression) (as_expression) (satisfies_expression)"
-                    + " (non_null_expression) (object) (new_expression)";
+                    + " (non_null_expression) (object) (new_expression)"
+                    + " (ternary_expression)";
 
     /** An import of {@code name} from {@code spec}. */
     record Imp(String spec, String name) {}

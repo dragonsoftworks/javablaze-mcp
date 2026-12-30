@@ -59,14 +59,11 @@ final class Wrappers {
     private record Verb(@Nullable String fixed, int opts) {}
 
     /**
-     * A call of a wrapper by an instance of {@code self}: its arguments and what they fold to;
-     * {@code own} when it calls a method of {@code this}.
+     * A call of a wrapper by an instance of {@code self}: its arguments; {@code own} when it calls
+     * a method of {@code this}.
      */
     private record Call(
-            int line,
-            int at,
             List<WebNode> args,
-            List<@Nullable String> values,
             FileInfo.@Nullable Fn around,
             ClassFacts.@Nullable Type self,
             boolean own) {}
@@ -464,33 +461,34 @@ final class Wrappers {
                 if (reached == null) {
                     continue;
                 }
-                List<@Nullable String> values = new ArrayList<>();
-                for (WebNode a : args) {
-                    values.add(Fold.foldOpen(a, requests.at(file, a, around, self)));
-                }
-                Call call =
-                        new Call(
-                                name.line(),
-                                name.start(),
-                                args,
-                                values,
-                                around,
-                                self,
-                                wrapper == null);
-                for (Sink s : reached) {
-                    Request row = send(s, call);
-                    if (row != null) {
-                        sent.add(new Classes.Sent(self, row));
-                    }
-                }
+                String function = requests.functionAt(file, name.start());
+                sent(reached, new Call(args, around, self, wrapper == null))
+                        .forEach((verb, urls) ->
+                                Requests.paths(urls.stream().sorted()).stream()
+                                        .map(u -> new Request(verb, u, file, name.line(), function))
+                                        .forEach(r -> sent.add(new Classes.Sent(self, r))));
             }
             rows.addAll(Classes.kept(running, sent));
         }
 
-        /** The request a call sends, or null: none, or the function around is a wrapper too. */
-        private @Nullable Request send(Sink sink, Call call) {
+        /** The paths one call sends through the wrapper's requests, by verb. */
+        private Map<String, List<String>> sent(Set<Sink> reached, Call call) {
+            List<List<String>> values = new ArrayList<>();
+            for (WebNode a : call.args()) {
+                values.add(Fold.foldOpen(a, requests.at(file, a, call.around(), call.self())));
+            }
+            Map<String, List<String>> paths = new TreeMap<>();
+            for (Sink s : reached) {
+                for (String url : Slots.fills(s.template(), values)) {
+                    send(s, call, Requests.tidy(url), paths);
+                }
+            }
+            return paths;
+        }
+
+        /** Adds the path a call sends by its verb, or makes the function around a wrapper too. */
+        private void send(Sink sink, Call call, String rel, Map<String, List<String>> paths) {
             FileInfo.Fn around = call.around();
-            String rel = Requests.tidy(Slots.fill(sink.template(), call.values()));
             int lead = Slots.leading(rel);
             // a glued wrapper passed its caller's own parameter makes that caller one too
             int slot = lead < 0 && Slots.glued(sink.template()) >= 0 ? Slots.glued(rel) : lead;
@@ -513,13 +511,12 @@ final class Wrappers {
                                             omitted,
                                             sink.through()));
                 }
-                return null;
+                return;
             }
             String path = verb.fixed() == null ? null : Requests.full(sink.base(), Slots.open(rel));
-            String function = requests.functionAt(file, call.at());
-            return path == null
-                    ? null
-                    : new Request(verb.fixed(), path, file, call.line(), function);
+            if (path != null) {
+                paths.computeIfAbsent(verb.fixed(), k -> new ArrayList<>()).add(path);
+            }
         }
 
         /** The verb of a call: the wrapper's own, the one the options state, or the caller's. */

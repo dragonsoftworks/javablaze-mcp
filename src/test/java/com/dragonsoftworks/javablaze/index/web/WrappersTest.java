@@ -561,4 +561,48 @@ class WrappersTest {
                         "GET /api/users src/use.ts:3 a"),
                 rows("src/paths.ts", "src/use.ts"));
     }
+
+    @Test
+    void aBaseWithAFallbackOrAChoiceIsEachValueItCanHave() throws Exception {
+        write(
+                "src/base.ts",
+                """
+                import axios from 'axios';
+                export const ROOT = import.meta.env.VITE_API ?? '/api';
+                export const SIDE = isProd ? '/api' : 'http://localhost:8080/api';
+                export const TWO = isProd ? '/v1' : '/v2';
+                export const AWAY = process.env.API_URL || 'https://api.example.com';
+                export const http = axios.create({ baseURL: process.env.API_URL || '/api' });
+                export const both = axios.create({ baseURL: isProd ? '/v1' : '/v2' });
+                export function send(path: string) { return fetch(`${ROOT}${path}`); }
+                export function sendTwo(path: string) { return fetch(TWO + path); }
+                """);
+        write(
+                "src/use.ts",
+                """
+                import { ROOT, SIDE, TWO, AWAY, http, both, send, sendTwo } from './base';
+                export const a = () => fetch(`${ROOT}/a`);
+                export const b = () => fetch(SIDE + '/b');
+                export const c = () => fetch(`${TWO}/c`);
+                export const d = () => fetch(`${AWAY}/d`);
+                export const e = () => http.get('/e');
+                export const f = () => both.get('/f');
+                export const g = () => send('/g');
+                export const h = () => sendTwo('/h');
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/a src/use.ts:2 a",
+                        "GET /api/b src/use.ts:3 b",
+                        "GET /api/e src/use.ts:6 e",
+                        "GET /api/g src/use.ts:8 g",
+                        "GET /d src/use.ts:5 d",
+                        "GET /v1/c src/use.ts:4 c",
+                        "GET /v1/f src/use.ts:7 f",
+                        "GET /v1/h src/use.ts:9 h",
+                        "GET /v2/c src/use.ts:4 c",
+                        "GET /v2/f src/use.ts:7 f",
+                        "GET /v2/h src/use.ts:9 h"),
+                rows("src/base.ts", "src/use.ts"));
+    }
 }

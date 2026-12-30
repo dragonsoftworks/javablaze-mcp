@@ -57,6 +57,24 @@ public final class HttpRules {
     /** The hosts that mean the same machine as the page: their scheme and host are dropped. */
     public static final Set<String> LOCAL_HOSTS = Set.of("localhost");
 
+    /** Whether a URL states its host. */
+    public static boolean isAbsolute(String url) {
+        return url.startsWith("http://") || url.startsWith("https://");
+    }
+
+    /** The path of an absolute URL on this machine, the string itself when not absolute. */
+    public static @Nullable String sameOrigin(String url) {
+        if (!isAbsolute(url)) {
+            return url;
+        }
+        int hostStart = url.indexOf("//") + 2;
+        int slash = url.indexOf('/', hostStart);
+        String host = slash < 0 ? url.substring(hostStart) : url.substring(hostStart, slash);
+        int colon = host.indexOf(':');
+        String name = colon < 0 ? host : host.substring(0, colon);
+        return LOCAL_HOSTS.contains(name) ? (slash < 0 ? "/" : url.substring(slash)) : null;
+    }
+
     private static final String ARGUMENT =
             "[(string) (template_string) (binary_expression) (identifier) (member_expression)"
                     + " (parenthesized_expression) (call_expression) (object)%s]";
