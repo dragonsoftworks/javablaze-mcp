@@ -54,8 +54,14 @@ public final class FType {
 
     /** Adds a member with the type arguments written on its type. */
     public void addMember(String name, String type, int line, List<String> args) {
+        addMember(name, type, line, args, line, line);
+    }
+
+    /** Adds a member with its declaration's first and last source line. */
+    public void addMember(
+            String name, String type, int line, List<String> args, int firstLine, int lastLine) {
         if (!memberByName.containsKey(name)) {
-            FMember m = new FMember(name, type, line, args);
+            FMember m = new FMember(name, type, line, args, firstLine, lastLine);
             memberByName.put(name, m);
             members.add(m);
         }

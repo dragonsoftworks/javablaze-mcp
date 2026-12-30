@@ -117,12 +117,13 @@ public final class McpStdio {
         String arg = tool.argument();
         String depth =
                 tool.takesDepth() ? "," + property("depth", "integer", tool.depthHelp()) : "";
+        String page =
+                tool.takesPage() ? "," + property("page", "integer", Tool.PAGE_HELP) : "";
         String required = tool.required() ? ",\"required\":[\"" + arg + "\"]" : "";
         return "{\"type\":\"object\",\"properties\":{"
                 + property(arg, "string", tool.argumentHelp())
                 + depth
-                + ","
-                + property("page", "integer", Tool.PAGE_HELP)
+                + page
                 + ROOT_PROPERTY
                 + "}"
                 + required

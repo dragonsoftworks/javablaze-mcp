@@ -22,16 +22,20 @@ public final class Grammar {
         /** The call the text writes; empty when it names no tool or has the wrong argument. */
         public static Optional<Call> parse(String text) {
             String q = text.strip();
-            int page = 1;
-            int at = q.lastIndexOf(PAGE);
-            if (at > 0 && isNumber(q.substring(at + PAGE.length()))) {
-                page = Integer.parseInt(q.substring(at + PAGE.length()));
-                q = q.substring(0, at).strip();
-            }
             int space = q.indexOf(' ');
             String word = space < 0 ? q : q.substring(0, space);
-            String target = space < 0 ? "" : q.substring(space + 1).strip();
             Optional<Tool> tool = Tool.named(word);
+            int page = 1;
+            if (tool.filter(Tool::takesPage).isPresent()) {
+                int at = q.lastIndexOf(PAGE);
+                if (at > 0 && isNumber(q.substring(at + PAGE.length()))) {
+                    page = Integer.parseInt(q.substring(at + PAGE.length()));
+                    q = q.substring(0, at).strip();
+                }
+            }
+            space = q.indexOf(' ');
+            word = space < 0 ? q : q.substring(0, space);
+            String target = space < 0 ? "" : q.substring(space + 1).strip();
             int depth = 0;
             int deep = target.lastIndexOf(DEPTH);
             if (tool.filter(Tool::takesDepth).isPresent()
@@ -64,6 +68,7 @@ public final class Grammar {
     private final UsedBy usedBy;
     private final Calls calls;
     private final Search search;
+    private final Source source;
     private final EntryPoints entries;
 
     public Grammar(SourceIndex index) {
@@ -71,6 +76,7 @@ public final class Grammar {
         this.usedBy = new UsedBy(lookup);
         this.calls = new Calls(lookup);
         this.search = new Search(lookup);
+        this.source = new Source(lookup);
         this.entries = new EntryPoints(lookup);
     }
 
@@ -83,22 +89,28 @@ public final class Grammar {
 
     public String answer(Call call) {
         String target = call.target();
+        int[] budget = call.tool() == Tool.SOURCE ? new int[] {Source.CODE_LINES} : null;
         if (call.tool() == Tool.USED_BY
                 || call.tool() == Tool.CALLS
-                || call.tool() == Tool.SEARCH) {
+                || call.tool() == Tool.SEARCH
+                || call.tool() == Tool.SOURCE) {
             List<String> names = splitTargets(target);
             if (names.size() > 1) {
-                return answerAll(call, names);
+                return answerAll(call, names, budget);
             }
         }
-        return answerOne(call, target);
+        return answerOne(call, target, budget);
     }
 
-    private String answerOne(Call call, String target) {
+    private String answerOne(Call call, String target, int[] budget) {
         return switch (call.tool()) {
             case USED_BY -> usedBy.of(target, call.depth(), call.page());
             case CALLS -> calls.of(target, call.depth(), call.page());
             case SEARCH -> search.of(target, call.page());
+            case SOURCE ->
+                    source.of(
+                            target,
+                            budget == null ? new int[] {Source.CODE_LINES} : budget);
             case ENTRY_POINTS -> entries.of(target, call.page());
         };
     }
@@ -146,7 +158,7 @@ public final class Grammar {
         }
     }
 
-    private String answerAll(Call call, List<String> asked) {
+    private String answerAll(Call call, List<String> asked, int[] budget) {
         List<String> names = new ArrayList<>(new LinkedHashSet<>(asked));
         StringBuilder out = new StringBuilder();
         if (names.size() > 10) {
@@ -157,7 +169,7 @@ public final class Grammar {
         }
         for (String name : names) {
             out.append("== ").append(name).append('\n');
-            String reply = answerOne(call, name);
+            String reply = answerOne(call, name, budget);
             out.append(reply);
             if (!reply.endsWith("\n")) {
                 out.append('\n');

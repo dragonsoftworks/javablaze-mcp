@@ -1,0 +1,259 @@
+package com.dragonsoftworks.javablaze.verbs;
+
+import com.dragonsoftworks.javablaze.model.FMember;
+import com.dragonsoftworks.javablaze.model.FMethod;
+import com.dragonsoftworks.javablaze.model.FType;
+import com.dragonsoftworks.javablaze.model.MemberUse;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Set;
+
+/** {@code source}: declarations and code of a method, constructor, field or type. */
+record Source(Lookup lookup) {
+
+    /** Code lines one reply may show. */
+    static final int CODE_LINES = 400;
+
+    String of(String target, int[] budget) {
+        String asked = target.strip();
+        List<FMethod> methods = distinctMethods(lookup.findMethods(asked));
+        List<FType> types =
+                methods.isEmpty()
+                        ? distinctTypes(lookup.findTypes(asked))
+                        : new ArrayList<>();
+        List<Lookup.Member> members =
+                methods.isEmpty() && types.isEmpty()
+                        ? new ArrayList<>(lookup.findMembers(asked))
+                        : new ArrayList<>();
+        if (methods.isEmpty() && types.isEmpty() && members.isEmpty()) {
+            return lookup.notFound(asked);
+        }
+        methods.sort(
+                Comparator.comparing((FMethod m) -> m.owner.file.path)
+                        .thenComparingInt(m -> m.firstLine)
+                        .thenComparing(FMethod::display));
+        types.sort(
+                Comparator.comparing((FType t) -> t.file.path)
+                        .thenComparingInt(t -> t.line)
+                        .thenComparing(t -> t.fqn));
+        members.sort(
+                Comparator.comparing((Lookup.Member m) -> m.owner().file.path)
+                        .thenComparingInt(m -> m.member().line())
+                        .thenComparing(Lookup.Member::display));
+        StringBuilder out = new StringBuilder();
+        for (FMethod m : methods) {
+            appendMethod(out, m, budget);
+        }
+        for (FType t : types) {
+            appendType(out, t);
+        }
+        for (Lookup.Member m : members) {
+            appendMember(out, m, budget);
+        }
+        return out.toString();
+    }
+
+    private static List<FMethod> distinctMethods(List<FMethod> methods) {
+        Set<FMethod> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        List<FMethod> out = new ArrayList<>();
+        for (FMethod m : methods) {
+            if (seen.add(m)) {
+                out.add(m);
+            }
+        }
+        return out;
+    }
+
+    private static List<FType> distinctTypes(List<FType> types) {
+        Set<FType> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        List<FType> out = new ArrayList<>();
+        for (FType t : types) {
+            if (seen.add(t)) {
+                out.add(t);
+            }
+        }
+        return out;
+    }
+
+    /** A method or constructor: header, lines, uses, and implementations for an interface method. */
+    private void appendMethod(StringBuilder out, FMethod m, int[] budget) {
+        if (m.implicit) {
+            out.append(Lookup.row(m.owner.file.path, m.line, m.display())).append('\n');
+            return;
+        }
+        String fieldName = m.recordAccessor ? m.name : m.lombokField;
+        if (fieldName != null) {
+            Lookup.Member field = fieldOf(m, fieldName);
+            if (field != null) {
+                out.append(
+                                Lookup.row(
+                                        field.owner().file.path,
+                                        field.member().line(),
+                                        field.display()))
+                        .append('\n');
+                return;
+            }
+        }
+        if (m.firstLine <= 0 || m.lastLine < m.firstLine) {
+            out.append(Lookup.row(m.owner.file.path, m.line, m.display())).append('\n');
+            return;
+        }
+        int count = m.lastLine - m.firstLine + 1;
+        String header = methodHeader(m);
+        if (count > budget[0]) {
+            out.append(header).append("  [not shown: ").append(count).append(" lines]\n");
+            return;
+        }
+        budget[0] -= count;
+        out.append(header).append('\n');
+        appendCodeLines(out, m.owner.file.path, m.firstLine, m.lastLine);
+        appendUses(out, m);
+        if (m.owner.isInterface) {
+            appendImplementations(out, m);
+        }
+    }
+
+    private static String methodHeader(FMethod m) {
+        return Lookup.rel(m.owner.file.path)
+                + ":"
+                + m.firstLine
+                + "-"
+                + m.lastLine
+                + "  "
+                + m.display();
+    }
+
+    private Lookup.Member fieldOf(FMethod m, String name) {
+        for (FType t = m.owner; t != null; t = t.outer) {
+            FMember f = t.member(name);
+            if (f != null) {
+                return new Lookup.Member(t, f);
+            }
+        }
+        return null;
+    }
+
+    /** Fields of the method's own type that its body reads or writes, once. */
+    private void appendUses(StringBuilder out, FMethod m) {
+        List<String> rows = new ArrayList<>();
+        m.owner.members.stream()
+                .filter(f -> referenced(m, f))
+                .sorted(
+                        Comparator.comparingInt(FMember::line)
+                                .thenComparing(FMember::name))
+                .forEach(f -> {
+                    String subject = m.owner.display() + "." + f.name();
+                    if (f.type() != null && !f.type().isEmpty()) {
+                        subject += "  " + f.type();
+                    }
+                    rows.add(Lookup.row(m.owner.file.path, f.line(), subject));
+                });
+        Reply.section(out, "uses", rows, 1);
+    }
+
+    private boolean referenced(FMethod m, FMember f) {
+        for (MemberUse u : lookup.index.memberUses(f.name())) {
+            if (u.ctx().method == m
+                    && lookup.typing.memberOwners(u).contains(m.owner)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** An interface method's implementations, one row each. */
+    private void appendImplementations(StringBuilder out, FMethod target) {
+        List<FMethod> impls = new ArrayList<>();
+        for (FMethod m : lookup.index.methods(target.name)) {
+            if (m != target
+                    && !impls.contains(m)
+                    && m.owner != target.owner
+                    && lookup.typing.reaches(m, target)) {
+                impls.add(m);
+            }
+        }
+        impls.sort(
+                Comparator.comparing((FMethod m) -> m.owner.file.path)
+                        .thenComparingInt(m -> m.line)
+                        .thenComparing(FMethod::display));
+        for (FMethod m : impls) {
+            out.append(Lookup.row(m.owner.file.path, m.line, m.display())).append('\n');
+        }
+    }
+
+    /** A type: its declaration row, then one row per field and method, with lines and no bodies. */
+    private static void appendType(StringBuilder out, FType t) {
+        out.append(Lookup.row(t.file.path, t.line, t.display())).append('\n');
+        record MemberRow(int line, String subject) {}
+        List<MemberRow> rows = new ArrayList<>();
+        for (FMember f : t.members) {
+            rows.add(new MemberRow(f.line(), t.display() + "." + f.name()));
+        }
+        for (FMethod m : t.methods) {
+            rows.add(new MemberRow(m.line, m.display()));
+        }
+        rows.sort(
+                Comparator.comparingInt(MemberRow::line)
+                        .thenComparing(MemberRow::subject));
+        for (MemberRow r : rows) {
+            out.append(Lookup.row(t.file.path, r.line(), r.subject())).append('\n');
+        }
+    }
+
+    /** A field: its declaration lines. */
+    private void appendMember(StringBuilder out, Lookup.Member m, int[] budget) {
+        FType owner = m.owner();
+        FMember f = m.member();
+        int first = f.firstLine() > 0 ? f.firstLine() : f.line();
+        int last = f.lastLine() >= first ? f.lastLine() : f.line();
+        int count = last - first + 1;
+        String header =
+                Lookup.rel(owner.file.path)
+                        + ":"
+                        + first
+                        + "-"
+                        + last
+                        + "  "
+                        + owner.display()
+                        + "."
+                        + f.name();
+        if (count > budget[0]) {
+            out.append(header).append("  [not shown: ").append(count).append(" lines]\n");
+            return;
+        }
+        budget[0] -= count;
+        out.append(header).append('\n');
+        appendCodeLines(out, owner.file.path, first, last);
+    }
+
+    private void appendCodeLines(StringBuilder out, String path, int first, int last) {
+        List<String> lines = readLines(path);
+        for (int line = first; line <= last; line++) {
+            if (line < 1 || line > lines.size()) {
+                continue;
+            }
+            String text = lines.get(line - 1);
+            out.append(line);
+            out.append(':');
+            if (!text.isEmpty()) {
+                out.append(' ').append(text);
+            }
+            out.append('\n');
+        }
+    }
+
+    private List<String> readLines(String path) {
+        try {
+            return Files.readAllLines(
+                    Path.of(lookup.index.root).resolve(path), StandardCharsets.UTF_8);
+        } catch (IOException | RuntimeException e) {
+            return List.of();
+        }
+    }
+}

@@ -643,7 +643,9 @@ public final class SourceIndex implements Corpus {
                         name,
                         plain ? Names.typeName(f.type) : null,
                         line(f.sourceStart),
-                        plain ? Names.typeArgs(f.type) : List.of());
+                        plain ? Names.typeArgs(f.type) : List.of(),
+                        line(f.declarationSourceStart),
+                        line(f.declarationSourceEnd));
                 if (constant) {
                     continue;
                 }

@@ -57,6 +57,20 @@ public enum Tool {
                     + "`[depth N]`. Arguments: `target` (required), `depth`, `root`, `page`. "
                     + "Examples: `calls` with `target`=`Order.place()`; `target`=`POST /orders`; "
                     + "`target`=`Order.place()` with `depth`=1."),
+    SOURCE(
+            "source",
+            "target",
+            "What to read: a method, constructor such as `Month(LocalDate)`, field or type, "
+                    + "such as `Order.place(Order)`, `Order`, `Order.status`. Give up to 10 targets "
+                    + "separated by commas (commas inside (), <> or {} do not split).",
+            null,
+            "Returns code and its place: a method or constructor gives its declaration lines, "
+                    + "annotations and Javadoc, then `uses` rows for the fields of its own type it "
+                    + "reads or writes; an overloaded name without parameters gives every overload; "
+                    + "a type gives its declaration line then one row per field and method; a field "
+                    + "gives its declaration lines. At most 400 code lines per reply. Arguments: "
+                    + "`target` (required), `root`. Examples: `source` with "
+                    + "`target`=`Order.place(Order)`; `target`=`Order`; `target`=`Order.status`."),
     ENTRY_POINTS(
             "entry_points",
             "filter",
@@ -137,6 +151,11 @@ public enum Tool {
     /** Whether the tool walks levels and so takes a depth. */
     public boolean takesDepth() {
         return depthHelp != null;
+    }
+
+    /** Whether the tool takes a page; {@code source} has one shared line budget instead. */
+    public boolean takesPage() {
+        return this != SOURCE;
     }
 
     /** What the depth argument means; null when the tool takes none. */
