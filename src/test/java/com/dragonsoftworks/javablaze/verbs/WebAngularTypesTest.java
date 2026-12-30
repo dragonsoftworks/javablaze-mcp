@@ -209,6 +209,46 @@ class WebAngularTypesTest {
         assertEquals(Set.of(25, 35), lines(g, "Shape.line", "code.ts"));
     }
 
+    @Test
+    void theEntitiesOfASignalStoreHaveTheirType(@TempDir Path root) throws Exception {
+        Grammar g =
+                code(
+                        root,
+                        """
+                        import { Component, computed, inject } from '@angular/core';
+                        import { signalStore, signalStoreFeature, type, withComputed } from '@ngrx/signals';
+                        import { entityConfig, withEntities } from '@ngrx/signals/entities';
+                        import { Line } from './line';
+                        const config = entityConfig({ entity: type<Line>(), collection: 'old' });
+                        const withLines = () => signalStoreFeature(withEntities<Line>());
+                        export const Plain = signalStore(
+                          withEntities<Line>(),
+                          withComputed(({ entities }) => ({
+                            totals: computed(() => entities().map(l => l.total)) })),
+                        );
+                        export const Named = signalStore(withEntities({ entity: type<Line>(), collection: 'line' }), withEntities(config));
+                        export const Shared = signalStore(withLines());
+                        @Component({ selector: 'app-page', template: `
+                          @for (l of plain.entities(); track l.id) { {{ l.total }} }
+                          {{ named.lineEntities()[0].total }}
+                          {{ named.oldEntities()[0].total }}
+                          {{ named.lineEntityMap()['1'].total }}
+                          {{ shared.entities()[0].total }}
+                          {{ plain.ids().length }}
+                        ` })
+                        export class Page {
+                          plain = inject(Plain); named = inject(Named); shared = inject(Shared);
+                        }
+                        """);
+        assertEquals(Set.of(10, 15, 16, 17, 18, 19), lines(g, "Line.total", "code.ts"));
+        assertEquals(Set.of(9, 15), lines(g, "Plain.entities", "code.ts"));
+        assertEquals(Set.of(16), lines(g, "Named.lineEntities", "code.ts"));
+        assertEquals(Set.of(17), lines(g, "Named.oldEntities", "code.ts"));
+        assertEquals(Set.of(20), lines(g, "Plain.ids", "code.ts"));
+        assertTrue(FlatRows.of(g.answer("search Plain.entities")).contains("code.ts:8"));
+        assertTrue(FlatRows.of(g.answer("source Plain.entities")).contains("withEntities<Line>()"));
+    }
+
     /** A project of one file beside the lines. */
     private static Grammar code(Path root, String text) throws Exception {
         Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
