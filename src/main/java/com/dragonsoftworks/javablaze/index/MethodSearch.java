@@ -212,7 +212,8 @@ final class MethodSearch {
     }
 
     private boolean accepts(T t, String param, int phase) {
-        if (phase == 1) {
+        // an array has no box: its elements are never boxed one by one
+        if (phase == 1 || WrittenTypes.ARRAY.equals(t.simple())) {
             return strict(t, param);
         }
         return "Object".equals(param) || names(t).contains(param);
@@ -237,7 +238,16 @@ final class MethodSearch {
         if ("Object".equals(param) || "Cloneable".equals(param) || "Serializable".equals(param)) {
             return true;
         }
-        return param.endsWith(WrittenTypes.ARRAY) && names(t).contains(param);
+        if (!param.endsWith(WrittenTypes.ARRAY)) {
+            return false;
+        }
+        String elem = param.substring(0, param.length() - WrittenTypes.ARRAY.length());
+        T held = WrittenTypes.typeArg(t, 0);
+        if (held == null || Primitives.is(held.simple())) {
+            return held == null || held.simple().equals(elem);
+        }
+        // a type variable holds any reference
+        return elem.length() == 1 || strict(held, elem);
     }
 
     /** The parameter that takes argument {@code i} in this phase; varargs the last alone. */
@@ -259,8 +269,10 @@ final class MethodSearch {
     /** Whether every parameter of m is at least as specific as n's, and one more so. */
     private boolean moreSpecific(FMethod m, FMethod n, int phase, Site s) {
         int argc = Math.min(argsFor(s, m).size(), argsFor(s, n).size());
+        // with no argument for the varargs parameter its type still counts
+        int compared = phase == VARARGS && n.params.size() == argc + 1 ? argc + 1 : argc;
         boolean strict = false;
-        for (int i = 0; i < argc; i++) {
+        for (int i = 0; i < compared; i++) {
             String a = paramAt(m, i, phase);
             String b = paramAt(n, i, phase);
             if (!paramMoreSpecific(a, b, m.ctx)) {
@@ -491,9 +503,14 @@ final class MethodSearch {
     private List<String> names(T t) {
         if (WrittenTypes.ARRAY.equals(t.simple())) {
             T held = WrittenTypes.typeArg(t, 0);
-            return held == null
-                    ? List.of()
-                    : names(held).stream().map(n -> n + WrittenTypes.ARRAY).toList();
+            if (held == null) {
+                return List.of();
+            }
+            Stream<String> elems =
+                    Primitives.is(held.simple())
+                            ? Stream.of(held.simple())
+                            : Stream.concat(names(held).stream(), Stream.of("Object"));
+            return elems.map(n -> n + WrittenTypes.ARRAY).distinct().toList();
         }
         List<String> passed = Primitives.passedAs(t);
         T box = Primitives.boxed(t);
@@ -521,9 +538,12 @@ final class MethodSearch {
                                 .toList());
     }
 
-    /** The supertypes a library type's own name tells: an exception or a stream class. */
+    /** The supertypes a library type's own name tells: an exception, an error or a stream. */
     private static Stream<String> named(String type) {
-        if (type.endsWith("Exception") || type.endsWith("Error")) {
+        if (type.endsWith("Error")) {
+            return Stream.of("Error", "Throwable");
+        }
+        if (type.endsWith("Exception")) {
             return Stream.of("Exception", "RuntimeException", "Throwable");
         }
         return type.endsWith("InputStream") ? Stream.of("InputStream") : Stream.empty();
