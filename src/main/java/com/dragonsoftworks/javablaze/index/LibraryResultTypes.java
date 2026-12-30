@@ -32,12 +32,22 @@ final class LibraryResultTypes {
             return List.of();
         }
         List<T> arg = values.typeOf(site.args.get(0), site.ctx);
-        if (arg.size() == 1 && arg.get(0).decl() == null && "Class".equals(arg.get(0).simple())) {
+        if ("getBean".equals(site.name) && site.argc == 2 && !isClass(arg)) {
+            // getBean(name, C.class)
+            arg = values.typeOf(site.args.get(1), site.ctx);
+        }
+        if (isClass(arg)) {
             T named = WrittenTypes.typeArg(arg.get(0), 0);
             return named == null ? List.of() : List.of(named);
         }
         boolean instance = "verify".equals(site.name) || "when".equals(site.name);
         return instance || "spy".equals(site.name) ? arg : List.of();
+    }
+
+    private static boolean isClass(List<T> types) {
+        return types.size() == 1
+                && types.get(0).decl() == null
+                && "Class".equals(types.get(0).simple());
     }
 
     private boolean echoes(Site site) {

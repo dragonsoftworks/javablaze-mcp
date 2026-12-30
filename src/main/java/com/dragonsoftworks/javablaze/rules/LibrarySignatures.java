@@ -9,8 +9,9 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * The generic signatures of the types of Spring, Reactor and Mockito that hold a value of the
- * project's types, written as their sources write them, less what tells nothing of a type.
+ * The generic signatures of the types of Spring, Reactor, Jackson, JPA and Mockito that hold or
+ * make a value of the project's types, written as their sources write them, less what tells nothing
+ * of a type.
  */
 public final class LibrarySignatures {
 
@@ -343,9 +344,153 @@ public final class LibrarySignatures {
               List<T> getAllValues()
             """;
 
+    /** The calls that are handed a class, or a reference to a generic type, and give back one. */
+    private static final String CLIENTS =
+            """
+            org.springframework.core.ParameterizedTypeReference<T>
+
+            org.springframework.web.client.RestOperations
+              <E> E getForObject(Object, Class<E>, Object...)
+              <E> E postForObject(Object, Object, Class<E>, Object...)
+              <E> E patchForObject(Object, Object, Class<E>, Object...)
+              <E> ResponseEntity<E> getForEntity(Object, Class<E>, Object...)
+              <E> ResponseEntity<E> postForEntity(Object, Object, Class<E>, Object...)
+              <E> ResponseEntity<E> exchange(Object, HttpMethod, Object, Class<E>, Object...)
+              <E> ResponseEntity<E> exchange(Object, Class<E>)
+              <E> ResponseEntity<E> exchange(Object, HttpMethod, Object, ParameterizedTypeReference<E>, Object...)
+              <E> ResponseEntity<E> exchange(Object, ParameterizedTypeReference<E>)
+
+            org.springframework.web.client.RestTemplate : RestOperations
+
+            org.springframework.web.client.RestClient
+              RestClient.RequestHeadersUriSpec get()
+              RestClient.RequestHeadersUriSpec head()
+              RestClient.RequestHeadersUriSpec options()
+              RestClient.RequestHeadersUriSpec delete()
+              RestClient.RequestBodyUriSpec post()
+              RestClient.RequestBodyUriSpec put()
+              RestClient.RequestBodyUriSpec patch()
+              RestClient.RequestBodyUriSpec method(HttpMethod)
+
+            org.springframework.web.client.RestClient.RequestHeadersUriSpec : RestClient.RequestHeadersSpec
+              RestClient.RequestHeadersSpec uri(Object, Object...)
+
+            org.springframework.web.client.RestClient.RequestBodyUriSpec : RestClient.RequestBodySpec
+              RestClient.RequestBodySpec uri(Object, Object...)
+
+            org.springframework.web.client.RestClient.RequestHeadersSpec
+              RestClient.RequestHeadersSpec accept(MediaType...)
+              RestClient.RequestHeadersSpec header(String, String...)
+              RestClient.RequestHeadersSpec headers(Consumer<HttpHeaders>)
+              RestClient.RequestHeadersSpec attribute(String, Object)
+              RestClient.RequestHeadersSpec cookie(String, String)
+              RestClient.ResponseSpec retrieve()
+
+            org.springframework.web.client.RestClient.RequestBodySpec : RestClient.RequestHeadersSpec
+              RestClient.RequestBodySpec accept(MediaType...)
+              RestClient.RequestBodySpec header(String, String...)
+              RestClient.RequestBodySpec headers(Consumer<HttpHeaders>)
+              RestClient.RequestBodySpec attribute(String, Object)
+              RestClient.RequestBodySpec cookie(String, String)
+              RestClient.RequestBodySpec contentType(MediaType)
+              RestClient.RequestBodySpec contentLength(long)
+              RestClient.RequestBodySpec body(Object)
+              RestClient.RequestBodySpec body(Object, Object)
+
+            org.springframework.web.client.RestClient.ResponseSpec
+              RestClient.ResponseSpec onStatus(Object)
+              RestClient.ResponseSpec onStatus(Object, Object)
+              <E> E body(Class<E>)
+              <E> ResponseEntity<E> toEntity(Class<E>)
+              <E> E body(ParameterizedTypeReference<E>)
+              <E> ResponseEntity<E> toEntity(ParameterizedTypeReference<E>)
+
+            org.springframework.web.reactive.function.client.WebClient
+              WebClient.RequestHeadersUriSpec get()
+              WebClient.RequestHeadersUriSpec head()
+              WebClient.RequestHeadersUriSpec options()
+              WebClient.RequestHeadersUriSpec delete()
+              WebClient.RequestBodyUriSpec post()
+              WebClient.RequestBodyUriSpec put()
+              WebClient.RequestBodyUriSpec patch()
+              WebClient.RequestBodyUriSpec method(HttpMethod)
+
+            org.springframework.web.reactive.function.client.WebClient.RequestHeadersUriSpec : WebClient.RequestHeadersSpec
+              WebClient.RequestHeadersSpec uri(Object, Object...)
+
+            org.springframework.web.reactive.function.client.WebClient.RequestBodyUriSpec : WebClient.RequestBodySpec
+              WebClient.RequestBodySpec uri(Object, Object...)
+
+            org.springframework.web.reactive.function.client.WebClient.RequestHeadersSpec
+              WebClient.RequestHeadersSpec accept(MediaType...)
+              WebClient.RequestHeadersSpec header(String, String...)
+              WebClient.RequestHeadersSpec headers(Consumer<HttpHeaders>)
+              WebClient.RequestHeadersSpec attribute(String, Object)
+              WebClient.RequestHeadersSpec cookie(String, String)
+              WebClient.ResponseSpec retrieve()
+              <V> Mono<V> exchangeToMono(Function<ClientResponse, Mono<V>>)
+              <V> Flux<V> exchangeToFlux(Function<ClientResponse, Flux<V>>)
+
+            org.springframework.web.reactive.function.client.WebClient.RequestBodySpec : WebClient.RequestHeadersSpec
+              WebClient.RequestBodySpec accept(MediaType...)
+              WebClient.RequestBodySpec header(String, String...)
+              WebClient.RequestBodySpec headers(Consumer<HttpHeaders>)
+              WebClient.RequestBodySpec attribute(String, Object)
+              WebClient.RequestBodySpec cookie(String, String)
+              WebClient.RequestBodySpec contentType(MediaType)
+              WebClient.RequestBodySpec contentLength(long)
+              WebClient.RequestHeadersSpec bodyValue(Object)
+              WebClient.RequestHeadersSpec body(Object)
+              WebClient.RequestHeadersSpec body(Object, Object)
+
+            org.springframework.web.reactive.function.client.WebClient.ResponseSpec
+              WebClient.ResponseSpec onStatus(Object)
+              WebClient.ResponseSpec onStatus(Object, Object)
+              <E> Mono<E> bodyToMono(Class<E>)
+              <E> Flux<E> bodyToFlux(Class<E>)
+              <E> Mono<ResponseEntity<E>> toEntity(Class<E>)
+              <E> Mono<ResponseEntity<List<E>>> toEntityList(Class<E>)
+              <E> Mono<E> bodyToMono(ParameterizedTypeReference<E>)
+              <E> Flux<E> bodyToFlux(ParameterizedTypeReference<E>)
+              <E> Mono<ResponseEntity<E>> toEntity(ParameterizedTypeReference<E>)
+              <E> Mono<ResponseEntity<List<E>>> toEntityList(ParameterizedTypeReference<E>)
+
+            com.fasterxml.jackson.databind.ObjectMapper
+              <E> E readValue(Object, Class<E>)
+              <E> E readValue(Object, com.fasterxml.jackson.core.type.TypeReference<E>)
+              <E> E readValue(Object, int, int, Class<E>)
+              <E> E convertValue(Object, Class<E>)
+              <E> E convertValue(Object, com.fasterxml.jackson.core.type.TypeReference<E>)
+              <E> E treeToValue(Object, Class<E>)
+
+            com.fasterxml.jackson.core.type.TypeReference<T>
+
+            com.fasterxml.jackson.databind.json.JsonMapper : com.fasterxml.jackson.databind.ObjectMapper
+
+            tools.jackson.databind.ObjectMapper
+              <E> E readValue(Object, Class<E>)
+              <E> E readValue(Object, tools.jackson.core.type.TypeReference<E>)
+              <E> E readValue(Object, int, int, Class<E>)
+              <E> E convertValue(Object, Class<E>)
+              <E> E convertValue(Object, tools.jackson.core.type.TypeReference<E>)
+              <E> E treeToValue(Object, Class<E>)
+
+            tools.jackson.core.type.TypeReference<T>
+
+            tools.jackson.databind.json.JsonMapper : tools.jackson.databind.ObjectMapper
+
+            jakarta.persistence.EntityManager
+              <E> E find(Class<E>, Object, Object...)
+              <E> E getReference(Class<E>, Object)
+
+            javax.persistence.EntityManager
+              <E> E find(Class<E>, Object, Object...)
+              <E> E getReference(Class<E>, Object)
+            """;
+
     /** Each type's text by its full name. */
     private static final Map<String, String> TYPES =
-            Stream.of(REACTOR, SPRING)
+            Stream.of(REACTOR, SPRING, CLIENTS)
                     .flatMap(text -> Arrays.stream(text.split("\n\n")))
                     .map(String::strip)
                     .collect(

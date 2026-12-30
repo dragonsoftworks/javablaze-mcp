@@ -55,7 +55,7 @@ arguments: a value, a `Class`, or what a lambda gives back. Method results, fiel
 types through it. A lambda and a static generic call also take the type expected where they are written (`Site.wanted`,
 `TExpr.LambdaParam`): of a variable, field, return, cast or assignment, or of the parameter they are passed to. A library
 type takes the same path as one of the sources: `LibraryTypes` reads the JDK's generic signatures by reflection from the
-JVM that runs, a type when a question first meets it, and those of Spring, Reactor and Mockito from
+JVM that runs, a type when a question first meets it, and those of Spring, Reactor, Jackson, JPA and Mockito from
 `rules/LibrarySignatures`. `LibraryMethods` picks the overload; when those left disagree there is no type.
 Fields a framework reads by name (`rules/spring/SpringData`, `rules/MapStruct`) use the same typing: a rule gets a
 `Bean`, a type with its type arguments that knows its properties, inherited ones included; `index/TypedBean` answers it.

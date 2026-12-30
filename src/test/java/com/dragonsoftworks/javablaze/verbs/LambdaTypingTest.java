@@ -411,6 +411,54 @@ class LambdaTypingTest {
         assertEquals(List.of("m.block().t();"), untyped(root, members, "m.block().t();"));
     }
 
+    private static final String CLASS_CALLS =
+            """
+            rt.getForObject("/l", Line.class).t();
+            rt.getForObject("/l/{id}", Line.class, 7).t();
+            rt.postForObject("/l", o, Line.class).t();
+            rt.getForEntity("/l", Line.class).getBody().t();
+            rt.postForEntity("/l", o, Line.class).getBody().t();
+            rt.exchange("/l", HttpMethod.GET, null, Line.class).getBody().t();
+            rest.get().uri("/l").retrieve().body(Line.class).t();
+            rest.post().uri("/l").contentType(null).body(o).retrieve().toEntity(Line.class).getBody().t();
+            rest.get().uri("/l").retrieve().body(new ParameterizedTypeReference<List<Line>>() {}).get(0).t();
+            web.get().uri("/l").retrieve().bodyToMono(Line.class).block().t();
+            web.get().uri("/l").retrieve().bodyToFlux(Line.class).subscribe(l -> l.t());
+            web.post().uri("/l").bodyValue(o).retrieve().toEntity(Line.class).block().getBody().t();
+            json.readValue("{}", Line.class).t();
+            json.convertValue(o, Line.class).t();
+            json.readValue("[]", new TypeReference<List<Line>>() {}).get(0).t();
+            tools.readValue("{}", Line.class).t();
+            em.find(Line.class, 1L).t();
+            em.getReference(Line.class, 1L).t();
+            context.getBean(Line.class).t();
+            context.getBean("line", Line.class).t();
+                context.getBean(Line.class, "x").t();
+            mock(Line.class).t();
+            Mockito.mock(Line.class).t();
+            """;
+
+    @Test
+    void aLibraryCallHandedAClassGivesBackOne(@TempDir Path root) throws Exception {
+        String members =
+                """
+                import static org.mockito.Mockito.mock; import org.mockito.Mockito;
+                import org.springframework.context.ApplicationContext;
+                import org.springframework.core.ParameterizedTypeReference;
+                import org.springframework.http.*; import org.springframework.web.client.*;
+                import org.springframework.web.reactive.function.client.WebClient;
+                import com.fasterxml.jackson.core.type.TypeReference;
+                import com.fasterxml.jackson.databind.ObjectMapper;
+                import jakarta.persistence.EntityManager; import tools.jackson.databind.json.JsonMapper;
+                class Line { int t() { return 1; } } class Noise { int t() { return 2; } }
+                class Ord {}
+                class Use {
+                  Ord o; RestTemplate rt; RestClient rest; WebClient web; ObjectMapper json;
+                  JsonMapper tools; EntityManager em; ApplicationContext context;
+                """;
+        assertEquals(List.of(), untyped(root, members, CLASS_CALLS));
+    }
+
     /**
      * The calls, each written in a method of its own, in which no use of {@code Line.t} is found.
      */
