@@ -38,7 +38,7 @@ record FileFacts(
                     + " (parenthesized_expression) (as_expression) (satisfies_expression)"
                     + " (non_null_expression) (object) (new_expression)"
                     + " (ternary_expression) (array)"
-                    + " (call_expression function: (member_expression))";
+                    + " (call_expression function: [(member_expression) (identifier)])";
 
     /** An import of {@code name} from {@code spec}. */
     record Imp(String spec, String name) {}
@@ -131,9 +131,29 @@ record FileFacts(
         }
     }
 
-    /** Whether a value is one this file keeps: a foldable one, or only Object.freeze of calls. */
+    /** How many nodes a call that is kept as a value may have. */
+    private static final int CALL_NODES = 200;
+
+    /**
+     * Whether a value is one this file keeps: any foldable one, and a call that may give a value,
+     * which is an {@code Object.freeze} or a small one that is handed no function.
+     */
     private static boolean stored(WebNode value) {
-        return !"call_expression".equals(value.kind()) || frozen(value);
+        return !"call_expression".equals(value.kind())
+                || frozen(value)
+                || left(value, CALL_NODES) >= 0;
+    }
+
+    /** What is left of a budget of nodes after this tree: below zero when it holds a function. */
+    private static int left(WebNode node, int budget) {
+        if (FileInfo.isFunction(node)) {
+            return -1;
+        }
+        int rest = budget - 1;
+        for (int i = 0; rest >= 0 && i < node.children().size(); i++) {
+            rest = left(node.children().get(i), rest);
+        }
+        return rest;
     }
 
     private static boolean frozen(WebNode value) {

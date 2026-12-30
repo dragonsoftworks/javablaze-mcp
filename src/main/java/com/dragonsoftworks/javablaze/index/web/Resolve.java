@@ -111,7 +111,8 @@ public final class Resolve {
         FileFacts f = values(b.file());
         Binding home = b;
         WebNode value = f.consts().get(b.name());
-        if (value == null && f.calls().containsKey(b.name())) {
+        // a constant made by calling a function by name holds what that function returns
+        if (f.calls().containsKey(b.name())) {
             WebNode callee = f.calls().get(b.name()).child("function");
             home = callee == null ? null : bind(b.file(), callee.text());
             WebNode body = home == null ? null : values(home.file()).functions().get(home.name());

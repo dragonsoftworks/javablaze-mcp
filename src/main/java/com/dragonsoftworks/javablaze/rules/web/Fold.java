@@ -441,7 +441,10 @@ public final class Fold {
                 .toList();
     }
 
-    /** A literal string or array method call ({@code join}, {@code concat}, {@code replace}). */
+    /**
+     * A literal string or array method call ({@code join}, {@code concat}, {@code replace}, {@code
+     * trim}).
+     */
     private static List<String> literalCall(
             WebNode callee, WebNode arguments, Values scope, boolean open) {
         if (!"member_expression".equals(callee.kind())) {
@@ -460,6 +463,7 @@ public final class Fold {
             case "join" -> joinedLiteral(object, arguments, scope, open);
             case "concat" -> concatenated(object, arguments, scope, open);
             case "replace" -> replaced(object, arguments, scope, open);
+            case "trim", "trimStart", "trimEnd" -> trimmed(name, object, arguments, scope, open);
             default -> List.of();
         };
     }
@@ -518,6 +522,21 @@ public final class Fold {
             out.add(String.join("", way));
         }
         return limited(out.stream());
+    }
+
+    private static List<String> trimmed(
+            String name, WebNode object, WebNode arguments, Values scope, boolean open) {
+        if (!arguments(arguments).isEmpty()) {
+            return List.of();
+        }
+        return limited(
+                fold(object, scope, open).stream()
+                        .map(t ->
+                                switch (name) {
+                                    case "trimStart" -> t.stripLeading();
+                                    case "trimEnd" -> t.stripTrailing();
+                                    default -> t.strip();
+                                }));
     }
 
     private static List<String> replaced(
