@@ -331,4 +331,19 @@ class ReceiverTypingTest {
                                 + " b.call(() -> new Order()).ship();\n }\n}");
         assertEquals(List.of("Order.ship()", "Order.ship()"), got);
     }
+
+    @Test
+    void aTypeVariableWithoutABoundIsNoClassOfItsName() throws Exception {
+        List<String> got =
+                targets(
+                        "ping",
+                        "class Thing { void ping() {} }",
+                        "class Other { void ping() {} }",
+                        "interface Each<Thing> { void on(Thing t); }",
+                        "class Use {\n <Thing> void go(Thing x) { x.ping(); }\n"
+                                + " <Thing> Thing made() { return null; }\n"
+                                + " void f(Each<?> e) { take(t -> t.ping()); made().ping(); }\n"
+                                + " void take(Each<?> e) {}\n}");
+        assertEquals(List.of("-", "-", "-"), got);
+    }
 }
