@@ -31,8 +31,9 @@ record AskedName(
         int paren = asked.indexOf('(');
         String head = paren >= 0 ? asked.substring(0, paren) : asked;
         int dot = head.lastIndexOf('.');
-        String bare = dot < 0 && !head.isEmpty() && !asked.endsWith("::new") ? head : null;
-        if (paren > 0 && dot < 0 && Character.isUpperCase(head.charAt(0))) {
+        String bare = dot < 0 && !head.isEmpty() ? head : null;
+        String simple = Names.simple(head);
+        if (paren > 0 && !simple.isEmpty() && Character.isUpperCase(simple.charAt(0))) {
             return of(asked, head, paren, bare, head, "<init>", head);
         }
         if (dot > 0) {
