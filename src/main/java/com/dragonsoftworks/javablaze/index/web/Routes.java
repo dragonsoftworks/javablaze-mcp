@@ -20,10 +20,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * The React Router routes of a web file: {@code <Route>} elements and route objects, nested paths
- * joined to their parent's. A route whose path does not fold, or that shows no component, gives no
+ * joined to their parent's, and the {@code <Routes>} of a page shown under {@code /x/*} joined to
+ * {@code /x}. A route whose path does not fold, or that shows no component, gives no
  * row.
  */
 final class Routes {
@@ -150,9 +152,13 @@ final class Routes {
         if (lang != Syntax.Lang.TS) {
             p.elements.addAll(elements(file, text));
         }
+        Map<String, @Nullable String> lazies = new HashMap<>();
         for (Map<String, WebNode> m : syntax.query(file, text, ReactRouter.decls())) {
             WebNode v = m.get("dv");
             p.decls.put(m.get("dn").text(), new int[] {v.start(), v.end()});
+            if (isLazy(v)) {
+                lazies.put(m.get("dn").text(), lazyFile(file, v));
+            }
         }
         Set<String> passed = new HashSet<>();
         for (Map<String, WebNode> m : syntax.query(file, text, ReactRouter.calls())) {
@@ -165,6 +171,13 @@ final class Routes {
             }
         }
         passed.forEach(n -> addDecl(p, n));
+        Stream.concat(p.objects.stream(), p.elements.stream())
+                .filter(it -> it.linkName != null && lazies.get(it.linkName) != null)
+                .forEach(
+                        it -> {
+                            it.linkFile = lazies.get(it.linkName);
+                            it.componentFile = it.linkFile;
+                        });
     }
 
     private static void addDecl(Parsed p, String name) {
@@ -301,7 +314,10 @@ final class Routes {
         if (above == null || (it.hasPath && it.path == null)) {
             full = null;
         } else if (!it.hasPath) {
-            full = above;
+            full = above.endsWith("/*") ? above.substring(0, above.length() - 2) : above;
+        } else if (above.endsWith("/*")) {
+            // a <Routes> further down matches what the splat left, with or without a leading slash
+            full = tidy(above.substring(0, above.length() - 2) + "/" + it.path);
         } else {
             full = tidy(it.path.startsWith("/") ? it.path : above + "/" + it.path);
         }
@@ -448,21 +464,36 @@ final class Routes {
 
     // ---- components
 
-    /** The component an {@code element} value shows: its first tag that is not a wrapper. */
+    /**
+     * The component an {@code element} value shows. An element around exactly one other is a guard or
+     * a layout and is looked through.
+     */
     private static @Nullable String elementName(WebNode value) {
-        List<String> names = new ArrayList<>();
-        tags(value, names);
-        return names.stream().filter(n -> !ReactRouter.WRAPPERS.contains(n)).findFirst().orElse(null);
+        if ("jsx_self_closing_element".equals(value.kind())) {
+            return shown(value);
+        }
+        if ("jsx_element".equals(value.kind())) {
+            List<WebNode> inner = value.children().stream().filter(Routes::isElement).toList();
+            String within = inner.isEmpty() ? null : elementName(inner.get(0));
+            String around = value.children().isEmpty() ? null : shown(value.children().get(0));
+            return within != null && (inner.size() == 1 || around == null) ? within : around;
+        }
+        return value.children().stream()
+                .map(Routes::elementName)
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(null);
     }
 
-    private static void tags(WebNode n, List<String> out) {
-        if ("jsx_self_closing_element".equals(n.kind()) || "jsx_opening_element".equals(n.kind())) {
-            WebNode name = n.child("name");
-            if (name != null) {
-                out.add(leaves(name));
-            }
-        }
-        n.children().forEach(c -> tags(c, out));
+    private static boolean isElement(WebNode n) {
+        return "jsx_element".equals(n.kind()) || "jsx_self_closing_element".equals(n.kind());
+    }
+
+    /** The name of a tag, or null for a fragment or a wrapper of the library. */
+    private static @Nullable String shown(WebNode tag) {
+        WebNode name = tag.child("name");
+        String text = name == null ? null : leaves(name);
+        return text == null || ReactRouter.WRAPPERS.contains(text) ? null : text;
     }
 
     private static String leaves(WebNode n) {
@@ -472,6 +503,12 @@ final class Routes {
         StringBuilder b = new StringBuilder();
         n.children().forEach(c -> b.append(leaves(c)));
         return b.toString();
+    }
+
+    /** Whether a constant holds {@code lazy(() => import(...))}. */
+    private static boolean isLazy(WebNode value) {
+        WebNode fn = "call_expression".equals(value.kind()) ? value.child("function") : null;
+        return fn != null && leaves(fn).matches("(React\\.)?lazy");
     }
 
     /** The component a {@code lazy} loader imports: the stem of the file its specifier names. */

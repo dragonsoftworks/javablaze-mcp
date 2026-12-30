@@ -871,7 +871,7 @@ public final class Audit {
                 String n = ((TypeElement) a.getAnnotationType().asElement()).getQualifiedName().toString();
                 if (n.startsWith(WEB) && n.endsWith("Mapping") && !n.endsWith("ExchangeMapping")) {
                     String verb = n.endsWith(".RequestMapping") ? verb(a) : n.substring(WEB.length(), n.length() - 7).toUpperCase(Locale.ROOT);
-                    for (String base : paths(e.getEnclosingElement())) {
+                    for (String base : served(m)) {
                         for (String p : pathsOf(a)) {
                             wantRoutes.add(verb + " " + join(base, p) + " -> " + d.name);
                         }
@@ -922,6 +922,26 @@ public final class Audit {
             }
         }
         return "ANY";
+    }
+
+    /** The class-level paths a mapped method is served under: of its class, or of each concrete class that inherits it. */
+    static List<String> served(ExecutableElement m) {
+        TypeElement owner = (TypeElement) m.getEnclosingElement();
+        List<String> out = new ArrayList<>();
+        if (owner.getModifiers().contains(Modifier.ABSTRACT) && owner.getKind() == ElementKind.CLASS) {
+            decls.keySet().forEach(e -> {
+                if (e instanceof TypeElement t && t.getKind() == ElementKind.CLASS && !t.getModifiers().contains(Modifier.ABSTRACT)
+                        && !testCode(t) && types.isSubtype(types.erasure(t.asType()), types.erasure(owner.asType()))
+                        && elements.getAllMembers(t).contains(m)) {
+                    TypeElement c = t;
+                    while (c != null && c.getAnnotationMirrors().stream().noneMatch(a -> a.getAnnotationType().asElement().getSimpleName().contentEquals("RequestMapping"))) {
+                        c = (TypeElement) types.asElement(c.getSuperclass());
+                    }
+                    out.addAll(c == null ? List.of("") : paths(c));
+                }
+            });
+        }
+        return out.isEmpty() ? paths(owner) : out;
     }
 
     static List<String> paths(Element owner) {

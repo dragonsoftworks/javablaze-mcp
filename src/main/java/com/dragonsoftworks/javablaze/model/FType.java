@@ -33,6 +33,7 @@ public final class FType {
     public final List<FMethod> methods = new ArrayList<>();
     public final Set<String> annotations = new LinkedHashSet<>();
     public boolean isInterface;
+    public boolean isAbstract;
     public boolean isAnnotation;
     public boolean isEnum;
 

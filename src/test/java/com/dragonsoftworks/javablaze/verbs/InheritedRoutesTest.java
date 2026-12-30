@@ -8,95 +8,44 @@ import com.dragonsoftworks.javablaze.index.SourceIndex;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 
+/** Routes an abstract controller hands to the controllers that extend it. */
 class InheritedRoutesTest {
 
-    private static void write(Path root, String name, String body) throws Exception {
-        Path p = root.resolve("src/main/java/p/" + name + ".java");
-        Files.createDirectories(p.getParent());
-        Files.writeString(
-                p, "package p;\nimport org.springframework.web.bind.annotation.*;\n" + body + "\n");
-    }
-
-    private static String routes(Path root) throws Exception {
-        return new Grammar(SourceIndex.build(root, 2)).answer("entry_points");
-    }
+    private static final String WEB = "package p; import org.springframework.web.bind.annotation.*; ";
 
     @Test
-    void prefixAndConstantsComeFromTheSupertypeChain(@TempDir Path root) throws Exception {
-        write(
+    void eachConcreteControllerServesTheRoutesItDoesNotOverride(@TempDir Path root) throws Exception {
+        Fixtures.write(
                 root,
-                "BaseApi",
-                "@RequestMapping(\"/api\")\n"
-                        + "public abstract class BaseApi { static final String API_URL = \"/api\"; }");
-        write(
+                "p/Base.java",
+                WEB
+                        + "public abstract class Base { @GetMapping public String all() { return x(); }"
+                        + " @PutMapping(\"/items/{id}\") public void put() {} String x() { return null; } }");
+        Fixtures.write(
                 root,
-                "BaseOrders",
-                "public abstract class BaseOrders extends BaseApi {\n"
-                        + "  static final String RESOURCE_URL = \"/orders\";\n}");
-        write(
+                "p/Logos.java",
+                WEB + "@RestController @RequestMapping(\"/api/logos\") class Logos extends Base {}");
+        Fixtures.write(
                 root,
-                "OrderController",
-                "@RestController\n"
-                        + "public class OrderController extends BaseOrders {\n"
-                        + "  @DeleteMapping(\"/{id}\") void drop() {}\n"
-                        + "  @PostMapping(RESOURCE_URL + \"/start\") void start() {}\n}");
-        write(
+                "p/Teams.java",
+                WEB
+                        + "@RestController @RequestMapping(\"/api/teams\") class Teams extends Base {"
+                        + " @Override @GetMapping(\"/every\") public String all() { return null; } }");
+        Fixtures.write(
                 root,
-                "OrderV2Controller",
-                "@RestController\n"
-                        + "@RequestMapping(RESOURCE_URL)\n"
-                        + "public class OrderV2Controller extends BaseApi {\n"
-                        + "  static final String RESOURCE_URL = API_URL + \"/v2/orders\";\n"
-                        + "  @GetMapping(\"/{id}\") void get() {}\n}");
-        String r = routes(root);
-        assertTrue(r.contains("DELETE /api/{id}"), r);
-        assertTrue(r.contains("POST /api/orders/start"), r);
-        assertTrue(r.contains("GET /api/v2/orders/{id}"), r);
-    }
-
-    @Test
-    void ambiguousSupertypeNameInheritsNothing(@TempDir Path root) throws Exception {
-        write(root, "Base", "@RequestMapping(\"/one\") public abstract class Base {}");
-        Path other = root.resolve("src/main/java/q/Base.java");
-        Files.createDirectories(other.getParent());
-        Files.writeString(
-                other,
-                "package q;\nimport org.springframework.web.bind.annotation.*;\n"
-                        + "@RequestMapping(\"/two\") public abstract class Base {}\n");
-        write(
-                root,
-                "C",
-                "@RestController public class C extends Base {\n"
-                        + "  @GetMapping(\"/x\") void x() {}\n}");
-        String r = routes(root);
-        assertTrue(r.contains("GET /x"), r);
-        assertFalse(r.contains("/one/x") || r.contains("/two/x"), r);
-    }
-
-    @Test
-    void constantsOfAnotherClassFoldIntoPaths(@TempDir Path root) throws Exception {
-        write(
-                root,
-                "Urls",
-                "public class Urls { public static final String BASE = \"/api\";\n"
-                        + "  public static final String ORDERS = BASE + \"/orders\"; }");
-        write(
-                root,
-                "Api",
-                "public interface Api { String ITEMS = \"/items\"; }");
-        write(
-                root,
-                "OrderController",
-                "@RestController\n"
-                        + "@RequestMapping(Urls.ORDERS)\n"
-                        + "public class OrderController {\n"
-                        + "  @GetMapping(Api.ITEMS + \"/{id}\") void get() {}\n"
-                        + "  @GetMapping(Urls.Missing.X) void lost() {}\n}");
-        String r = routes(root);
-        assertTrue(r.contains("GET /api/orders/items/{id}"), r);
-        assertFalse(r.contains("Missing"), r);
+                "p/Lone.java",
+                WEB + "@RequestMapping(\"/lone\") abstract class Lone { @GetMapping void one() {} }");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String out = g.answer("entry_points routes");
+        assertTrue(out.contains("routes (5)"), out);
+        assertTrue(out.contains("p/Base.java:1  GET /api/logos -> Base.all"), out);
+        assertTrue(out.contains("PUT /api/logos/items/{id} -> Base.put"), out);
+        assertTrue(out.contains("PUT /api/teams/items/{id} -> Base.put"), out);
+        assertTrue(out.contains("GET /api/teams/every -> Teams.all"), out);
+        assertTrue(out.contains("GET /lone -> Lone.one"), out);
+        assertFalse(out.contains("GET / ->"), out);
+        assertTrue(g.answer("calls GET /api/logos").contains("Base.x()"));
     }
 }

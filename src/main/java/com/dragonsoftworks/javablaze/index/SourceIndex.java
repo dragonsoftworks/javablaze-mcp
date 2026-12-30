@@ -45,6 +45,7 @@ import com.dragonsoftworks.javablaze.rules.spring.SpringFunctional;
 import com.dragonsoftworks.javablaze.rules.spring.SpringMounts;
 import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
 import com.dragonsoftworks.javablaze.rules.support.GeneratedSources;
+import com.dragonsoftworks.javablaze.rules.support.InheritedRoutes;
 import com.dragonsoftworks.javablaze.rules.support.Literals;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
@@ -99,6 +100,7 @@ import org.eclipse.jdt.internal.compiler.ast.TryStatement;
 import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.TypeReference;
 import org.eclipse.jdt.internal.compiler.batch.CompilationUnit;
+import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
 import org.eclipse.jdt.internal.compiler.lookup.ClassScope;
@@ -362,6 +364,13 @@ public final class SourceIndex implements Corpus {
             // a functional route is Spring's: it counts only in a Spring project
             r.routes.stream().filter(x -> spring || !x.functional()).forEach(routes::add);
         }
+        Map<String, SpringRules.TypeFacts> facts = SpringRules.context(results);
+        InheritedRoutes.apply(
+                this,
+                name -> {
+                    SpringRules.TypeFacts f = facts.get(name);
+                    return f == null ? null : f.prefix();
+                });
         if (!spring) {
             return;
         }
@@ -598,6 +607,7 @@ public final class SourceIndex implements Corpus {
         boolean enterType(TypeDeclaration td) {
             FType t = header(td);
             t.annotations.addAll(Names.annotationNames(td.annotations));
+            t.isAbstract = (td.modifiers & ClassFileConstants.AccAbstract) != 0;
             t.configPrefix = binder.prefix(td);
             consts.putAll(Literals.consts(td, src));
             binder.typeKeys(t, td);

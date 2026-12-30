@@ -321,6 +321,57 @@ if (angular) {
   s.print();
 }
 
+// React Router: from every <Routes> no other route shows, down through the pages shown under /x/*
+function reactRoutes() {
+  const real = (sym) => (sym && sym.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(sym) : sym);
+  const find = (n, test, out = []) => {
+    if (test(n)) out.push(n);
+    else ts.forEachChild(n, (c) => void find(c, test, out));
+    return out;
+  };
+  const element = (n) => ts.isJsxElement(n) || ts.isJsxSelfClosingElement(n);
+  const open = (n) => (ts.isJsxElement(n) ? n.openingElement : n);
+  const tag = (n) => open(n).tagName.getText();
+  // the page itself: a guard around one element shows that element
+  const page = (n) => {
+    const inner = ts.isJsxElement(n) ? n.children.filter(element) : [];
+    return inner.length === 1 || (inner.length && /Suspense|Fragment/.test(tag(n))) ? page(inner[0]) : n;
+  };
+  // the declaration a tag names; lazy(() => import(x)) is the default export of x
+  const declared = (n) => {
+    const d = real(checker.getSymbolAtLocation(open(n).tagName))?.declarations?.[0];
+    const call = d && ts.isVariableDeclaration(d) && d.initializer && /lazy\($/.test(d.initializer.getText().slice(0, d.initializer.getText().indexOf('(') + 1)) &&
+      find(d, (x) => ts.isCallExpression(x) && x.expression.kind === ts.SyntaxKind.ImportKeyword)[0];
+    if (!call) return d;
+    const file = checker.getSymbolAtLocation(call.arguments[0]);
+    return file && real(checker.getExportsOfModule(file).find((e) => e.name === 'default'))?.declarations?.[0];
+  };
+  const isRoutes = (n) => element(n) && tag(n) === 'Routes';
+  const tables = own.filter((f) => !spec(f.fileName)).flatMap((f) => find(f, isRoutes));
+  const nested = new Set();
+  const out = [];
+  const walk = (n, base) => {
+    for (const r of find(n, (x) => x !== n && element(x) && tag(x) === 'Route')) {
+      const at = (name) => open(r).attributes.properties.find((p) => ts.isJsxAttribute(p) && p.name.getText() === name);
+      const text = at('path')?.initializer;
+      const own = text ? (ts.isStringLiteral(text) ? text.text : checker.getTypeAtLocation(text.expression).value) : '';
+      const full = `${base}/${own}`.replace(/\/+/g, '/').replace(/(.)\/$/, '$1');
+      const shows = at('element') && find(at('element').initializer, element)[0];
+      const shown = shows && page(shows);
+      if (shown && (text || at('index'))) out.push(`${full} -> ${tag(shown)}`);
+      const inside = shown && full.endsWith('/*') && declared(shown);
+      if (inside) find(inside, isRoutes).forEach((t) => (nested.add(t), out.push(() => walk(t, full.slice(0, -2)))));
+      walk(r, full);
+    }
+  };
+  // which tables are nested is known once all are read: the first pass only marks them
+  for (const t of tables) walk(t, '');
+  out.length = 0;
+  for (const t of tables.filter((x) => !nested.has(x))) walk(t, '');
+  for (let i = 0; i < out.length; i++) if (typeof out[i] === 'function') out[i]();
+  return out.filter((r) => typeof r === 'string');
+}
+
 // ---- B. UI routes: every full path with what it shows
 {
   const s = new Score('entry_points ui routes');
@@ -330,10 +381,10 @@ if (angular) {
     if (run.stderr) console.log(run.stderr.trim().split('\n').slice(0, 5).join('\n'));
     run.stdout.split('\n').filter(Boolean).forEach((r) => want.add(r));
   }
+  if (!angular) reactRoutes().forEach((r) => want.add(r));
   const got = new Set((await ask('entry_points', { filter: 'ui routes' })).map((r) => r.text.replace(/ {2}\[.*/, '')));
   for (const one of new Set([...want, ...got])) s.add('entry_points ui routes', want.has(one) ? new Set([one]) : new Set(), new Set(), got.has(one) ? new Set([one]) : new Set());
-  if (angular) s.print();
-  else got.forEach((r) => console.log(`  ui route ${r}`));
+  s.print();
 }
 
 // ---- C to F. declarations: types, classes, functions, members
