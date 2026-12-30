@@ -140,7 +140,9 @@ final class PlaceScope implements Fold.Values {
         }
         FileInfo.Decl hit = hits.get(0);
         WebNode value = nodes.value(here(hit.value())).node();
-        List<String> held = fold(key(value), value, moved(hit.at()));
+        // a name taken out of an object that is not known stays unknown: it is no base
+        boolean lost = hit.taken() && nodes.held(here(value)).isEmpty();
+        List<String> held = lost ? List.of() : fold(key(value), value, moved(hit.at()));
         return assigned(name, hit.at(), held.isEmpty() ? UNKNOWN : held);
     }
 

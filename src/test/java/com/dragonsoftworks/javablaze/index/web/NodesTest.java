@@ -123,4 +123,71 @@ class NodesTest {
                         }
                         """));
     }
+
+    @Test
+    void aLocalNameForAnObjectIsFollowed() throws Exception {
+        assertEquals(
+                List.of(
+                        "GET /api/a a",
+                        "GET /api/b b",
+                        "GET /api/c c",
+                        "GET /api/v2/d d",
+                        "GET /api/e e",
+                        "GET /api/f f",
+                        "GET /api/g g",
+                        "GET /api/h h",
+                        "GET /mine/i i",
+                        "GET /k k"),
+                rows(
+                        """
+                        import { inject } from "@angular/core";
+                        import { HttpClient } from "@angular/common/http";
+                        import { APP_CONFIG, ALIAS, API_CONFIG } from "./config";
+                        const { nested: top } = ALIAS;
+                        export class Api {
+                          private http = inject(HttpClient);
+                          private config = inject(API_CONFIG);
+                          a() { const { baseUrl } = APP_CONFIG; return this.http.get(`${baseUrl}/a`); }
+                          b() { const { baseUrl: url = "/no" } = ALIAS; return this.http.get(`${url}/b`); }
+                          c() { const { gone = "/api" } = APP_CONFIG; return this.http.get(`${gone}/c`); }
+                          d() { const { nested: { url } } = ALIAS; return this.http.get(`${url}/d`); }
+                          e() { const local = APP_CONFIG; return this.http.get(`${local.baseUrl}/e`); }
+                          f() { const { apiUrl } = this.config; return this.http.get(`${apiUrl}/f`); }
+                          g() { const c = this.config; const { apiUrl: u } = c; return this.http.get(`${u}/g`); }
+                          h() { const { gone: { x } = { x: "/api" } } = ALIAS; return this.http.get(`${x}/h`); }
+                          i() {
+                            const APP_CONFIG = { baseUrl: "/mine" };
+                            const { baseUrl } = APP_CONFIG;
+                            return this.http.get(`${baseUrl}/i`);
+                          }
+                          k() { const { off = "/no" } = APP_CONFIG; return this.http.get(`${off}/k`); }
+                        }
+                        """));
+    }
+
+    @Test
+    void aNameThatChangesOrHoldsItselfHoldsNoObject() throws Exception {
+        assertEquals(
+                List.of("GET /c c"),
+                rows(
+                        """
+                        import { APP_CONFIG } from "./config";
+                        const { x: one } = two;
+                        const { y: two } = one;
+                        export function a(b) {
+                          let cfg = APP_CONFIG;
+                          if (b) { cfg = { baseUrl: "/other" }; }
+                          return fetch(`${cfg.baseUrl}/a`);
+                        }
+                        export function b(APP_CONFIG) {
+                          const { baseUrl } = APP_CONFIG;
+                          return fetch(`${baseUrl}/b`);
+                        }
+                        export function c() { return fetch(`${one.z}/c`); }
+                        export function d() {
+                          const p = q; const q = p;
+                          return fetch(`${p.url}/d`);
+                        }
+                        """));
+    }
 }

@@ -126,19 +126,27 @@ final class Nodes {
         return switch (node.kind()) {
             case "identifier", "shorthand_property_identifier" ->
                     follow(named(here, depth - 1), depth - 1);
-            case MEMBER, "subscript_expression" -> {
-                WebNode object = node.child("object");
-                String key = Fold.key(node);
-                yield object == null || key == null
-                        ? List.of()
-                        : follow(read(at.with(object), key, depth - 1), depth - 1);
-            }
+            case MEMBER, "subscript_expression" -> follow(held(here, depth - 1), depth - 1);
             case "call_expression" -> {
                 WebNode token = injected(here);
                 yield token == null ? List.of(here) : of(at.with(token), depth - 1);
             }
             default -> List.of(here);
         };
+    }
+
+    /** What a read of a property gives, not followed further; any other expression is itself. */
+    List<At> held(At at) {
+        return held(at, DEPTH);
+    }
+
+    private List<At> held(At at, int depth) {
+        WebNode object = at.node().child("object");
+        String key = Fold.key(at.node());
+        if (object == null) {
+            return List.of(at);
+        }
+        return key == null ? List.of() : read(at.with(object), key, depth);
     }
 
     /** What each of the nodes stands for: none when one of them is not known. */

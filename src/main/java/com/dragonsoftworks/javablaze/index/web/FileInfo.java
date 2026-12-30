@@ -99,8 +99,8 @@ final class FileInfo {
     /** A small function declared under a name at an offset. */
     private record Named(String name, int at, Function function) {}
 
-    /** A name declared with a value, or assigned one, at an offset. */
-    record Decl(String name, int at, WebNode value) {}
+    /** A name declared at an offset with a value, which a pattern may have taken out of another. */
+    record Decl(String name, int at, WebNode value, boolean taken) {}
 
     /** An assignment to a name: {@code =} or {@code +=}. */
     record Assign(String name, int at, boolean plus, WebNode value) {}
@@ -441,7 +441,7 @@ final class FileInfo {
         for (Map<String, WebNode> row : syntax.query(file, text, HttpRules.body())) {
             if (row.containsKey("ln")) {
                 WebNode name = row.get("ln");
-                decls.add(new Decl(name.text(), name.start(), row.get("lv")));
+                decls.add(new Decl(name.text(), name.start(), row.get("lv"), false));
             } else if (row.containsKey("an")) {
                 WebNode name = row.get("an");
                 boolean plus = row.containsKey("pv");
@@ -453,7 +453,9 @@ final class FileInfo {
                 unset.put(row.get("un").start(), row.get("un").text());
             } else if (row.containsKey("on")) {
                 WebNode name = row.get("on");
-                objects.add(new Decl(name.text(), name.start(), row.get("ov")));
+                FileFacts.bound(name, row.get("ov"))
+                        .forEach((n, held) ->
+                                objects.add(new Decl(n, name.start(), held, name.text() == null)));
             } else if (row.containsKey("tn")) {
                 WebNode name = row.get("tn");
                 Function made =
