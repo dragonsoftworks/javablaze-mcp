@@ -157,8 +157,8 @@ final class NotFound {
      * names.
      */
     private List<Pick> nearKeys(String asked) {
-        // regex: tells a config key from a Java name
-        if (!asked.matches("[a-z][a-z0-9-]*(\\.[A-Za-z0-9_\\[\\]-]+)+")) {
+        // regex: tells a config key from a Java name; a part starting with a capital is Java
+        if (!asked.matches("[a-z][a-z0-9-]*(\\.[a-z0-9_\\[\\]-][A-Za-z0-9_\\[\\]-]*)+")) {
             return List.of();
         }
         String[] want = asked.split("\\.");

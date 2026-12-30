@@ -204,6 +204,21 @@ class SuggestionsTest {
     }
 
     @Test
+    void aDottedJavaNameIsNotTakenForAConfigKey(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/app/mail/OrderService.java",
+                "package app.mail; public class OrderService { public void send() {} }");
+        Fixtures.write(
+                root, "src/main/resources/application.properties", "app.mail.host=localhost\n");
+        String out =
+                new Grammar(SourceIndex.build(root, 2))
+                        .answer("used_by app.mail.OrderService.sends");
+        assertTrue(out.contains("OrderService.send()"), out);
+        assertFalse(out.contains("app.mail.host"), out);
+    }
+
+    @Test
     void aFileWithoutAnOutlineIsReadDirectly(@TempDir Path root) throws Exception {
         Fixtures.write(root, "docs/notes.md", "# Notes");
         Grammar g = project(root);

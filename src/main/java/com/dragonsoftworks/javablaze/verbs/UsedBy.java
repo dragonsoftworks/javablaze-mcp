@@ -143,8 +143,9 @@ record UsedBy(Lookup lookup) {
         seeds(target, r, generated, w);
         walkUp(w, max);
         requestRows(r.routes(), w);
-        typedRows(target, w);
-        webTypeRows(target, webTypes, w);
+        String webName = webName(target, r);
+        typedRows(webName, w);
+        webTypeRows(webName, webTypes, w);
         pathRefRows(r.routes()::contains, 1, w);
         r.methods().forEach(m -> handlerRequests(m, 1, max, w));
         webUses(web, webTypes, max, w);
@@ -407,13 +408,19 @@ record UsedBy(Lookup lookup) {
         }
     }
 
+    /** The web name of a target: the simple name when it names a Java type. */
+    private static String webName(String target, Resolved r) {
+        return r.types().isEmpty() ? target : r.types().get(0).simple;
+    }
+
     /** The web declarations a plain name stands for, when it is no route or method. */
     private List<WebDecl> webTypes(String target, Resolved r) {
+        String name = webName(target, r);
         boolean plain = r.routes().isEmpty() && r.methods().isEmpty() && !r.key();
-        if (!plain || !target.matches(WebSymbol.IDENTIFIER)) {
+        if (!plain || !name.matches(WebSymbol.IDENTIFIER)) {
             return List.of();
         }
-        return lookup.index.webDecls().stream().filter(d -> d.name().equals(target)).toList();
+        return lookup.index.webDecls().stream().filter(d -> d.name().equals(name)).toList();
     }
 
     /** The declaration rows of a web type and of the schema it stands for. */
@@ -435,7 +442,7 @@ record UsedBy(Lookup lookup) {
         if (!r.routes().isEmpty() || r.key() || lookup.index.webFiles().isEmpty()) {
             return List.of();
         }
-        List<WebSymbol> all = lookup.webSymbols(target);
+        List<WebSymbol> all = lookup.webSymbols(webName(target, r));
         if (r.none() || !r.types().isEmpty()) {
             return all;
         }
