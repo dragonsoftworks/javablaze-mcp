@@ -52,7 +52,7 @@ public final class ReceiverTyping {
         WrittenTypes written = new WrittenTypes(scope);
         fields = new FieldTypes(index, scope, written);
         values = new ExpressionTypes(index, scope, written, fields, this::resolve);
-        owners = new MemberOwners(scope, fields, values);
+        owners = new MemberOwners(scope, values);
         MethodSearch methods = new MethodSearch(index, scope, values);
         targets = new CallTargets(index, scope, values, methods);
         dispatch = new Dispatch(index, scope, fields, values, methods);

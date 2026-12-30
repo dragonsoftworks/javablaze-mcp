@@ -14,12 +14,10 @@ import java.util.Objects;
 final class MemberOwners {
 
     private final TypeScope scope;
-    private final FieldTypes fields;
     private final ExpressionTypes values;
 
-    MemberOwners(TypeScope scope, FieldTypes fields, ExpressionTypes values) {
+    MemberOwners(TypeScope scope, ExpressionTypes values) {
         this.scope = Objects.requireNonNull(scope);
-        this.fields = Objects.requireNonNull(fields);
         this.values = Objects.requireNonNull(values);
     }
 
@@ -46,8 +44,7 @@ final class MemberOwners {
         for (FType t = u.ctx().type; t != null && out.isEmpty(); t = t.outer) {
             declarer(t, u.name(), out);
         }
-        for (FType o :
-                out.isEmpty() ? fields.staticOwnersOf(u.name(), u.ctx()) : List.<FType>of()) {
+        for (FType o : out.isEmpty() ? scope.staticOwnersOf(u.name(), u.ctx()) : List.<FType>of()) {
             declarer(o, u.name(), out);
         }
     }

@@ -9,7 +9,6 @@ import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr.Implicit;
 import com.dragonsoftworks.javablaze.model.TExpr.Name;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -118,15 +117,10 @@ final class CallTargets {
 
     private FMethod staticImportTarget(Site s) {
         Ctx ctx = s.ctx;
-        String owner = ctx.file.staticMembers.get(s.name);
-        List<String> owners =
-                owner != null ? List.of(owner) : new ArrayList<>(ctx.file.staticOwners);
-        for (String o : owners) {
-            for (FType d : scope.typeInScopeStatic(o, ctx)) {
-                FMethod m = methods.onType(d, s, 0);
-                if (m != null) {
-                    return m;
-                }
+        for (FType d : scope.staticOwnersOf(s.name, ctx)) {
+            FMethod m = methods.onType(d, s, 0);
+            if (m != null) {
+                return m;
             }
         }
         return null;

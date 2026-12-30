@@ -120,7 +120,7 @@ final class ExpressionTypes {
                 return found.orElseThrow();
             }
         }
-        for (FType o : fields.staticOwnersOf(id, ctx)) {
+        for (FType o : scope.staticOwnersOf(id, ctx)) {
             Optional<List<T>> f = fields.fieldTypeIn(o, id);
             if (f.isPresent()) {
                 return f.orElseThrow();

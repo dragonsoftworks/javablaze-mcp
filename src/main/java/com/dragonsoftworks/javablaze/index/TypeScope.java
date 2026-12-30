@@ -174,6 +174,18 @@ final class TypeScope {
         return out.size() <= 1 ? out : typeInScope(simple, ctx.file, ctx.type);
     }
 
+    /**
+     * The types a static import brings the name from: the single import, else every on-demand one.
+     */
+    List<FType> staticOwnersOf(String id, Ctx ctx) {
+        String owner = ctx.file.staticMembers.get(id);
+        List<String> owners =
+                owner != null ? List.of(owner) : new ArrayList<>(ctx.file.staticOwners);
+        List<FType> out = new ArrayList<>();
+        owners.forEach(o -> out.addAll(typeInScopeStatic(o, ctx)));
+        return out;
+    }
+
     /** The nearest of the type and its source ancestors that declares the member. */
     Optional<FType> declarer(FType t, String member) {
         return ancestry(t).stream().filter(a -> a.member(member) != null).findFirst();

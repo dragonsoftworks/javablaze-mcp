@@ -70,16 +70,4 @@ final class FieldTypes {
         }
         return null;
     }
-
-    /**
-     * The types a static import brings the name from: the single import, else every on-demand one.
-     */
-    List<FType> staticOwnersOf(String id, Ctx ctx) {
-        String owner = ctx.file.staticMembers.get(id);
-        List<String> owners =
-                owner != null ? List.of(owner) : new ArrayList<>(ctx.file.staticOwners);
-        List<FType> out = new ArrayList<>();
-        owners.forEach(o -> out.addAll(scope.typeInScopeStatic(o, ctx)));
-        return out;
-    }
 }
