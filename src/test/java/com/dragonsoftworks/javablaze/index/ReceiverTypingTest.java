@@ -112,6 +112,17 @@ class ReceiverTypingTest {
     }
 
     @Test
+    void anIntermediateOverrideCreditsOnlyTheNearestDeclaration() throws Exception {
+        String[] src = {
+            "class ShapeBase { void draw() {} }",
+            "class ShapeMid extends ShapeBase {\n  void draw() { super.draw(); }\n}",
+            "class ShapeLeaf extends ShapeMid {\n  void render() {\n    draw();\n  }\n}"
+        };
+        assertEquals(List.of(3), callersOf("ShapeBase", "draw", src));
+        assertEquals(List.of(4), callersOf("ShapeMid", "draw", src));
+    }
+
+    @Test
     void anUntypedLambdaParameterResolvesToNothing() throws Exception {
         List<String> got =
                 targets(
