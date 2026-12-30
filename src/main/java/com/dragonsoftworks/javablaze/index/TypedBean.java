@@ -3,7 +3,6 @@ package com.dragonsoftworks.javablaze.index;
 import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
 import com.dragonsoftworks.javablaze.model.Bean;
 import com.dragonsoftworks.javablaze.model.Ctx;
-import com.dragonsoftworks.javablaze.model.FMember;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 
@@ -15,7 +14,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Predicate;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /** A {@link Bean} over the typing of expressions: scopes, written types and type arguments. */
 final class TypedBean implements Bean {
@@ -38,7 +38,7 @@ final class TypedBean implements Bean {
 
     private final Typing typing;
     private final T self;
-    private List<Bean> ancestry;
+    private List<TypedBean> lineage;
 
     TypedBean(Typing typing, T self) {
         this.typing = Objects.requireNonNull(typing);
@@ -52,8 +52,12 @@ final class TypedBean implements Bean {
 
     @Override
     public List<Bean> ancestry() {
-        if (ancestry == null) {
-            List<Bean> found = new ArrayList<>();
+        return List.copyOf(lineage());
+    }
+
+    private List<TypedBean> lineage() {
+        if (lineage == null) {
+            List<TypedBean> found = new ArrayList<>();
             Set<FType> seen = new HashSet<>(Set.of(type()));
             Deque<TypedBean> open = new ArrayDeque<>(List.of(this));
             while (!open.isEmpty()) {
@@ -61,9 +65,9 @@ final class TypedBean implements Bean {
                 found.add(next);
                 next.supertypes().stream().filter(up -> seen.add(up.type())).forEach(open::add);
             }
-            ancestry = found;
+            lineage = found;
         }
-        return ancestry;
+        return lineage;
     }
 
     private List<TypedBean> supertypes() {
@@ -95,32 +99,55 @@ final class TypedBean implements Bean {
 
     @Override
     public List<Property> fields() {
-        return type().members.stream()
-                .filter(m -> !type().statics.contains(m.name()))
-                .map(this::field)
-                .toList();
+        Set<String> names = new HashSet<>();
+        return allFields().filter(p -> names.add(p.member().name())).toList();
+    }
+
+    private Stream<Property> allFields() {
+        return ancestry().stream()
+                .flatMap(t ->
+                        t.type().members.stream()
+                                .filter(m -> !t.type().statics.contains(m.name()))
+                                .map(m -> new Property(t, m, null)));
     }
 
     @Override
     public Optional<Property> property(String name) {
-        return ownField(m -> m.name().equals(name)).or(() -> accessor(name));
+        return allFields()
+                .filter(p -> p.member().name().equals(name))
+                .findFirst()
+                .or(() -> accessor(name));
     }
 
     @Override
     public Optional<Property> propertyIgnoringCase(String name) {
-        return property(name).or(() -> ownField(m -> m.name().equalsIgnoreCase(name)));
+        return property(name)
+                .or(() ->
+                        allFields()
+                                .filter(p -> p.member().name().equalsIgnoreCase(name))
+                                .findFirst());
     }
 
-    private Optional<Property> ownField(Predicate<FMember> wanted) {
-        return type().members.stream()
-                .filter(m -> !type().statics.contains(m.name()))
-                .filter(wanted)
-                .findFirst()
-                .map(this::field);
+    @Override
+    public List<Declared> methods() {
+        List<Declared> out = new ArrayList<>();
+        Set<Signature> seen = new HashSet<>();
+        for (TypedBean t : lineage()) {
+            for (FMethod m : t.type().methods) {
+                if (seen.add(t.signature(m))) {
+                    out.add(new Declared(t, m));
+                }
+            }
+        }
+        return out;
     }
 
-    private Property field(FMember m) {
-        return new Property(this, m, null);
+    /** What two declarations of one method share, type variables filled in. */
+    private record Signature(String name, List<List<T>> params) {}
+
+    private Signature signature(FMethod m) {
+        return new Signature(
+                m.name, IntStream.range(0, m.params.size()).mapToObj(i -> types(m, i)).toList());
     }
 
     private Optional<Property> accessor(String name) {
@@ -129,13 +156,16 @@ final class TypedBean implements Bean {
         }
         String cap = Character.toUpperCase(name.charAt(0)) + name.substring(1);
         Set<String> getters = Set.of("get" + cap, "is" + cap);
-        return type().methods.stream()
-                .filter(m ->
-                        m.params.isEmpty()
-                                ? m.ret != null && getters.contains(m.name)
-                                : m.params.size() == 1 && m.name.equals("set" + cap))
-                .findFirst()
-                .map(m -> new Property(this, null, m));
+        return ancestry().stream()
+                .flatMap(t -> t.type().methods.stream().map(m -> new Property(t, null, m)))
+                .filter(p -> reads(p.accessor(), getters, "set" + cap))
+                .findFirst();
+    }
+
+    private static boolean reads(FMethod m, Set<String> getters, String setter) {
+        return m.params.isEmpty()
+                ? m.ret != null && getters.contains(m.name)
+                : m.params.size() == 1 && m.name.equals(setter);
     }
 
     @Override
@@ -149,22 +179,24 @@ final class TypedBean implements Bean {
 
     @Override
     public Optional<Bean> returned(FMethod method) {
-        return written(method.ret, method.retArgs, method);
+        return typing.only(types(method.ret, method.retArgs, method));
     }
 
     @Override
     public Optional<Bean> parameter(FMethod method, int at) {
-        String path =
-                at < method.paramPaths.size() ? method.paramPaths.get(at) : method.params.get(at);
-        return written(path, method.argsOf(at), method);
+        return typing.only(types(method, at));
     }
 
-    private Optional<Bean> written(String name, List<String> args, FMethod method) {
-        return typing.only(
-                typing.written.declared(
-                        name,
-                        args,
-                        new Ctx(type().file, type(), method),
-                        typing.arguments.of(self, type())));
+    private List<T> types(FMethod method, int param) {
+        List<String> paths = method.paramPaths.isEmpty() ? method.params : method.paramPaths;
+        return types(paths.get(param), method.argsOf(param), method);
+    }
+
+    private List<T> types(String written, List<String> args, FMethod method) {
+        return typing.written.declared(
+                written,
+                args,
+                new Ctx(type().file, type(), method),
+                typing.arguments.of(self, type()));
     }
 }

@@ -22,6 +22,9 @@ public interface Bean {
         }
     }
 
+    /** A method and the bean that declares it. */
+    record Declared(Bean holder, FMethod method) {}
+
     FType type();
 
     /** The type and all its source supertypes, nearest first. */
@@ -30,14 +33,17 @@ public interface Bean {
     /** The first type argument the type itself gives to a library supertype of these names. */
     Optional<Bean> libraryArgument(Set<String> supertypes);
 
-    /** The fields of its objects. */
+    /** The fields of its objects, inherited ones included, less those a nearer one hides. */
     List<Property> fields();
 
-    /** The field, else the accessor, of that name. */
+    /** The nearest field, else the nearest accessor, of that name, inherited ones included. */
     Optional<Property> property(String name);
 
     /** As #property, but a field may differ in case. */
     Optional<Property> propertyIgnoringCase(String name);
+
+    /** Its methods, inherited ones included, less those declared again nearer. */
+    List<Declared> methods();
 
     /** The type a method the type itself declares returns; of an array, its element. */
     Optional<Bean> returned(FMethod method);

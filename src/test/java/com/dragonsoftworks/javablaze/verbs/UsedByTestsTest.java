@@ -332,4 +332,109 @@ class UsedByTestsTest {
                         + "@Mapper interface UserMapper { UserDto select(User u); }");
         assertUsers(root, "b.User.email");
     }
+
+    /** User inherits its code over two levels, the type of its key as a type argument. */
+    private static void inheritedCode(Path root) throws Exception {
+        write(
+                root,
+                "a/BaseEntity.java",
+                "package a; public class BaseEntity<K> { K key; String code; }");
+        write(
+                root,
+                "a/Audited.java",
+                "package a; public class Audited<I> extends BaseEntity<I> { String author; }");
+        write(root, "a/UserKey.java", "package a; public class UserKey { String number; }");
+        write(
+                root,
+                "b/User.java",
+                "package b; import a.*; public class User extends Audited<UserKey> {}");
+    }
+
+    @Test
+    void aDerivedQueryReadsInheritedFields(@TempDir Path root) throws Exception {
+        inheritedCode(root);
+        write(
+                root,
+                "b/UserRepo.java",
+                "package b; "
+                        + REPO
+                        + "interface UserRepo extends JpaRepository<User, Long> {\n"
+                        + "  User findByCode(String c);\n"
+                        + "  User findByKeyNumberOrderByAuthor(String n);\n}");
+        assertUsers(root, "BaseEntity.code", "UserRepo.findByCode");
+        assertUsers(root, "Audited.author", "UserRepo.findByKeyNumberOrderByAuthor");
+        assertUsers(root, "BaseEntity.key", "UserRepo.findByKeyNumberOrderByAuthor");
+        assertUsers(root, "UserKey.number", "UserRepo.findByKeyNumberOrderByAuthor");
+    }
+
+    @Test
+    void aMapperMapsInheritedFieldsOfLombokAndRecordDtos(@TempDir Path root) throws Exception {
+        inheritedCode(root);
+        write(
+                root,
+                "b/BaseDto.java",
+                "package b; @lombok.Data class BaseDto { private String code; }");
+        write(
+                root,
+                "b/UserDto.java",
+                "package b; @lombok.Data class UserDto extends BaseDto { private String no; }");
+        write(root, "b/UserRow.java", "package b; record UserRow(String code, String author) {}");
+        write(
+                root,
+                "b/UserMapper.java",
+                "package b; "
+                        + MAPPER
+                        + "@Mapper interface UserMapper {\n"
+                        + "  @Mapping(target = \"no\", source = \"key.number\")\n"
+                        + "  UserDto toDto(User u);\n"
+                        + "  UserRow toRow(User u);\n}");
+        assertUsers(root, "BaseEntity.code", "UserMapper.toDto", "UserMapper.toRow");
+        assertUsers(root, "BaseDto.code", "UserMapper.toDto");
+        assertUsers(root, "UserRow.code", "UserMapper.toRow");
+        assertUsers(root, "UserRow.author", "UserMapper.toRow");
+        assertUsers(root, "Audited.author", "UserMapper.toRow");
+        assertUsers(root, "UserKey.number", "UserMapper.toDto");
+    }
+
+    @Test
+    void aFieldHidesTheInheritedOneOfItsName(@TempDir Path root) throws Exception {
+        write(root, "b/Base.java", "package b; class Base { String email; }");
+        write(root, "b/User.java", "package b; class User extends Base { String email; }");
+        write(
+                root,
+                "b/UserRepo.java",
+                "package b; "
+                        + REPO
+                        + "interface UserRepo extends JpaRepository<User, Long> {\n"
+                        + "  User findByEmail(String e);\n}");
+        write(
+                root,
+                "b/UserMapper.java",
+                "package b; " + MAPPER + "@Mapper interface UserMapper { User copy(User u); }");
+        assertUsers(root, "User.email", "UserRepo.findByEmail", "UserMapper.copy");
+        assertUsers(root, "Base.email");
+    }
+
+    @Test
+    void aMapperHasTheMethodsOfItsSuperInterface(@TempDir Path root) throws Exception {
+        twoUsers(root);
+        write(
+                root,
+                "c/EntityMapper.java",
+                "package c; public interface EntityMapper<D, E> {\n"
+                        + "  D toDto(E e);\n"
+                        + "  E toEntity(D d);\n"
+                        + "  default D twice(E e) { return toDto(e); }\n}");
+        write(
+                root,
+                "b/UserMapper.java",
+                "package b; "
+                        + MAPPER
+                        + "@Mapper interface UserMapper extends c.EntityMapper<UserDto, User> {\n"
+                        + "  @Mapping(target = \"email\", ignore = true)\n"
+                        + "  User toEntity(UserDto d);\n}");
+        assertUsers(root, "b.User.email", "EntityMapper.toDto");
+        assertUsers(root, "UserDto.email", "EntityMapper.toDto");
+        assertUsers(root, "a.User.email");
+    }
 }

@@ -116,11 +116,16 @@ public final class MapStruct {
                         : (PACKAGE + "." + MAPPER).equals(imported));
     }
 
-    /** The mapping methods of a mapper, with the properties each reads and writes. */
+    /**
+     * The methods MapStruct writes for a mapper, inherited ones included, with the properties each
+     * reads and writes.
+     */
     public static List<Mapped> methods(Bean mapper) {
         List<Mapped> out = new ArrayList<>();
-        for (FMethod method : mapper.type().methods) {
-            out.add(new Mapped(method, uses(mapper, method)));
+        for (Bean.Declared m : mapper.methods()) {
+            if (m.method().isAbstract) {
+                out.add(new Mapped(m.method(), uses(m.holder(), m.method())));
+            }
         }
         return out;
     }
