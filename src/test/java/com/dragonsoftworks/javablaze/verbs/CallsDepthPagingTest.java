@@ -20,7 +20,7 @@ class CallsDepthPagingTest {
         Fixtures.write(
                 root,
                 "src/main/java/p/A.java",
-                "package p; class A { B b; void a() { b.b(); b.b(); } void idle() {} }");
+                "package p; class A { B b; void a() {\n b.b();\n b.b();\n } void idle() {} }");
         Fixtures.write(
                 root, "src/main/java/p/B.java", "package p; class B { C c; void b() { c.c(); } }");
         Fixtures.write(
@@ -34,7 +34,7 @@ class CallsDepthPagingTest {
             sink.append(" void m").append(i).append("() {}");
             many.append(" s.m").append(i).append("();");
         }
-        many.append(" s.m0(); } }");
+        many.append("\n s.m0(); } }");
         Fixtures.write(root, "src/main/java/p/Sink.java", sink.append(" }").toString());
         Fixtures.write(root, "src/main/java/p/Many.java", many.toString());
         return new Grammar(SourceIndex.build(root, 2));

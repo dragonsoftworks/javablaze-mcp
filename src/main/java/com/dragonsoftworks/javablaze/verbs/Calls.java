@@ -23,14 +23,18 @@ record Calls(Lookup lookup) {
     /** One call site of a method body: where, what it reaches and how. */
     private record Called(Site site, ReceiverTyping.Res res, String what) {}
 
-    /** A distinct called: its first cite, its depth and how often it is called. */
-    private record Row(Called first, int depth, int count) {
+    /** A distinct called: its first cite, its depth and the lines that call it. */
+    private record Row(Called first, int depth, List<Integer> lines) {
 
         String text() {
+            int count = lines.size();
+            List<Integer> also =
+                    lines.stream().filter(l -> l != first.site().line).toList();
             return Lookup.row(
                     first.site(),
                     first.what() + (count > 1 ? " x" + count : ""),
-                    depth > 1 ? "depth " + depth : null);
+                    depth > 1 ? "depth " + depth : null,
+                    Lookup.also(also));
         }
     }
 
@@ -127,13 +131,19 @@ record Calls(Lookup lookup) {
                 if (!c.res().candidates().isEmpty()) {
                     rows.merge(
                             c.what(),
-                            new Row(c, depth, 1),
-                            (old, one) -> new Row(old.first(), old.depth(), old.count() + 1));
+                            new Row(c, depth, List.of(c.site().line)),
+                            Calls::mergeRows);
                     walkOn(c, seen, next);
                 }
             }
             level = next;
         }
+    }
+
+    private static Row mergeRows(Row old, Row one) {
+        java.util.TreeSet<Integer> lines = new java.util.TreeSet<>(old.lines());
+        lines.addAll(one.lines());
+        return new Row(old.first(), old.depth(), List.copyOf(lines));
     }
 
     private static void walkOn(Called c, Set<FMethod> seen, List<FMethod> next) {

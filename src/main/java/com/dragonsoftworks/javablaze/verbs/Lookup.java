@@ -729,6 +729,25 @@ final class Lookup {
         return out.toString();
     }
 
+    /** The other lines of an xN row, at most five, then the count left. */
+    static String also(List<Integer> other) {
+        if (other == null || other.isEmpty()) {
+            return null;
+        }
+        StringBuilder out = new StringBuilder("also ");
+        int shown = Math.min(5, other.size());
+        for (int i = 0; i < shown; i++) {
+            if (i > 0) {
+                out.append(", ");
+            }
+            out.append(':').append(other.get(i));
+        }
+        if (other.size() > shown) {
+            out.append(", +").append(other.size() - shown);
+        }
+        return out.toString();
+    }
+
     /** The bracket of the non-empty tags, or nothing when there are none. */
     static String tags(String... parts) {
         String joined = joinTags(parts);
