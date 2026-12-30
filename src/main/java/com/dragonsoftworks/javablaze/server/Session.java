@@ -6,8 +6,10 @@ import com.dragonsoftworks.javablaze.verbs.Tool;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
+import java.util.stream.Stream;
 
 /** One held index per process, replaced when the root changes or a source file does. */
 public final class Session {
@@ -51,7 +53,9 @@ public final class Session {
     private synchronized Grammar grammarFor(Path root) throws IOException, InterruptedException {
         Path real = root.toRealPath();
         if (grammar == null || !real.equals(heldRoot) || held.changed()) {
+            // the old index goes first: a large one would not fit beside the new one
             grammar = null;
+            held = null;
             held = SourceIndex.build(real, THREADS);
             heldRoot = real;
             grammar = new Grammar(held);
@@ -60,7 +64,10 @@ public final class Session {
     }
 
     private synchronized Answer failure(Throwable cause) {
-        if (cause instanceof OutOfMemoryError) {
+        boolean full =
+                Stream.iterate(cause, Objects::nonNull, Throwable::getCause)
+                        .anyMatch(OutOfMemoryError.class::isInstance);
+        if (full) {
             grammar = null;
             held = null;
         }
