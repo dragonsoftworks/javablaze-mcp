@@ -104,4 +104,28 @@ class WrittenNameTest {
         String two = ask(root, "used_by ItemGuard.canRead(String,int)");
         assertFalse(two.contains("Items.read"), two);
     }
+
+    @Test
+    void mappedByUsesTheMemberOfTheOtherSide(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Customer.java",
+                "package p;\n"
+                        + "@Entity class Customer {\n"
+                        + "  @OneToMany(mappedBy = \"customer\")\n"
+                        + "  java.util.List<Purchase> purchases;\n"
+                        + "  @OneToOne(mappedBy = \"owner\", targetEntity = Card.class)\n"
+                        + "  Object card;\n"
+                        + "  private java.util.Map<String, Note> notes;\n"
+                        + "  @OneToMany(mappedBy = \"about\")\n"
+                        + "  java.util.Map<String, Note> getNotes() { return notes; }\n"
+                        + "}\n");
+        Fixtures.write(root, "p/Purchase.java", "package p; class Purchase { Customer customer; }");
+        Fixtures.write(root, "p/Card.java", "package p; class Card { Customer owner; }");
+        Fixtures.write(root, "p/Note.java", "package p; class Note { Customer about; }");
+        String out = ask(root, "used_by Purchase.customer");
+        assertTrue(out.contains("p/Customer.java:3  Customer"), out);
+        assertTrue(ask(root, "used_by Card.owner").contains("p/Customer.java:5  Customer"));
+        assertTrue(ask(root, "used_by Note.about").contains("Customer.getNotes"));
+    }
 }

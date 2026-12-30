@@ -4,12 +4,18 @@ import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Marker;
+import com.dragonsoftworks.javablaze.model.MemberUse;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
 import com.dragonsoftworks.javablaze.rules.support.AnnotationText;
+import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import org.eclipse.jdt.internal.compiler.ast.Annotation;
+import org.eclipse.jdt.internal.compiler.ast.ClassLiteralAccess;
+import org.eclipse.jdt.internal.compiler.ast.MemberValuePair;
+import org.eclipse.jdt.internal.compiler.ast.TypeReference;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -32,34 +38,59 @@ final class WrittenUses {
     /** What a kept string says. */
     enum Kind {
         /** An expression that may call beans by name. */
-        EXPRESSION
+        EXPRESSION,
+        /** The member of another entity that owns a JPA relation. */
+        MAPPED_BY
     }
 
-    /** One kept string: where it is written and what it says. */
-    record Written(Ctx ctx, int line, Kind kind, String text) {}
+    /** One kept string: where it is written, what it says and, when told, of which type. */
+    record Written(Ctx ctx, int line, Kind kind, String text, @Nullable TExpr on) {}
 
     // regex: @bean.method( in an expression
     private static final Pattern BEAN_CALL =
             Pattern.compile("@([A-Za-z_$][\\w$]*)\\s*\\??\\.\\s*([A-Za-z_$][\\w$]*)\\s*\\(");
 
-    /** Keeps the strings of a declaration's annotations that may name something. */
+    /**
+     * Keeps the strings of a declaration's annotations that may name something; {@code declared} is
+     * the type a field or method is written with, null for other declarations.
+     */
     static void keep(
             List<Written> out,
             Ctx ctx,
             Annotation[] anns,
             UnaryOperator<String> consts,
-            IntUnaryOperator line) {
+            IntUnaryOperator line,
+            @Nullable TypeReference declared) {
         for (Annotation a : anns == null ? new Annotation[0] : anns) {
             AnnotationText.strings(
                     a,
                     consts,
                     (annotation, attribute, text, at) -> {
-                        if (BEAN_CALL.matcher(text).find()) {
-                            int on = line.applyAsInt(at.sourceStart);
-                            out.add(new Written(ctx, on, Kind.EXPRESSION, text));
+                        int here = line.applyAsInt(at.sourceStart);
+                        if ("mappedBy".equals(attribute) && declared != null && !text.isBlank()) {
+                            TExpr other = otherSide(a, declared);
+                            out.add(new Written(ctx, here, Kind.MAPPED_BY, text, other));
+                        } else if (BEAN_CALL.matcher(text).find()) {
+                            out.add(new Written(ctx, here, Kind.EXPRESSION, text, null));
                         }
                     });
         }
+    }
+
+    /**
+     * The entity a relation points at: {@code targetEntity}, else what a collection or map holds,
+     * else the declared type.
+     */
+    private static TExpr otherSide(Annotation a, TypeReference declared) {
+        for (MemberValuePair p : a.memberValuePairs()) {
+            if ("targetEntity".equals(new String(p.name))
+                    && p.value instanceof ClassLiteralAccess c) {
+                return new TExpr.Named(Names.typePath(c.type));
+            }
+        }
+        List<String> args = Names.typeArgs(declared);
+        String name = args.isEmpty() ? Names.typePath(declared) : args.get(args.size() - 1);
+        return new TExpr.Named(name);
     }
 
     private final SourceIndex index;
@@ -79,8 +110,26 @@ final class WrittenUses {
             for (Written w : p.written()) {
                 switch (w.kind()) {
                     case EXPRESSION -> beanCalls(w);
+                    case MAPPED_BY -> path(w, w.on(), w.text().split("\\."));
                 }
             }
+        }
+    }
+
+    /** Adds a use of each member on a dotted path that starts in a type. */
+    private void path(Written w, TExpr on, String[] names) {
+        TExpr owner = on;
+        for (String name : names) {
+            member(w, owner, name);
+            owner = new TExpr.FieldOf(owner, name);
+        }
+    }
+
+    private void member(Written w, TExpr on, String name) {
+        if (memberNames.contains(name)) {
+            (w.ctx().file.test ? index.testMemberUses : index.memberUsesByName)
+                    .computeIfAbsent(name, k -> new ArrayList<>())
+                    .add(new MemberUse(w.ctx(), w.line(), name, on));
         }
     }
 
