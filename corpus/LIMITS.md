@@ -21,6 +21,7 @@ Rows the index reports or misses that no general rule can settle, or where the t
 | kafka-ui | calls | call in a lambda body or a method reference (`doOnEach(sig -> audit(...))`, `.map(Mapper::toDto)`) | 4 | The truth engine puts lambda bodies under a lambda id and does not record method references as calls, so these correct index rows score as extra. |
 | kafka-ui | calls | call on a `var` local initialized from a call result (`var serde = serdes.serdeForName(...).orElseThrow(...)`) | 3 | The truth engine does not type the local and omits `serdeForName`, `canSerialize` and `serializer`; the index resolves them, so they score as extra. |
 | kafka-ui | calls | call inside a conditional expression (`x != null ? new C(x.m(), x.n()) : null`) | 2 | The truth engine does not record calls made inside the conditional expression; the index reports them, so they score as extra. |
+| halo, broadleaf, thingsboard | calls | method a subtype overrides (`calls TokenBasedRememberMeServices.processAutoLoginCookie`) | not counted | The index follows the overriding methods and lists what they call; the truth stops at the method asked about, so these correct rows score as extra. |
 
 ## Fineract `calls` truth is Lombok-aware
 

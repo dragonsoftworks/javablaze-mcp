@@ -193,6 +193,18 @@ Reading code: always pass root=/path/to/the/worktree. Make these calls first, al
 - source target="web/src/app/cart/cart.component.ts:25-50"  (an example to copy)
 - source target="OrderRepositoryTest, TestShop"  (the tests to extend and their fixtures)
 - used_by target="OrderSummary, OrderRepository.search"
+After that, never run grep, sed, cat, head or find on a .java, .ts or .html file, in the shell either.
+```
+
+Some agents do nearly all their work in the shell and forget the tools. Give those the same questions as a shell
+command: put `java -jar javablaze-mcp.jar ask --source . "$1"` in a script, here `jb`, and end the brief with
+
+```markdown
+`jb` is javablaze in the shell:
+- `sed -n '10,80p' F`; `cat G` -> `jb 'source F:10-80, G'`; `grep -n 'class X'` -> `jb 'source X'`
+- `grep -rn X` -> `jb 'used_by X'`; `grep 'new X('` -> `jb 'used_by X::new'`; `find -name '*X*'` -> `jb 'search *X*'`
+- which tests, and how to run them -> `jb 'tests X'`
+The one exception is a word inside texts and strings. For other files use the shell as you like.
 ```
 
 ## MCP tools
