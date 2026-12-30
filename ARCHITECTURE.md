@@ -112,7 +112,7 @@ interpreter, never a branch in the index.
 
 `Grammar` parses `<tool> <target> [depth N] [page N]`; `Tool` holds each word, argument and description. For
 `used_by`, `calls`, `search` and `source` the target may list up to 10 names separated by commas (commas inside
-(), <> or {} do not split): one name answers as before; several answer each name under `== name`, in the asked
+(), <> or {} do not split), and `Type.{a,b}` stands for `Type.a, Type.b`: one name answers as before; several answer each name under `== name`, in the asked
 order, a repeated name once, with the tool's own limits applied to each; an unknown name leaves the others
 answered, and more than 10 says so in one line and answers the first 10. `Lookup` owns target resolution and how a
 hit reads; `NotFound` answers a name that resolves to nothing, with `NameRanking` and `NameDistance` choosing the

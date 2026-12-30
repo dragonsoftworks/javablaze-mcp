@@ -25,9 +25,10 @@ public enum Tool {
             "What to find the users of: a type, `Type.field`, `Type.CONSTANT`, a method, a"
                 + " constructor such as `Month(LocalDate)`, `Month()` or `Month::new`, a route such"
                 + " as `GET /api/items`, or a config key. Give up to 10 targets separated by commas"
-                + " (commas inside (), <> or {} do not split); each gets its own answer. Names are"
-                + " case-sensitive; add parameter types to pick one overload: `Order.place(Order)`."
-                + " Type arguments on a parameter match as if left out.",
+                + " (commas inside (), <> or {} do not split); each gets its own answer."
+                + " `Order.{place,cancel}` names two members. Names are case-sensitive; add"
+                + " parameter types to pick one overload: `Order.place(Order)`. Type arguments on a"
+                + " parameter match as if left out.",
             "How many levels of users to follow, 1 to 5; default 1 (direct users only). A larger"
                     + " number is cut to 5.",
             "Who uses it. Ask this before grep, and before you change a DTO, entity, method or"
@@ -49,9 +50,10 @@ public enum Tool {
             "target",
             "A method, constructor such as `Month(LocalDate)`, `Month()` or `Month::new`, type or a"
                 + " route such as `POST /orders`. Give up to 10 targets separated by commas (commas"
-                + " inside (), <> or {} do not split); each gets its own answer. Names are"
-                + " case-sensitive; add parameter types to pick one overload: `Order.place(Order)`."
-                + " Type arguments on a parameter match as if left out.",
+                + " inside (), <> or {} do not split); each gets its own answer."
+                + " `Order.{place,cancel}` names two members. Names are case-sensitive; add"
+                + " parameter types to pick one overload: `Order.place(Order)`. Type arguments on a"
+                + " parameter match as if left out.",
             "How many levels of calls to follow, 1 to 3; default 3. A larger number is cut to 3.",
             "What it reaches: what a method or route handler calls in the source, then what those"
                 + " call, 3 levels by default. A route starts at its handler; an interface method"
@@ -69,7 +71,7 @@ public enum Tool {
             "What to read: a method, constructor such as `Month(LocalDate)`, field, type or file"
                 + " path, such as `Order.place(Order)`, `shop/Order.java`, `Order`, `Order.status`."
                 + " Give up to 10 targets separated by commas (commas inside (), <> or {} do not"
-                + " split).",
+                + " split); `Order.{place,cancel}` names two members.",
             null,
             "Outline of a file or type, or the code of one method. Ask this before reading a file."
                 + " A type or path lists members with signatures and doc sentences. A method or"
@@ -109,14 +111,15 @@ public enum Tool {
                 + " rows below it starting `did you mean` are real names from the index to try,"
                 + " never answers for the name asked; check the spelling or try `search` with `*`."
                 + " `used_by`, `calls`, `search` and `source` take up to 10 comma-separated"
-                + " targets, each answered under `== name`; a constructor is written `Type(A,B)`,"
-                + " `Type()` or `Type::new`. `label (0)` means the name exists and nothing was"
-                + " found for it: for `used_by` the definition has no users in the source, so grep"
-                + " for string literals before concluding it is unused. Several tags share one"
-                + " bracket, separated by `; `. Each section of a reply holds 100 rows; when more"
-                + " are left it ends `+N more (page K)`: ask again with `page K`. A missing row"
-                + " means not found by name, not proof there is none; use grep for string literals,"
-                + " other source text and non-Java files. Ask before grep for who-uses and where-is"
+                + " targets, each answered under `== name`; `Order.{place,cancel}` names two"
+                + " members of one type; a constructor is written `Type(A,B)`, `Type()` or"
+                + " `Type::new`. `label (0)` means the name exists and nothing was found for it:"
+                + " for `used_by` the definition has no users in the source, so grep for string"
+                + " literals before concluding it is unused. Several tags share one bracket,"
+                + " separated by `; `. Each section of a reply holds 100 rows; when more are left"
+                + " it ends `+N more (page K)`: ask again with `page K`. A missing row means not"
+                + " found by name, not proof there is none; use grep for string literals, other"
+                + " source text and non-Java files. Ask before grep for who-uses and where-is"
                 + " questions, and use `source` for a known declaration. Always pass `root` (the"
                 + " absolute path of the repository, or of the git worktree you edit) when it is"
                 + " not the repository this server was started in; without it you read the wrong"
