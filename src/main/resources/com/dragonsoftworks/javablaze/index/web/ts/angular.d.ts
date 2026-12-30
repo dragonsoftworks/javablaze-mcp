@@ -56,15 +56,42 @@ export declare function toSignal<T>(source: Observable<T>, options?: any): Signa
 export declare function toObservable<T>(source: () => T, options?: any): Observable<T>;
 export declare function takeUntilDestroyed<T>(destroy?: any): MonoTypeOperatorFunction<T>;
 
+export interface HttpResponse<T> {
+  body: T;
+  status: number;
+  statusText: string;
+  headers: any;
+  url: string;
+  ok: boolean;
+}
+/** The other events hold nothing of the body. */
+export type HttpEvent<T> = HttpResponse<T>;
+
 export declare class HttpClient {
+  request<T>(method: any, url: string, options: { observe: 'events' }): Observable<HttpEvent<T>>;
+  request<T>(method: any, url: string, options: { observe: 'response' }): Observable<HttpResponse<T>>;
   request<T>(method: any, url?: string, options?: any): Observable<T>;
+  get<T>(url: string, options: { observe: 'events' }): Observable<HttpEvent<T>>;
+  get<T>(url: string, options: { observe: 'response' }): Observable<HttpResponse<T>>;
   get<T>(url: string, options?: any): Observable<T>;
+  delete<T>(url: string, options: { observe: 'events' }): Observable<HttpEvent<T>>;
+  delete<T>(url: string, options: { observe: 'response' }): Observable<HttpResponse<T>>;
   delete<T>(url: string, options?: any): Observable<T>;
+  head<T>(url: string, options: { observe: 'events' }): Observable<HttpEvent<T>>;
+  head<T>(url: string, options: { observe: 'response' }): Observable<HttpResponse<T>>;
   head<T>(url: string, options?: any): Observable<T>;
+  options<T>(url: string, options: { observe: 'events' }): Observable<HttpEvent<T>>;
+  options<T>(url: string, options: { observe: 'response' }): Observable<HttpResponse<T>>;
   options<T>(url: string, options?: any): Observable<T>;
   jsonp<T>(url: string, callback: string): Observable<T>;
+  post<T>(url: string, body: any, options: { observe: 'events' }): Observable<HttpEvent<T>>;
+  post<T>(url: string, body: any, options: { observe: 'response' }): Observable<HttpResponse<T>>;
   post<T>(url: string, body: any, options?: any): Observable<T>;
+  put<T>(url: string, body: any, options: { observe: 'events' }): Observable<HttpEvent<T>>;
+  put<T>(url: string, body: any, options: { observe: 'response' }): Observable<HttpResponse<T>>;
   put<T>(url: string, body: any, options?: any): Observable<T>;
+  patch<T>(url: string, body: any, options: { observe: 'events' }): Observable<HttpEvent<T>>;
+  patch<T>(url: string, body: any, options: { observe: 'response' }): Observable<HttpResponse<T>>;
   patch<T>(url: string, body: any, options?: any): Observable<T>;
 }
 

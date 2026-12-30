@@ -249,6 +249,38 @@ class WebAngularTypesTest {
         assertTrue(FlatRows.of(g.answer("source Plain.entities")).contains("withEntities<Line>()"));
     }
 
+    @Test
+    void aRequestThatObservesTheResponseGivesItsBody(@TempDir Path root) throws Exception {
+        Grammar g =
+                code(
+                        root,
+                        """
+                        import { HttpClient, HttpResponse } from '@angular/common/http';
+                        import { Line } from './line';
+                        const whole = { observe: 'response' as const };
+                        export class Page {
+                          constructor(private http: HttpClient) {}
+                          a() { this.http.get<Line[]>('/a', { observe: 'response' }).subscribe(r => r.body?.[0].total); }
+                          b() { this.http.post<Line>('/a', {}, { observe: 'response' }).subscribe(r => r.body?.total); }
+                          c() { this.http.put<Line>('/a', {}, whole).subscribe(r => r.body?.total); }
+                          d() { this.http.patch<Line>('/a', {}, { ...whole }).subscribe(r => r.body?.total); }
+                          e() { this.http.delete<Line>('/a', { observe: 'response' }).subscribe(r => r.body?.total); }
+                          f() { this.http.request<Line>('GET', '/a', { observe: 'response' }).subscribe(r => r.body?.total); }
+                          g() { this.http.head<Line>('/a', { observe: 'response' }).subscribe(r => r.body?.total); }
+                          h() { this.http.options<Line>('/a', { observe: 'response' }).subscribe(r => r.body?.total); }
+                          i(r: HttpResponse<Line>) { return r.body?.total; }
+                          j() { this.http.get<Line>('/a', { observe: 'body' }).subscribe(l => l.total); }
+                          k(options: any) { this.http.get<Line>('/a', options).subscribe(l => l.total); }
+                          l() { this.http.get<Line>('/a', { params: {} }).subscribe(l => l.total); }
+                          m() { this.http.get<Line>('/a', { observe: 'events' }).subscribe(e => { if (e instanceof HttpResponse) { e.body?.total; } }); }
+                          n() { this.http.get<Line>('/a').subscribe(l => l.total); }
+                        }
+                        """);
+        assertEquals(
+                new TreeSet<>(IntStream.range(6, 20).boxed().toList()),
+                lines(g, "Line.total", "code.ts"));
+    }
+
     /** A project of one file beside the lines. */
     private static Grammar code(Path root, String text) throws Exception {
         Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");

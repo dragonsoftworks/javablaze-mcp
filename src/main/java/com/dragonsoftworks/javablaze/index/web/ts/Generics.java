@@ -95,9 +95,10 @@ final class Generics {
 
     /**
      * The overload whose return is written and whose parameters take the arguments, of those that
-     * do the first that has as many type parameters as the call writes.
+     * do the first that has as many type parameters as the call writes. One that asks for a text in
+     * an option comes into question when the call is seen to give it, or when none else does.
      */
-    private static Node overload(Node f, List<Node> args, int given) {
+    private Node overload(Node f, List<Node> args, int given) {
         if (f.parent == null || f.get("name") == null) {
             return f;
         }
@@ -106,10 +107,52 @@ final class Generics {
         if (fitting.isEmpty()) {
             return all.isEmpty() ? f : all.get(all.size() - 1);
         }
-        return fitting.stream()
+        List<Node> told = fitting.stream().filter(c -> gives(args, c)).toList();
+        List<Node> best = told.isEmpty() ? fitting : told;
+        return best.stream()
                 .filter(c -> given == 0 || parameterCount(c) == given)
                 .findFirst()
-                .orElseGet(() -> fitting.get(0));
+                .orElseGet(() -> best.get(0));
+    }
+
+    /** Whether the arguments give each option of a signature the text it asks for. */
+    private boolean gives(List<Node> args, Node f) {
+        List<Node> ps = Scopes.parameters(f);
+        for (int i = 0; i < ps.size(); i++) {
+            Node t = ps.get(i).firstAt("type");
+            Node given = i < args.size() ? args.get(i) : null;
+            if (t != null && t.is("object_type") && !gives(given, Scopes.members(t))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean gives(@Nullable Node arg, List<Node> options) {
+        for (Node o : options) {
+            Node asked = o.is("property_signature") ? o.firstAt("type") : null;
+            String text = asked == null || o.of("?") != null ? null : asked.string();
+            if (text != null && !text.equals(textAt(arg, Scopes.nameText(o.get("name"))))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** The text an argument holds under a name, or null. */
+    private @Nullable String textAt(@Nullable Node arg, String name) {
+        List<Types.Member> found = types.members(types.of(arg), name);
+        Node m = found.size() == 1 ? found.get(0).decls().get(0) : null;
+        if (m == null) {
+            return null;
+        }
+        Node value = m.is("pair") ? m.get("value") : m.firstAt("type");
+        for (Node v = value; v != null; v = v.first()) {
+            if (!v.is("as_expression", "satisfies_expression")) {
+                return v.string();
+            }
+        }
+        return null;
     }
 
     /** Whether there is a parameter for each argument, and none asks a function of a text. */
