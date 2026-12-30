@@ -207,6 +207,21 @@ class ReceiverTypingTest {
     }
 
     @Test
+    void anIntersectionTypeVariableIsTypedAsEveryBound() throws Exception {
+        String[] src = {
+            "interface HasId { int id(); }",
+            "interface HasName { String name(); }",
+            "class Svc {\n"
+                    + "  <T extends HasId & HasName> String label(T t) {\n"
+                    + "    return t.id() + t.name();\n"
+                    + "  }\n"
+                    + "}"
+        };
+        assertEquals(List.of("HasId.id()"), targets("id", src));
+        assertEquals(List.of("HasName.name()"), targets("name", src));
+    }
+
+    @Test
     void anOverloadOfTheReceiversAncestryCompetesWithTheTarget() throws Exception {
         String[] src = {
             "class Base { void put(String s) {} }",

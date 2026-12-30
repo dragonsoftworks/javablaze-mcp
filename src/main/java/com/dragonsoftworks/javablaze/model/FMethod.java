@@ -59,8 +59,8 @@ public final class FMethod {
     /** The type arguments written on the return type (null = unbounded wildcard). */
     public List<String> retArgs = List.of();
 
-    /** The method's own type parameters by name, each with its first bound or null. */
-    public final Map<String, String> typeParams = new LinkedHashMap<>();
+    /** The method's own type parameters by name, each with its bounds as written, or null. */
+    public final Map<String, List<String>> typeParams = new LinkedHashMap<>();
 
     public boolean varargs;
     public boolean isStatic;
@@ -139,7 +139,11 @@ public final class FMethod {
 
     /** A parameter type with a varargs marker written as its array type. */
     public static String signatureParam(String param) {
-        return param == null ? null : param.replace("...", "[]");
+        String replaced = param;
+        if (replaced != null) {
+            replaced = replaced.replace("...", "[]");
+        }
+        return replaced;
     }
 
     /** The parameters under signature identity: an array and its varargs form are the same. */

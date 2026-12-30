@@ -39,26 +39,28 @@ final class WrittenTypes {
     }
 
     List<T> resolveName(String simple, Ctx ctx) {
-        if (simple == null) {
-            return List.of();
-        }
-        String name = simple;
-        Set<String> variables = new HashSet<>();
-        for (Optional<Map<String, String>> declared = declaring(name, ctx.method, ctx.type);
-                declared.isPresent();
-                declared = declaring(name, ctx.method, ctx.type)) {
+        return simple == null ? List.of() : resolveName(simple, ctx, new HashSet<>());
+    }
+
+    private List<T> resolveName(String name, Ctx ctx, Set<String> variables) {
+        Optional<Map<String, List<String>>> declared = declaring(name, ctx.method, ctx.type);
+        if (declared.isPresent()) {
             // bounds that lead back to a variable name no type
             if (!variables.add(name)) {
                 return List.of();
             }
-            String bound = declared.orElseThrow().get(name);
-            if (bound == null || ctx.file.library) {
+            List<String> bounds = declared.orElseThrow().get(name);
+            if (bounds == null || bounds.isEmpty() || ctx.file.library) {
                 return List.of(new T(UNBOUNDED, null));
             }
-            name = bound;
+            List<T> out = new ArrayList<>();
+            for (String bound : bounds) {
+                out.addAll(resolveName(bound, ctx, new HashSet<>(variables)));
+            }
+            return out;
         }
         if (name.endsWith("[]")) {
-            List<T> elem = resolveName(name.substring(0, name.length() - 2), ctx);
+            List<T> elem = resolveName(name.substring(0, name.length() - 2), ctx, variables);
             return List.of(arrayOf(elem));
         }
         List<FType> decls = named(name, ctx.file, ctx.type);
@@ -187,7 +189,7 @@ final class WrittenTypes {
      * The type parameters that declare the name as a variable in scope (the method's, then the
      * enclosing types'), else none. Each name has the bound written on it, or null.
      */
-    private static Optional<Map<String, String>> declaring(
+    private static Optional<Map<String, List<String>>> declaring(
             String name, FMethod method, FType type) {
         if (method != null && method.typeParams.containsKey(name)) {
             return Optional.of(method.typeParams);
