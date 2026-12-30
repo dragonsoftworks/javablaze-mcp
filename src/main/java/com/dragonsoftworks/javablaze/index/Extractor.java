@@ -119,7 +119,8 @@ final class Extractor extends TypeVisitor {
                 SpringRules.extract(
                         cu, file, slashed, unit.chars(), ex.cursor::line, Map.of(), endpoint),
                 ex.calls.argValues,
-                ex.cursor.constDefs);
+                ex.cursor.constDefs,
+                ex.cursor.localDefs);
     }
 
     private static void readImports(FFile file, ImportReference[] imports) {
@@ -439,6 +440,7 @@ final class Extractor extends TypeVisitor {
         }
         // a loop variable is in scope from the body on, not in what the loop goes over
         local(new String(ld.name), te, over == null ? ld.sourceStart : over.sourceEnd + 1);
+        RequestBases.captureLocal(cursor, ld);
         return true;
     }
 
@@ -520,6 +522,7 @@ final class Extractor extends TypeVisitor {
                             cursor.types.get(cursor.types.size() - 1), k -> new HashMap<>())
                     .putIfAbsent(RequestRules.BASE_PATH, ArgExpr.of(a.expression, cursor.src));
         }
+        RequestBases.captureAssignment(cursor, a);
         return true;
     }
 
@@ -642,6 +645,7 @@ final class Extractor extends TypeVisitor {
         if (fd.type != null) {
             calls.want(fd.initialization, ExpressionReader.declaredOrArray(fd.type));
         }
+        RequestBases.captureField(cursor, fd);
         return true;
     }
 }

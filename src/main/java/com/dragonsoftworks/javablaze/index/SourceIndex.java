@@ -67,7 +67,8 @@ public final class SourceIndex implements Corpus {
             List<MemberUse> memberUses,
             SpringRules.Result spring,
             Map<Site, List<ArgExpr>> args,
-            Map<FType, Map<String, ArgExpr>> consts) {}
+            Map<FType, Map<String, ArgExpr>> consts,
+            Map<FMethod, Map<String, ArgExpr>> locals) {}
 
     final List<Route> routes = new ArrayList<>();
     private final Map<FMethod, List<FMethod.Run>> resolvedRuns = new IdentityHashMap<>();

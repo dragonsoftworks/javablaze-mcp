@@ -440,4 +440,64 @@ class TestRequestsTest {
                         "DELETE /items/{id} by local:11"),
                 rows(requests(root)));
     }
+
+    @Test
+    void restAssuredFieldsBuildersWebTestClientLambdasAndMockMvcLocalsReachRoutes()
+            throws Exception {
+        write(
+                "src/main/java/shop/ApiController.java",
+                """
+                package shop;
+                import org.springframework.web.bind.annotation.*;
+                @RestController
+                class ApiController {
+                  @GetMapping("/api/orders/search") void search() {}
+                  @GetMapping("/api/v2/items") void items() {}
+                  @GetMapping("/api/v2/items/{id}") void item() {}
+                  @GetMapping("/api/ping/{id}") void ping() {}
+                }
+                """);
+        write(
+                "src/test/java/shop/ApiTest.java",
+                """
+                package shop;
+                import io.restassured.RestAssured;
+                import io.restassured.builder.RequestSpecBuilder;
+                import io.restassured.specification.RequestSpecification;
+                import org.junit.jupiter.api.Test;
+                import org.springframework.test.web.reactive.server.WebTestClient;
+                import org.springframework.test.web.servlet.MockMvc;
+                import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+                class ApiTest {
+                  RequestSpecification spec = RestAssured.given().basePath("/api/orders");
+                  RequestSpecification built =
+                      new RequestSpecBuilder().setBasePath("/api/v2/items").build();
+                  WebTestClient webClient;
+                  MockMvc mvc;
+                  @Test void fieldSpec() { spec.when().get("/search"); }
+                  @Test void builderSpec() { built.when().get(); }
+                  @Test void webClientLambda() {
+                    webClient.get().uri(b -> b.path("/api/v2/items/{id}").build(9));
+                  }
+                  @Test void mvcLocal() {
+                    String url = "/api/ping/{id}";
+                    mvc.perform(get(url, 2));
+                  }
+                }
+                """);
+        List<String> found = rows(requests(root));
+        assertTrue(
+                found.stream().anyMatch(r -> r.startsWith("GET /api/orders/search by fieldSpec:")),
+                found.toString());
+        assertTrue(
+                found.stream().anyMatch(r -> r.startsWith("GET /api/v2/items by builderSpec:")),
+                found.toString());
+        assertTrue(
+                found.stream()
+                        .anyMatch(r -> r.startsWith("GET /api/v2/items/{id} by webClientLambda:")),
+                found.toString());
+        assertTrue(
+                found.stream().anyMatch(r -> r.startsWith("GET /api/ping/{id} by mvcLocal:")),
+                found.toString());
+    }
 }

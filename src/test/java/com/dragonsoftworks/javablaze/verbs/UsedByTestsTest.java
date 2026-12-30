@@ -192,6 +192,64 @@ class UsedByTestsTest {
     }
 
     @Test
+    void nestedOpenAndRecordProjectionsUseTheirEntityFields(@TempDir Path root) throws Exception {
+        write(
+                root,
+                "b/PlainOrder.java",
+                "package b; class PlainOrder {\n"
+                    + "  String code;\n"
+                    + "  String status;\n"
+                    + "  PlainCustomer customer;\n"
+                    + "}\n"
+                    + "class PlainCustomer { String email; String firstName; String lastName; }\n");
+        write(
+                root,
+                "b/CustomerView.java",
+                "package b; interface CustomerView { String getEmail(); }");
+        write(
+                root,
+                "b/PlainOrderRepository.java",
+                "package b; import org.springframework.beans.factory.annotation.Value;\n"
+                        + REPO
+                        + "interface PlainOrderRepository extends JpaRepository<PlainOrder, Long>"
+                        + " {\n"
+                        + "  java.util.List<DetailedOrderProj> findDetailedByStatus(String"
+                        + " status);\n"
+                        + "}\n"
+                        + "interface DetailedOrderProj {\n"
+                        + "  String getCode();\n"
+                        + "  String getStatus();\n"
+                        + "  CustomerView getCustomer();\n"
+                        + "  @Value(\"#{target.customer.firstName + ' ' +"
+                        + " target.customer.lastName}\")\n"
+                        + "  String getCustomerFullName();\n"
+                        + "}\n");
+        write(
+                root,
+                "b/Invoice.java",
+                "package b; class Invoice { String number; String currency; }");
+        write(root, "b/InvoiceView.java", "package b; record InvoiceView(String number) {}");
+        write(
+                root,
+                "b/InvoiceRepo.java",
+                "package b; "
+                        + REPO
+                        + "interface InvoiceRepo extends JpaRepository<Invoice, Long> {\n"
+                        + "  java.util.List<InvoiceView> findAllByCurrency(String currency);\n"
+                        + "}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String email = g.answer("used_by PlainCustomer.email");
+        assertTrue(email.contains("CustomerView.getEmail"), email);
+        assertTrue(email.contains("[by name]"), email);
+        String first = g.answer("used_by PlainCustomer.firstName");
+        assertTrue(first.contains("getCustomerFullName"), first);
+        assertTrue(first.contains("[by name]"), first);
+        String number = g.answer("used_by Invoice.number");
+        assertTrue(number.contains("InvoiceView"), number);
+        assertTrue(number.contains("[by name]"), number);
+    }
+
+    @Test
     void mappingAnnotationsNameTheFieldsTheyMap(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,

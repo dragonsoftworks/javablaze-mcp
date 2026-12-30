@@ -501,6 +501,36 @@ public final class SpringRules {
         return out;
     }
 
+    /** The literal of a {@code @Value} annotation, else null. */
+    public static String valueLiteral(Annotation[] anns, char[] src) {
+        if (anns == null) {
+            return null;
+        }
+        for (Annotation a : anns) {
+            if ("Value".equals(Names.annotationName(a))) {
+                String literal = Literals.literal(valueMember(a), src);
+                if (literal != null) {
+                    return literal;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static Expression valueMember(Annotation a) {
+        if (a instanceof SingleMemberAnnotation sm) {
+            return sm.memberValue;
+        }
+        if (a instanceof NormalAnnotation na) {
+            for (MemberValuePair p : pairs(na)) {
+                if ("value".equals(new String(p.name))) {
+                    return p.value;
+                }
+            }
+        }
+        return null;
+    }
+
     /**
      * The listener and background annotations as written, those inside {@code @Schedules} too. A
      * timing is the first timing attribute, {@code name=value}; null when it is no literal or

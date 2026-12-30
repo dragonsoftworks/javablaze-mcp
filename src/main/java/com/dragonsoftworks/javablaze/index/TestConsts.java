@@ -1,6 +1,7 @@
 package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.model.FFile;
+import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
@@ -29,12 +30,30 @@ final class TestConsts {
 
     private final SourceIndex index;
     private final Map<FType, Map<String, ArgExpr>> defs;
+    private final Map<FMethod, Map<String, ArgExpr>> locals;
     private final Map<FType, Map<String, Found>> cache = new IdentityHashMap<>();
     private final Set<String> active = new HashSet<>();
 
-    TestConsts(SourceIndex index, Map<FType, Map<String, ArgExpr>> defs) {
+    TestConsts(
+            SourceIndex index,
+            Map<FType, Map<String, ArgExpr>> defs,
+            Map<FMethod, Map<String, ArgExpr>> locals) {
         this.index = Objects.requireNonNull(index);
         this.defs = Objects.requireNonNull(defs);
+        this.locals = Objects.requireNonNull(locals);
+    }
+
+    /** The value of a local variable of that method, else missing. */
+    Found local(@Nullable FMethod method, String name) {
+        if (method == null) {
+            return Found.missing();
+        }
+        Map<String, ArgExpr> map = locals.get(method);
+        if (map == null || !map.containsKey(name)) {
+            return Found.missing();
+        }
+        String value = evaluate(map.get(name), method.owner, method.owner.file, method);
+        return value == null ? Found.unknown() : new Found(true, value);
     }
 
     Found simple(FType type, String name) {
@@ -159,7 +178,7 @@ final class TestConsts {
             return Found.unknown();
         }
         try {
-            String value = evaluate(map.get(name), type, type.file);
+            String value = evaluate(map.get(name), type, type.file, null);
             Found f = value == null ? Found.unknown() : new Found(true, value);
             per.put(name, f);
             return f;
@@ -172,26 +191,38 @@ final class TestConsts {
         return hierarchy(type, member, new HashSet<>());
     }
 
-    private @Nullable String evaluate(ArgExpr e, FType type, FFile file) {
+    private @Nullable String evaluate(ArgExpr e, FType type, FFile file, @Nullable FMethod method) {
         if (e instanceof ArgExpr.Lit l) {
             return l.text();
         }
         if (e instanceof ArgExpr.Plus p) {
-            String left = evaluate(p.left(), type, file);
+            String left = evaluate(p.left(), type, file, method);
             if (left == null) {
                 return null;
             }
-            String right = evaluate(p.right(), type, file);
+            String right = evaluate(p.right(), type, file, method);
             return right == null ? null : left + right;
         }
         if (e instanceof ArgExpr.Ref r) {
-            Found f = simple(type, r.id());
-            return f.there() ? f.value() : null;
+            return ref(r.id(), type, method);
         }
         if (e instanceof ArgExpr.Qual q) {
             Found f = qualified(type, q.ids());
             return f.there() ? f.value() : null;
         }
         return null;
+    }
+
+    private @Nullable String ref(String id, FType type, @Nullable FMethod method) {
+        if (method == null) {
+            return global(id, type);
+        }
+        Found local = local(method, id);
+        return local.there() ? local.value() : global(id, type);
+    }
+
+    private @Nullable String global(String id, FType type) {
+        Found f = simple(type, id);
+        return f.there() ? f.value() : null;
     }
 }
