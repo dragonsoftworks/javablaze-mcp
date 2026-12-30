@@ -116,6 +116,14 @@ public final class Grammar {
         };
     }
 
+    /** The bracket depth after {@code c}; a closer with nothing open is ignored. */
+    private static int nesting(int depth, char c, char open, char close) {
+        if (c == open) {
+            return depth + 1;
+        }
+        return c == close && depth > 0 ? depth - 1 : depth;
+    }
+
     /** The names of a target list: commas outside (), &lt;&gt; and {} separate them. */
     static List<String> splitTargets(String target) {
         List<String> parts = new ArrayList<>();
@@ -130,19 +138,9 @@ public final class Grammar {
                 cur.setLength(0);
                 continue;
             }
-            if (c == '(') {
-                parens++;
-            } else if (c == ')' && parens > 0) {
-                parens--;
-            } else if (c == '<') {
-                angles++;
-            } else if (c == '>' && angles > 0) {
-                angles--;
-            } else if (c == '{') {
-                braces++;
-            } else if (c == '}' && braces > 0) {
-                braces--;
-            }
+            parens = nesting(parens, c, '(', ')');
+            angles = nesting(angles, c, '<', '>');
+            braces = nesting(braces, c, '{', '}');
             cur.append(c);
         }
         addTarget(parts, cur);

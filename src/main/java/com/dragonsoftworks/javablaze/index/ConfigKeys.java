@@ -103,26 +103,23 @@ public final class ConfigKeys {
          * Keys a method's annotations (schedules) and parameters read, bound to the method's name.
          */
         public void methodKeys(FType t, AbstractMethodDeclaration md, String name) {
-            if (md.arguments != null) {
-                for (Argument p : md.arguments) {
-                    for (Annotation a : p.annotations == null ? new Annotation[0] : p.annotations) {
-                        for (String key : SpringRules.valueKeys(a, src, consts)) {
-                            t.binds.add(new Bind(name, key, line.applyAsInt(a.sourceStart)));
-                        }
-                    }
+            for (Argument p : md.arguments == null ? new Argument[0] : md.arguments) {
+                for (Annotation a : p.annotations == null ? new Annotation[0] : p.annotations) {
+                    bindKeys(t, a, name);
                 }
             }
-            if (md.annotations != null) {
-                for (Annotation a : md.annotations) {
-                    String simple = Names.typeName(a.type);
-                    if ("Scheduled".equals(simple)
-                            && !SpringRules.backgroundAnnotation(file, simple)) {
-                        continue;
-                    }
-                    for (String key : SpringRules.valueKeys(a, src, consts)) {
-                        t.binds.add(new Bind(name, key, line.applyAsInt(a.sourceStart)));
-                    }
+            for (Annotation a : md.annotations == null ? new Annotation[0] : md.annotations) {
+                String simple = Names.typeName(a.type);
+                // a same-named annotation of another framework binds nothing
+                if (!"Scheduled".equals(simple) || SpringRules.backgroundAnnotation(file, simple)) {
+                    bindKeys(t, a, name);
                 }
+            }
+        }
+
+        private void bindKeys(FType t, Annotation a, String name) {
+            for (String key : SpringRules.valueKeys(a, src, consts)) {
+                t.binds.add(new Bind(name, key, line.applyAsInt(a.sourceStart)));
             }
         }
 

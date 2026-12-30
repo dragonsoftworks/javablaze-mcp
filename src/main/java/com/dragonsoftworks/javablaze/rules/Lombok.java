@@ -241,6 +241,13 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         return line.applyAsInt(td.sourceStart);
     }
 
+    private void builderMethod(FType b, String field, String type, Set<String> taken) {
+        FMethod made = synth(b, field, List.of(type), b.simple, b.line, taken);
+        if (made != null) {
+            made.lombokField = field;
+        }
+    }
+
     private void fieldMethods(TypeDeclaration td, FType b) {
         Set<String> bt = new HashSet<>();
         if (td.fields != null) {
@@ -248,20 +255,12 @@ public record Lombok(FFile file, IntUnaryOperator line) {
                 if (f.type == null || f.name == null || f.isStatic()) {
                     continue;
                 }
-                String ty = Names.typeName(f.type);
-                FMethod bm = synth(b, new String(f.name), List.of(ty), b.simple, b.line, bt);
-                if (bm != null) {
-                    bm.lombokField = new String(f.name);
-                }
+                builderMethod(b, new String(f.name), Names.typeName(f.type), bt);
             }
         }
         if (td.recordComponents != null) {
             for (RecordComponent rc : td.recordComponents) {
-                String ty = Names.typeName(rc.type);
-                FMethod bm = synth(b, new String(rc.name), List.of(ty), b.simple, b.line, bt);
-                if (bm != null) {
-                    bm.lombokField = new String(rc.name);
-                }
+                builderMethod(b, new String(rc.name), Names.typeName(rc.type), bt);
             }
         }
         synth(b, "build", List.of(), b.outer.simple, b.line, bt);

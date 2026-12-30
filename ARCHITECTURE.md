@@ -81,7 +81,7 @@ record Rule(String means, List<String> fqns, Set<On> on, String httpMethod,
 A rule says what an annotation means (`endpoint`, `endpoint-base`, `endpoint-path`) and where it may stand (`On`).
 `Rules.TABLES` lists the tables and fails at class load when one FQN is in two of them. One interpreter reads each
 meaning: `Endpoint` reads the three endpoint meanings, matching an annotation by written name, imports and package.
-Code shapes that are not one annotation have their own interpreter: `spring/SpringRules` (routes, `@Value` bindings),
+Code shapes that are not one annotation have their own interpreter: `spring/SpringRules` (routes, `@Value` bindings; `UnitDeclarations` gathers the types and annotations it reads),
 `SpringFunctional`, `SpringMounts`, `SpringListeners`, `Lombok` (generated members), `support/GeneratedSources`. Web:
 `web/HttpRules` (client calls), `web/ReactRouter`, `web/AngularRouter`, `web/Schemas` (schema libraries),
 `web/Fold` (folds a string expression, or gives null). A new framework is a new table; a new meaning is a new

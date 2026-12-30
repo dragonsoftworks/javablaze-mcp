@@ -67,6 +67,17 @@ public final class Names {
         return path == null || tr.dimensions() == 0 ? path : path + "[]".repeat(tr.dimensions());
     }
 
+    private static String typeArg(TypeReference t) {
+        String head = t == null ? null : written(t);
+        List<String> inner = typeArgs(t);
+        if (head == null || inner.isEmpty()) {
+            return head;
+        }
+        return inner.stream()
+                .map(i -> i == null ? "?" : i)
+                .collect(Collectors.joining(",", head + "<", ">"));
+    }
+
     /**
      * A type reference's type arguments as written, one per argument, their own arguments included;
      * null for an unbounded wildcard. Empty when it has none or a diamond.
@@ -81,18 +92,7 @@ public final class Names {
         List<String> out = new ArrayList<>();
         if (args != null) {
             for (TypeReference a : args) {
-                TypeReference t = a instanceof Wildcard w ? w.bound : a;
-                List<String> inner = typeArgs(t);
-                String head = t == null ? null : written(t);
-                out.add(
-                        head == null || inner.isEmpty()
-                                ? head
-                                : head
-                                        + "<"
-                                        + inner.stream()
-                                                .map(i -> i == null ? "?" : i)
-                                                .collect(Collectors.joining(","))
-                                        + ">");
+                out.add(typeArg(a instanceof Wildcard w ? w.bound : a));
             }
         }
         return out;

@@ -195,16 +195,20 @@ public final class Endpoint {
             if (md instanceof ConstructorDeclaration || md.isClinit()) {
                 continue;
             }
-            method(md, td.annotations, owner, prefixes, inherited, s, seen, out);
+            method(md, new Declaring(td.annotations, owner, prefixes, inherited), s, seen, out);
         }
     }
 
-    private void method(
-            AbstractMethodDeclaration md,
-            Annotation[] ownerAnns,
+    /** What a method takes from the type that declares it. */
+    private record Declaring(
+            Annotation[] anns,
             String owner,
             List<String> prefixes,
-            Map<String, List<Inherited>> inherited,
+            Map<String, List<Inherited>> inherited) {}
+
+    private void method(
+            AbstractMethodDeclaration md,
+            Declaring type,
             Source s,
             Set<String> seen,
             List<Route> out) {
@@ -219,12 +223,12 @@ public final class Endpoint {
             Rule r = rule(a, s.file(), Rule.ENDPOINT);
             if (r != null
                     && !(r.inherited() && !hasBody(md))
-                    && !clientOwner(r, ownerAnns, s.file())) {
-                found.addAll(verbRoutes(a, r, md, owner, prefixes, s, seen));
+                    && !clientOwner(r, type.anns(), s.file())) {
+                found.addAll(verbRoutes(a, r, md, type.owner(), type.prefixes(), s, seen));
             }
         }
         if (!mapped && hasBody(md)) {
-            inheritedRoutes(md, inherited, owner, prefixes, s, seen, found);
+            inheritedRoutes(md, type.inherited(), type.owner(), type.prefixes(), s, seen, found);
         }
         out.addAll(found);
     }

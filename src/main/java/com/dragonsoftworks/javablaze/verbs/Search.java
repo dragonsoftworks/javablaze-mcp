@@ -3,7 +3,6 @@ package com.dragonsoftworks.javablaze.verbs;
 import com.dragonsoftworks.javablaze.index.ConfigKeys;
 import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.FMember;
-import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.model.web.WebDecl;
@@ -31,15 +30,7 @@ record Search(Lookup lookup) {
         String needle = pattern.toLowerCase(Locale.ROOT);
         List<FType> named = new ArrayList<>();
         List<FType> near = new ArrayList<>();
-        for (FFile f : lookup.index.files()) {
-            for (FType t : f.types) {
-                if (matches(exact, t.simple) || matches(exact, t.display())) {
-                    named.add(t);
-                } else if (!glob && t.simple.toLowerCase(Locale.ROOT).contains(needle)) {
-                    near.add(t);
-                }
-            }
-        }
+        matchTypes(exact, glob ? null : needle, named, near);
         near.sort(
                 Comparator.comparingInt((FType t) -> t.simple.length()).thenComparing(t -> t.fqn));
         List<FType> found = Stream.concat(named.stream(), near.stream()).toList();
@@ -68,6 +59,19 @@ record Search(Lookup lookup) {
         Reply.section(out, "routes", routes, page);
         Reply.section(out, "config", config, page);
         return out.toString();
+    }
+
+    /** Types the pattern names, and apart from them those whose name only contains the needle. */
+    private void matchTypes(Pattern exact, String needle, List<FType> named, List<FType> near) {
+        for (FFile f : lookup.index.files()) {
+            for (FType t : f.types) {
+                if (matches(exact, t.simple) || matches(exact, t.display())) {
+                    named.add(t);
+                } else if (needle != null && t.simple.toLowerCase(Locale.ROOT).contains(needle)) {
+                    near.add(t);
+                }
+            }
+        }
     }
 
     /** The first type that shows a member count tells where its members are. */
@@ -219,19 +223,19 @@ record Search(Lookup lookup) {
         List<String> members = new ArrayList<>();
         for (FFile f : lookup.index.files()) {
             for (FType t : f.types) {
-                for (FMethod m : t.methods) {
-                    if (m.implicit) {
-                        continue;
-                    }
-                    boolean hit = matches(exact, m.name) || matches(exact, t.simple + "." + m.name);
-                    if (hit) {
-                        members.add(Lookup.row(f.path, m.line, m.display()));
-                    }
-                }
+                members.addAll(methodRows(f, t, exact));
                 members.addAll(fieldRows(f, t, exact, dotted));
             }
         }
         return members;
+    }
+
+    private static List<String> methodRows(FFile f, FType t, Pattern exact) {
+        return t.methods.stream()
+                .filter(m -> !m.implicit)
+                .filter(m -> matches(exact, m.name) || matches(exact, t.simple + "." + m.name))
+                .map(m -> Lookup.row(f.path, m.line, m.display()))
+                .toList();
     }
 
     /**
