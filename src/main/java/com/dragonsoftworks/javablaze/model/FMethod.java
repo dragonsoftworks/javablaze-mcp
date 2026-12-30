@@ -80,6 +80,13 @@ public final class FMethod {
 
     public Ctx ctx;
 
+    /**
+     * True when the method is written in source, not generated for a record, field or implicitly.
+     */
+    public boolean written() {
+        return !implicit && !recordAccessor && lombokField == null;
+    }
+
     /** True when the written name is a type parameter of this method or of a type around it. */
     public boolean declaresTypeVar(String written) {
         String name = Optional.ofNullable(written).map(w -> w.replace("[]", "")).orElse("");

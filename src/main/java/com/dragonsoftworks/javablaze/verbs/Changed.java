@@ -169,8 +169,7 @@ record Changed(Lookup lookup, Source source, UsedBy usedBy) {
     private static void addType(FType t, Diff diff, Found found) {
         for (FMethod m : t.methods) {
             // a generated method stands where its field or type does
-            boolean written = !m.implicit && !m.recordAccessor && m.lombokField == null;
-            if (written && diff.in(m.firstLine, m.lastLine)) {
+            if (m.written() && diff.in(m.firstLine, m.lastLine)) {
                 addMethod(t, m, diff.file(), found);
             }
         }

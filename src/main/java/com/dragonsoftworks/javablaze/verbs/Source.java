@@ -254,11 +254,7 @@ record Source(Lookup lookup) {
     }
 
     private static boolean written(FMethod m) {
-        return !m.implicit
-                && !m.recordAccessor
-                && m.lombokField == null
-                && m.firstLine > 0
-                && m.lastLine - m.firstLine < CODE_LINES;
+        return m.written() && m.firstLine > 0 && m.lastLine - m.firstLine < CODE_LINES;
     }
 
     /** The tests of one web declaration that is shown as code, not by its members. */

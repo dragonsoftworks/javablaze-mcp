@@ -130,8 +130,7 @@ record SourceLines(Source source, Lookup lookup) {
         }
         for (FMethod m : t.methods) {
             // a generated method stands where its field or type does
-            boolean written = !m.implicit && !m.recordAccessor && m.lombokField == null;
-            if (written && holds(asked, m.firstLine, m.lastLine)) {
+            if (m.written() && holds(asked, m.firstLine, m.lastLine)) {
                 holders.add(
                         member(
                                 m.lastLine - m.firstLine,

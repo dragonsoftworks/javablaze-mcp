@@ -413,8 +413,7 @@ final class Brief {
     }
 
     private Piece method(FMethod m) {
-        boolean written = !m.implicit && !m.recordAccessor && m.lombokField == null;
-        if (!written) {
+        if (!m.written()) {
             String field = m.recordAccessor ? m.name : m.lombokField;
             return Optional.ofNullable(field)
                     .map(m.owner::member)
