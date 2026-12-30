@@ -45,7 +45,9 @@ record Search(Lookup lookup) {
             types.addAll(selected(pattern));
         }
         types.addAll(webDecls(glob, exact, needle));
-        webNames(glob, exact, needle).stream()
+        Set<String> declared = new HashSet<>();
+        lookup.index.webDecls().forEach(d -> declared.add(webPlace(d)));
+        webNames(glob, exact, needle, declared).stream()
                 .filter(row -> !types.contains(row))
                 .forEach(types::add);
         List<Reply.Row> members = members(pattern);
@@ -236,7 +238,7 @@ record Search(Lookup lookup) {
      * Web types and schema consts whose name matches: named ones first, then those that contain it.
      */
     private List<Reply.Row> webDecls(boolean glob, Pattern exact, String needle) {
-        List<Reply.Row> named = new ArrayList<>();
+        Set<Reply.Row> named = new LinkedHashSet<>();
         List<Reply.Row> near = new ArrayList<>();
         for (WebDecl d : lookup.index.webDecls()) {
             Reply.Row row = Lookup.row(d.file(), d.line(), d.name(), "type");
@@ -249,16 +251,24 @@ record Search(Lookup lookup) {
                 near.add(row);
             }
         }
-        named.addAll(near);
-        return named;
+        List<Reply.Row> out = new ArrayList<>(named);
+        out.addAll(near);
+        return out;
+    }
+
+    /** A web declaration read as one place of the file. */
+    private static String webPlace(WebDecl d) {
+        return d.file() + "\0" + d.line() + "\0" + d.name();
     }
 
     /** Web classes, functions, constants, enums and types: named ones first, then near ones. */
-    private List<Reply.Row> webNames(boolean glob, Pattern exact, String needle) {
+    private List<Reply.Row> webNames(
+            boolean glob, Pattern exact, String needle, Set<String> declared) {
         List<Reply.Row> named = new ArrayList<>();
         List<Reply.Row> near = new ArrayList<>();
         for (WebSymbol d : lookup.index.symbols().declared()) {
-            if ("member".equals(d.kind())) {
+            if ("member".equals(d.kind())
+                    || declared.contains(d.file() + "\0" + d.line() + "\0" + d.name())) {
                 continue;
             }
             if (matches(exact, d.name())) {

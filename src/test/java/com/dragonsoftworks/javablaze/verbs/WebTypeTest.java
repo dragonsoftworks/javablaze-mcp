@@ -680,4 +680,18 @@ class WebTypeTest {
                 .map(d -> d.name() + " " + d.of())
                 .toList();
     }
+
+    @Test
+    void searchListsASchemaAndItsAliasOnce(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(
+                root,
+                "web/src/schema.ts",
+                "import { z } from 'zod';\n"
+                        + "export const OrderSchema = z.object({ id: z.string() });\n"
+                        + "export type OrderDto = z.infer<typeof OrderSchema>;\n");
+        String got = FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("search Order*"));
+        assertEquals(1, got.lines().filter(l -> l.contains("OrderSchema")).count(), got);
+        assertEquals(1, got.lines().filter(l -> l.contains("OrderDto")).count(), got);
+    }
 }
