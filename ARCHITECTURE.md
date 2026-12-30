@@ -135,10 +135,10 @@ without a `members` section.
 
 | tool | argument | answers |
 |---|---|---|
-| `search` | pattern, up to 10 comma-separated | types, members, routes, config keys by name |
+| `search` | pattern or `@Annotation`, up to 10 comma-separated | types, members, routes, config keys by name; the declarations that carry an annotation |
 | `used_by` | method, constructor, type, member, route or key, up to 10 comma-separated; `depth` 1 to 5 | who uses it, level by level, up to routes and listeners |
 | `calls` | method, constructor, type, route or web declaration, up to 10 comma-separated; `depth` 1 to 3 | what it calls; an interface method lists its implementations; web code is followed up to the routes it requests |
-| `source` | method, constructor, field, type, web declaration or file path, up to 10 comma-separated; no `page` or `depth` | code lines of a method or constructor with its `uses` section, a type's member rows with signatures and doc sentences, or a field's declaration lines; at most 400 code lines per reply |
+| `source` | method, constructor, field, type, web declaration, file path or `file:line`, up to 10 comma-separated; no `page` or `depth` | code lines of a method or constructor with its `uses` section, the code of a short type, a longer type's member rows with signatures and doc sentences, or a field's declaration lines; at most 400 code lines per reply |
 | `entry_points` | optional word or group | routes, listeners, scheduled methods, UI routes |
 
 A path (whole, or an ending that names one indexed file) gives `source` the outline of the file's top-level types and
@@ -198,6 +198,7 @@ recorded in `corpus/LIMITS.md`. Plain `mvn verify` never runs it.
 - A path or constant that is neither a literal nor a same-file or imported constant gives no route.
 - Generated sources are read when their folder is kept by the ignore rules.
 - Web: `fetch`, `axios` and Angular client calls, React Router and Angular route tables; no dynamic URLs; no Vue.
+- `search @Name` matches an annotation as it is written: the simple name, or the full name only where the code has it.
 - Test files give callers and type users, tagged `[test]`. A name only Java test code has is resolved on test types by
   `used_by`, `calls` and `source`; `source` also takes the path of a test file. `used_by` then walks test call sites
   only, without web, route or listener rows, while `calls` follows into main code. `search` lists test types, and for a

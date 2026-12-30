@@ -15,7 +15,8 @@ public enum Tool {
             "Where is it: find a type, member, route or config key by name when you do not know the"
                 + " exact name. `Type.*` lists the members of a type, `Outer.Inner.*` of a nested"
                 + " one, test types stand in a last section `tests` (their members for a dotted"
-                + " pattern), `app.mail.*` the config keys and the fields they bind. Rows are"
+                + " pattern), `app.mail.*` the config keys and the fields they bind. `@Scheduled`"
+                + " lists the declarations with that annotation, a library's too. Rows are"
                 + " `file:line  name`, or `:line  name` under their file: read those lines. Ask"
                 + " before grep for where-is questions; use `source` for a known declaration and"
                 + " grep or Read for other source text and string literals. Arguments: `pattern`"
@@ -73,14 +74,18 @@ public enum Tool {
             "source",
             "target",
             "What to read: a method, constructor such as `Month(LocalDate)`, field, type or file"
-                + " path, such as `Order.place(Order)`, `shop/Order.java`, `Order`, `Order.status`."
+                + " path, such as `Order.place(Order)`, `shop/Order.java`, `Order`, `Order.status`,"
+                + " or lines of a file: `Order.java:120`, `Order.java:120-140`."
                 + " Give up to 10 targets separated by commas (commas inside (), <> or {} do not"
                 + " split); `Order.{place,cancel}` names two members.",
             null,
             "Outline of a file or type, or the code of one method. Ask this before reading a file."
-                + " A type or path lists members with signatures and doc sentences; `:3-9` is a"
+                + " A type of up to 60 lines gives its code. A longer one, or a path, lists"
+                + " members with signatures and doc sentences; `:3-9` is a"
                 + " declaration of several lines, a nested type is one row. Test code answers,"
-                + " tagged `[test]`, for a name main code lacks or a test file path. A method or"
+                + " tagged `[test]`, for a name main code lacks or a test file path."
+                + " `Order.java:120` gives the member on that line; a name several types share"
+                + " lists them. A method or"
                 + " constructor gives its lines with annotations and Javadoc, then `uses` rows for"
                 + " its own type's fields; an overload without parameters gives all; an interface"
                 + " method adds implementations. A field gives its lines. TypeScript works the"
