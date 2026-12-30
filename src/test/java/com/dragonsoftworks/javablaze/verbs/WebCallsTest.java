@@ -441,4 +441,81 @@ class WebCallsTest {
         assertFalse(save.contains("outer.inner"), save);
         assertFalse(save.contains("opts.onClick"), save);
     }
+
+    @Test
+    void stateMembersComeFromTheWrittenType(@TempDir Path root) throws Exception {
+        Grammar g = typedStateProject(root);
+        String lines = FlatRows.of(g.answer("used_by CartStore.lines"));
+        assertTrue(lines.contains("web/src/page.component.ts:3  XComponent  [template]"), lines);
+        String busy = FlatRows.of(g.answer("used_by CartStore.busy"));
+        assertTrue(busy.contains("web/src/page.component.ts:10  XComponent.go"), busy);
+        String alias = FlatRows.of(g.answer("used_by AliasStore.total"));
+        assertTrue(alias.contains("web/src/page.component.ts:3  XComponent  [template]"), alias);
+        String asserted = FlatRows.of(g.answer("used_by AssertedStore.busy"));
+        assertTrue(
+                asserted.contains("web/src/page.component.ts:3  XComponent  [template]"), asserted);
+    }
+
+    @Test
+    void stateMembersComeThroughPartialAndReadonly(@TempDir Path root) throws Exception {
+        Grammar g = typedStateProject(root);
+        String partial = FlatRows.of(g.answer("used_by PartialStore.lines"));
+        assertTrue(
+                partial.contains("web/src/page.component.ts:3  XComponent  [template]"), partial);
+        String readonly = FlatRows.of(g.answer("used_by ReadonlyStore.busy"));
+        assertTrue(
+                readonly.contains("web/src/page.component.ts:3  XComponent  [template]"), readonly);
+    }
+
+    private static Grammar typedStateProject(Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"@angular/core\": \"20.0.0\","
+                        + " \"@ngrx/signals\": \"20.0.0\" } }");
+        Fixtures.write(
+                root,
+                "web/src/state.ts",
+                "export interface CartState { lines: string[]; busy: boolean }\n"
+                    + "export type AliasState = { total: number };\n"
+                    + "export const initialState: CartState = { lines: [], busy: false };\n"
+                    + "export const partialState: Partial<CartState> = { lines: [] };\n"
+                    + "export const readonlyState: Readonly<CartState> = { lines: [], busy: false"
+                    + " };\n"
+                    + "export const aliasState: AliasState = { total: 0 };\n"
+                    + "export const assertedState = { lines: [], busy: false } as CartState;\n");
+        Fixtures.write(
+                root,
+                "web/src/store.ts",
+                "import { signalStore, withState } from '@ngrx/signals';\n"
+                        + "import {\n"
+                        + "  initialState,\n"
+                        + "  partialState,\n"
+                        + "  readonlyState,\n"
+                        + "  aliasState,\n"
+                        + "  assertedState,\n"
+                        + "} from './state';\n"
+                        + "export const CartStore = signalStore(withState(initialState));\n"
+                        + "export const PartialStore = signalStore(withState(partialState));\n"
+                        + "export const ReadonlyStore = signalStore(withState(readonlyState));\n"
+                        + "export const AliasStore = signalStore(withState(aliasState));\n"
+                        + "export const AssertedStore = signalStore(withState(assertedState));\n");
+        Fixtures.write(
+                root,
+                "web/src/page.component.ts",
+                "import { Component, inject } from '@angular/core';\n"
+                        + "import { CartStore, PartialStore, ReadonlyStore, AliasStore,"
+                        + " AssertedStore } from './store';\n"
+                        + "@Component({ selector: 'x', template: `{{ c.lines() }}{{ p.lines() }}{{"
+                        + " r.busy() }}{{ a.total() }}{{ s.busy() }}` })\n"
+                        + "export class XComponent {\n"
+                        + "  c = inject(CartStore);\n"
+                        + "  p = inject(PartialStore);\n"
+                        + "  r = inject(ReadonlyStore);\n"
+                        + "  a = inject(AliasStore);\n"
+                        + "  s = inject(AssertedStore);\n"
+                        + "  go() { this.c.busy(); }\n"
+                        + "}\n");
+        return new Grammar(SourceIndex.build(root, 2));
+    }
 }

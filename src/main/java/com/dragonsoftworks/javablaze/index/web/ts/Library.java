@@ -262,16 +262,25 @@ final class Library {
         if (t == null || depth > Types.DEPTH) {
             return;
         }
-        if (t instanceof Ty.Union u) {
-            u.of().forEach(x -> addState(types, x, out, depth + 1));
-        } else if (t instanceof Ty.Group g) {
-            out.addAll(g.decls());
-        } else if (t instanceof Ty.Obj o) {
-            if (o.node().is("object", "object_type")) {
-                out.addAll(Scopes.members(o.node()));
+        switch (t) {
+            case Ty.Union u -> u.of().forEach(x -> addState(types, x, out, depth + 1));
+            case Ty.Group g -> out.addAll(g.decls());
+            case Ty.Inst i -> addInstanceState(types, i, out, depth);
+            case Ty.Obj o -> {
+                if (o.node().is("object", "object_type")) {
+                    out.addAll(Scopes.members(o.node()));
+                }
             }
-        } else if (t instanceof Ty.Fn f) {
-            addState(types, types.returned(f), out, depth + 1);
+            case Ty.Fn f -> addState(types, types.returned(f), out, depth + 1);
+            default -> {}
+        }
+    }
+
+    private static void addInstanceState(Types types, Ty.Inst i, List<Node> out, int depth) {
+        out.addAll(Scopes.members(i.decl()));
+        Map<String, Ty> env = WrittenTypes.environment(i.decl(), i.args());
+        for (Types.Base b : types.bases(i.decl(), env, false)) {
+            addState(types, new Ty.Inst(b.decl(), b.args()), out, depth + 1);
         }
     }
 
