@@ -213,6 +213,39 @@ class WebLibraryTypesTest {
     }
 
     @Test
+    void aFeatureReadsTheStateItsInitialValueOrItsBasesGive(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(
+                root,
+                "web/src/code.ts",
+                """
+                import { createFeature, createReducer, on, Store } from '@ngrx/store';
+                export interface Wallet { currency: string; }
+                export interface Paged { page: Wallet; }
+                export interface WalletState extends Paged { loading: boolean; }
+                export const written = createFeature({
+                  name: 'written',
+                  reducer: createReducer({ wallets: [] as Wallet[], best: null as Wallet | null }),
+                });
+                const initial: WalletState = { page: { currency: 'EUR' }, loading: false };
+                export const based = createFeature({ name: 'based', reducer: createReducer(initial) });
+                export class Reader {
+                  constructor(private store: Store) {}
+                  one() { return this.store.selectSignal(written.selectWallets)()[0].currency; }
+                  two() { return this.store.selectSignal(written.selectBest)()?.currency; }
+                  three() { return this.store.selectSignal(based.selectPage)().currency; }
+                  four() { return this.store.selectSignal(based.selectBasedState)().page.currency; }
+                }
+                """);
+        String used =
+                FlatRows.of(
+                        new Grammar(SourceIndex.build(root, 2)).answer("used_by Wallet.currency"));
+        for (int line : List.of(13, 14, 15, 16)) {
+            assertTrue(used.contains("code.ts:" + line), line + "\n" + used);
+        }
+    }
+
+    @Test
     void everyCaseUsesTheMemberOfTheTypeThatFlows(@TempDir Path root) throws Exception {
         Grammar g = cases(root, HEAD, CASES);
         assertEquals("", missed(g, CASES, "Line.t"));

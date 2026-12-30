@@ -270,12 +270,12 @@ final class ExpressionTypes {
         if (options.isEmpty()) {
             return List.of();
         }
-        Val acc = branch(options.get(0), ctx);
+        Val acc = branch(options.get(0), x.narrows(), ctx);
         if (acc == null) {
             return List.of();
         }
         for (int i = 1; i < options.size(); i++) {
-            Val next = branch(options.get(i), ctx);
+            Val next = branch(options.get(i), x.narrows(), ctx);
             if (next == null) {
                 return List.of();
             }
@@ -301,7 +301,7 @@ final class ExpressionTypes {
         return single(new T(name, null));
     }
 
-    private Val branch(TExpr e, Ctx ctx) {
+    private Val branch(TExpr e, boolean narrows, Ctx ctx) {
         if (e instanceof TExpr.Null) {
             return nullVal();
         }
@@ -309,7 +309,7 @@ final class ExpressionTypes {
         if (types.size() != 1) {
             return null;
         }
-        Long value = intConstant(e);
+        Long value = narrows ? intConstant(e) : null;
         if (value != null && "int".equals(types.get(0).simple())) {
             return new Val(types, false, true, value, value);
         }

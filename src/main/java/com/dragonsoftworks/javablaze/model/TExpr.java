@@ -70,8 +70,11 @@ public sealed interface TExpr {
     /** What {@code new T<>(..)} builds: its arguments tell the type arguments. */
     record Diamond(Site site) implements TExpr {}
 
-    /** One of several expressions ({@code c ? a : b}, or a switch expression's results). */
-    record Choice(List<TExpr> options) implements TExpr {}
+    /**
+     * One of several expressions: {@code c ? a : b}, which narrows an int constant to the type of
+     * the other, or a switch expression's results, which as an argument does not.
+     */
+    record Choice(List<TExpr> options, boolean narrows) implements TExpr {}
 
     /** An int literal with its value, for constant narrowing. */
     record IntConst(long value) implements TExpr {}

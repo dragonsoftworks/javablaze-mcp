@@ -135,12 +135,12 @@ final class ExpressionReader {
     /** A choice, switch, allocation, unary, binary or comparison; null when {@code e} is none. */
     private TExpr compound(Expression e) {
         if (e instanceof ConditionalExpression c) {
-            return new Choice(List.of(read(c.valueIfTrue), read(c.valueIfFalse)));
+            return new Choice(List.of(read(c.valueIfTrue), read(c.valueIfFalse)), true);
         }
         if (e instanceof SwitchExpression s) {
             List<TExpr> arms = new ArrayList<>();
             collectResults(s.statements, arms);
-            return arms.isEmpty() ? new Unknown() : new Choice(List.copyOf(arms));
+            return arms.isEmpty() ? new Unknown() : new Choice(List.copyOf(arms), false);
         }
         if (e instanceof QualifiedAllocationExpression q) {
             if (q.enclosingInstance != null) {
@@ -320,6 +320,10 @@ final class ExpressionReader {
             return new Name(new String(n.token), n.sourceStart);
         }
         if (e instanceof QualifiedNameReference q) {
+            String constant = Primitives.constant(q.toString());
+            if (constant != null) {
+                return new Named(constant);
+            }
             List<String> ids = new ArrayList<>();
             for (char[] t : q.tokens) {
                 ids.add(new String(t));

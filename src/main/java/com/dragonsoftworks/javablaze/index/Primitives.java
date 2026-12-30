@@ -27,6 +27,20 @@ final class Primitives {
     private static final List<String> NUMBERS =
             List.of("byte", "short", "int", "long", "float", "double");
 
+    /** The type of a constant of a box, as {@code Boolean.TRUE} or {@code Integer.MAX_VALUE}. */
+    static @Nullable String constant(String name) {
+        if ("Boolean.TRUE".equals(name) || "Boolean.FALSE".equals(name)) {
+            return "Boolean";
+        }
+        for (Map.Entry<String, String> e : BOXES.entrySet()) {
+            if (name.equals(e.getValue() + ".MAX_VALUE")
+                    || name.equals(e.getValue() + ".MIN_VALUE")) {
+                return e.getKey();
+            }
+        }
+        return null;
+    }
+
     static boolean is(String type) {
         return BOXES.containsKey(type);
     }

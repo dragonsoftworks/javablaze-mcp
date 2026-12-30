@@ -172,4 +172,35 @@ class WrappersHelpersTest {
                 List.of("GET /api/orders src/use.ts:2 a", "POST /api/items src/use.ts:3 b"),
                 rows("src/http.ts", "src/use.ts"));
     }
+
+    @Test
+    void renamedAndDefaultedPartsOfAPatternFold() throws Exception {
+        write(
+                "src/urls.service.ts",
+                """
+                import { HttpClient } from '@angular/common/http';
+                const CONFIG = { api: '/api', orders: '/orders', nested: { items: '/items' } };
+                const { api: root, orders = '/none', nested: { items } } = CONFIG;
+                function renamed({ base: b = '/v1', path: p }: { base?: string; path: string }) {
+                  return `${b}${p}`;
+                }
+                function quoted({ 'path': p }: { path: string }) { return '/v3' + p; }
+                export class UrlsService {
+                  constructor(private http: HttpClient) {}
+                  a() { return this.http.get(root + orders); }
+                  b() { return this.http.get(`${root}${items}`); }
+                  d() { return this.http.get(renamed({ path: '/d' })); }
+                  e() { return this.http.get(renamed({ base: '/v2', path: '/e' })); }
+                  f() { return this.http.get(quoted({ path: '/f' })); }
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/items src/urls.service.ts:11 b",
+                        "GET /api/orders src/urls.service.ts:10 a",
+                        "GET /v1/d src/urls.service.ts:12 d",
+                        "GET /v2/e src/urls.service.ts:13 e",
+                        "GET /v3/f src/urls.service.ts:14 f"),
+                rows("src/urls.service.ts"));
+    }
 }

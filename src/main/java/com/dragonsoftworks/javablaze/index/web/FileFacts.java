@@ -256,7 +256,6 @@ record FileFacts(
             case "object_assignment_pattern", "assignment_pattern" ->
                     bindDefault(pattern, value, out);
             case "object_pattern" -> bindObject(pattern, value, out);
-            case "array_pattern" -> bindArray(pattern, value, out);
             default -> {}
         }
     }
@@ -290,16 +289,6 @@ record FileFacts(
                 bindPattern(c, access(value, c.text()), out);
             } else if (!"rest_pattern".equals(c.kind())) {
                 bindPattern(c, value, out);
-            }
-        }
-    }
-
-    private static void bindArray(WebNode pattern, WebNode value, Map<String, WebNode> out) {
-        int index = 0;
-        for (WebNode c : FileInfo.named(pattern)) {
-            if (!"rest_pattern".equals(c.kind())) {
-                bindPattern(c, access(value, Integer.toString(index)), out);
-                index++;
             }
         }
     }

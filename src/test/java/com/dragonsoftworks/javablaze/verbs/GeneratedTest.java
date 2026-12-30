@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.List;
 
 class GeneratedTest {
 
@@ -173,6 +174,35 @@ class GeneratedTest {
         assertTrue(ask(root, "search Widget").contains("Widget.java"));
         assertTrue(ask(root, "used_by HttpOptions.apply").contains("PatternApp"));
         assertTrue(ask(root, "used_by Widget.frob").contains("PatternApp"));
+    }
+
+    @Test
+    void aHeaderBeforeThePackageClauseDoesNotHideItsFolder(@TempDir Path root) throws Exception {
+        List<String> headers =
+                List.of(
+                        "/*\n * Copyright: package other;\n */\n",
+                        "// Copyright package other;\n\n",
+                        "/** Options. */ // one more\n/**/");
+        for (int i = 0; i < headers.size(); i++) {
+            Fixtures.write(
+                    root,
+                    "pat/build/H" + i + ".java",
+                    headers.get(i) + "package pat.build;\npublic class H" + i + " {}");
+            Fixtures.write(
+                    root,
+                    "build/tmp/G" + i + ".java",
+                    headers.get(i) + "package tmp;\npublic class G" + i + " {}");
+        }
+        Fixtures.write(root, "build/tmp/None.java", "/* no package */ class None {}");
+        Fixtures.write(
+                root,
+                "pat/build/package-info.java",
+                "/** The build. */\n@Owned(by = \"us\", since = @Since(2))\npackage pat.build;\n");
+        for (int i = 0; i < headers.size(); i++) {
+            assertTrue(ask(root, "search H" + i).contains("H" + i + ".java"), headers.get(i));
+            assertFalse(ask(root, "search G" + i).contains("G" + i + ".java"), headers.get(i));
+        }
+        assertFalse(ask(root, "search None").contains("None.java"));
     }
 
     @Test

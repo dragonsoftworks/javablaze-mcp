@@ -50,6 +50,8 @@ class FoldTest {
         assertEquals("a\nb\"", fold("\"a\\nb\\\"\""));
         assertEquals("é", fold("'\\u00e9'"));
         assertEquals("", fold("''"));
+        assertEquals("/a/b?q=$1", fold("'\\/a\\x2fb?q=\\$1'"));
+        assertEquals("a\tb\r\\", fold("'a\\tb\\r\\\\'"));
     }
 
     @Test
@@ -87,6 +89,13 @@ class FoldTest {
     void aScopeThatKnowsNothingFoldsLiteralsOnly() {
         assertEquals("/a/b", fold("'/a' + '/b'", Fold.Scope.NONE));
         assertNull(fold("API", Fold.Scope.NONE));
+    }
+
+    @Test
+    void anItemOfAnArrayFolds() {
+        assertEquals("/b", fold("['/a', /* two */ '/b'][1]"));
+        assertNull(fold("['/a', '/b'][2]"));
+        assertNull(fold("['/a', '/b'][i]"));
     }
 
     @Test

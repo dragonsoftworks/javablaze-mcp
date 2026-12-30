@@ -609,6 +609,32 @@ class ClientsTest {
     }
 
     @Test
+    void anInterceptorFollowsTheNamesItGivesTheUrl() throws Exception {
+        for (String plain :
+                List.of(
+                        """
+                        export const prefix = (req, next) => {
+                          const url = req.url, path = url;
+                          return next(req.clone({ url: '/api' + path }));
+                        };
+                        """,
+                        """
+                        export const prefix = (req, next) => {
+                          const { url: path = '', method } = req;
+                          return next(req.clone({ url: '/api' + path }));
+                        };
+                        """,
+                        """
+                        export const prefix = (req, next) => {
+                          const { url = '', ...rest } = req;
+                          return next(req.clone({ url: '/api' + url }));
+                        };
+                        """)) {
+            assertEquals(served("/api"), intercepted(plain, FUNCTIONAL), plain);
+        }
+    }
+
+    @Test
     void anInterceptorThatSendsDifferentUrlsOnBranchesPutsBothPrefixes() throws Exception {
         String plain =
                 """
