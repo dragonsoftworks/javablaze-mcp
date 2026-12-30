@@ -120,6 +120,31 @@ final class ExpressionTypes {
         return Optional.of(out);
     }
 
+    /** The one abstract method of the functional interface a parameter names, else null. */
+    FMethod functionalMethod(String param, Ctx ctx) {
+        T type = arguments.paramType(param, ctx);
+        return type == null || type.type() == null ? null : functional.method(type.type());
+    }
+
+    /** Whether a lambda's result gives back a value; null when its type is not known. */
+    Boolean givesValue(TExpr result, Ctx ctx) {
+        if (result == null || (result instanceof Named n && "void".equals(n.simple()))) {
+            return false;
+        }
+        if (result instanceof Unknown) {
+            return null;
+        }
+        List<T> types = typeOf(result, ctx);
+        if (types.size() != 1) {
+            return null;
+        }
+        String simple = types.get(0).simple();
+        if ("void".equals(simple)) {
+            return false;
+        }
+        return simple.isEmpty() || "?".equals(simple) ? null : true;
+    }
+
     private static boolean numeric(String type) {
         return Primitives.is(type) && !"boolean".equals(type);
     }
@@ -235,10 +260,25 @@ final class ExpressionTypes {
         return arguments.supertypes(new T(of.simple, of));
     }
 
-    /** The type both sides of a choice have, else none. */
+    /** The types both sides of a choice have, else none. */
     private List<T> agreed(Either x, Ctx ctx) {
         List<T> a = typeOf(x.a(), ctx);
-        return a.equals(typeOf(x.b(), ctx)) ? a : List.of();
+        List<T> b = typeOf(x.b(), ctx);
+        if (a.equals(b)) {
+            return a;
+        }
+        if (a.size() != 1 || b.size() != 1) {
+            return List.of();
+        }
+        List<T> left = arguments.lineage(a.get(0)).toList();
+        List<T> right = arguments.lineage(b.get(0)).toList();
+        List<T> common = new ArrayList<>();
+        for (T t : left) {
+            if (right.stream().anyMatch(u -> u.simple().equals(t.simple()))) {
+                common.add(t);
+            }
+        }
+        return common;
     }
 
     /** What an array or a collection holds. */
