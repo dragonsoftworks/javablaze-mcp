@@ -9,6 +9,7 @@ import com.dragonsoftworks.javablaze.model.TExpr.Named;
 import com.dragonsoftworks.javablaze.model.TExpr.Super;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 
@@ -190,5 +191,20 @@ final class Dispatch {
             return false;
         }
         return scope.isSubtype(c.owner, target.owner) || scope.isSubtype(target.owner, c.owner);
+    }
+
+    /** The methods of other types that implement the interface methods, by place. */
+    List<FMethod> implementations(List<FMethod> targets) {
+        return targets.stream()
+                .filter(t -> t.owner.isInterface)
+                .flatMap(t ->
+                        index.methods(t.name).stream()
+                                .filter(m -> m.owner != t.owner && reaches(m, t)))
+                .distinct()
+                .sorted(
+                        Comparator.comparing((FMethod m) -> m.owner.file.path)
+                                .thenComparingInt(m -> m.line)
+                                .thenComparing(FMethod::display))
+                .toList();
     }
 }

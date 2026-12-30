@@ -510,23 +510,10 @@ record Source(Lookup lookup) {
 
     /** An interface method's implementations, one row each. */
     private void appendImplementations(StringBuilder out, FMethod target, Set<Object> said) {
-        List<FMethod> impls = new ArrayList<>();
-        for (FMethod m : lookup.index.methods(target.name)) {
-            if (m != target
-                    && !impls.contains(m)
-                    && m.owner != target.owner
-                    && !said.contains(m)
-                    && lookup.typing.reaches(m, target)) {
-                impls.add(m);
-            }
-        }
-        impls.sort(
-                Comparator.comparing((FMethod m) -> m.owner.file.path)
-                        .thenComparingInt(m -> m.line)
-                        .thenComparing(FMethod::display));
         Reply.rows(
                 out,
-                impls.stream()
+                lookup.typing.implementations(List.of(target)).stream()
+                        .filter(m -> !said.contains(m))
                         .map(m -> Lookup.row(m.owner.file.path, m.line, m.display()))
                         .toList());
     }

@@ -143,4 +143,9 @@ public final class ReceiverTyping {
     public boolean reaches(FMethod c, FMethod target) {
         return dispatch.reaches(c, target);
     }
+
+    /** The methods of other types that implement the interface methods, by place. */
+    public List<FMethod> implementations(List<FMethod> targets) {
+        return dispatch.implementations(targets);
+    }
 }

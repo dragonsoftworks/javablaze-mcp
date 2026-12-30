@@ -282,18 +282,7 @@ record Calls(Lookup lookup) {
 
     /** An interface method has no body: its implementations are what runs, listed as rows. */
     private List<Reply.Row> implementations(List<FMethod> targets) {
-        List<FMethod> impls = new ArrayList<>();
-        for (FMethod t : targets) {
-            if (!t.owner.isInterface) {
-                continue;
-            }
-            for (FMethod m : lookup.index.methods(t.name)) {
-                if (m != t && !impls.contains(m) && lookup.typing.reaches(m, t)) {
-                    impls.add(m);
-                }
-            }
-        }
-        return Lookup.byPosition(impls, m -> m.owner.file.path, m -> m.line).stream()
+        return lookup.typing.implementations(targets).stream()
                 .map(m -> Lookup.row(m.owner.file.path, m.line, m.display()))
                 .toList();
     }
