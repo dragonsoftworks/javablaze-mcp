@@ -18,6 +18,7 @@ import org.eclipse.jdt.internal.compiler.ast.ExplicitConstructorCall;
 import org.eclipse.jdt.internal.compiler.ast.Expression;
 import org.eclipse.jdt.internal.compiler.ast.LambdaExpression;
 import org.eclipse.jdt.internal.compiler.ast.MessageSend;
+import org.eclipse.jdt.internal.compiler.ast.QualifiedAllocationExpression;
 import org.eclipse.jdt.internal.compiler.ast.ReferenceExpression;
 import org.eclipse.jdt.internal.compiler.ast.TypeReference;
 
@@ -50,7 +51,9 @@ final class CallSites {
         site.ctx = cursor.ctx();
         site.line = cursor.line(a.type != null ? a.type.sourceStart : a.sourceStart);
         site.name = "<init>";
-        if (a.type != null) {
+        if (a instanceof QualifiedAllocationExpression q && q.enclosingInstance != null) {
+            site.recv = expressions.read(a);
+        } else if (a.type != null) {
             site.recv = new Named(Names.typePath(a.type));
         } else {
             // an enum constant with arguments builds its own enum
