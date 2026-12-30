@@ -38,6 +38,9 @@ public sealed interface TExpr {
     /** A field read off a receiver. */
     record FieldOf(TExpr recv, String field) implements TExpr {}
 
+    /** An inner type of the receiver's type, with its own written type arguments. */
+    record Nested(TExpr outer, String name, List<String> args) implements TExpr {}
+
     /** The result of a call. */
     record CallOf(Site site) implements TExpr {}
 

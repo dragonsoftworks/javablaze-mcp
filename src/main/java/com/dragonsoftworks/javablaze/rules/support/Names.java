@@ -97,19 +97,24 @@ public final class Names {
      * null for an unbounded wildcard. Empty when it has none or a diamond.
      */
     public static List<String> typeArgs(TypeReference tr) {
-        TypeReference[] args = null;
-        if (tr instanceof ParameterizedSingleTypeReference p) {
-            args = p.typeArguments;
-        } else if (tr instanceof ParameterizedQualifiedTypeReference q && q.typeArguments != null) {
-            args = q.typeArguments[q.typeArguments.length - 1];
-        }
         List<String> out = new ArrayList<>();
-        if (args != null) {
-            for (TypeReference a : args) {
-                out.add(writtenInFull(a instanceof Wildcard w ? w.bound : a));
+        if (tr instanceof ParameterizedSingleTypeReference p) {
+            addTypeArgs(out, p.typeArguments);
+        } else if (tr instanceof ParameterizedQualifiedTypeReference q && q.typeArguments != null) {
+            for (TypeReference[] segment : q.typeArguments) {
+                addTypeArgs(out, segment);
             }
         }
         return out;
+    }
+
+    private static void addTypeArgs(List<String> out, TypeReference[] args) {
+        if (args == null) {
+            return;
+        }
+        for (TypeReference a : args) {
+            out.add(writtenInFull(a instanceof Wildcard w ? w.bound : a));
+        }
     }
 
     /** The words of a space-separated list, as a set. */

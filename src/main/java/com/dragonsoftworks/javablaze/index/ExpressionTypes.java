@@ -19,6 +19,7 @@ import com.dragonsoftworks.javablaze.model.TExpr.Implicit;
 import com.dragonsoftworks.javablaze.model.TExpr.LambdaParam;
 import com.dragonsoftworks.javablaze.model.TExpr.Name;
 import com.dragonsoftworks.javablaze.model.TExpr.Named;
+import com.dragonsoftworks.javablaze.model.TExpr.Nested;
 import com.dragonsoftworks.javablaze.model.TExpr.QName;
 import com.dragonsoftworks.javablaze.model.TExpr.Super;
 import com.dragonsoftworks.javablaze.model.TExpr.Taken;
@@ -85,6 +86,7 @@ final class ExpressionTypes {
             case Name n -> nameType(n.id(), n.pos(), ctx);
             case QName q -> qualifiedType(q, ctx);
             case FieldOf f -> fields.fieldOf(typeOf(f.recv(), ctx), f.field());
+            case Nested n -> fields.nested(typeOf(n.outer(), ctx), n.name(), n.args(), ctx);
             case CallOf c -> results.callResultType(c.site());
             case Diamond d -> results.built(d.site(), typeOf(d.site().recv, ctx));
             case Element el -> elementOf(typeOf(el.array(), ctx));

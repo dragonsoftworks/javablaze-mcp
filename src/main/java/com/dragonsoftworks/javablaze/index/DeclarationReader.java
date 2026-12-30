@@ -141,6 +141,12 @@ final class DeclarationReader {
         t.isAnnotation = TypeDeclaration.kind(td.modifiers) == TypeDeclaration.ANNOTATION_TYPE_DECL;
         t.isEnum = TypeDeclaration.kind(td.modifiers) == TypeDeclaration.ENUM_DECL;
         t.isRecord = TypeDeclaration.kind(td.modifiers) == TypeDeclaration.RECORD_DECL;
+        t.isStatic =
+                outer != null
+                        && ((td.modifiers & ClassFileConstants.AccStatic) != 0
+                                || t.isInterface
+                                || t.isEnum
+                                || t.isRecord);
         t.local = (td.bits & ASTNode.IsLocalType) != 0 || anon;
         t.access = access(td.modifiers, unwritten(outer));
         if (anon && td.allocation != null && td.allocation.type != null) {

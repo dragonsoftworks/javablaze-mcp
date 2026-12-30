@@ -14,6 +14,7 @@ import com.dragonsoftworks.javablaze.model.TExpr.Function;
 import com.dragonsoftworks.javablaze.model.TExpr.Implicit;
 import com.dragonsoftworks.javablaze.model.TExpr.Name;
 import com.dragonsoftworks.javablaze.model.TExpr.Named;
+import com.dragonsoftworks.javablaze.model.TExpr.Nested;
 import com.dragonsoftworks.javablaze.model.TExpr.QName;
 import com.dragonsoftworks.javablaze.model.TExpr.Super;
 import com.dragonsoftworks.javablaze.model.TExpr.This;
@@ -45,6 +46,7 @@ import org.eclipse.jdt.internal.compiler.ast.MessageSend;
 import org.eclipse.jdt.internal.compiler.ast.NameReference;
 import org.eclipse.jdt.internal.compiler.ast.NullLiteral;
 import org.eclipse.jdt.internal.compiler.ast.OperatorIds;
+import org.eclipse.jdt.internal.compiler.ast.QualifiedAllocationExpression;
 import org.eclipse.jdt.internal.compiler.ast.QualifiedNameReference;
 import org.eclipse.jdt.internal.compiler.ast.QualifiedSuperReference;
 import org.eclipse.jdt.internal.compiler.ast.ReferenceExpression;
@@ -104,6 +106,10 @@ final class ExpressionReader {
         }
         if (e instanceof ConditionalExpression c) {
             return choice(c);
+        }
+        if (e instanceof QualifiedAllocationExpression q && q.enclosingInstance != null) {
+            return new Nested(
+                    read(q.enclosingInstance), Names.typePath(q.type), Names.typeArgs(q.type));
         }
         if (e instanceof AllocationExpression a && diamond(a)) {
             return new Diamond(site(a));

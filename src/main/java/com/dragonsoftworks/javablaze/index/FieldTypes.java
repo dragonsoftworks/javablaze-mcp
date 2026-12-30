@@ -4,6 +4,7 @@ import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
 import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FMember;
 import com.dragonsoftworks.javablaze.model.FType;
+import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -38,8 +39,31 @@ final class FieldTypes {
                 // a nested type named like the segment
                 for (FType n : index.types(field)) {
                     if (n.outer == o.decl()) {
-                        out.add(new T(n.simple, n));
+                        out.add(new T(n.simple, n, o.args()));
                     }
+                }
+            }
+        }
+        return out;
+    }
+
+    /** The inner types of the owners named so, carrying their outer arguments and own. */
+    List<T> nested(List<T> owners, String name, List<String> args, Ctx ctx) {
+        List<T> out = new ArrayList<>();
+        String simple = Names.simple(name);
+        for (T o : owners) {
+            if (o.decl() == null) {
+                continue;
+            }
+            for (FType n : index.types(simple)) {
+                if (n.outer == o.decl()) {
+                    List<T> all = new ArrayList<>(o.args());
+                    for (String a : args) {
+                        all.add(
+                                written.argument(
+                                        a, ctx.method, ctx.file, ctx.type, Substitution.NONE));
+                    }
+                    out.add(new T(n.simple, n, all));
                 }
             }
         }

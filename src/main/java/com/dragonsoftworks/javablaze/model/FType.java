@@ -60,6 +60,9 @@ public final class FType {
     public boolean isAnnotation;
     public boolean isEnum;
 
+    /** True for a nested type that does not inherit its enclosing type's type parameters. */
+    public boolean isStatic;
+
     /** The bean name written on the class ({@code @Service("x")}), or null. */
     public String beanName;
 

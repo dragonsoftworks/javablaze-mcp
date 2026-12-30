@@ -49,9 +49,10 @@ at query time and is memoised per site. It is the front of the classes that do t
 `MethodSearch`, `NameGuess` and `LibraryValues` (the target of a site), and `Dispatch` (overrides, overloads, bean
 wiring).
 
-Type variables go through a `Substitution`. `TypeArguments` builds it from a receiver's type arguments and carries it up
-through those written on `extends` and `implements`; `CallVariables` adds a method's own variables, read from the call's
-arguments: a value, a `Class`, or what a lambda gives back. Method results, fields and lambda parameters read their
+Type variables go through a `Substitution`. `TypeArguments` builds it from a receiver's type arguments, an inner
+type's from those of its enclosing type too, and carries it up through those written on `extends` and `implements`;
+`CallVariables` adds a method's own variables, read from the call's arguments: a value, a `Class`, or what a lambda
+gives back. Method results, fields and lambda parameters read their
 types through it. A lambda and a static generic call also take the type expected where they are written (`Site.wanted`,
 `TExpr.LambdaParam`): of a variable, field, return, cast or assignment, or of the parameter they are passed to. A library
 type takes the same path as one of the sources: `LibraryTypes` reads the JDK's generic signatures by reflection from the
