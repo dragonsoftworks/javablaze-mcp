@@ -94,7 +94,8 @@ interpreter, never a branch in the index.
 (), <> or {} do not split): one name answers as before; several answer each name under `== name`, in the asked
 order, a repeated name once, with the tool's own limits applied to each; an unknown name leaves the others
 answered, and more than 10 says so in one line and answers the first 10. `Lookup` owns target resolution and how a
-hit reads. A constructor is named `Type(A,B)`, `Type()` or `Type::new` as `Type.<init>(A,B)` is; a nested type
+hit reads; `NotFound` answers a name that resolves to nothing, with `NameRanking` and `NameDistance` choosing the
+real names it could mean. A constructor is named `Type(A,B)`, `Type()` or `Type::new` as `Type.<init>(A,B)` is; a nested type
 `Outer.Inner(A)` too, and a method that really has that name wins; type arguments written on a parameter are
 ignored. A record compact constructor takes the component types; a record without a canonical constructor and a
 class without any constructor get an implicit one at the type's line, as targets only, never as `search` rows. A
