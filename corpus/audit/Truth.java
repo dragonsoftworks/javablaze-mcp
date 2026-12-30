@@ -88,8 +88,8 @@ final class Truth {
         for (Element e : decls.keySet()) {
             if (e instanceof ExecutableElement m && m.getKind() == ElementKind.METHOD) {
                 link(m, owner(m), owner(m).asType());
-            } else if (e instanceof TypeElement t && t.getKind() == ElementKind.RECORD) {
-                // the accessors nobody wrote
+            } else if (e instanceof TypeElement t) {
+                // the accessors nobody wrote: a record's, and those Lombok makes
                 ElementFilter.methodsIn(t.getEnclosedElements()).stream()
                         .filter(m -> !decls.containsKey(m))
                         .forEach(m -> link(m, t, t.asType()));

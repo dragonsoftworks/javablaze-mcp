@@ -2,9 +2,11 @@ package audit;
 
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
@@ -56,8 +58,38 @@ final class FieldUses {
                     .filter(truth::declared)
                     .forEach(c -> fine.add(truth.around(truth.decl(c))));
         }
+        all.forEach(f -> fine.addAll(readByFrameworks(f)));
         String q = "used_by " + name;
         group(record, fixed).add(q, truth.keys(want), fine, answers.keys(q));
+    }
+
+    /**
+     * The methods without a body that a framework writes from field names: a query derived from the
+     * method's name, and any method of a MapStruct mapper. Javac sees no use there.
+     */
+    private Set<String> readByFrameworks(VariableElement f) {
+        String property = f.getSimpleName().toString().toLowerCase(Locale.ROOT);
+        return truth.decls().keySet().stream()
+                .filter(e -> e instanceof ExecutableElement)
+                .filter(e -> e.getModifiers().contains(Modifier.ABSTRACT))
+                .filter(e ->
+                        marked(Truth.owner(e), "Mapper")
+                                || Truth.owner(e).getSimpleName().toString().endsWith("Repository")
+                                        && e.getSimpleName()
+                                                .toString()
+                                                .toLowerCase(Locale.ROOT)
+                                                .contains(property))
+                .map(e -> truth.around(truth.decl(e)))
+                .collect(Collectors.toSet());
+    }
+
+    private static boolean marked(Element e, String annotation) {
+        return e.getAnnotationMirrors().stream()
+                .anyMatch(a ->
+                        a.getAnnotationType()
+                                .asElement()
+                                .getSimpleName()
+                                .contentEquals(annotation));
     }
 
     private Score group(boolean record, boolean fixed) {
