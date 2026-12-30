@@ -180,4 +180,60 @@ class InterceptorHostCheckTest {
                     List.of("GET /orders src/service.ts:4 load"), passing(condition), condition);
         }
     }
+
+    private List<String> sending(String body) throws Exception {
+        return intercepted("export const prefix = (req, next) => {\n" + body + "\n};\n");
+    }
+
+    @Test
+    void aPathGetsThePrefixHoweverTheInterceptorIsWritten() throws Exception {
+        for (String body :
+                List.of(
+                        "if (!req.url.startsWith('http')) { req = req.clone({ url: '/api' + req.url"
+                            + " }); } return next(req);",
+                        "if (!req.url.startsWith('http')) { return next(req.clone({ url: '/api' +"
+                            + " req.url })); } return next(req);",
+                        "const url = req.url.startsWith('http') ? req.url : '/api' + req.url;"
+                            + " return next(req.clone({ url }));",
+                        "return req.url.startsWith('http') ? next(req) : next(req.clone({ url:"
+                            + " '/api' + req.url }));",
+                        "return next(req.url.startsWith('http') ? req : req.clone({ url: '/api' +"
+                            + " req.url }));",
+                        "let url = req.url; if (!url.startsWith('http')) { url = '/api' + url; }"
+                            + " return next(req.clone({ url }));",
+                        "const absolute = req.url.startsWith('http'); if (absolute) return"
+                            + " next(req); return next(req.clone({ url: '/api' + req.url }));",
+                        "const { url } = req; if (/^https?:/.test(url)) return next(req); return"
+                            + " next(req.clone({ url: '/api' + url }));",
+                        "const r = req.clone({ url: '/api' + req.url }); return next(r.clone({"
+                            + " setHeaders: { a: 'b' } }));",
+                        "let r = req.clone({ url: '/api' + req.url }); if (token()) { r = r.clone({"
+                            + " setHeaders: { a: 'b' } }); } return next(r);",
+                        "console.log(req.url); return next(req.clone({ url: '/api' + req.url }));",
+                        "if (!req.url) { throw new Error('no url'); } return next(req.clone({ url:"
+                            + " '/api' + req.url }));",
+                        "if (req.url.startsWith('http')) { log(req); } /* a path */ return"
+                            + " next(req.clone({ url: '/api' + req.url }));")) {
+            assertEquals(List.of("GET /api/orders src/service.ts:4 load"), sending(body), body);
+        }
+    }
+
+    @Test
+    void anInterceptorThatMaySendThePathAsItIsPutsNoPrefix() throws Exception {
+        for (String body :
+                List.of(
+                        "if (token()) { req = req.clone({ url: '/api' + req.url }); } return"
+                            + " next(req);",
+                        "if (req.url.startsWith('http')) { req = req.clone({ url: '/api' + req.url"
+                            + " }); } return next(req);",
+                        "let r = req.clone({ url: '/api' + req.url }); r = other(req); return"
+                            + " next(r);",
+                        "try { return next(req.clone({ url: '/api' + req.url })); } catch (e) {"
+                            + " return next(req); }",
+                        "req.clone({ url: '/api' + req.url }); return next(req);",
+                        "const absolute = !absolute; if (absolute) return next(req); return"
+                            + " next(req.clone({ url: '/api' + req.url }));")) {
+            assertEquals(List.of("GET /orders src/service.ts:4 load"), sending(body), body);
+        }
+    }
 }

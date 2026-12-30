@@ -14,10 +14,11 @@ import java.util.regex.PatternSyntaxException;
 import java.util.stream.Collectors;
 
 /**
- * Whether an interceptor's test passes only URLs that already state a host. The test is worked out
- * for a few URLs: it must fail for every path, and may pass for the start of a URL with a host.
+ * What a condition on a request's URL says for a URL that is a path, with no host of its own. The
+ * condition is worked out for a few URLs: it tells paths from hosts when all paths give the same
+ * answer and some URL with a host may give another.
  */
-final class HostCheck {
+final class UrlTest {
 
     /** Only the starts of URLs, so a pattern may want more than they have. */
     private static final List<String> HOSTS = List.of("https://", "http://", "//");
@@ -29,26 +30,31 @@ final class HostCheck {
 
     private final String file;
     private final Resolve resolve;
-    private final Map<String, WebNode> patterns;
+    private final Map<String, WebNode> constants;
     private final Predicate<WebNode> requestUrl;
 
-    HostCheck(
+    UrlTest(
             String file,
             Resolve resolve,
-            Map<String, WebNode> patterns,
+            Map<String, WebNode> constants,
             Predicate<WebNode> requestUrl) {
         this.file = file;
         this.resolve = resolve;
-        this.patterns = patterns;
+        this.constants = constants;
         this.requestUrl = requestUrl;
     }
 
-    boolean test(WebNode condition) {
-        return PATHS.stream().allMatch(url -> value(condition, url) == Truth.NO)
-                && HOSTS.stream().anyMatch(url -> value(condition, url) != Truth.NO);
+    /** The answer for every path; unknown when paths differ or the test is not about hosts. */
+    Truth onPaths(WebNode condition) {
+        Truth first = value(condition, PATHS.get(0), MAX_NAMES);
+        boolean paths =
+                PATHS.stream().allMatch(url -> value(condition, url, MAX_NAMES) == first)
+                        && HOSTS.stream()
+                                .anyMatch(url -> value(condition, url, MAX_NAMES) != first);
+        return paths ? first : Truth.UNKNOWN;
     }
 
-    private enum Truth {
+    enum Truth {
         YES,
         NO,
         UNKNOWN;
@@ -62,8 +68,8 @@ final class HostCheck {
         }
     }
 
-    private Truth value(@Nullable WebNode node, String url) {
-        if (node == null) {
+    private Truth value(@Nullable WebNode node, String url, int names) {
+        if (node == null || names == 0) {
             return Truth.UNKNOWN;
         }
         WebNode at = Fold.unwrap(node);
@@ -71,14 +77,15 @@ final class HostCheck {
             case "call_expression" -> position(at) ? Truth.UNKNOWN : found(at, url);
             case "unary_expression" ->
                     "!".equals(text(at.child("operator")))
-                            ? value(at.child("argument"), url).not()
+                            ? value(at.child("argument"), url, names).not()
                             : Truth.UNKNOWN;
-            case "binary_expression" -> binary(at, url);
+            case "identifier" -> value(constants.get(at.text()), url, names - 1);
+            case "binary_expression" -> binary(at, url, names);
             default -> Truth.UNKNOWN;
         };
     }
 
-    private Truth binary(WebNode at, String url) {
+    private Truth binary(WebNode at, String url, int names) {
         WebNode left = at.child("left");
         WebNode right = at.child("right");
         String op = text(at.child("operator"));
@@ -87,8 +94,8 @@ final class HostCheck {
         }
         if ("||".equals(op) || "&&".equals(op)) {
             Truth decides = Truth.of("||".equals(op));
-            Truth first = value(left, url);
-            Truth second = value(right, url);
+            Truth first = value(left, url, names);
+            Truth second = value(right, url, names);
             if (first == decides || second == decides) {
                 return decides;
             }
@@ -163,7 +170,7 @@ final class HostCheck {
     private @Nullable Pattern regex(WebNode expression) {
         WebNode at = Fold.unwrap(expression);
         for (int names = 0; "identifier".equals(at.kind()) && names < MAX_NAMES; names++) {
-            WebNode held = patterns.get(at.text());
+            WebNode held = constants.get(at.text());
             if (held == null) {
                 Resolve.Binding binding = resolve.bind(file, String.valueOf(at.text()));
                 held = binding == null ? null : resolve.declared(binding);
@@ -189,7 +196,7 @@ final class HostCheck {
     private static String source(WebNode node) {
         return node.text() != null
                 ? node.text()
-                : node.children().stream().map(HostCheck::source).collect(Collectors.joining());
+                : node.children().stream().map(UrlTest::source).collect(Collectors.joining());
     }
 
     private static @Nullable String text(@Nullable WebNode node) {
