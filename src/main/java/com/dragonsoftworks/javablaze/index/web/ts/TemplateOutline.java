@@ -12,9 +12,6 @@ import java.util.Set;
 /** The landmarks of an Angular template written in its own file. */
 public final class TemplateOutline {
 
-    /** A template shorter than this is shown as code instead. */
-    public static final int SHORT = 40;
-
     /** The length a control-flow condition is cut to. */
     private static final int CONDITION = 60;
 

@@ -44,7 +44,7 @@ class SourceTestsTest {
                 "import { MyService } from './my.service';\n"
                         + "it('x', () => { new MyService().save('a'); });\n");
         StringBuilder fields = new StringBuilder("export class LongService {\n");
-        for (int i = 0; i < 64; i++) {
+        for (int i = 0; i < 204; i++) {
             fields.append("  field").append(i).append(" = ").append(i).append(";\n");
         }
         fields.append("}\n");

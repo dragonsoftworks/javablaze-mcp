@@ -115,6 +115,19 @@ public final class SourceIndex implements Corpus {
         return file.startsWith(rootPath) && !file.equals(rootPath) && Files.exists(file);
     }
 
+    /** Whether a path relative to the root is a file that stands under it, links followed. */
+    public boolean fileInside(String path) {
+        if (!onDisk(path)) {
+            return false;
+        }
+        try {
+            Path file = rootPath.resolve(path).toRealPath();
+            return file.startsWith(rootPath.toRealPath()) && Files.isRegularFile(file);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
     private SourceIndex(Path root, Endpoint endpoint, Syntax syntax, Snapshot snapshot) {
         this.endpoint = endpoint;
         this.syntax = syntax;
@@ -318,6 +331,11 @@ public final class SourceIndex implements Corpus {
     /** The web files listed, relative to the root. */
     public List<String> webFiles() {
         return snapshot.web.files();
+    }
+
+    /** The spec files listed, relative to the root. */
+    public List<String> webTestFiles() {
+        return snapshot.listing.webTests();
     }
 
     private void assemble(Collection<Parsed> read, ExecutorService pool)

@@ -16,6 +16,9 @@ import java.util.regex.Pattern;
  */
 public final class Grammar {
 
+    /** How many targets one call answers. */
+    private static final int TARGETS = 20;
+
     private static final String PAGE = " page ";
     private static final String UNUSED = "unused";
     private static final String DEPTH = " depth ";
@@ -280,11 +283,13 @@ public final class Grammar {
     private String answerAll(Call call, List<String> asked, int[] budget) {
         List<String> names = new ArrayList<>(new LinkedHashSet<>(asked));
         StringBuilder out = new StringBuilder();
-        if (names.size() > 10) {
-            out.append("At most 10 targets; answering the first 10 of ")
-                    .append(names.size())
-                    .append(".\n");
-            names = names.subList(0, 10);
+        if (names.size() > TARGETS) {
+            out.append("At most ")
+                    .append(TARGETS)
+                    .append(" targets; left out: ")
+                    .append(String.join(", ", names.subList(TARGETS, names.size())))
+                    .append('\n');
+            names = names.subList(0, TARGETS);
         }
         for (String name : names) {
             out.append("== ").append(name).append('\n');

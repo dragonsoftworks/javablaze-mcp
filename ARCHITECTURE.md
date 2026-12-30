@@ -126,7 +126,7 @@ is a new table; a new meaning is a new interpreter, never a branch in the index.
 `Grammar` parses `<tool> <target> [depth N] [page N]`; `Tool` holds each word, argument and description. In a
 written question a `depth` or `page` that cannot be read is said, never taken as part of a name; the MCP server hands
 the grammar a parsed call and refuses an argument the tool does not take as given. For `used_by`,
-`calls`, `search` and `source` the target may list up to 10 names separated by commas (commas inside (), <> or {} do not
+`calls`, `search` and `source` the target may list up to 20 names separated by commas (commas inside (), <> or {} do not
 split), and `Type.{a,b}` stands for `Type.a, Type.b`: one name answers as before, but a name that stands for both a
 field and a method, or for members of same-named types in different packages, answers each under `== target`; several
 answer each name under `== name`, in the asked order, a repeated name once, with the tool's own limits applied to each; an unknown name leaves
@@ -153,14 +153,16 @@ without a `members` section.
 
 | tool | argument | answers |
 |---|---|---|
-| `search` | pattern or `@Annotation`, up to 10 comma-separated | types, members, routes, config keys by name; the declarations that carry an annotation |
-| `used_by` | method, constructor, type, member, route or key, up to 10 comma-separated; `depth` 1 to 5 | who uses it, level by level, up to routes and listeners |
-| `calls` | method, constructor, type, route or web declaration, up to 10 comma-separated; `depth` 1 to 3 | what it calls; calls walk into overrides, and a bodyless method lists its implementations; web code is followed up to the routes it requests |
-| `source` | method, constructor, field, type, web declaration, file path or `file:line`, up to 10 comma-separated; no `page` or `depth` | code lines of a method or constructor with its `uses` section, the code of a short type, a longer type's member rows with signatures and doc sentences, or a field's declaration lines; at most 400 code lines per reply |
+| `search` | pattern or `@Annotation`, up to 20 comma-separated | types, members, routes, config keys by name; the declarations that carry an annotation |
+| `used_by` | method, constructor, type, member, route or key, up to 20 comma-separated; `depth` 1 to 5 | who uses it, level by level, up to routes and listeners |
+| `calls` | method, constructor, type, route or web declaration, up to 20 comma-separated; `depth` 1 to 3 | what it calls; calls walk into overrides, and a bodyless method lists its implementations; web code is followed up to the routes it requests |
+| `source` | method, constructor, field, type, web declaration, file path or `file:line`, up to 20 comma-separated; no `page` or `depth` | code lines of a method or constructor with its `uses` section, the code of a file or type of up to 200 lines, a longer one's member rows with signatures and doc sentences, or a field's declaration lines; at most 800 code lines per reply |
 | `entry_points` | optional word or group | routes, listeners, scheduled methods, UI routes |
 
-A path (whole, or an ending that names one indexed file) gives `source` the outline of the file's top-level types and
-functions; an `.html` template gives its component's row, then a row per landmark (`TemplateOutline`): components and
+A path (whole, or an ending that names one indexed file) gives `source` the file itself, imports too, up to 200 lines
+(`Source.SHORT`), else the outline of its top-level types and functions; an outline ends with the call that gives all the
+code. A spec, or by its whole path a code file the index leaves out such as an ignored one, has no outline: a long one
+gives its first lines and the call for the next. Nothing outside the project is read, links followed. An `.html` template gives its component's row, then a row per landmark (`TemplateOutline`): components and
 directives, control flow, `ng-template`, forms and headings; `file.html:120` gives the smallest one around the line. In the outline of a type or file a declaration longer than one
 line reads `:first-last`, from the line it is shown at. It gives each type nested in the outlined one a row with its
 kind and member count (no anonymous or local ones), leaves out record accessors nobody wrote, and reads the entities in

@@ -29,10 +29,10 @@ import java.util.regex.Pattern;
 record Source(Lookup lookup) {
 
     /** Code lines one reply may show. */
-    static final int CODE_LINES = 400;
+    static final int CODE_LINES = 800;
 
-    /** A type no longer than this is shown as code, not as an outline. */
-    static final int SHORT_TYPE = 60;
+    /** A file or type no longer than this is shown as code, not as an outline. */
+    static final int SHORT = 200;
 
     String of(String target, int[] budget) {
         return reply(target, budget, false);
@@ -175,6 +175,9 @@ record Source(Lookup lookup) {
                 return true;
             }
             Reply.rows(out, webRows(d));
+            if (spans.size() == 1) {
+                appendCodeCall(out, d.file(), spans.get(0).first(), spans.get(0).last());
+            }
             return false;
         }
         spans.forEach(s -> appendSpan(out, d, s, budget));
@@ -208,7 +211,7 @@ record Source(Lookup lookup) {
     }
 
     static boolean isShort(int first, int last, int[] budget) {
-        return last - first < Math.min(SHORT_TYPE, budget[0]);
+        return last - first < Math.min(SHORT, budget[0]);
     }
 
     /** One type gives its code or outline; several are only named. */
@@ -222,8 +225,28 @@ record Source(Lookup lookup) {
                 return true;
             }
             Reply.rows(out, typeRows(t, true));
+            if (!t.synthetic && t.firstLine > 0) {
+                int first = codeStart(t.file.path, t.firstLine, t.lastLine);
+                appendCodeCall(out, Lookup.rel(t.file.path), first, t.lastLine);
+            }
         }
         return false;
+    }
+
+    /** Ends an outline with the call that gives the code of what it outlines. */
+    static void appendCodeCall(StringBuilder out, String path, int first, int last) {
+        int count = last - first + 1;
+        if (count > CODE_LINES) {
+            out.append(count).append(" lines, the first ").append(CODE_LINES).append(": ");
+        } else {
+            out.append("all code: ");
+        }
+        appendCall(out, path, first, Math.min(last, first + CODE_LINES - 1));
+    }
+
+    static void appendCall(StringBuilder out, String path, int first, int last) {
+        out.append("source ").append(path).append(':').append(first);
+        out.append('-').append(last).append('\n');
     }
 
     /** Appends the tests of the one method or type whose code the reply shows. */

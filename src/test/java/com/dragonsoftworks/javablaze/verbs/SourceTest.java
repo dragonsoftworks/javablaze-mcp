@@ -10,6 +10,7 @@ import com.dragonsoftworks.javablaze.index.SourceIndex;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 /** {@code source}: declarations, code lines, field uses, generated members and the line cap. */
@@ -116,7 +117,11 @@ class SourceTest {
 
     @Test
     void typeShowsDeclarationAndMemberRowsWithoutBodies(@TempDir Path root) throws Exception {
-        String out = FlatRows.of(project(root).answer("source p/Order.java"));
+        project(root);
+        Path order = root.resolve("p/Order.java");
+        Fixtures.writeLong(root, "p/Order.java", Files.readString(order));
+        Grammar g = new Grammar(SourceIndex.build(root, 1));
+        String out = FlatRows.of(g.answer("source p/Order.java"));
         assertTrue(out.contains("p/Order.java:4-21  Order"), out);
         assertTrue(out.contains("p/Order.java:6  status: String"), out);
         assertTrue(out.contains("p/Order.java:14-18  place(Order): void"), out);
@@ -159,19 +164,19 @@ class SourceTest {
     }
 
     @Test
-    void replyShowsAtMostFourHundredCodeLinesAndNamesSkippedMethod(@TempDir Path root)
+    void replyShowsAtMostEightHundredCodeLinesAndNamesSkippedMethod(@TempDir Path root)
             throws Exception {
         Fixtures.write(
                 root,
                 "p/A.java",
                 "package p; class A {\n  int a() {\n"
-                        + "    int x = 0;\n".repeat(250)
+                        + "    int x = 0;\n".repeat(500)
                         + "    return x;\n  }\n}");
         Fixtures.write(
                 root,
                 "p/B.java",
                 "package p; class B {\n  int b() {\n"
-                        + "    int y = 0;\n".repeat(200)
+                        + "    int y = 0;\n".repeat(400)
                         + "    return y;\n  }\n}");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
         String one = FlatRows.of(g.answer("source A.a"));
@@ -180,14 +185,14 @@ class SourceTest {
                 one.lines().findFirst().orElse(one));
         String two = FlatRows.of(g.answer("source A.a, B.b"));
         assertTrue(two.contains("A.a()"), two);
-        assertTrue(two.contains("B.b()") && two.contains("[not shown: 203 lines]"), two);
+        assertTrue(two.contains("B.b()") && two.contains("[not shown: 403 lines]"), two);
         long codeLines = two.lines().filter(l -> l.matches("^\\d+: .*")).count();
-        assertTrue(codeLines <= 400, "code lines " + codeLines);
+        assertTrue(codeLines <= 800, "code lines " + codeLines);
     }
 
     @Test
     void aShortTypeGivesItsCodeAndALongOneItsOutline(@TempDir Path root) throws Exception {
-        String fields = "    int a;\n".repeat(57);
+        String fields = "    int a;\n".repeat(197);
         Fixtures.write(
                 root, "p/Fits.java", "package p;\n/** Fits. */\nclass Fits {\n" + fields + "}");
         Fixtures.write(
@@ -203,8 +208,8 @@ class SourceTest {
         Grammar g = new Grammar(SourceIndex.build(root, 1));
         String fits = g.answer("source Fits");
         assertTrue(
-                fits.startsWith("p/Fits.java:2-61  Fits\n2: /** Fits. */\n3: class Fits {"), fits);
-        assertTrue(fits.contains("\n61: }\n"), fits);
+                fits.startsWith("p/Fits.java:2-201  Fits\n2: /** Fits. */\n3: class Fits {"), fits);
+        assertTrue(fits.contains("\n201: }\n"), fits);
         String tooLong = g.answer("source Long");
         assertFalse(tooLong.contains("class Long {"), tooLong);
         String test = g.answer("source T");
@@ -267,7 +272,7 @@ class SourceTest {
 
     @Test
     void outlineRowsKeepTypeArguments(@TempDir Path root) throws Exception {
-        Fixtures.write(
+        Fixtures.writeLong(
                 root,
                 "p/A.java",
                 """
@@ -306,7 +311,7 @@ class SourceTest {
                 root,
                 "src/test/java/p/Order.java",
                 "package p; class Order { void onlyInTest() {} void place(long n) {} }");
-        Fixtures.write(
+        Fixtures.writeLong(
                 root,
                 "src/test/java/p/CartTest.java",
                 """
@@ -348,7 +353,7 @@ class SourceTest {
 
     @Test
     void typeRowsGiveSignaturesAndTheFirstDocSentence(@TempDir Path root) throws Exception {
-        Fixtures.write(
+        Fixtures.writeLong(
                 root,
                 "p/A.java",
                 """
@@ -385,7 +390,7 @@ class SourceTest {
     void angularClassRowsGiveDecoratorAndMemberSignatures(@TempDir Path root) throws Exception {
         Fixtures.write(root, "web/package.json", "{\"name\":\"w\"}");
         Fixtures.write(root, "web/src/row.html", "<div></div>");
-        Fixtures.write(
+        Fixtures.writeLong(
                 root,
                 "web/src/row.ts",
                 """
@@ -423,13 +428,13 @@ class SourceTest {
 
     @Test
     void aFilePathGivesTheOutlineOfTheFile(@TempDir Path root) throws Exception {
-        Fixtures.write(
+        Fixtures.writeLong(
                 root, "a/p/A.java", "package p;\npublic class A { void f() {} }\nclass B {}\n");
         Fixtures.write(root, "a/p/Same.java", "package p; class Same {}");
         Fixtures.write(root, "b/p/Same.java", "package p; class Same {}");
         Fixtures.write(root, "web/package.json", "{\"name\":\"w\"}");
         Fixtures.write(root, "web/src/row.html", "<div></div>");
-        Fixtures.write(
+        Fixtures.writeLong(
                 root,
                 "web/src/row.ts",
                 """

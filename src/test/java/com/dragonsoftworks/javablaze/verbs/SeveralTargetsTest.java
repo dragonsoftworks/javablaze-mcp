@@ -76,11 +76,11 @@ class SeveralTargetsTest {
     }
 
     @Test
-    void moreThanTenNamesSaysSoAndAnswersTheFirstTen(@TempDir Path root) throws Exception {
-        String out = tenOfTwelveMissing(root, "used_by");
-        assertTrue(out.contains("== Missing10\n"), out);
-        assertFalse(out.contains("== Missing11"), out);
-        assertFalse(out.contains("== Missing12"), out);
+    void moreThanTwentyNamesSaysSoAndAnswersTheFirstTwenty(@TempDir Path root) throws Exception {
+        String out = twentyOfTwentyTwoMissing(root, "used_by");
+        assertTrue(out.contains("== Missing20\n"), out);
+        assertFalse(out.contains("== Missing21"), out);
+        assertFalse(out.contains("== Missing22"), out);
     }
 
     @Test
@@ -103,22 +103,23 @@ class SeveralTargetsTest {
     }
 
     @Test
-    void searchMoreThanTenPatternsSaysSoAndAnswersTheFirstTen(@TempDir Path root) throws Exception {
-        String out = tenOfTwelveMissing(root, "search");
-        assertFalse(out.contains("== Missing11"), out);
+    void searchMoreThanTwentyPatternsSaysSoAndAnswersTheFirstTwenty(@TempDir Path root)
+            throws Exception {
+        String out = twentyOfTwentyTwoMissing(root, "search");
+        assertFalse(out.contains("== Missing21"), out);
     }
 
-    /** The answer to twelve names that do not exist: it says so and has ten parts. */
-    private static String tenOfTwelveMissing(Path root, String verb) throws Exception {
+    /** The answer to twenty-two names that do not exist: it says so and has twenty parts. */
+    private static String twentyOfTwentyTwoMissing(Path root, String verb) throws Exception {
         String names =
-                IntStream.rangeClosed(1, 12)
+                IntStream.rangeClosed(1, 22)
                         .mapToObj(i -> "Missing" + i)
                         .collect(Collectors.joining(", "));
         String out = project(root).answer(verb + " " + names);
         assertTrue(
-                out.startsWith("At most 10 targets; answering the first 10 of 12.\n"),
+                out.startsWith("At most 20 targets; left out: Missing21, Missing22\n"),
                 out.lines().findFirst().orElse(out));
-        assertEquals(10, out.lines().filter(l -> l.startsWith("== ")).count(), out);
+        assertEquals(20, out.lines().filter(l -> l.startsWith("== ")).count(), out);
         return out;
     }
 
@@ -152,11 +153,11 @@ class SeveralTargetsTest {
     @Test
     void theNamesOfAMemberListCountAfterItIsWrittenOut(@TempDir Path root) throws Exception {
         String members =
-                IntStream.range(0, 11).mapToObj(i -> "m" + i).collect(Collectors.joining(","));
+                IntStream.range(0, 21).mapToObj(i -> "m" + i).collect(Collectors.joining(","));
         String out = project(root).answer("used_by A.{" + members + ",m0}");
-        assertTrue(out.startsWith("At most 10 targets; answering the first 10 of 11.\n"), out);
-        assertTrue(out.contains("== A.m9\n"), out);
-        assertFalse(out.contains("== A.m10"), out);
+        assertTrue(out.startsWith("At most 20 targets; left out: A.m20\n"), out);
+        assertTrue(out.contains("== A.m19\n"), out);
+        assertFalse(out.contains("== A.m20"), out);
     }
 
     @Test

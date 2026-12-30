@@ -26,6 +26,9 @@ record SourceLines(Source source, Lookup lookup) {
     private static final Pattern TARGET =
             Pattern.compile("([^ (:]*(?:/|\\.\\w)[^ (:]*):(\\d{1,9})(?:-(\\d{1,9}))?");
 
+    /** A type no longer than this is shown whole around the asked lines. */
+    private static final int AROUND = 60;
+
     /** A declaration around the asked lines; print is false when the lines answer better. */
     record Holder(int size, boolean type, Object what, Predicate<StringBuilder> print) {}
 
@@ -126,7 +129,9 @@ record SourceLines(Source source, Lookup lookup) {
                             t.lastLine - t.firstLine,
                             true,
                             t,
-                            out -> source.appendTypeCode(out, t, budget)));
+                            out ->
+                                    t.lastLine - t.firstLine < AROUND
+                                            && source.appendTypeCode(out, t, budget)));
         }
         for (FMethod m : t.methods) {
             // a generated method stands where its field or type does
@@ -236,7 +241,7 @@ record SourceLines(Source source, Lookup lookup) {
 
     private boolean appendWeb(
             StringBuilder out, WebSymbol d, WebSpan s, boolean type, int[] budget) {
-        if (type && !Source.isShort(s.first(), s.last(), budget)) {
+        if (type && s.last() - s.first() >= AROUND) {
             return false;
         }
         source.appendSpan(out, d, s, budget);

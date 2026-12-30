@@ -98,7 +98,7 @@ class TestsTest {
     }
 
     @Test
-    void theNearestFiveAreNamedAndNoTestIsZero(@TempDir Path root) throws Exception {
+    void theNearestThreeAreNamedAndNoTestIsZero(@TempDir Path root) throws Exception {
         for (int i = 0; i < 6; i++) {
             Fixtures.write(
                     root,
@@ -112,7 +112,7 @@ class TestsTest {
         }
         Lookup lookup = new Lookup(project(root));
         String r = section(lookup, "Ship.ship");
-        assertTrue(r.startsWith("tests (8)\n") && r.endsWith("\n  +3 more (page 2)\n"), r);
+        assertTrue(r.startsWith("tests (8)\n") && r.endsWith("\n  +5 more (page 2)\n"), r);
         String next = new Grammar(lookup.index).answer("used_by Ship.ship page 2");
         assertTrue(
                 next.matches(

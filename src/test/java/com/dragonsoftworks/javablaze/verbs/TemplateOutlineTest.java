@@ -10,6 +10,7 @@ import com.dragonsoftworks.javablaze.index.SourceIndex;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -117,7 +118,7 @@ class TemplateOutlineTest {
         lines.add("  @defer {");
         lines.add("    <app-order-row></app-order-row>");
         lines.add("  }");
-        while (lines.size() < 45) {
+        while (lines.size() < 205) {
             lines.add("  <p>filler " + lines.size() + "</p>");
         }
         lines.add("</div>");
@@ -164,7 +165,10 @@ class TemplateOutlineTest {
 
     @Test
     void inlineTemplateStaysAsItIs(@TempDir Path root) throws Exception {
-        String out = FlatRows.of(project(root).answer("source web/src/app/inline.component.ts"));
+        project(root);
+        String path = "web/src/app/inline.component.ts";
+        Fixtures.writeLong(root, path, Files.readString(root.resolve(path)));
+        String out = FlatRows.of(new Grammar(SourceIndex.build(root, 1)).answer("source " + path));
         assertTrue(out.contains("InlineComponent  <app-inline>  template: inline"), out);
         assertFalse(out.contains("h1 Inline"), out);
     }

@@ -16,7 +16,7 @@ class OutlineTest {
 
     @Test
     void aLongerDeclarationReadsItsFirstAndLastLine(@TempDir Path root) throws Exception {
-        Fixtures.write(
+        Fixtures.writeLong(
                 root,
                 "p/A.java",
                 """
@@ -35,7 +35,7 @@ class OutlineTest {
                 }
                 """);
         Fixtures.write(root, "web/package.json", "{\"name\":\"w\"}");
-        Fixtures.write(
+        Fixtures.writeLong(
                 root,
                 "web/src/row.ts",
                 """
@@ -66,7 +66,7 @@ class OutlineTest {
 
     @Test
     void nestedTypesAreOneRowAndLocalAndAnonymousOnesNone(@TempDir Path root) throws Exception {
-        Fixtures.write(
+        Fixtures.writeLong(
                 root,
                 "p/A.java",
                 """
@@ -116,7 +116,7 @@ class OutlineTest {
 
     @Test
     void recordAccessorsNobodyWroteAreLeftOut(@TempDir Path root) throws Exception {
-        Fixtures.write(
+        Fixtures.writeLong(
                 root,
                 "p/R.java",
                 "package p;\nrecord R(int a, int b) {\n  public int b() { return b; }\n}\n");
@@ -127,7 +127,7 @@ class OutlineTest {
 
     @Test
     void docSentencesReadEntitiesAsCharacters(@TempDir Path root) throws Exception {
-        Fixtures.write(
+        Fixtures.writeLong(
                 root,
                 "p/D.java",
                 "package p;\nclass D {\n  /** A &lt;T&gt; &quot;x&quot; &#64;y &amp;lt; z. */\n"

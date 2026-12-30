@@ -19,7 +19,7 @@ import java.util.Set;
 record Tests(Lookup lookup) {
 
     /** Test classes one reply names. */
-    private static final int CLASSES = 5;
+    private static final int CLASSES = 3;
 
     /**
      * What tests are looked for.

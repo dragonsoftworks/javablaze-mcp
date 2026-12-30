@@ -1,0 +1,113 @@
+package com.dragonsoftworks.javablaze.verbs;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.dragonsoftworks.javablaze.index.SourceIndex;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+/** A path gives {@code source} the file as an editor needs it. */
+class WholeFileTest {
+
+    private static final String SPEC =
+            "import { add } from './row';\n"
+                + "describe('add', () => {\n"
+                + "  it('adds', () => add(1));\n"
+                + "});\n";
+
+    private static Grammar project(Path root) throws Exception {
+        Fixtures.write(root, ".gitignore", "Made.java\n");
+        Fixtures.write(
+                root, "a/p/Small.java", "package p;\n\nimport java.util.List;\n\nclass Small {}\n");
+        Fixtures.write(root, "a/p/Made.java", "package p;\nclass Made {}\n");
+        Fixtures.write(
+                root,
+                "a/p/Big.java",
+                "package p;\n\nimport java.util.List;\n\nclass Big {\n"
+                        + "  int a;\n".repeat(200)
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "a/p/Huge.java",
+                "package p;\nclass Huge {\n" + "  int a;\n".repeat(900) + "}\n");
+        Fixtures.write(root, "web/package.json", "{\"name\":\"w\"}");
+        Fixtures.write(root, "web/src/row.ts", "export const add = (n: number) => n + 1;\n");
+        Fixtures.write(root, "web/src/row.spec.ts", SPEC);
+        Fixtures.write(root, "web/src/long.spec.ts", "// line\n".repeat(900));
+        new ProcessBuilder("git", "init", "-q").directory(root.toFile()).start().waitFor();
+        return new Grammar(SourceIndex.build(root, 1));
+    }
+
+    @Test
+    void aFileOfUpToTwoHundredLinesIsGivenWhole(@TempDir Path root) throws Exception {
+        Grammar g = project(root);
+        String small = g.answer("source a/p/Small.java");
+        assertEquals(
+                "a/p/Small.java:1-5\n"
+                    + "1: package p;\n"
+                    + "2:\n"
+                    + "3: import java.util.List;\n"
+                    + "4:\n"
+                    + "5: class Small {}\n",
+                small);
+        assertEquals(small, g.answer("source Small.java"));
+        assertTrue(g.answer("source row.ts").startsWith("web/src/row.ts:1-1\n1: export const add"));
+    }
+
+    @Test
+    void aLongFileOrTypeEndsWithTheCallForItsCode(@TempDir Path root) throws Exception {
+        Grammar g = project(root);
+        String big = g.answer("source p/Big.java");
+        assertFalse(big.contains("6:   int a;"), big);
+        assertTrue(big.endsWith("all code: source a/p/Big.java:1-206\n"), big);
+        assertTrue(g.answer("source Big").endsWith("all code: source a/p/Big.java:5-206\n"));
+        String huge = g.answer("source Huge.java");
+        assertTrue(huge.endsWith("903 lines, the first 800: source a/p/Huge.java:1-800\n"), huge);
+        String all = g.answer("source a/p/Big.java:1-206");
+        assertTrue(all.startsWith("a/p/Big.java:1-206\n1: package p;\n"), all);
+        assertTrue(all.endsWith("206: }\n"), all);
+    }
+
+    @Test
+    void aSpecFileIsReadByItsPathAndLines(@TempDir Path root) throws Exception {
+        Grammar g = project(root);
+        String whole = "web/src/row.spec.ts:1-4\n1: import { add } from './row';\n";
+        assertTrue(g.answer("source web/src/row.spec.ts").startsWith(whole));
+        assertTrue(g.answer("source row.spec.ts").startsWith(whole));
+        assertEquals(
+                "web/src/row.spec.ts:3-3\n3:   it('adds', () => add(1));\n",
+                g.answer("source web/src/row.spec.ts:3"));
+        String rest = g.answer("source web/src/long.spec.ts");
+        assertTrue(rest.contains("\n200: // line\n"), rest);
+        assertTrue(
+                rest.endsWith("900 lines, the next: source web/src/long.spec.ts:201-900\n"), rest);
+    }
+
+    @Test
+    void aCodeFileTheIndexLeavesOutIsReadByItsPath(@TempDir Path root) throws Exception {
+        Grammar g = project(root);
+        assertEquals(
+                "a/p/Made.java:1-2\n1: package p;\n2: class Made {}\n",
+                g.answer("source a/p/Made.java"));
+        assertEquals("a/p/Made.java:2-2\n2: class Made {}\n", g.answer("source a/p/Made.java:2"));
+        assertTrue(g.answer("used_by a/p/Made.java").startsWith("Not found"));
+    }
+
+    @Test
+    void nothingOutsideTheProjectIsRead(@TempDir Path dir) throws Exception {
+        Path root = Files.createDirectory(dir.resolve("project"));
+        Fixtures.write(dir, "Out.java", "class Out {}\n");
+        Grammar g = project(root);
+        Files.createSymbolicLink(root.resolve("a/Link.java"), dir.resolve("Out.java"));
+        for (String path : new String[] {"../Out.java", "a/Link.java", dir + "/Out.java"}) {
+            assertFalse(g.answer("source " + path).contains("class Out"), path);
+            assertFalse(g.answer("source " + path + ":1").contains("class Out"), path);
+        }
+    }
+}

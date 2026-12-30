@@ -11,7 +11,7 @@ public enum Tool {
             "search",
             "pattern",
             "A name pattern, case-blind: `*` is any run of characters, `?` one character. Give up"
-                + " to 10 patterns separated by commas; each gets its own answer. Examples:"
+                + " to 20 patterns separated by commas; each gets its own answer. Examples:"
                 + " `Order*Service`, `Order.*`, `POST /orders`. Send it as the argument `pattern`.",
             null,
             "Where is it: find a type, member, route or config key by name when you do not know the"
@@ -29,7 +29,7 @@ public enum Tool {
             "target",
             "What to find the users of: a type, `Type.field`, `Type.CONSTANT`, a method, a"
                 + " constructor such as `Month(LocalDate)`, `Month()` or `Month::new`, a route such"
-                + " as `GET /api/items`, or a config key. Give up to 10 targets separated by commas"
+                + " as `GET /api/items`, or a config key. Give up to 20 targets separated by commas"
                 + " (commas inside (), <> or {} do not split); each gets its own answer."
                 + " `Order.{place,cancel}` names two members. Names are case-sensitive; add"
                 + " parameter types to pick one overload: `Order.place(Order)`. Type arguments on a"
@@ -49,7 +49,7 @@ public enum Tool {
                 + " code; `[type T]` a web call that names type T; `[path reference]` a string in"
                 + " web code equal to the route path, verb unknown. A test type or member answers"
                 + " for a name main code lacks, every row `[test]`. A last section `tests` names"
-                + " the nearest five test classes that reach the target through other code or a"
+                + " the nearest three test classes that reach the target through other code or a"
                 + " route, `[through X]`, the rest on the next page. Arguments: `target`"
                 + " (required), `depth`, `root`, `page`. Examples: `used_by` with `target`=`Item`;"
                 + " `target`=`Item.title`; `target`=`GET /api/items`; `target`=`Item.title` with"
@@ -58,7 +58,7 @@ public enum Tool {
             "calls",
             "target",
             "A method, constructor such as `Month(LocalDate)`, `Month()` or `Month::new`, type or a"
-                + " route such as `POST /orders`. Give up to 10 targets separated by commas (commas"
+                + " route such as `POST /orders`. Give up to 20 targets separated by commas (commas"
                 + " inside (), <> or {} do not split); each gets its own answer."
                 + " `Order.{place,cancel}` names two members. Names are case-sensitive; add"
                 + " parameter types to pick one overload: `Order.place(Order)`. Type arguments on a"
@@ -83,18 +83,19 @@ public enum Tool {
                 + " targets separated by commas (commas inside (), <> or {} do not split);"
                 + " `Order.{place,cancel}` names two members.",
             null,
-            "Outline of a file or type, or the code of one method. Ask this before reading a file."
-                + " A type of up to 60 lines gives its code. A longer one, or a path, lists members"
-                + " with signatures and doc sentences; `:3-9` is a declaration of several lines, a"
+            "Reads code, by name or path, with line numbers to edit from: use it instead of a file"
+                + " read. A file or type of up to 200 lines comes whole, a file with its imports; a"
+                + " longer one as an outline, members with signatures and doc sentences, and the"
+                + " call that gives all its code. `Order.java:1-80` gives those lines, `:120` the"
+                + " member on that line. In an outline `:3-9` is a declaration of several lines, a"
                 + " nested type is one row. Test code answers, tagged `[test]`, for a name main"
-                + " code lacks or a test file path. `Order.java:120` gives the member on that line;"
-                + " a name several types share lists them. A method or constructor gives its lines"
-                + " with annotations and Javadoc, then `uses` rows for its own type's fields; an"
-                + " overload without parameters gives all; an interface method adds"
-                + " implementations. A field gives its lines. The tests that reach a shown method"
-                + " follow. TypeScript works the same. An `.html` template gives its components,"
-                + " blocks and headings with lines. At most 400 code lines per reply. Arguments:"
-                + " `target` (required), `root`. Examples: `source` with"
+                + " code lacks or a test file path; a name several types share lists them. A method"
+                + " or constructor gives its lines with annotations and Javadoc, then `uses` rows"
+                + " for its own type's fields; an overload without parameters gives all; an"
+                + " interface method adds implementations. A field gives its lines. The tests that"
+                + " reach a shown method follow. TypeScript works the same. An `.html` template"
+                + " gives its components, blocks and headings with lines. At most 800 code lines"
+                + " per reply. Arguments: `target` (required), `root`. Examples: `source` with"
                 + " `target`=`Order.place(Order)`; `target`=`Order`."),
     ENTRY_POINTS(
             "entry_points",
@@ -120,28 +121,27 @@ public enum Tool {
                 + " `used_by(target)`, `calls(target)`, `source(target)`, `entry_points(filter)`,"
                 + " each with optional `root`; all but `source` take `page`. Rows are `file:line "
                 + " name  [tag]`: read only those lines. Neighbouring rows of one file stand under"
-                + " one line with its path, each as `:line  name  [tag]`. `source` returns the"
-                + " outline of a file or type, or the code of a method or field, at most 400 code"
-                + " lines per reply. A row with no tag is a plain match. A first `target` row, or"
-                + " several, names the methods a route or an overloaded name resolved to. `x3`"
-                + " means the row stands for 3 lines, and its bracket names the other lines as"
-                + " `also :a, :b`, at most five then `+N`. `Not found: name` means no such name:"
-                + " rows below it starting `did you mean` are real names from the index to try,"
-                + " never answers for the name asked; check the spelling or try `search` with `*`."
-                + " `used_by`, `calls`, `search` and `source` take up to 10 comma-separated"
-                + " targets, each answered under `== name`; `Order.{place,cancel}` names two"
-                + " members of one type; a constructor is written `Type(A,B)`, `Type()` or"
-                + " `Type::new`. `label (0)` means the name exists and nothing was found for it:"
-                + " for `used_by` the definition has no users in the source, so grep for string"
-                + " literals before concluding it is unused. Several tags share one bracket,"
-                + " separated by `; `. Each section of a reply holds 100 rows; when more are left"
-                + " it ends `+N more (page K)`: ask again with `page K`. A missing row means not"
-                + " found by name, not proof there is none; use grep for string literals, other"
-                + " source text and non-Java files. Ask before grep for who-uses and where-is"
-                + " questions, and use `source` for a known declaration. Always pass `root` (the"
-                + " absolute path of the repository, or of the git worktree you edit) when it is"
-                + " not the repository this server was started in; without it you read the wrong"
-                + " code.";
+                + " one line with its path, each as `:line  name  [tag]`. `source` returns code, or"
+                + " the outline of a file or type of over 200 lines, at most 800 code lines per"
+                + " reply. A row with no tag is a plain match. A first `target` row, or several,"
+                + " names the methods a route or an overloaded name resolved to. `x3` means the row"
+                + " stands for 3 lines, and its bracket names the other lines as `also :a, :b`, at"
+                + " most five then `+N`. `Not found: name` means no such name: rows below it"
+                + " starting `did you mean` are real names from the index to try, never answers for"
+                + " the name asked; check the spelling or try `search` with `*`. `used_by`,"
+                + " `calls`, `search` and `source` take up to 20 comma-separated targets, each"
+                + " answered under `== name`; `Order.{place,cancel}` names two members of one type;"
+                + " a constructor is written `Type(A,B)`, `Type()` or `Type::new`. `label (0)`"
+                + " means the name exists and nothing was found for it: for `used_by` the"
+                + " definition has no users in the source, so grep for string literals before"
+                + " concluding it is unused. Several tags share one bracket, separated by `; `."
+                + " Each section of a reply holds 100 rows; when more are left it ends `+N more"
+                + " (page K)`: ask again with `page K`. A missing row means not found by name, not"
+                + " proof there is none; use grep for string literals, other source text and"
+                + " non-Java files. Ask before grep for who-uses and where-is questions, and use"
+                + " `source` for a known declaration. Always pass `root` (the absolute path of the"
+                + " repository, or of the git worktree you edit) when it is not the repository this"
+                + " server was started in; without it you read the wrong code.";
 
     /** What the page argument of every tool means. */
     public static final String PAGE_HELP =

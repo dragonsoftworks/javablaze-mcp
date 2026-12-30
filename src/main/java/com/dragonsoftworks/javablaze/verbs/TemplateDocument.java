@@ -22,7 +22,7 @@ record TemplateDocument(Source source) {
         if (lines.isEmpty()) {
             return print(components);
         }
-        if (lines.size() < TemplateOutline.SHORT) {
+        if (lines.size() <= Math.min(Source.SHORT, budget[0])) {
             String header = file + ":1-" + lines.size();
             return print(components) + code(header, file, lines.size(), budget);
         }
@@ -32,7 +32,9 @@ record TemplateDocument(Source source) {
             String subject = "  ".repeat(landmark.depth()) + landmark.label();
             rows.add(new Reply.Row(file, landmark.first(), landmark.last(), subject));
         }
-        return print(rows);
+        StringBuilder out = new StringBuilder(print(rows));
+        Source.appendCodeCall(out, file, 1, lines.size());
+        return out.toString();
     }
 
     private List<Reply.Row> componentRows(List<WebSymbol> owners) {

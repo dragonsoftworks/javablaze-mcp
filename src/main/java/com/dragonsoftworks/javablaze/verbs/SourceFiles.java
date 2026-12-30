@@ -9,19 +9,23 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
 
-/** The source of a file path: the outline of its top-level types and functions. */
+/** The source of a file path: a short file as it is, a longer one as an outline. */
 record SourceFiles(Source source, Lookup lookup) {
 
     /** The file a path names, or the reply that says why there is none. */
     record FilePath(String file, String problem) {}
 
-    /** The outline of the file a path names; null when the text is no path to answer. */
+    /** The code or outline of the file a path names; null when the text is no path to answer. */
     String of(String asked, int[] budget) {
         FilePath path = path(asked);
         if (path == null) {
             return null;
         }
-        return path.problem() != null ? path.problem() : outline(path.file(), budget);
+        if (path.problem() == null) {
+            return declared(path.file(), budget);
+        }
+        List<String> files = filesNamed(asked);
+        return files.size() == 1 ? undeclared(files.get(0), budget) : path.problem();
     }
 
     /** What a path names; null when the text is no path to answer. */
@@ -30,8 +34,7 @@ record SourceFiles(Source source, Lookup lookup) {
         boolean path =
                 asked.indexOf(' ') < 0
                         && asked.indexOf('(') < 0
-                        && (asked.indexOf('/') >= 0
-                                || asked.matches(".+\\.(java|tsx?|jsx?|mjs|cjs|html)"));
+                        && (asked.indexOf('/') >= 0 || isCode(asked));
         if (!path) {
             return null;
         }
@@ -48,13 +51,19 @@ record SourceFiles(Source source, Lookup lookup) {
                 : new FilePath(null, lookup.noOutline(asked));
     }
 
+    private static boolean isCode(String path) {
+        // regex: the name of a Java, web or template file
+        return path.matches(".+\\.(java|tsx?|jsx?|mjs|cjs|html)");
+    }
+
     static String several(String asked, List<String> files) {
         return "Several files match " + asked + ":\n  " + String.join("\n  ", files) + "\n";
     }
 
     /**
      * The indexed files that are the path, else those that end in it; test files only when the path
-     * is one of them or names no other file.
+     * is one of them or names no other file. A code file the index leaves out, such as an ignored
+     * one, answers for its whole path.
      */
     List<String> filesNamed(String asked) {
         List<String> all =
@@ -65,9 +74,9 @@ record SourceFiles(Source source, Lookup lookup) {
                         .distinct()
                         .toList();
         List<String> test =
-                lookup.index
-                        .testTypes()
-                        .map(t -> Lookup.rel(t.file.path))
+                Stream.concat(
+                                lookup.index.testTypes().map(t -> Lookup.rel(t.file.path)),
+                                lookup.index.webTestFiles().stream().map(Lookup::rel))
                         .sorted()
                         .distinct()
                         .toList();
@@ -75,11 +84,46 @@ record SourceFiles(Source source, Lookup lookup) {
             return List.of(asked);
         }
         List<String> found = ending(all, asked);
-        return found.isEmpty() ? ending(test, asked) : found;
+        if (found.isEmpty()) {
+            found = ending(test, asked);
+        }
+        return found.isEmpty() && isCode(asked) && lookup.index.fileInside(asked)
+                ? List.of(asked)
+                : found;
     }
 
     private static List<String> ending(List<String> files, String asked) {
         return files.stream().filter(f -> f.endsWith("/" + asked)).toList();
+    }
+
+    /** A file with declarations: its code when short, else its outline. */
+    private String declared(String file, int[] budget) {
+        int length = source.readLines(file).size();
+        if (length == 0 || length > Math.min(Source.SHORT, budget[0]) || file.endsWith(".html")) {
+            return outline(file, budget);
+        }
+        return code(file, length, budget).toString();
+    }
+
+    /** A file nothing can be outlined of, such as a spec: its code, the first lines when long. */
+    private String undeclared(String file, int[] budget) {
+        int length = source.readLines(file).size();
+        int shown = Math.min(length, Math.min(Source.SHORT, budget[0]));
+        StringBuilder out = shown == 0 ? new StringBuilder() : code(file, shown, budget);
+        if (shown < length) {
+            out.append(length).append(" lines, the next: ");
+            int last = Math.min(length, shown + Source.CODE_LINES);
+            Source.appendCall(out, file, shown + 1, last);
+        } else if (length == 0) {
+            out.append(file).append(" has 0 lines\n");
+        }
+        return out.toString();
+    }
+
+    private StringBuilder code(String file, int last, int[] budget) {
+        StringBuilder out = new StringBuilder();
+        source.appendCode(out, file + ":1-" + last, file, 1, last, budget);
+        return out;
     }
 
     private boolean declares(String file) {
@@ -96,6 +140,7 @@ record SourceFiles(Source source, Lookup lookup) {
         topWeb(file).forEach(d -> rows.addAll(source.webRows(d)));
         StringBuilder out = new StringBuilder();
         Reply.rows(out, rows);
+        Source.appendCodeCall(out, file, 1, source.readLines(file).size());
         return out.toString();
     }
 
