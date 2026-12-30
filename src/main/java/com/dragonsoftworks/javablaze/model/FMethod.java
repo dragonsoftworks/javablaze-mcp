@@ -54,8 +54,11 @@ public final class FMethod {
 
     public final Set<String> annotations = new LinkedHashSet<>();
 
-    /** The line of each written annotation, by simple name. */
+    /** The line of each written annotation, by simple name and qualified written name. */
     public final Map<String, Integer> annotationLines = new HashMap<>();
+
+    /** The annotations written on each parameter, by the same names as #annotationLines. */
+    public final List<Map<String, Integer>> paramAnnotations = new ArrayList<>();
 
     /** The line of the named annotation, else the method line. */
     public int annotationLine(String simple) {

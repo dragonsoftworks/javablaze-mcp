@@ -45,6 +45,9 @@ public final class FType {
     public final List<FMethod> methods = new ArrayList<>();
     public final Set<String> annotations = new LinkedHashSet<>();
 
+    /** The line of each written annotation, by simple name and qualified written name. */
+    public final Map<String, Integer> annotationLines = new HashMap<>();
+
     /** How the type is declared; null when not known, which counts as reachable. */
     public Access access;
 
@@ -72,7 +75,7 @@ public final class FType {
     public void addMember(
             String name, String type, int line, List<String> args, int firstLine, int lastLine) {
         if (!memberByName.containsKey(name)) {
-            FMember m = new FMember(name, type, line, args, firstLine, lastLine);
+            FMember m = new FMember(name, type, line, args, firstLine, lastLine, new HashMap<>());
             memberByName.put(name, m);
             members.add(m);
         }
