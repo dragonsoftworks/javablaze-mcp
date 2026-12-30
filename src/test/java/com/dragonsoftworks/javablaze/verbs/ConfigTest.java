@@ -532,7 +532,8 @@ class ConfigTest {
         assertFalse(entries.contains("/wrong/ping"), entries);
         String route = g.answer("used_by GET /api/v3/ping");
         assertTrue(route.contains("ItemController.ping"), route);
-        assertTrue(route.contains("src/test/java/shop/ItemTest.java:6  pings"), route);
+        String tests = g.answer("tests GET /api/v3/ping");
+        assertTrue(tests.contains("src/test/java/shop/ItemTest.java:6  pings"), tests);
         assertTrue(route.contains("web/src/api.ts:1"), route);
         String key = FlatRows.of(g.answer("used_by acme.api.base"));
         assertTrue(key.contains("ItemController"), key);

@@ -168,7 +168,7 @@ line reads `:first-last`, from the line it is shown at. It gives each type neste
 kind and member count (no anonymous or local ones), leaves out record accessors nobody wrote, and reads the entities in
 a doc sentence as their characters.
 
-`used_by` and `source` end with a `tests` section (`Tests`). `JavaTests` walks up from the target through main callers and
+`used_by` and `source` end with a count of the tests that reach their target; `tests` (`TestsOf`, `Tests`) lists them and `TestRun` gives the commands that run them. `JavaTests` walks up from the target through main callers and
 test helpers, and through the routes that `TestRequests` finds Java tests to request; `WebTests` finds spec files. A test
 that mocks a service in between is still listed for the code behind it.
 

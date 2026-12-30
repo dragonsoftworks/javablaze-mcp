@@ -57,7 +57,7 @@ record Source(Lookup lookup) {
         if (!named.java()) {
             return named.web().isEmpty()
                     ? lookup.notFound(asked)
-                    : webReply(named.web(), budget, alone);
+                    : webReply(asked, named.web(), budget, alone);
         }
         List<FMethod> methods = named.methods();
         List<FType> types = named.types();
@@ -127,7 +127,7 @@ record Source(Lookup lookup) {
     }
 
     /** The reply for a name only web code has. */
-    private String webReply(List<WebSymbol> web, int[] budget, boolean alone) {
+    private String webReply(String asked, List<WebSymbol> web, int[] budget, boolean alone) {
         StringBuilder out = new StringBuilder();
         boolean code = false;
         for (WebSymbol d : web) {
@@ -137,7 +137,7 @@ record Source(Lookup lookup) {
             }
         }
         if (alone && code) {
-            appendWebTests(out, web);
+            appendWebTests(out, asked, web);
         }
         return out.toString();
     }
@@ -265,7 +265,7 @@ record Source(Lookup lookup) {
                             List.of(),
                             false,
                             List.of());
-            new Tests(lookup).section(out, target, Set.of(), 0);
+            new Tests(lookup).count(out, target, asked);
         }
     }
 
@@ -286,13 +286,13 @@ record Source(Lookup lookup) {
     }
 
     /** The tests of one web declaration shown as code. */
-    private void appendWebTests(StringBuilder out, List<WebSymbol> web) {
+    private void appendWebTests(StringBuilder out, String asked, List<WebSymbol> web) {
         if (web.size() == 1 && !lookup.index.symbols().test(web.get(0))) {
             Tests.Target target =
                     new Tests.Target(
                             List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false,
                             web);
-            new Tests(lookup).section(out, target, Set.of(), 0);
+            new Tests(lookup).count(out, target, asked);
         }
     }
 

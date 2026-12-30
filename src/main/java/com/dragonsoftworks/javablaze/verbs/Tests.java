@@ -10,16 +10,15 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
- * The section that ends a reply with the tests reaching what it names: one row per test class or
- * spec file, the fewest steps first, then by path.
+ * The tests that reach what a question names: one row per test class or spec file, the fewest steps
+ * first, then by path.
  */
 record Tests(Lookup lookup) {
 
-    /** Test classes one reply names. */
-    private static final int CLASSES = 3;
+    /** Test classes one page lists. */
+    private static final int CLASSES = 20;
 
     /**
      * What tests are looked for.
@@ -52,39 +51,36 @@ record Tests(Lookup lookup) {
     record Found(String file, String name, String method, int line, int steps, String via) {}
 
     /**
-     * Appends the section: the nearest classes, on the pages after the first the rest.
-     *
-     * @param shown the files whose test rows the reply already has: counted, not named again
-     * @param page the page asked for; 0 for a reply without pages
+     * Ends a reply with how many test classes reach its target, and the question that lists them.
      */
-    void section(StringBuilder out, Target target, Set<String> shown, int page) {
-        List<List<Found>> all = classes(List.of(target));
-        List<List<Found>> unseen =
-                all.stream().filter(r -> !shown.contains(Lookup.rel(r.get(0).file()))).toList();
-        int from = page > 1 ? CLASSES + (page - 2) * Reply.CAP : 0;
-        int to = Math.min(unseen.size(), page > 1 ? from + Reply.CAP : CLASSES);
-        if (page > 1 && from >= to) {
-            return;
+    void count(StringBuilder out, Target target, String asked) {
+        int count = classes(List.of(target), List.of()).size();
+        out.append("tests (").append(count).append(')');
+        if (count > 0) {
+            out.append(": ask `tests ").append(asked).append('`');
         }
-        out.append("tests (").append(all.size()).append(")\n");
-        int above = all.size() - unseen.size();
-        if (page <= 1 && above > 0) {
-            out.append("  ").append(above).append(" in the [test] rows\n");
-        }
-        unseen.subList(from, to).forEach(r -> out.append(row(r)));
-        if (to < unseen.size()) {
-            String rest = page == 0 ? "used_by" : "page " + (Math.max(page, 1) + 1);
-            out.append(more(unseen.size() - to)).append(" (").append(rest).append(")\n");
-        }
+        out.append('\n');
     }
 
-    private static String more(int left) {
-        return "  +" + left + " more";
+    /** Appends the test classes of a page, the nearest first, and the commands that run them. */
+    void list(StringBuilder out, List<Target> targets, List<Found> own, int page, TestRun run) {
+        List<List<Found>> all = classes(targets, own);
+        int from = Math.min(all.size(), (page - 1) * CLASSES);
+        int to = Math.min(all.size(), from + CLASSES);
+        List<List<Found>> shown = all.subList(from, to);
+        out.append("tests (").append(all.size()).append(")\n");
+        shown.forEach(r -> out.append(row(r)));
+        if (to < all.size()) {
+            out.append("  +").append(all.size() - to);
+            out.append(" more (page ").append(page + 1).append(")\n");
+        }
+        run.of(shown.stream().map(r -> Lookup.rel(r.get(0).file())).distinct().toList())
+                .forEach(r -> out.append("run  ").append(r).append('\n'));
     }
 
     /** The ways each test class reaches any of the targets, the nearest class and way first. */
-    private List<List<Found>> classes(List<Target> targets) {
-        List<Found> found = new ArrayList<>();
+    private List<List<Found>> classes(List<Target> targets, List<Found> own) {
+        List<Found> found = new ArrayList<>(own);
         for (Target target : targets) {
             found.addAll(new JavaTests(lookup).of(target));
             found.addAll(new WebTests(lookup).of(target.web()));

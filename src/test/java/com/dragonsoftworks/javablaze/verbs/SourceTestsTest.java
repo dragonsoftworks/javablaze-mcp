@@ -19,13 +19,13 @@ class SourceTestsTest {
     @Test
     void codeOfAMethodEndsWithItsTests(@TempDir Path root) throws Exception {
         String r = answer(root, "source Ship.ship");
-        assertTrue(r.contains("tests (2)") && r.endsWith("a  [through setUp]\n"), r);
+        assertTrue(r.contains("\ntests (2): ask `tests Ship.ship`\n"), r);
     }
 
     @Test
     void codeOfAWebMemberEndsWithItsSpecs(@TempDir Path root) throws Exception {
         String r = answer(root, "source PageComponent.go");
-        assertTrue(r.endsWith("web/src/page.spec.ts:2  [through renderPage]\n"), r);
+        assertTrue(r.endsWith("\ntests (1): ask `tests PageComponent.go`\n"), r);
     }
 
     @Test
@@ -56,7 +56,7 @@ class SourceTestsTest {
                         + "it('y', () => { new LongService(); });\n");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
         String shortClass = g.answer("source MyService");
-        assertTrue(shortClass.endsWith("tests (1)\n  web/src/my.service.spec.ts:2\n"), shortClass);
+        assertTrue(shortClass.endsWith("tests (1): ask `tests MyService`\n"), shortClass);
         assertFalse(g.answer("source LongService").contains("tests ("), shortClass);
     }
 
@@ -76,7 +76,7 @@ class SourceTestsTest {
                 "package p; class ThingsTest {\n"
                         + "  @org.junit.jupiter.api.Test void runs() { Things.make().run(); }\n"
                         + "}\n");
-        String r = new Grammar(SourceIndex.build(root, 2)).answer("source Thing");
+        String r = new Grammar(SourceIndex.build(root, 2)).answer("tests Thing");
         assertTrue(r.contains("ThingsTest.java:2  runs"), r);
     }
 

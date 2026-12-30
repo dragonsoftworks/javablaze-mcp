@@ -105,14 +105,11 @@ record UsedBy(Lookup lookup) {
         if (rows.isEmpty()) {
             unusedTarget(out, r, shown ? List.of() : web);
         }
-        String tests = tests(r, testsTarget(r, generated, w, web, webTypes), rows, page);
-        if (page > 1 && !tests.isEmpty() && rows.size() <= (page - 1) * Reply.CAP) {
-            // only the tests go on
-            out.append("used_by (").append(rows.size()).append(")\n");
-        } else {
-            Reply.sectionOrZero(out, "used_by", rows.stream().map(UsedBy::text).toList(), page);
+        Reply.sectionOrZero(out, "used_by", rows.stream().map(UsedBy::text).toList(), page);
+        if (page == 1) {
+            out.append(tests(target, r, testsTarget(r, generated, w, web, webTypes)));
         }
-        return out.append(tests).toString();
+        return out.toString();
     }
 
     private Walk walk(
@@ -147,22 +144,39 @@ record UsedBy(Lookup lookup) {
         return open;
     }
 
-    private static Set<String> testFiles(List<Reach> rows) {
-        return rows.stream()
-                .filter(u -> u.how() != null && u.how().endsWith("test"))
-                .map(Reach::file)
-                .collect(Collectors.toSet());
-    }
-
-    /** The tests of the target; a config key and test code have none. */
-    private String tests(Resolved r, Tests.Target target, List<Reach> rows, int page) {
-        boolean testOnly =
-                r.none() && target.web().stream().allMatch(d -> lookup.index.symbols().test(d));
+    /** How many tests the target has; a config key and test code have none. */
+    private String tests(String asked, Resolved r, Tests.Target target) {
         StringBuilder out = new StringBuilder();
-        if (!r.key() && !testOnly) {
-            new Tests(lookup).section(out, target, testFiles(rows), Math.max(page, 1));
+        if (tested(r, target)) {
+            new Tests(lookup).count(out, target, asked);
         }
         return out.toString();
+    }
+
+    private boolean tested(Resolved r, Tests.Target target) {
+        boolean testOnly =
+                r.none() && target.web().stream().allMatch(d -> lookup.index.symbols().test(d));
+        return !r.key() && !testOnly;
+    }
+
+    /** What the tests of a name are looked for by; empty when main code has no such name. */
+    List<Tests.Target> testTargets(String name) {
+        UsedTargets targets = new UsedTargets(lookup);
+        Resolved named = targets.resolve(name);
+        List<Tests.Target> out = new ArrayList<>();
+        for (UsedTargets.Group g : targets.groups(named)) {
+            out.addAll(testTarget(g.label(), g.resolved()));
+        }
+        return out.isEmpty() ? testTarget(name, named) : out;
+    }
+
+    private List<Tests.Target> testTarget(String name, Resolved r) {
+        List<WebDecl> types = webTypes(name, r);
+        List<WebSymbol> web = webSymbols(name, r);
+        List<FMethod> generated = generatedFor(r.members());
+        Walk w = walk(name, r, generated, types, web, 1);
+        Tests.Target target = testsTarget(r, generated, w, web, types);
+        return tested(r, target) ? List.of(target) : List.of();
     }
 
     private Tests.Target testsTarget(

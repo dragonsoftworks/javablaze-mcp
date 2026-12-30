@@ -25,7 +25,7 @@ class UsedByTestsTest {
     void usersEndWithTheTests(@TempDir Path root) throws Exception {
         String r = answer(root, "used_by Ship.ship");
         assertTrue(r.contains("used_by (") && r.indexOf("tests (2)") > r.indexOf("used_by ("), r);
-        assertTrue(r.endsWith("SubTest.java:3  a  [through setUp]\n"), r);
+        assertTrue(r.endsWith("\ntests (2): ask `tests Ship.ship`\n"), r);
     }
 
     @Test
@@ -36,7 +36,7 @@ class UsedByTestsTest {
 
     @Test
     void templateOnlyMemberShowsTheSpec(@TempDir Path root) throws Exception {
-        String r = answer(root, "used_by PageComponent.go");
+        String r = answer(root, "tests PageComponent.go");
         assertTrue(r.endsWith("web/src/page.spec.ts:2  [through renderPage]\n"), r);
     }
 
@@ -55,7 +55,7 @@ class UsedByTestsTest {
                 "web/src/sub.spec.ts",
                 "import { SubComponent } from './sub.component';\n"
                         + "it('runs', () => { new SubComponent().run(); });\n");
-        String r = answer(root, "used_by PageComponent.go");
+        String r = answer(root, "tests PageComponent.go");
         assertTrue(r.contains("web/src/sub.spec.ts:2"), r);
         assertTrue(r.contains("web/src/page.spec.ts:2"), r);
     }

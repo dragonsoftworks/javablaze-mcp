@@ -74,11 +74,13 @@ class RouteTestsTest {
         String row =
                 "tests (1)\n  src/test/java/p/HttpTest.java:5  ships"
                         + "  [through POST /api/orders/{id}/ship]\n";
-        ends(ask(root, "used_by OrdersController.ship"), row);
-        ends(ask(root, "used_by POST /api/orders/{id}/ship"), row);
-        ends(ask(root, "used_by Orders.ship"), row);
-        ends(ask(root, "source OrdersController.ship"), row);
-        ends(ask(root, "used_by OrdersController.idle"), "tests (0)\n");
+        ends(ask(root, "tests OrdersController.ship"), row);
+        ends(ask(root, "tests POST /api/orders/{id}/ship"), row);
+        ends(ask(root, "tests Orders.ship"), row);
+        ends(
+                ask(root, "source OrdersController.ship"),
+                "\ntests (1): ask `tests OrdersController.ship`\n");
+        ends(ask(root, "tests OrdersController.idle"), "tests (0)\n");
     }
 
     @Test
@@ -141,8 +143,7 @@ class RouteTestsTest {
                   @Test void fromOtherClass() { rest.put(Urls.path(1), null); }
                 }
                 """);
-        String reply =
-                new Grammar(SourceIndex.build(root, 2)).answer("used_by PUT /api/items/{id}");
+        String reply = new Grammar(SourceIndex.build(root, 2)).answer("tests PUT /api/items/{id}");
         ends(
                 reply,
                 "tests (1)\n  src/test/java/p/ItemTest.java:4  inline, +4"
@@ -153,8 +154,8 @@ class RouteTestsTest {
     void aLambdaRouteGivesItsTestsOnlyToWhatItHolds(@TempDir Path root) throws Exception {
         String row =
                 "tests (1)\n  src/test/java/p/HttpTest.java:6  lists  [through GET /fn/orders]\n";
-        ends(ask(root, "used_by GET /fn/orders"), row);
-        ends(ask(root, "used_by Orders.list"), row);
-        ends(ask(root, "used_by GET /fn/other"), "tests (0)\n");
+        ends(ask(root, "tests GET /fn/orders"), row);
+        ends(ask(root, "tests Orders.list"), row);
+        ends(ask(root, "tests GET /fn/other"), "tests (0)\n");
     }
 }

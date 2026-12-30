@@ -10,7 +10,6 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Set;
 
 class TestsTest {
 
@@ -71,7 +70,7 @@ class TestsTest {
         return SourceIndex.build(root, 2);
     }
 
-    private static String section(Lookup lookup, String target, String... shown) {
+    private static String section(Lookup lookup, String target) {
         Tests.Target asked =
                 new Tests.Target(
                         List.of(),
@@ -83,7 +82,8 @@ class TestsTest {
                         false,
                         lookup.webSymbols(target));
         StringBuilder out = new StringBuilder();
-        new Tests(lookup).section(out, asked, Set.of(shown), 1);
+        new Tests(lookup)
+                .list(out, List.of(asked), List.of(), 1, new TestRun(Path.of(lookup.index.root)));
         return out.toString();
     }
 
@@ -93,43 +93,6 @@ class TestsTest {
         assertEquals(
                 "tests (2)\n"
                         + "  src/test/java/p/ShipTest.java:5  two, +3\n"
-                        + "  src/test/java/p/SubTest.java:3  a  [through setUp]\n",
-                r);
-    }
-
-    @Test
-    void theNearestThreeAreNamedAndNoTestIsZero(@TempDir Path root) throws Exception {
-        for (int i = 0; i < 6; i++) {
-            Fixtures.write(
-                    root,
-                    "src/test/java/p/More" + i + "Test.java",
-                    "package p; class More"
-                            + i
-                            + "Test {\n"
-                            + "  @org.junit.jupiter.api.Test void m() { new Front().go(new Ship());"
-                            + " }\n"
-                            + "}\n");
-        }
-        Lookup lookup = new Lookup(project(root));
-        String r = section(lookup, "Ship.ship");
-        assertTrue(r.startsWith("tests (8)\n") && r.endsWith("\n  +5 more (page 2)\n"), r);
-        String next = new Grammar(lookup.index).answer("used_by Ship.ship page 2");
-        assertTrue(
-                next.matches(
-                        "(?s).*used_by \\(\\d+\\)\n"
-                                + "tests \\(8\\)\n"
-                                + "(  src/test/java/p/\\S+  .*?\n"
-                                + ")+"),
-                next);
-        assertTrue(next.contains("More5Test") && !next.contains("ShipTest"), next);
-        assertEquals("tests (0)\n", section(lookup, "Ship.idle"));
-    }
-
-    @Test
-    void aClassTheReplyAlreadyHasIsOnlyCounted(@TempDir Path root) throws Exception {
-        String r = section(new Lookup(project(root)), "Ship.ship", "src/test/java/p/ShipTest.java");
-        assertEquals(
-                "tests (2)\n  1 in the [test] rows\n"
                         + "  src/test/java/p/SubTest.java:3  a  [through setUp]\n",
                 r);
     }
@@ -150,7 +113,7 @@ class TestsTest {
                 root,
                 "src/test/java/p/VanTest.java",
                 "package p; class VanTest { @org.junit.jupiter.api.Test void t() { new Van(); } }");
-        String r = new Grammar(project(root)).answer("used_by Ship.ship");
+        String r = new Grammar(project(root)).answer("tests Ship.ship");
         assertTrue(r.contains("VanTest.java:1  t  [through new Van]"), r);
     }
 }

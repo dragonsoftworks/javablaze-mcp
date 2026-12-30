@@ -45,6 +45,10 @@ record JavaTests(
      */
     record Node(FMethod method, boolean helper, int depth, boolean target) {}
 
+    static boolean isTest(FMethod m) {
+        return annotated(m, TEST);
+    }
+
     JavaTests(Lookup lookup) {
         this(lookup, new ArrayList<>(), new HashSet<>(), new ArrayList<>());
     }

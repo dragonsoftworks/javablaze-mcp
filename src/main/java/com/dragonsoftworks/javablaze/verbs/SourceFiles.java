@@ -33,12 +33,7 @@ record SourceFiles(Source source, Lookup lookup) {
 
     /** What a path names; null when the text is no path to answer. */
     FilePath path(String asked) {
-        // regex: tells a file path from a declared name
-        boolean path =
-                asked.indexOf(' ') < 0
-                        && asked.indexOf('(') < 0
-                        && (asked.indexOf('/') >= 0 || isCode(asked));
-        if (!path) {
+        if (!isPath(asked)) {
             return null;
         }
         List<String> files = filesNamed(asked);
@@ -52,6 +47,13 @@ record SourceFiles(Source source, Lookup lookup) {
         return files.isEmpty() && asked.indexOf('/') < 0
                 ? null
                 : new FilePath(null, lookup.noOutline(asked));
+    }
+
+    /** Whether the text is written as a file path, not as a declared name. */
+    static boolean isPath(String asked) {
+        return asked.indexOf(' ') < 0
+                && asked.indexOf('(') < 0
+                && (asked.indexOf('/') >= 0 || isCode(asked));
     }
 
     private static boolean isCode(String path) {

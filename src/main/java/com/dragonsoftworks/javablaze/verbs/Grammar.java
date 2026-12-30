@@ -118,6 +118,7 @@ public final class Grammar {
     private final Search search;
     private final Source source;
     private final EntryPoints entries;
+    private final TestsOf tests;
     private final Unused unused;
     private final WrittenTarget writtenTarget;
 
@@ -127,6 +128,7 @@ public final class Grammar {
         this.calls = new Calls(lookup);
         this.search = new Search(lookup);
         this.source = new Source(lookup);
+        this.tests = new TestsOf(lookup, usedBy, new SourceFiles(source, lookup));
         this.writtenTarget = new WrittenTarget(source, lookup);
         this.unused = new Unused(lookup);
         this.entries = new EntryPoints(lookup);
@@ -173,8 +175,12 @@ public final class Grammar {
         if (call.tool() == Tool.USED_BY
                 || call.tool() == Tool.CALLS
                 || call.tool() == Tool.SEARCH
+                || call.tool() == Tool.TESTS
                 || call.tool() == Tool.SOURCE) {
             List<String> names = splitTargets(target);
+            if (call.tool() == Tool.TESTS) {
+                return answerTests(call, names);
+            }
             if (names.size() > 1) {
                 return answerAll(call, names, budget);
             }
@@ -191,7 +197,7 @@ public final class Grammar {
         WrittenTarget.Read read =
                 switch (call.tool()) {
                     case USED_BY, CALLS, SOURCE -> writtenTarget.read(written);
-                    case SEARCH, ENTRY_POINTS -> new WrittenTarget.Read(written, null);
+                    case SEARCH, TESTS, ENTRY_POINTS -> new WrittenTarget.Read(written, null);
                 };
         if (read.problem() != null) {
             return read.problem();
@@ -201,6 +207,7 @@ public final class Grammar {
             case USED_BY -> usedBy.of(target, call.depth(), call.page());
             case CALLS -> calls.of(target, call.depth(), call.page());
             case SEARCH -> search.of(target, call.page());
+            case TESTS -> tests.of(List.of(target), call.page());
             case SOURCE ->
                     source.of(target, budget == null ? new int[] {Source.CODE_LINES} : budget);
             case ENTRY_POINTS -> entries.of(target, call.page());
@@ -280,9 +287,24 @@ public final class Grammar {
         return -1;
     }
 
-    private String answerAll(Call call, List<String> asked, int[] budget) {
-        List<String> names = new ArrayList<>(new LinkedHashSet<>(asked));
+    /** One answer for all the names: a test that reaches two of them is run once. */
+    private String answerTests(Call call, List<String> asked) {
         StringBuilder out = new StringBuilder();
+        List<String> targets = new ArrayList<>();
+        for (String name : first(out, asked)) {
+            WrittenTarget.Read read = writtenTarget.read(name);
+            if (read.problem() == null) {
+                targets.add(read.target());
+            } else {
+                out.append(read.problem());
+            }
+        }
+        return out.append(tests.of(targets, call.page())).toString();
+    }
+
+    /** The names one call answers, each once; says which are left out. */
+    private static List<String> first(StringBuilder out, List<String> asked) {
+        List<String> names = new ArrayList<>(new LinkedHashSet<>(asked));
         if (names.size() > TARGETS) {
             out.append("At most ")
                     .append(TARGETS)
@@ -291,6 +313,12 @@ public final class Grammar {
                     .append('\n');
             names = names.subList(0, TARGETS);
         }
+        return names;
+    }
+
+    private String answerAll(Call call, List<String> asked, int[] budget) {
+        StringBuilder out = new StringBuilder();
+        List<String> names = first(out, asked);
         for (String name : names) {
             out.append("== ").append(name).append('\n');
             String reply = answerOne(call, name, budget);
