@@ -105,6 +105,9 @@ public final class FMethod {
         return annotationLines.getOrDefault(simple, line);
     }
 
+    /** The literal of a method's {@code @Value} annotation, else null. */
+    public String valueLiteral;
+
     /** The event classes a listener annotation names ({@code @EventListener(X.class)}). */
     public final List<String> listens = new ArrayList<>();
 

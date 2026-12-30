@@ -412,6 +412,7 @@ final class DeclarationReader {
         m.firstLine = cursor.line(md.declarationSourceStart);
         m.lastLine = cursor.line(md.declarationSourceEnd);
         m.annotations.addAll(Names.annotationNames(md.annotations));
+        m.valueLiteral = SpringRules.valueLiteral(md.annotations, cursor.src);
         addAnnotations(m.annotationLines, md.annotations);
         if (m.annotations.contains("Bean")) {
             String bean =

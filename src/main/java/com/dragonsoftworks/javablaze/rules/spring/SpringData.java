@@ -7,9 +7,12 @@ import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /** Spring Data derived queries and the entity properties their method names read. */
@@ -120,30 +123,123 @@ public final class SpringData {
         }
     }
 
-    /** The getters of an interface projection a method returns read the matching entity fields. */
+    private static final Pattern TARGET =
+            Pattern.compile("target\\.([A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*)");
+
+    /** The getters of a projection a method returns read the matching entity fields. */
     private static void addProjection(
             Bean repository, FMethod method, List<Bean> entities, List<Query> out) {
         Bean projection = repository.returned(method).orElse(null);
-        if (projection == null || !projection.type().isInterface) {
+        if (projection == null) {
             return;
         }
-        for (Bean.Declared declared : projection.methods()) {
+        if (projection.type().isInterface) {
+            Set<String> seen = new HashSet<>();
+            for (Bean entity : entities) {
+                projection(projection, entity, out, seen);
+            }
+            return;
+        }
+        if (entities.stream().anyMatch(e -> e.type() == projection.type())) {
+            return;
+        }
+        for (Bean entity : entities) {
+            dtoProjection(projection, entity, out);
+        }
+    }
+
+    private static void projection(
+            Bean projection, Bean entity, List<Query> out, Set<String> seen) {
+        String key = projection.type().fqn + "|" + entity.type().fqn;
+        if (!seen.add(key)) {
+            return;
+        }
+        try {
+            for (Bean.Declared declared : projection.methods()) {
+                FMethod getter = declared.method();
+                if (getter.params.isEmpty()) {
+                    addGetter(projection, entity, getter, out, seen);
+                }
+            }
+        } finally {
+            seen.remove(key);
+        }
+    }
+
+    private static void addGetter(
+            Bean projection, Bean entity, FMethod getter, List<Query> out, Set<String> seen) {
+        if (getter.valueLiteral != null) {
+            List<Step> steps = targetSteps(entity, getter.valueLiteral);
+            if (!steps.isEmpty()) {
+                out.add(new Query(getter, steps));
+            }
+            return;
+        }
+        if (!getter.isAbstract) {
+            return;
+        }
+        String name = propertyOf(getter.name);
+        if (name == null) {
+            return;
+        }
+        Bean.Property property = entity.property(name).orElse(null);
+        if (property == null) {
+            return;
+        }
+        if (property.member() != null) {
+            out.add(new Query(getter, List.of(new Step(property.owner(), property.member()))));
+        }
+        Bean nested = projection.returned(getter).orElse(null);
+        if (nested != null && nested.type().isInterface) {
+            property.held().ifPresent(value -> projection(nested, value, out, seen));
+        }
+    }
+
+    private static List<Step> targetSteps(Bean entity, String expression) {
+        List<Step> out = new ArrayList<>();
+        Matcher matcher = TARGET.matcher(expression);
+        while (matcher.find()) {
+            for (Step step : propertySteps(entity, matcher.group(1))) {
+                if (!out.contains(step)) {
+                    out.add(step);
+                }
+            }
+        }
+        return out;
+    }
+
+    private static List<Step> propertySteps(Bean root, String path) {
+        List<Step> out = new ArrayList<>();
+        Bean cur = root;
+        for (String part : path.split("\\.")) {
+            if (cur == null) {
+                break;
+            }
+            Bean.Property property = cur.property(part).orElse(null);
+            if (property == null) {
+                break;
+            }
+            if (property.member() != null) {
+                out.add(new Step(property.owner(), property.member()));
+            }
+            cur = property.held().orElse(null);
+        }
+        return out;
+    }
+
+    private static void dtoProjection(Bean dto, Bean entity, List<Query> out) {
+        for (Bean.Declared declared : dto.methods()) {
             FMethod getter = declared.method();
-            if (!getter.isAbstract || !getter.params.isEmpty()) {
+            if (!getter.params.isEmpty()) {
                 continue;
             }
-            String name = propertyOf(getter.name);
+            String name = getter.recordAccessor ? getter.name : propertyOf(getter.name);
             if (name == null) {
                 continue;
             }
-            for (Bean entity : entities) {
-                Bean.Property property = entity.property(name).orElse(null);
-                if (property != null && property.member() != null) {
-                    out.add(
-                            new Query(
-                                    getter,
-                                    List.of(new Step(property.owner(), property.member()))));
-                }
+            Bean.Property property = entity.property(name).orElse(null);
+            if (property != null && property.member() != null) {
+                out.add(new Query(getter, List.of(new Step(property.owner(), property.member()))));
             }
         }
     }
