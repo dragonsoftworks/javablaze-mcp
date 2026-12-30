@@ -45,8 +45,9 @@ final class CallResultTypes {
     }
 
     private List<T> read(Site site) {
+        List<FMethod> candidates = resolver.resolve(site).candidates();
         Map<String, T> out = new LinkedHashMap<>();
-        for (FMethod m : resolver.resolve(site).candidates()) {
+        for (FMethod m : candidates) {
             if (m.ret == null) {
                 continue;
             }
@@ -57,11 +58,19 @@ final class CallResultTypes {
         if (out.size() == 1) {
             return new ArrayList<>(out.values());
         }
-        if (!out.isEmpty()) {
+        if (!out.isEmpty() || !candidates.isEmpty()) {
             return List.of();
         }
         List<T> handed = library.handedBack(site);
-        return handed.isEmpty() ? libraryResult(site) : handed;
+        if (!handed.isEmpty()) {
+            return handed;
+        }
+        List<FMethod> called = methods.called(site);
+        if (!called.isEmpty()) {
+            return libraryResult(site);
+        }
+        List<T> copied = library.copied(site);
+        return copied.isEmpty() ? library.fromClassLiteral(site) : copied;
     }
 
     /** What the library methods the call fits agree to give back. */

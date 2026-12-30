@@ -44,7 +44,7 @@ class UntypedReceiverTest {
     }
 
     @Test
-    void anInheritedLibraryFieldIsKnownByItsName() throws Exception {
+    void anInheritedLibraryFieldIsNotGuessedByName() throws Exception {
         Fixtures.write(
                 root,
                 "p/Page.java",
@@ -73,12 +73,7 @@ class UntypedReceiverTest {
                 root,
                 "src/test/java/p/PageTest.java",
                 "package p; class PageTest { void probe() {} }");
-        assertEquals(
-                List.of(
-                        "p/Page.java:4  Cart.add(String) x2  [also :5]",
-                        "p/Page.java:8  Cart.total()",
-                        "p/Page.java:9  Cart.near()"),
-                rows("calls Page.run"));
+        assertEquals(List.of(), rows("calls Page.run"));
     }
 
     @Test
@@ -108,7 +103,7 @@ class UntypedReceiverTest {
                   }
                 }
                 """);
-        assertEquals(List.of("q/Far.java:7  Cart.total()"), rows("calls Far.run"));
+        assertEquals(List.of(), rows("calls Far.run"));
         assertEquals(List.of("q/Special.java:4  Cart.kept()"), rows("calls Special.run"));
     }
 
@@ -195,14 +190,14 @@ class UntypedReceiverTest {
     }
 
     @Test
-    void theOneAccessorOfThatNameIsTheRecords() throws Exception {
+    void anInheritedLibraryAccessorIsNotGuessedFromItsName() throws Exception {
         Fixtures.write(root, "p/Letter.java", "package p; public record Letter(String body) {}");
         Fixtures.write(
                 root,
                 "p/Page.java",
                 "package p; class Page extends ext.BasePage { void run() { sent.body(); } }");
-        assertEquals(List.of("p/Page.java:1  Letter.body()"), rows("calls Page.run"));
-        assertEquals(List.of("p/Page.java:1  Page.run()"), rows("used_by Letter.body"));
+        assertEquals(List.of(), rows("calls Page.run"));
+        assertEquals(List.of(), rows("used_by Letter.body"));
     }
 
     @Test
@@ -242,7 +237,18 @@ class UntypedReceiverTest {
                   void own() { setting.getKey(); }
                 }
                 """);
+        Fixtures.write(
+                root,
+                "p/Own.java",
+                """
+                package p;
+                class Own {
+                  Setting setting;
+                  void own() { setting.getKey(); }
+                }
+                """);
         assertEquals(List.of(), rows("calls Page.run"));
-        assertEquals(List.of("p/Page.java:8  Setting.getKey()"), rows("calls Page.own"));
+        assertEquals(List.of(), rows("calls Page.own"));
+        assertEquals(List.of("p/Own.java:4  Setting.getKey()"), rows("calls Own.own"));
     }
 }

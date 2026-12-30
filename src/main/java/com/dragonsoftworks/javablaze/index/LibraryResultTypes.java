@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.index;
 import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr;
+import com.dragonsoftworks.javablaze.model.TExpr.Applied;
 import com.dragonsoftworks.javablaze.model.TExpr.CallOf;
 import com.dragonsoftworks.javablaze.model.TExpr.Implicit;
 import com.dragonsoftworks.javablaze.model.TExpr.Name;
@@ -81,5 +82,29 @@ final class LibraryResultTypes {
     List<T> copied(Site site) {
         List<T> of = "clone".equals(site.name) ? values.typeOf(site.recv, site.ctx) : List.of();
         return of.size() == 1 && WrittenTypes.ARRAY.equals(of.get(0).simple()) ? of : List.of();
+    }
+
+    /**
+     * GUESS: a library call no table knows, handed exactly one class literal of a source type,
+     * gives a value of that type. A member not declared by it or a source supertype then finds
+     * none.
+     */
+    List<T> fromClassLiteral(Site site) {
+        List<T> found = null;
+        for (TExpr arg : site.args) {
+            if (!(arg instanceof Applied applied) || !"Class".equals(applied.simple())) {
+                continue;
+            }
+            List<T> types = values.typeOf(arg, site.ctx);
+            T named =
+                    types.size() == 1 && isClass(types)
+                            ? WrittenTypes.typeArg(types.get(0), 0)
+                            : null;
+            if (found != null || named == null || named.decl() == null) {
+                return List.of();
+            }
+            found = List.of(named);
+        }
+        return found == null ? List.of() : found;
     }
 }

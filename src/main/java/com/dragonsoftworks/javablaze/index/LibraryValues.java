@@ -46,9 +46,16 @@ final class LibraryValues {
             if (s.methodRef || (s.argc > 0 && values.namesType(s.recv, s.ctx))) {
                 return false;
             }
+            boolean bare = s.recv instanceof Implicit || s.recv instanceof This;
+            if (bare && undeclaredMethod(s.ctx, s.name)) {
+                return true;
+            }
             return libraryValue(s.recv, s.ctx, depth + 1);
         }
         if (e instanceof FieldOf f) {
+            if (f.recv() instanceof This && undeclaredMember(ctx, f.field())) {
+                return true;
+            }
             return libraryValue(f.recv(), ctx, depth + 1);
         }
         if (e instanceof QName q && !q.ids().isEmpty()) {
@@ -59,7 +66,62 @@ final class LibraryValues {
             if (local instanceof LambdaParam p) {
                 return lambdaParamFromLibrary(p, ctx, depth + 1);
             }
-            return local != null && libraryValue(local, ctx, depth + 1);
+            if (local != null) {
+                return libraryValue(local, ctx, depth + 1);
+            }
+            return undeclaredMember(ctx, n.id());
+        }
+        return false;
+    }
+
+    /** Whether this context or an enclosing one inherits from a type outside the sources. */
+    private boolean hasOutsideSuper(Ctx ctx) {
+        for (Ctx c = ctx; c != null; c = c.enclosing) {
+            if (c.type != null && scope.hasOutsideSuper(c.type)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** A field or component of that name declared nowhere in reach, in a class of unknown super. */
+    private boolean undeclaredMember(Ctx ctx, String name) {
+        if (!hasOutsideSuper(ctx) || ctx.file.staticSingles.containsKey(name)) {
+            return false;
+        }
+        for (Ctx c = ctx; c != null; c = c.enclosing) {
+            if (c.type != null && scope.declarer(c.type, name).isPresent()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** A method of that name declared nowhere in reach, in a class of unknown super. */
+    private boolean undeclaredMethod(Ctx ctx, String name) {
+        if (!hasOutsideSuper(ctx) || ctx.file.staticSingles.containsKey(name)) {
+            return false;
+        }
+        for (Ctx c = ctx; c != null; c = c.enclosing) {
+            if (c.type != null && declaresMethod(c.type, name)) {
+                return false;
+            }
+        }
+        for (FType owner : scope.staticOwnersOf(name, ctx)) {
+            if (declaresMethod(owner, name)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean declaresMethod(FType type, String name) {
+        for (FType a : scope.ancestry(type)) {
+            for (FMethod m : a.methods) {
+                if (m.name.equals(name)) {
+                    return true;
+                }
+            }
         }
         return false;
     }

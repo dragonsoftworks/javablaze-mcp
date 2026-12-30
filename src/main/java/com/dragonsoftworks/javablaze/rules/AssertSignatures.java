@@ -160,5 +160,61 @@ final class AssertSignatures {
               static <E> InstanceOfAssertFactory<Object, ObjectAssert<E>> type(Class<E>)
               static <E> InstanceOfAssertFactory<Object, ListAssert<E>> list(Class<E>)
               static <E> InstanceOfAssertFactory<Object, IterableAssert<E>> iterable(Class<E>)
+
+            org.assertj.core.api.SoftAssertions
+              void <init>()
+              static void assertSoftly(Consumer<SoftAssertions>)
+              void assertAll()
+              <E> ObjectAssert<E> assertThat(E)
+              <E> ObjectAssert<E> assertThatObject(E)
+              <E> OptionalAssert<E> assertThat(Optional<E>)
+              <E> ListAssert<E> assertThat(List<E>)
+              <E> ListAssert<E> assertThat(Stream<E>)
+              <E> IterableAssert<E> assertThat(Iterable<E>)
+              <K, V> MapAssert<K, V> assertThat(Map<K, V>)
+            """;
+
+    static final String JUNIT =
+            """
+            org.junit.jupiter.api.Assertions
+              static <T extends Throwable> T assertThrows(Class<T>, Executable)
+              static <T extends Throwable> T assertThrows(Class<T>, Executable, String)
+              static <T extends Throwable> T assertThrows(Class<T>, Executable, Supplier<String>)
+              static <T extends Throwable> T assertThrowsExactly(Class<T>, Executable)
+              static <T extends Throwable> T assertThrowsExactly(Class<T>, Executable, String)
+              static <T extends Throwable> T assertThrowsExactly(Class<T>, Executable, Supplier<String>)
+              static <T> T assertInstanceOf(Class<T>, Object)
+              static <T> T assertInstanceOf(Class<T>, Object, String)
+              static <T> T assertInstanceOf(Class<T>, Object, Supplier<String>)
+              static void assertDoesNotThrow(Executable)
+              static void assertDoesNotThrow(Executable, String)
+              static void assertDoesNotThrow(Executable, Supplier<String>)
+              static <T> T assertDoesNotThrow(ThrowingSupplier<T>)
+              static <T> T assertDoesNotThrow(ThrowingSupplier<T>, String)
+              static <T> T assertDoesNotThrow(ThrowingSupplier<T>, Supplier<String>)
+              static void assertAll(Executable...)
+              static void assertAll(String, Executable...)
+              static void assertAll(Collection<Executable>)
+              static void assertAll(String, Collection<Executable>)
+              static void assertAll(Stream<Executable>)
+              static void assertAll(String, Stream<Executable>)
+              static void assertTimeout(Duration, Executable)
+              static void assertTimeout(Duration, Executable, String)
+              static void assertTimeout(Duration, Executable, Supplier<String>)
+              static <T> T assertTimeout(Duration, ThrowingSupplier<T>)
+              static <T> T assertTimeout(Duration, ThrowingSupplier<T>, String)
+              static <T> T assertTimeout(Duration, ThrowingSupplier<T>, Supplier<String>)
+              static void assertTimeoutPreemptively(Duration, Executable)
+              static void assertTimeoutPreemptively(Duration, Executable, String)
+              static void assertTimeoutPreemptively(Duration, Executable, Supplier<String>)
+              static <T> T assertTimeoutPreemptively(Duration, ThrowingSupplier<T>)
+              static <T> T assertTimeoutPreemptively(Duration, ThrowingSupplier<T>, String)
+              static <T> T assertTimeoutPreemptively(Duration, ThrowingSupplier<T>, Supplier<String>)
+
+            org.junit.jupiter.api.function.Executable
+              abstract void execute()
+
+            org.junit.jupiter.api.function.ThrowingSupplier<T>
+              abstract T get()
             """;
 }
