@@ -63,7 +63,7 @@ class WebTypeTest {
         String got = project(root).answer("search Order");
         assertTrue(got.contains("web/src/types.ts:2  Order  [type]"), got);
         assertTrue(got.contains("web/src/types.ts:4  OrderSchema  [type]"), got);
-        assertTrue(project(root).answer("search Plain").startsWith("Not found"));
+        assertTrue(project(root).answer("search Plain").contains("types.ts:5  Plain  [const]"));
         assertTrue(project(root).answer("search Customer").contains("types.ts:3  Customer  [type]"));
     }
 
@@ -100,14 +100,51 @@ class WebTypeTest {
                 "const v = make();\nexport const LocalThing = v.object({});\n");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
         assertTrue(g.answer("search InvoiceSchema").contains("a.ts:2  InvoiceSchema  [type]"));
-        assertTrue(g.answer("search LocalThing").startsWith("Not found"));
+        assertTrue(g.answer("search LocalThing").contains("b.ts:2  LocalThing  [const]"));
     }
 
     @Test
-    void aNameDeclaredTwiceGivesNoUseRows(@TempDir Path root) throws Exception {
+    void aNameDeclaredTwiceIsUsedAsImported(@TempDir Path root) throws Exception {
         String got = project(root).answer("used_by Twin");
         assertEquals(2, got.lines().filter(l -> l.contains("[type]")).count(), got);
-        assertFalse(got.contains("api.ts"), got);
+        assertTrue(got.contains("api.ts:13  t  [of web/src/types.ts:6]"), got);
+    }
+
+    @Test
+    void globalsRenamedExportsAndCallsOnInjectAreFound(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\", \"dependencies\": { \"@angular/core\": \"20.0.0\" } }");
+        Fixtures.write(root, "web/src/version.d.ts", "declare const BUILD_VERSION: string;\n");
+        Fixtures.write(root, "web/src/media.ts", "export interface MediaProps { id: number }\n");
+        Fixtures.write(root, "web/src/index.ts", "export type { MediaProps as HeroProps } from './media';\n");
+        Fixtures.write(
+                root,
+                "web/src/use.ts",
+                "import type { HeroProps } from './index';\n"
+                        + "export const shown = BUILD_VERSION;\n"
+                        + "export function hero(p: HeroProps) { return p.id; }\n");
+        Fixtures.write(
+                root,
+                "web/src/settings.ts",
+                "import { HttpClient } from '@angular/common/http';\n"
+                        + "export class Settings {\n"
+                        + "  private readonly http = inject(HttpClient);\n"
+                        + "  load(url: string) { return this.http.get(url); }\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "web/src/guard.ts",
+                "import { Settings } from './settings';\n"
+                        + "export const guard = () => inject(Settings).load('/api/settings/status');\n");
+        Fixtures.write(
+                root,
+                "src/main/java/a/SettingsController.java",
+                "package a;\nimport org.springframework.web.bind.annotation.*;\n@RestController class SettingsController {\n"
+                        + "  @GetMapping(\"/api/settings/status\") public String status() { return \"\"; }\n}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertTrue(g.answer("used_by BUILD_VERSION").contains("use.ts:2  shown"), g.answer("used_by BUILD_VERSION"));
+        assertTrue(g.answer("used_by MediaProps").contains("use.ts:3  hero"), g.answer("used_by MediaProps"));
+        String route = g.answer("used_by GET /api/settings/status");
+        assertTrue(route.contains("guard.ts:2"), route);
     }
 
     private static Grammar aliasProject(Path root) throws Exception {

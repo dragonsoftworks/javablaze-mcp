@@ -28,6 +28,14 @@ public record Lombok(FFile file, IntUnaryOperator line) {
     /**
      * Adds Lombok and record members to the type; {@code line} maps a source offset to its line.
      */
+    private static final Set<String> BUILDERS = Set.of("Builder", "SuperBuilder");
+
+    /** The annotations that add a {@code log} field. */
+    private static final Set<String> LOGGED =
+            Set.of(
+                    "Slf4j", "XSlf4j", "Log", "Log4j", "Log4j2", "CommonsLog", "JBossLog",
+                    "Flogger", "CustomLog");
+
     public static void synthesize(TypeDeclaration td, FType t, FFile file, IntUnaryOperator line) {
         new Lombok(file, line).run(td, t);
     }
@@ -93,6 +101,10 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         if (t.annotations.contains("Builder") || t.annotations.contains("SuperBuilder")) {
             builder(td, t, taken, nameLine);
         }
+        if (t.member("log") == null && t.annotations.stream().anyMatch(LOGGED::contains)) {
+            int at = annotationLine(td, LOGGED);
+            t.addMember("log", "Logger", at, List.of(), at, at);
+        }
         if (data || value || t.annotations.contains("ToString")) {
             synth(t, "toString", List.of(), "String", nameLine, taken);
         }
@@ -121,7 +133,7 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         b.outer = t;
         b.file = file;
         b.fqn = t.fqn + "." + bn;
-        b.line = nameLine;
+        b.line = annotationLine(td, BUILDERS);
         b.firstLine = t.firstLine;
         b.lastLine = t.lastLine;
         file.types.add(b);
@@ -129,6 +141,15 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         if (toBuilder(td)) {
             synth(t, "toBuilder", List.of(), bn, nameLine, taken);
         }
+    }
+
+    private int annotationLine(TypeDeclaration td, Set<String> names) {
+        for (Annotation a : td.annotations) {
+            if (names.contains(Names.annotationName(a))) {
+                return line.applyAsInt(a.sourceStart);
+            }
+        }
+        return line.applyAsInt(td.sourceStart);
     }
 
     private void fieldMethods(TypeDeclaration td, FType b) {

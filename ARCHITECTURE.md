@@ -31,9 +31,9 @@ Stored per file and looked up by simple name:
 - types (`FType`: fqn, supertypes, field types, annotations, bean and wire names, line range);
 - methods (`FMethod`: parameters, return, static, annotations, line and first/last line);
 - members (`FMember`: field, enum constant or record component) and their uses (`MemberUse`), stored by identifier;
-- call sites (`Site`: name, argument count, written receiver, arguments, enclosing context); a test file keeps call
-  sites only;
-- type uses, routes, config-bound fields, imports.
+- call sites (`Site`: name, argument count, written receiver, arguments, enclosing context), including `this(...)`,
+  `super(...)` and enum constants as constructor calls;
+- type uses (in declarations and in bodies), routes, config-bound fields, imports.
 
 ### Resolution
 
@@ -156,5 +156,6 @@ recorded in `corpus/LIMITS.md`. Plain `mvn verify` never runs it.
 - A path or constant that is neither a literal nor a same-file or imported constant gives no route.
 - Generated sources are read when their folder is kept by the ignore rules.
 - Web: `fetch`, `axios` and Angular client calls, React Router and Angular route tables; no dynamic URLs; no Vue.
-- Test files keep call sites only, not types or methods: `source` answers `Not found` for a test method.
+- Test files give callers and type users, tagged `[test]`; their declarations are not targets or `search` rows, so
+  `source` answers `Not found` for a test method.
 - One index per process, one root at a time.

@@ -55,6 +55,11 @@ record UsedBy(Lookup lookup) {
                     Lookup.rel(s.ctx.file.path), s.line, Lookup.who(s.ctx), depth, how, true);
         }
 
+        static Reach at(TypeUse u, String how) {
+            return new Reach(
+                    Lookup.rel(u.ctx().file.path), u.line(), Lookup.who(u.ctx()), 1, how, true);
+        }
+
         static Reach at(MemberUse u, String how) {
             return new Reach(
                     Lookup.rel(u.ctx().file.path), u.line(), Lookup.who(u.ctx()), 1, how, true);
@@ -180,6 +185,10 @@ record UsedBy(Lookup lookup) {
         lookup.testCallers(generated).forEach(h -> tests.add(Reach.at(h.site(), 1, "test")));
         lookup.memberUses(r.members(), true).forEach(u -> tests.add(Reach.at(u, "test")));
         tests.addAll(w.webTests);
+        r.types()
+                .forEach(t ->
+                        lookup.typeUses(List.of(t), t.simple, true)
+                                .forEach(u -> tests.add(Reach.at(u, "test"))));
         rows.addAll(fold(tests));
         if (rows.isEmpty() && r.none() && web.size() == 1) {
             WebSymbol d = web.get(0);
@@ -413,15 +422,8 @@ record UsedBy(Lookup lookup) {
 
     private void typeSeeds(FType t, Walk w) {
         w.frontier.addAll(t.methods);
-        for (TypeUse u : lookup.typeUses(List.of(t), t.simple)) {
-            w.rows.add(
-                    new Reach(
-                            Lookup.rel(u.ctx().file.path),
-                            u.line(),
-                            Lookup.who(u.ctx()),
-                            1,
-                            null,
-                            true));
+        for (TypeUse u : lookup.typeUses(List.of(t), t.simple, false)) {
+            w.rows.add(Reach.at(u, null));
             later(w, u.ctx().method);
         }
     }

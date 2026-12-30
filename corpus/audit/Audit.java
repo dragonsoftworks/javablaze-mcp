@@ -541,6 +541,16 @@ public final class Audit {
                     }
                 }
             }
+            // the setter of a Lombok builder: documented as a use of the field
+            for (Element e : all) {
+                for (TypeElement b : ElementFilter.typesIn(e.getEnclosingElement().getEnclosedElements())) {
+                    if (b.getSimpleName().contentEquals(e.getEnclosingElement().getSimpleName() + "Builder")) {
+                        ElementFilter.methodsIn(b.getEnclosedElements()).stream()
+                                .filter(m -> m.getSimpleName().equals(e.getSimpleName()) && m.getParameters().size() == 1)
+                                .forEach(m -> want.addAll(usesOf(m)));
+                    }
+                }
+            }
             Set<String> fine = keys(allowed);
             if (record) {
                 for (Element c : ElementFilter.constructorsIn(first.getEnclosingElement().getEnclosedElements())) {

@@ -51,7 +51,7 @@ class WebSourcesTest {
     void walkListsWebFilesUnderWebRootsOnly() throws Exception {
         project();
         assertEquals(
-                List.of("svc/frontend/app.js", "web/src/App.tsx", "web/src/api.ts"),
+                List.of("svc/frontend/app.js", "web/src/App.tsx", "web/src/api.ts", "web/src/types.d.ts"),
                 Sources.list(root).web());
     }
 
@@ -84,7 +84,7 @@ class WebSourcesTest {
     void aWebEditAndANewWebFileMakeTheIndexStale() throws Exception {
         project();
         SourceIndex index = SourceIndex.build(root, 2);
-        assertEquals(3, index.webFiles().size());
+        assertEquals(4, index.webFiles().size());
         assertFalse(index.web("web/src/App.tsx", "(program) @n").isEmpty());
         assertTrue(index.web("web/src/api.spec.ts", "(program) @n").isEmpty());
         assertFalse(index.changed());
@@ -106,7 +106,7 @@ class WebSourcesTest {
                         new Syntax(lang -> {
                             throw new UnsatisfiedLinkError("no native");
                         }));
-        assertEquals(3, index.webFiles().size());
+        assertEquals(4, index.webFiles().size());
         assertTrue(index.web("web/src/App.tsx", "(program) @n").isEmpty());
         assertEquals(1, index.files().size());
         assertFalse(index.changed());

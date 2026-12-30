@@ -1,5 +1,6 @@
 package com.dragonsoftworks.javablaze.rules;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -28,6 +29,8 @@ public final class JdkLambdas {
                     "Queue",
                     "Deque",
                     "ArrayDeque");
+
+    private static final Set<String> FUTURES = Set.of("Future", "CompletableFuture");
 
     private static final Set<String> MAPS =
             Set.of(
@@ -86,6 +89,33 @@ public final class JdkLambdas {
         return TABLE.getOrDefault(family, Map.of()).getOrDefault(method, NONE);
     }
 
+    private static final Map<String, int[]> FUNCTIONAL =
+            Map.ofEntries(
+                    Map.entry("Function", new int[] {0}),
+                    Map.entry("Consumer", new int[] {0}),
+                    Map.entry("Predicate", new int[] {0}),
+                    Map.entry("UnaryOperator", new int[] {0}),
+                    Map.entry("ToIntFunction", new int[] {0}),
+                    Map.entry("ToLongFunction", new int[] {0}),
+                    Map.entry("BinaryOperator", new int[] {0, 0}),
+                    Map.entry("Comparator", new int[] {0, 0}),
+                    Map.entry("BiFunction", new int[] {0, 1}),
+                    Map.entry("BiConsumer", new int[] {0, 1}),
+                    Map.entry("BiPredicate", new int[] {0, 1}));
+
+    /** The type-argument index each parameter of a lambda of the JDK interface has. */
+    public static int[] functionalIndexes(String type) {
+        return FUNCTIONAL.getOrDefault(type, NONE);
+    }
+
+    /** The supertypes a library type's own name tells: an exception or a stream class. */
+    public static List<String> namedSupertypes(String type) {
+        if (type.endsWith("Exception") || type.endsWith("Error")) {
+            return List.of("Exception", "RuntimeException", "Throwable");
+        }
+        return type.endsWith("InputStream") ? List.of("InputStream") : List.of();
+    }
+
     /** A JDK method's result: a wrapper type over the parts, or the one part itself. */
     public record Result(String wrap, int[] from) {}
 
@@ -94,7 +124,16 @@ public final class JdkLambdas {
                     "collection",
                             Map.of(
                                     "stream", new Result("Stream", new int[] {0}),
-                                    "get", new Result(null, new int[] {0})),
+                                    "get", new Result(null, new int[] {0}),
+                                    "getFirst", new Result(null, new int[] {0}),
+                                    "getLast", new Result(null, new int[] {0})),
+                    "Page", Map.of("getContent", new Result("List", new int[] {0})),
+                    "Slice", Map.of("getContent", new Result("List", new int[] {0})),
+                    "Future",
+                            Map.of(
+                                    "get", new Result(null, new int[] {0}),
+                                    "resultNow", new Result(null, new int[] {0}),
+                                    "join", new Result(null, new int[] {0})),
                     "map",
                             Map.of(
                                     "get", new Result(null, new int[] {1}),
@@ -114,7 +153,10 @@ public final class JdkLambdas {
                                     Map.entry("distinct", new Result("Stream", new int[] {0})),
                                     Map.entry("sorted", new Result("Stream", new int[] {0})),
                                     Map.entry("takeWhile", new Result("Stream", new int[] {0})),
-                                    Map.entry("dropWhile", new Result("Stream", new int[] {0}))));
+                                    Map.entry("dropWhile", new Result("Stream", new int[] {0})),
+                                    Map.entry("findFirst", new Result("Optional", new int[] {0})),
+                                    Map.entry("findAny", new Result("Optional", new int[] {0})),
+                                    Map.entry("toList", new Result("List", new int[] {0}))));
 
     private static final Map<String, Map<String, Result>> STATIC_RESULTS =
             Map.of(
@@ -122,6 +164,11 @@ public final class JdkLambdas {
                             Map.of(
                                     "requireNonNull", new Result(null, new int[] {0}),
                                     "requireNonNullElse", new Result(null, new int[] {0})),
+                    "List",
+                            Map.of(
+                                    "of", new Result("List", new int[] {0}),
+                                    "copyOf", new Result("List", new int[] {0})),
+                    "Set", Map.of("of", new Result("Set", new int[] {0})),
                     "Optional",
                             Map.of(
                                     "of", new Result("Optional", new int[] {0}),
@@ -139,6 +186,9 @@ public final class JdkLambdas {
     }
 
     private static String family(String type) {
+        if (FUTURES.contains(type)) {
+            return "Future";
+        }
         return COLLECTIONS.contains(type) ? "collection" : MAPS.contains(type) ? "map" : type;
     }
 }
