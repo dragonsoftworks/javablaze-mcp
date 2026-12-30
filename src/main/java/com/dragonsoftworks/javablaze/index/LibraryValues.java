@@ -7,9 +7,11 @@ import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TExpr.CallOf;
+import com.dragonsoftworks.javablaze.model.TExpr.FieldOf;
 import com.dragonsoftworks.javablaze.model.TExpr.Implicit;
 import com.dragonsoftworks.javablaze.model.TExpr.LambdaParam;
 import com.dragonsoftworks.javablaze.model.TExpr.Name;
+import com.dragonsoftworks.javablaze.model.TExpr.QName;
 import com.dragonsoftworks.javablaze.model.TExpr.Super;
 import com.dragonsoftworks.javablaze.model.TExpr.Taken;
 import com.dragonsoftworks.javablaze.model.TExpr.This;
@@ -17,7 +19,6 @@ import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.stream.Stream;
 
 /** Tells a receiver that holds a library value, where a by-name guess would be wrong. */
 final class LibraryValues {
@@ -42,23 +43,37 @@ final class LibraryValues {
         }
         if (e instanceof CallOf c) {
             Site s = c.site();
-            return s.argc == 0 && !s.methodRef && libraryValue(s.recv, s.ctx, depth + 1);
+            if (s.methodRef || (s.argc > 0 && values.namesType(s.recv, s.ctx))) {
+                return false;
+            }
+            return libraryValue(s.recv, s.ctx, depth + 1);
+        }
+        if (e instanceof FieldOf f) {
+            return libraryValue(f.recv(), ctx, depth + 1);
+        }
+        if (e instanceof QName q && !q.ids().isEmpty()) {
+            return libraryValue(new Name(q.ids().get(0), q.pos()), ctx, depth + 1);
         }
         if (e instanceof Name n) {
             TExpr local = LocalScopes.at(ctx, n.id(), n.pos());
             if (local instanceof LambdaParam p) {
-                return p.wanted() instanceof Taken at
-                        && handsElements(at.call().name)
-                        && at.call().argc == 1
-                        && libraryValue(at.call().recv, at.call().ctx, depth + 1);
+                return lambdaParamFromLibrary(p, ctx, depth + 1);
             }
-            return local instanceof CallOf && fromLibrary(local, ctx, depth + 1);
+            return local != null && libraryValue(local, ctx, depth + 1);
         }
         return false;
     }
 
+    private boolean lambdaParamFromLibrary(LambdaParam p, Ctx ctx, int depth) {
+        if (p.wanted() instanceof Taken at) {
+            return libraryValue(at.call().recv, at.call().ctx, depth + 1);
+        }
+        return libraryValue(p.wanted(), ctx, depth + 1);
+    }
+
     private boolean libraryValue(TExpr e, Ctx ctx, int depth) {
-        if (e instanceof Implicit
+        if (depth > 12
+                || e instanceof Implicit
                 || e instanceof This
                 || e instanceof Super
                 || e instanceof Unknown) {
@@ -67,34 +82,40 @@ final class LibraryValues {
         List<T> types = values.typeOf(e, ctx);
         return types.isEmpty()
                 ? fromLibrary(e, ctx, depth)
-                : types.stream()
-                        .allMatch(t ->
-                                t.decl() == null
-                                        && t.args().isEmpty()
-                                        && t.simple() != null
-                                        && t.simple().length() > 2
-                                        && (t.library() == null || !holds(t.library())));
+                : types.stream().allMatch(t -> libraryType(t, ctx));
+    }
+
+    private boolean libraryType(T t, Ctx ctx) {
+        if (t.decl() != null || t.simple() == null) {
+            return false;
+        }
+        if (t.library() != null) {
+            return t.args().isEmpty() && !holds(t.library());
+        }
+        return (t.args().isEmpty() && t.simple().length() > 2)
+                || importedFromMissing(t.simple(), ctx);
+    }
+
+    private boolean importedFromMissing(String simple, Ctx ctx) {
+        String single = ctx.file.single.get(simple);
+        if (single != null) {
+            int dot = single.lastIndexOf('.');
+            String pkg = dot > 0 ? single.substring(0, dot) : "";
+            if (!pkg.isEmpty() && !scope.hasPackage(pkg)) {
+                return true;
+            }
+        }
+        for (String pkg : ctx.file.demand) {
+            if (!scope.hasPackage(pkg)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Whether a library type holds values of a type its bare name does not tell. */
     private static boolean holds(FType library) {
         return "Object".equals(library.simple) || !library.typeParams.isEmpty();
-    }
-
-    /** Whether a method of a stream, a collection or an optional hands its lambda what it holds. */
-    private static boolean handsElements(String method) {
-        return Stream.of("java.util.stream.Stream", "java.util.List", "java.util.Optional")
-                .map(LibraryTypes::named)
-                .anyMatch(t -> hands(t, method));
-    }
-
-    private static boolean hands(FType type, String method) {
-        return LibraryTypes.methods(type, method).stream()
-                        .flatMap(m -> m.paramArgs.stream())
-                        .anyMatch(args -> args.stream().anyMatch(type.typeParams::containsKey))
-                || type.superPaths.stream()
-                        .map(LibraryTypes::named)
-                        .anyMatch(up -> up != null && hands(up, method));
     }
 
     /**

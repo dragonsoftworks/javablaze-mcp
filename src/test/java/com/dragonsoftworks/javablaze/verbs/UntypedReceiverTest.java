@@ -103,13 +103,75 @@ class UntypedReceiverTest {
                 """
                 package q;
                 class Special extends p.Cart {
-                  void run(ext.Shelf shelf) {
-                    shelf.each(c -> c.kept());
+                  void run() {
+                    this.stock.kept();
                   }
                 }
                 """);
         assertEquals(List.of("q/Far.java:7  Cart.total()"), rows("calls Far.run"));
         assertEquals(List.of("q/Special.java:4  Cart.kept()"), rows("calls Special.run"));
+    }
+
+    @Test
+    void externalChainsAliasesAndLambdaParametersAreNotGuessed() throws Exception {
+        Fixtures.write(
+                root,
+                "p/TargetSvc.java",
+                "package p; public class TargetSvc { public void pingTarget() {} }");
+        Fixtures.write(
+                root,
+                "p/Widget.java",
+                "package p; public class Widget { public void frobnicateWidget() {} }");
+        Fixtures.write(
+                root,
+                "p/Use.java",
+                """
+                package p;
+                import ext.Api;
+                import ext.Callbacks;
+                import ext.Ext;
+                import ext.Holder;
+                class Use {
+                  Api api;
+                  Holder extField;
+                  Callbacks c;
+                  Ext ext;
+                  void chain() {
+                    api.holder.inner.pingTarget();
+                    var x = api.holder.inner;
+                    x.pingTarget();
+                    var sub = api.holder.getSub();
+                    sub.pingTarget();
+                    var y = extField.nested;
+                    y.frobnicateWidget();
+                    c.withItem(item -> item.frobnicateWidget());
+                    ext.each(item -> { var z = item; z.pingTarget(); });
+                  }
+                }
+                """);
+        Fixtures.write(
+                root,
+                "p/Use2.java",
+                """
+                package p;
+                import ext.Io;
+                import ext.Pair;
+                class Use2 {
+                  Io io;
+                  Pair<Widget> pair;
+                  void run() {
+                    var a = io.pick();
+                    a.pingTarget();
+                    var b = pair.value();
+                    b.frobnicateWidget();
+                    io.pick().pingTarget();
+                  }
+                }
+                """);
+        assertEquals(List.of(), rows("calls Use.chain"));
+        assertEquals(List.of(), rows("calls Use2.run"));
+        assertEquals(List.of(), rows("used_by TargetSvc.pingTarget"));
+        assertEquals(List.of(), rows("used_by Widget.frobnicateWidget"));
     }
 
     @Test

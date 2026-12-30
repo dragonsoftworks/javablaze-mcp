@@ -10,12 +10,13 @@ import com.dragonsoftworks.javablaze.model.TExpr.Applied;
 import com.dragonsoftworks.javablaze.model.TExpr.Array;
 import com.dragonsoftworks.javablaze.model.TExpr.Binary;
 import com.dragonsoftworks.javablaze.model.TExpr.CallOf;
+import com.dragonsoftworks.javablaze.model.TExpr.Choice;
 import com.dragonsoftworks.javablaze.model.TExpr.Component;
 import com.dragonsoftworks.javablaze.model.TExpr.Diamond;
-import com.dragonsoftworks.javablaze.model.TExpr.Either;
 import com.dragonsoftworks.javablaze.model.TExpr.Element;
 import com.dragonsoftworks.javablaze.model.TExpr.FieldOf;
 import com.dragonsoftworks.javablaze.model.TExpr.Implicit;
+import com.dragonsoftworks.javablaze.model.TExpr.IntConst;
 import com.dragonsoftworks.javablaze.model.TExpr.LambdaParam;
 import com.dragonsoftworks.javablaze.model.TExpr.Name;
 import com.dragonsoftworks.javablaze.model.TExpr.Named;
@@ -71,17 +72,25 @@ final class ExpressionTypes {
                         written, variables, library, methods, arguments, depth, resolver);
     }
 
-    /** Static type of an expression; empty = unknown. */
-    List<T> typeOf(TExpr e, Ctx ctx) {
+    private Optional<List<T>> specialType(TExpr e, Ctx ctx) {
         if (e instanceof Implicit) {
-            return List.of(new T(ctx.type.simple, ctx.type));
+            return Optional.of(List.of(new T(ctx.type.simple, ctx.type)));
         }
         if (e instanceof This t) {
             FType of = t.qualifier() == null ? ctx.type : enclosingThis(t.qualifier(), ctx);
-            return of == null ? List.of() : List.of(new T(of.simple, of));
+            return Optional.of(of == null ? List.of() : List.of(new T(of.simple, of)));
         }
         if (e instanceof Super s) {
-            return superTypes(s.qualifier(), ctx);
+            return Optional.of(superTypes(s.qualifier(), ctx));
+        }
+        return e instanceof IntConst ? Optional.of(primitive("int")) : Optional.empty();
+    }
+
+    /** Static type of an expression; empty = unknown. */
+    List<T> typeOf(TExpr e, Ctx ctx) {
+        Optional<List<T>> special = specialType(e, ctx);
+        if (special.isPresent()) {
+            return special.orElseThrow();
         }
         return switch (e) {
             case Named n -> written.resolveName(n.simple(), ctx);
@@ -97,7 +106,7 @@ final class ExpressionTypes {
             case Element el -> elementOf(typeOf(el.array(), ctx));
             case Component c -> fields.component(typeOf(c.of(), ctx), c.index());
             case Array a -> List.of(WrittenTypes.arrayOf(typeOf(a.elem(), ctx)));
-            case Either x -> agreed(x, ctx);
+            case Choice x -> choice(x, ctx);
             case Unary u -> unary(u, ctx);
             case Binary b -> binary(b, ctx);
             default -> List.of();
@@ -255,25 +264,238 @@ final class ExpressionTypes {
         return arguments.supertypes(new T(of.simple, of));
     }
 
-    /** The types both sides of a choice have, else none. */
-    private List<T> agreed(Either x, Ctx ctx) {
-        List<T> a = typeOf(x.a(), ctx);
-        List<T> b = typeOf(x.b(), ctx);
-        if (a.equals(b)) {
-            return a;
-        }
-        if (a.size() != 1 || b.size() != 1) {
+    /** The type of a choice: JLS numeric promotion, constant narrowing, boxing and lub. */
+    private List<T> choice(Choice x, Ctx ctx) {
+        List<TExpr> options = x.options();
+        if (options.isEmpty()) {
             return List.of();
         }
-        List<T> left = arguments.lineage(a.get(0)).toList();
-        List<T> right = arguments.lineage(b.get(0)).toList();
+        Val acc = branch(options.get(0), ctx);
+        if (acc == null) {
+            return List.of();
+        }
+        for (int i = 1; i < options.size(); i++) {
+            Val next = branch(options.get(i), ctx);
+            if (next == null) {
+                return List.of();
+            }
+            acc = combine(acc, next);
+            if (acc == null) {
+                return List.of();
+            }
+        }
+        return acc.nul() ? List.of() : acc.types();
+    }
+
+    private record Val(List<T> types, boolean nul, boolean intConst, long min, long max) {}
+
+    private static Val nullVal() {
+        return new Val(List.of(), true, false, 0, 0);
+    }
+
+    private static Val single(T type) {
+        return new Val(List.of(type), false, false, 0, 0);
+    }
+
+    private static Val primitiveVal(String name) {
+        return single(new T(name, null));
+    }
+
+    private Val branch(TExpr e, Ctx ctx) {
+        if (e instanceof TExpr.Null) {
+            return nullVal();
+        }
+        List<T> types = typeOf(e, ctx);
+        if (types.size() != 1) {
+            return null;
+        }
+        Long value = intConstant(e);
+        if (value != null && "int".equals(types.get(0).simple())) {
+            return new Val(types, false, true, value, value);
+        }
+        return new Val(types, false, false, 0, 0);
+    }
+
+    private Val combine(Val a, Val b) {
+        if (a.nul()) {
+            return b.nul() ? nullVal() : againstNull(b);
+        }
+        if (b.nul()) {
+            return againstNull(a);
+        }
+        if (a.types().size() != 1 || b.types().size() != 1) {
+            return references(a.types(), b.types());
+        }
+        T ta = a.types().get(0);
+        T tb = b.types().get(0);
+        if (ta.equals(tb)) {
+            return same(a, b, ta);
+        }
+        String pa = numericType(ta);
+        String pb = numericType(tb);
+        if (pa != null && pb != null) {
+            return numeric(a, b, ta, tb, pa, pb);
+        }
+        if (isBoolean(ta) && isBoolean(tb)) {
+            return primitiveVal("boolean");
+        }
+        return references(List.of(boxed(ta)), List.of(boxed(tb)));
+    }
+
+    private Val same(Val a, Val b, T type) {
+        if (a.intConst() && b.intConst() && "int".equals(type.simple())) {
+            return new Val(
+                    a.types(), false, true, Math.min(a.min(), b.min()), Math.max(a.max(), b.max()));
+        }
+        return single(type);
+    }
+
+    private Val numeric(Val a, Val b, T ta, T tb, String pa, String pb) {
+        if (pa.equals(pb) && (Primitives.is(ta.simple()) ^ Primitives.is(tb.simple()))) {
+            return primitiveVal(pa);
+        }
+        if (("byte".equals(pa) && "short".equals(pb))
+                || ("short".equals(pa) && "byte".equals(pb))) {
+            return primitiveVal("short");
+        }
+        if (narrowable(pa) && b.intConst() && fits(b, pa)) {
+            return primitiveVal(pa);
+        }
+        if (narrowable(pb) && a.intConst() && fits(a, pb)) {
+            return primitiveVal(pb);
+        }
+        return primitiveVal(promoted(pa, pb).get(0).simple());
+    }
+
+    private Val references(List<T> left, List<T> right) {
+        return new Val(referenceCommon(left, right), false, false, 0, 0);
+    }
+
+    private Val againstNull(Val v) {
+        if (v.types().size() == 1 && Primitives.is(v.types().get(0).simple())) {
+            T boxed = Primitives.boxed(v.types().get(0));
+            return boxed == null ? nullVal() : single(boxed);
+        }
+        return new Val(v.types(), false, false, 0, 0);
+    }
+
+    private static String numericType(T t) {
+        String name = unboxedName(t);
+        return name != null && !"boolean".equals(name) ? name : null;
+    }
+
+    private static boolean isBoolean(T t) {
+        return "boolean".equals(unboxedName(t));
+    }
+
+    private static String unboxedName(T t) {
+        if (Primitives.is(t.simple())) {
+            return t.simple();
+        }
+        String name = Primitives.unboxed(t);
+        return Primitives.is(name) && !name.equals(t.simple()) ? name : null;
+    }
+
+    private static boolean narrowable(String primitive) {
+        return switch (primitive) {
+            case "byte", "short", "char" -> true;
+            default -> false;
+        };
+    }
+
+    private static boolean fits(Val value, String primitive) {
+        if (!value.intConst()) {
+            return false;
+        }
+        long min = value.min();
+        long max = value.max();
+        return switch (primitive) {
+            case "byte" -> min >= Byte.MIN_VALUE && max <= Byte.MAX_VALUE;
+            case "short" -> min >= Short.MIN_VALUE && max <= Short.MAX_VALUE;
+            case "char" -> min >= Character.MIN_VALUE && max <= Character.MAX_VALUE;
+            default -> false;
+        };
+    }
+
+    private static T boxed(T t) {
+        if (!Primitives.is(t.simple())) {
+            return t;
+        }
+        T box = Primitives.boxed(t);
+        return box == null ? t : box;
+    }
+
+    private List<T> referenceCommon(List<T> left, List<T> right) {
+        if (left.size() == 1 && right.size() == 1) {
+            List<T> l = arguments.lineage(left.get(0)).toList();
+            List<T> r = arguments.lineage(right.get(0)).toList();
+            List<T> common = new ArrayList<>();
+            for (T t : l) {
+                if (r.stream().anyMatch(u -> u.simple().equals(t.simple()))) {
+                    common.add(t);
+                }
+            }
+            return common;
+        }
+        List<T> r = right.stream().flatMap(t -> arguments.lineage(t)).toList();
         List<T> common = new ArrayList<>();
         for (T t : left) {
-            if (right.stream().anyMatch(u -> u.simple().equals(t.simple()))) {
+            if (r.stream().anyMatch(u -> u.simple().equals(t.simple()))) {
                 common.add(t);
             }
         }
         return common;
+    }
+
+    private static Long intConstant(TExpr e) {
+        if (e instanceof IntConst c) {
+            return c.value();
+        }
+        if (e instanceof Unary u) {
+            return unaryConstant(u);
+        }
+        if (e instanceof Binary b) {
+            return binaryConstant(b);
+        }
+        return null;
+    }
+
+    private static Long unaryConstant(Unary u) {
+        Long value = intConstant(u.operand());
+        if (value == null) {
+            return null;
+        }
+        int x = Math.toIntExact(value);
+        return switch (u.op()) {
+            case "+" -> Long.valueOf(x);
+            case "-" -> Long.valueOf(-x);
+            case "~" -> Long.valueOf(~x);
+            default -> null;
+        };
+    }
+
+    private static Long binaryConstant(Binary b) {
+        Long left = intConstant(b.left());
+        Long right = intConstant(b.right());
+        if (left == null || right == null) {
+            return null;
+        }
+        int x = Math.toIntExact(left);
+        int y = Math.toIntExact(right);
+        return switch (b.op()) {
+            case "+" -> Long.valueOf(x + y);
+            case "-" -> Long.valueOf(x - y);
+            case "*" -> Long.valueOf(x * y);
+            case "/" -> y == 0 ? null : Long.valueOf(x / y);
+            case "%" -> y == 0 ? null : Long.valueOf(x % y);
+            case "<<" -> Long.valueOf(x << y);
+            case ">>" -> Long.valueOf(x >> y);
+            case ">>>" -> Long.valueOf(x >>> y);
+            case "&" -> Long.valueOf(x & y);
+            case "|" -> Long.valueOf(x | y);
+            case "^" -> Long.valueOf(x ^ y);
+            default -> null;
+        };
     }
 
     /** What an array or a collection holds. */
