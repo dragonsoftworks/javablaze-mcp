@@ -7,6 +7,7 @@ import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr.Name;
 import com.dragonsoftworks.javablaze.model.TExpr.Super;
+import com.dragonsoftworks.javablaze.rules.spring.SpringData;
 import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
 
 import java.util.ArrayList;
@@ -243,7 +244,34 @@ final class Dispatch {
         if (recv.isEmpty()) {
             return !values.typeOf(s.recv, s.ctx).isEmpty();
         }
-        return recv.stream().anyMatch(r -> scope.isSubtype(target.owner, r));
+        return recv.stream()
+                .anyMatch(r -> scope.isSubtype(target.owner, r) || fragmentOf(target.owner, r));
+    }
+
+    /** Whether a repository call reaches a Spring Data fragment implementation by convention. */
+    private boolean fragmentOf(FType impl, FType repository) {
+        if (impl == null || impl.isInterface || !isRepository(repository)) {
+            return false;
+        }
+        for (FType source : scope.ancestry(impl)) {
+            if (!source.isInterface) {
+                continue;
+            }
+            boolean extendsIt = scope.isSubtype(repository, source);
+            boolean named =
+                    impl.simple.equals(source.simple + "Impl")
+                            || impl.simple.equals(repository.simple + "Impl");
+            if (extendsIt && named) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isRepository(FType type) {
+        return scope.ancestry(type).stream()
+                .flatMap(t -> t.supers.stream())
+                .anyMatch(s -> s != null && SpringData.isRepository(s));
     }
 
     /** A candidate reaches a target: same method, or an override either way (dispatch). */

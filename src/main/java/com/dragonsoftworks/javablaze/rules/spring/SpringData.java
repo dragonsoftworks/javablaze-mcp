@@ -91,6 +91,11 @@ public final class SpringData {
 
     private SpringData() {}
 
+    /** Whether a supertype simple name is one of the repository base interfaces. */
+    public static boolean isRepository(String simple) {
+        return REPOSITORIES.contains(simple);
+    }
+
     /** All derived query methods among the types, with the property steps each reads. */
     public static List<Query> queries(Stream<Bean> types) {
         List<Query> out = new ArrayList<>();
