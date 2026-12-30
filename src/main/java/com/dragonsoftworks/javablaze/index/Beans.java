@@ -163,14 +163,19 @@ final class Beans {
     }
 
     /**
-     * The one of several beans that Spring takes: the {@code @Primary} one, else the one with the
-     * name of the field or parameter; {@code @Resource} asks for the name first.
+     * The bean that Spring takes where it fills the field: the only one there is, whatever its
+     * name; of several the {@code @Primary} one, else the one with the name of the field or
+     * parameter; {@code @Resource} asks for the name first.
      */
     private List<Bean> one(List<Bean> beans, InjectionPoint point, FType declaring) {
         List<Bean> named = beans.stream().filter(b -> named(b, point)).toList();
         List<Bean> primary = beans.stream().filter(Bean::primary).toList();
         boolean byName = primary.isEmpty() && beans.stream().noneMatch(Bean::ranked);
         List<Bean> taken = point.nameFirst() && !named.isEmpty() || byName ? named : primary;
+        // a name is known only where it is sure that Spring fills the field
+        if (beans.size() == 1 && point.name() != null) {
+            taken = beans;
+        }
         return taken.size() == 1 && certain(taken.get(0), declaring) ? taken : List.of();
     }
 

@@ -300,4 +300,33 @@ class InjectedBeanTest {
                                 + "  void go() { store.read(); }\n"
                                 + "}"));
     }
+
+    @Test
+    void theOnlyBeanThatFitsIsTheBeanWhateverItsName(@TempDir Path root) throws Exception {
+        Grammar g =
+                beans(
+                        root,
+                        CACHE,
+                        cache("@Component(\"memory\")", "Memory"),
+                        cache("", "Manual"),
+                        "@Service class Reader {\n"
+                                + "  @Autowired Cache cache;\n"
+                                + "  void go() { cache.read(); }\n"
+                                + "}",
+                        "@Service class Built {\n"
+                                + "  private final Cache other;\n"
+                                + "  Built(Cache other) { this.other = other; }\n"
+                                + "  void go() { other.read(); }\n"
+                                + "}",
+                        "class Plain {\n"
+                                + "  private final Cache given;\n"
+                                + "  Plain(Cache given) { this.given = given; }\n"
+                                + "  void go() { given.read(); }\n"
+                                + "}");
+        assertTrue(reaches(g, "Reader.go", "Memory.read"));
+        assertFalse(reaches(g, "Reader.go", "Manual.read"));
+        assertFalse(reaches(g, "Built.go", "Manual.read"));
+        // whoever makes a class that is no bean gives it any of them
+        assertTrue(reaches(g, "Plain.go", "Manual.read"));
+    }
 }
