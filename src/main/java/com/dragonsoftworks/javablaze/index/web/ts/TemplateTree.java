@@ -139,4 +139,28 @@ final class TemplateTree {
         }
         return n;
     }
+
+    /** The quote that closes the string opened at a place, or the end of the text. */
+    static int stringEnd(String text, int open) {
+        for (int i = open + 1; i < text.length(); i++) {
+            if (text.charAt(i) == '\\') {
+                i++;
+            } else if (text.charAt(i) == text.charAt(open)) {
+                return i;
+            }
+        }
+        return text.length();
+    }
+
+    static boolean isQuote(char c) {
+        return c == '\'' || c == '"' || c == '`';
+    }
+
+    /** What a character adds to the depth of brackets. */
+    static int nesting(char c) {
+        if ("([{".indexOf(c) >= 0) {
+            return 1;
+        }
+        return ")]}".indexOf(c) >= 0 ? -1 : 0;
+    }
 }

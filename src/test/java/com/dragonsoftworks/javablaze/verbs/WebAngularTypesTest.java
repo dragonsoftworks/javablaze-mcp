@@ -77,10 +77,8 @@ class WebAngularTypesTest {
                           @for (entry of rec$ | async | keyvalue; track entry.key) { {{ entry.value.tCode }} }
                         ` })
                         export class Page {
-                          rec = signal<Record<string, Theta>>({});
-                          obj: { [key: string]: Theta } = {};
-                          mp = new Map<string, Theta>();
-                          rec$!: Observable<Record<string, Theta>>;
+                          rec = signal<Record<string, Theta>>({}); obj: { [key: string]: Theta } = {};
+                          mp = new Map<string, Theta>(); rec$!: Observable<Record<string, Theta>>;
                         }
                         """);
         assertEquals(Set.of(5, 6, 7, 8), lines(g, "Theta.tCode", "code.ts"));
@@ -392,6 +390,33 @@ class WebAngularTypesTest {
                         """);
         assertEquals(Set.of(1, 2, 6, 8), lines(g, "Line.total"));
         assertEquals(Set.of(3, 4, 7), lines(g, "Other.total"));
+    }
+
+    @Test
+    void aGenericContextGuardTakesTheDirectiveInputs(@TempDir Path root) throws Exception {
+        Grammar g =
+                page(
+                        root,
+                        """
+                        import { Directive, Input, input } from '@angular/core';
+                        import { Line } from './line';
+                        @Directive({ selector: '[appEachItem]' }) export class EachItemDirective<T> { @Input() appEachItem!: T[];
+                          static ngTemplateContextGuard<T>(_d: EachItemDirective<T>, ctx: unknown): ctx is { $implicit: T } { return true; } }
+                        @Directive({ selector: '[appRows]' }) export class AliasDirective<T> { @Input('appRows') rows!: T[];
+                          static ngTemplateContextGuard<T>(_d: AliasDirective<T>, ctx: unknown): ctx is { $implicit: T } { return true; } }
+                        @Directive({ selector: '[appSignals]' }) export class SignalDirective<T> { appSignals = input.required<T[]>();
+                          static ngTemplateContextGuard<T>(_d: SignalDirective<T>, ctx: unknown): ctx is { $implicit: T } { return true; } }
+                        @Directive({ selector: '[appEach]' }) export class OfDirective<T> { @Input() appEachOf!: T[];
+                          static ngTemplateContextGuard<T>(_d: OfDirective<T>, ctx: unknown): ctx is { $implicit: T; next: T } { return true; } }
+                        """,
+                        "EachItemDirective, AliasDirective, SignalDirective, OfDirective",
+                        """
+                        <p *appEachItem="lines; let g">{{ g.total }}</p>
+                        <p *appRows="lines; let a">{{ a.total }}</p>
+                        <p *appSignals="lines; let s">{{ s.total }}</p>
+                        <p *appEach="let o of lines; let n = next">{{ n.total }}</p>
+                        """);
+        assertEquals(Set.of(1, 2, 3, 4), lines(g, "Line.total"));
     }
 
     @Test

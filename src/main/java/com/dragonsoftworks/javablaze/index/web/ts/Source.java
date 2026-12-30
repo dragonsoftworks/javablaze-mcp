@@ -43,10 +43,10 @@ final class Source {
     record Event(Node on, String name, Map<String, String> inputs) {}
 
     /**
-     * The classes on a template, and the names the contexts its outlets give have in the written
-     * text.
+     * The classes on a template, the names the contexts its outlets give have in the written text,
+     * and the values bound to the inputs of its element.
      */
-    record Context(List<Node> on, List<String> given) {}
+    record Context(List<Node> on, List<String> given, Map<String, String> inputs) {}
 
     final Map<String, List<Node>> declared = new HashMap<>();
     final Map<String, Import> imports = new HashMap<>();

@@ -63,8 +63,8 @@ final class PipeCalls {
     /** Writes what starts at a place; gives the place after it. */
     private int step(int i) {
         char c = e.charAt(i);
-        if (Template.isQuote(c)) {
-            return copy(i, Math.min(Template.stringEnd(e, i) + 1, e.length()));
+        if (TemplateTree.isQuote(c)) {
+            return copy(i, Math.min(TemplateTree.stringEnd(e, i) + 1, e.length()));
         }
         if (e.startsWith("||", i) || e.startsWith("??", i) || e.startsWith("?.", i)) {
             return copy(i, i + 2);
@@ -83,10 +83,10 @@ final class PipeCalls {
 
     private void plain(char c) {
         Level in = levels.peek();
-        if (Template.nesting(c) > 0) {
+        if (TemplateTree.nesting(c) > 0) {
             out += c;
             open(c == '{');
-        } else if (Template.nesting(c) < 0) {
+        } else if (TemplateTree.nesting(c) < 0) {
             end(in);
             out += c;
             if (levels.size() > 1) {
@@ -149,7 +149,7 @@ final class PipeCalls {
             i++;
         }
         String name = e.substring(s, i);
-        pipes.add(new Template.Pipe(name, line + Template.newlines(e, s)));
+        pipes.add(new Template.Pipe(name, line + TemplateTree.newlines(e, 0, s)));
         out = out.substring(0, in.start) + PIPE + name + "(" + out.substring(in.start);
         in.piped = true;
         return i;
