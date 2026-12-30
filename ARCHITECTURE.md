@@ -70,7 +70,8 @@ Config keys (`ConfigKeys`) are read from the files on the first question that na
 `Session` holds one `SourceIndex`. On each ask, `Freshness.changed()` stats every held file; a size or time
 difference is confirmed by content hash. Every folder the listing entered is compared by time, and only a moved folder
 relists the tree. Held files are the Java, web and config files, and the settings that decide what is read and how
-imports resolve: build files, `package.json`, `tsconfig` and `jsconfig` files, `.gitignore`.
+imports resolve: build files, `package.json`, `tsconfig` and `jsconfig` files, `.gitignore`. The `.gitignore` paths
+between the root and the checkout top are held too (`../.gitignore`), whether or not a file is there.
 
 A change updates the index from the `Snapshot` of the old one:
 

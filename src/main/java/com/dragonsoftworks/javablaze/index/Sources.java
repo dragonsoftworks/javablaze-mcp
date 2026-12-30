@@ -23,6 +23,7 @@ import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 /**
@@ -75,7 +76,11 @@ public final class Sources {
     /** The Java sources and the configuration files under {@code root}. */
     public static Listing list(Path root) throws IOException {
         Path real = root.toRealPath();
-        Sources sources = new Sources(real, gitIgnored(real));
+        Optional<Path> checkout = checkoutTop(real);
+        Sources sources =
+                new Sources(
+                        real,
+                        checkout.isPresent() ? gitIgnored(checkout.orElseThrow(), real) : Set.of());
         List<String> configs =
                 sources
                         .walk(
@@ -100,7 +105,11 @@ public final class Sources {
                 configs,
                 web.get(false),
                 web.get(true),
-                List.copyOf(sources.settings),
+                Stream.concat(
+                                sources.settings.stream(),
+                                checkout.map(top -> ignoreFilesAbove(top, real)).stream()
+                                        .flatMap(List::stream))
+                        .toList(),
                 Map.copyOf(sources.folders));
     }
 
@@ -467,19 +476,30 @@ public final class Sources {
         }
     }
 
+    /** The top folder of the checkout {@code real} is in; empty outside a checkout. */
+    private static Optional<Path> checkoutTop(Path real) {
+        return Stream.iterate(real, Objects::nonNull, Path::getParent)
+                .filter(at -> Files.exists(at.resolve(".git")))
+                .findFirst();
+    }
+
     /**
-     * What the {@code .gitignore} files name under {@code real}, relative to it; empty outside a
-     * checkout. Any git failure fails the listing rather than take ignored files as input.
+     * Where git reads ignore rules for {@code real} above it, as paths from it ({@code
+     * ../.gitignore}), up to the checkout top. Named whether or not the file is there: adding one
+     * moves no folder the listing entered.
      */
-    private static Set<String> gitIgnored(Path real) throws IOException {
-        Optional<Path> top =
-                Stream.iterate(real, Objects::nonNull, Path::getParent)
-                        .filter(at -> Files.exists(at.resolve(".git")))
-                        .findFirst();
-        if (top.isEmpty()) {
-            return Set.of();
-        }
-        Path checkout = top.orElseThrow();
+    private static List<String> ignoreFilesAbove(Path top, Path real) {
+        int depth = top.equals(real) ? 0 : top.relativize(real).getNameCount();
+        return IntStream.rangeClosed(1, depth)
+                .mapToObj(up -> "../".repeat(up) + ".gitignore")
+                .toList();
+    }
+
+    /**
+     * What the {@code .gitignore} files of a checkout name under {@code real}, relative to it. Any
+     * git failure fails the listing rather than take ignored files as input.
+     */
+    private static Set<String> gitIgnored(Path checkout, Path real) throws IOException {
         String spec = checkout.relativize(real).toString();
         String listed =
                 git(

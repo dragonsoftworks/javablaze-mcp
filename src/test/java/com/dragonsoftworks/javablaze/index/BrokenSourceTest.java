@@ -27,4 +27,24 @@ class BrokenSourceTest {
         assertEquals(1, index.methods("run").size());
         assertEquals(0, index.types("Latin").size());
     }
+
+    @Test
+    void aByteOrderMarkHidesNothing(@TempDir Path root) throws Exception {
+        Files.writeString(
+                root.resolve("Paths.java"), "class Paths { static final String A = \"/a\"; }");
+        Files.writeString(
+                root.resolve("Marked.java"),
+                "\uFEFFimport org.springframework.web.bind.annotation.*;\n"
+                        + "@RestController class Marked { @GetMapping(Paths.A) void get() {} }");
+        Files.createDirectories(root.resolve("web/src"));
+        Files.writeString(root.resolve("web/package.json"), "\uFEFF{}");
+        Files.writeString(
+                root.resolve("web/src/api.ts"), "\uFEFFexport const load = () => fetch('/a');");
+
+        SourceIndex index = SourceIndex.build(root, 1);
+
+        assertEquals(1, index.types("Marked").size());
+        assertEquals(1, index.routes.size());
+        assertEquals(1, index.web().requests().size());
+    }
 }

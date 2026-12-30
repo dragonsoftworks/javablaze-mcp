@@ -304,13 +304,13 @@ final class Extractor extends TypeVisitor {
     @Override
     public boolean visit(LocalDeclaration ld, BlockScope s) {
         String t = Names.typeName(ld.type);
+        Expression over = eachOf.get(ld);
         TExpr te;
         if (ld.type == null) {
             te = new Unknown();
         } else if (ld.type.dimensions() > 0) {
             te = ExpressionReader.declaredOrArray(ld.type);
         } else if ("var".equals(t)) {
-            Expression over = eachOf.get(ld);
             te =
                     over == null
                             ? expressions.read(ld.initialization)
@@ -318,7 +318,8 @@ final class Extractor extends TypeVisitor {
         } else {
             te = ExpressionReader.declared(ld.type);
         }
-        local(new String(ld.name), te, ld.sourceStart);
+        // a loop variable is in scope from the body on, not in what the loop goes over
+        local(new String(ld.name), te, over == null ? ld.sourceStart : over.sourceEnd + 1);
         return true;
     }
 

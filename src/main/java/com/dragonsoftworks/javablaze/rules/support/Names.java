@@ -33,13 +33,13 @@ public final class Names {
         return last == null ? null : new String(last);
     }
 
-    /** Type parameters by name, each with its first bound's simple name or null. */
+    /** Type parameters by name, each with its first bound as written, or null. */
     public static Map<String, String> typeParams(TypeParameter[] params) {
         Map<String, String> out = new LinkedHashMap<>();
         if (params != null) {
             for (TypeParameter p : params) {
                 TypeReference bound = p.type != null ? p.type : first(p.bounds);
-                out.put(new String(p.name), typeName(bound));
+                out.put(new String(p.name), typePath(bound));
             }
         }
         return out;
