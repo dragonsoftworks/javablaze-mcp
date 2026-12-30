@@ -23,8 +23,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 
 /** {@code source}: declarations and code of a method, constructor, field or type. */
 record Source(Lookup lookup) {
@@ -36,7 +36,7 @@ record Source(Lookup lookup) {
     private static final int TEST_ROWS = 5;
 
     /** A type no longer than this is shown as code, not as an outline. */
-    private static final int SHORT_TYPE = 60;
+    static final int SHORT_TYPE = 60;
 
     String of(String target, int[] budget) {
         return reply(target, budget, false);
@@ -53,22 +53,61 @@ record Source(Lookup lookup) {
         if (lines != null) {
             return lines;
         }
-        String outline = ofPath(asked);
+        String outline = new SourceFiles(this, lookup).of(asked);
         if (outline != null) {
             return outline;
         }
+        Named named = named(asked);
+        if (!named.java()) {
+            return named.web().isEmpty()
+                    ? lookup.notFound(asked)
+                    : webReply(named.web(), budget, alone);
+        }
+        List<FMethod> methods = named.methods();
+        List<FType> types = named.types();
+        List<Lookup.Member> members = named.members();
+        StringBuilder out = new StringBuilder();
+        for (FMethod m : methods) {
+            appendMethod(out, m, budget);
+        }
+        boolean typeCode = appendTypes(out, asked, types, budget);
+        for (Lookup.Member m : members) {
+            appendMember(out, m, budget);
+        }
+        // the web code can have the same name; a generated copy of the Java type says nothing new
+        named.web().forEach(d -> appendWeb(out, d, budget));
+        if (alone && members.isEmpty()) {
+            appendTests(out, asked, methods, typeCode ? types : List.of());
+        }
+        return out.toString();
+    }
+
+    /**
+     * What a name stands for: Java declarations, with the web ones of the same name, or web ones
+     * alone; all empty when nothing has the name.
+     */
+    record Named(
+            List<FMethod> methods,
+            List<FType> types,
+            List<Lookup.Member> members,
+            List<WebSymbol> web) {
+
+        boolean java() {
+            return !methods.isEmpty() || !types.isEmpty() || !members.isEmpty();
+        }
+    }
+
+    Named named(String asked) {
         List<FMethod> methods = new ArrayList<>();
         List<FType> types = new ArrayList<>();
         List<Lookup.Member> members = new ArrayList<>();
         if (!find(asked, lookup::findTypes, methods, types, members)) {
             List<WebSymbol> web = lookup.webSymbols(asked);
-            if (!web.isEmpty()) {
-                return webReply(web, budget, alone);
-            }
             // test code answers only for a name main code does not have, parameters aside
-            if (lookup.inMain(asked)
+            if (!web.isEmpty()
+                    || lookup.inMain(asked)
                     || !find(asked, lookup::findTestTypes, methods, types, members)) {
-                return lookup.notFound(asked);
+                return new Named(List.of(), List.of(), List.of(), web);
             }
         }
         methods.sort(
@@ -83,22 +122,12 @@ record Source(Lookup lookup) {
                 Comparator.comparing((Lookup.Member m) -> m.owner().file.path)
                         .thenComparingInt(m -> m.member().line())
                         .thenComparing(Lookup.Member::display));
-        StringBuilder out = new StringBuilder();
-        for (FMethod m : methods) {
-            appendMethod(out, m, budget);
-        }
-        boolean typeCode = appendTypes(out, asked, types, budget);
-        for (Lookup.Member m : members) {
-            appendMember(out, m, budget);
-        }
         // the web code can have the same name; a generated copy of the Java type says nothing new
-        lookup.webSymbols(asked).stream()
-                .filter(d -> !lookup.index.symbols().generated(d))
-                .forEach(d -> appendWeb(out, d, budget));
-        if (alone && members.isEmpty()) {
-            appendTests(out, asked, methods, typeCode ? types : List.of());
-        }
-        return out.toString();
+        List<WebSymbol> web =
+                lookup.webSymbols(asked).stream()
+                        .filter(d -> !lookup.index.symbols().generated(d))
+                        .toList();
+        return new Named(methods, types, members, web);
     }
 
     /** The reply for a name only web code has. */
@@ -246,8 +275,19 @@ record Source(Lookup lookup) {
         }
     }
 
+    String typeHeader(FType t, int first) {
+        return Lookup.rel(t.file.path)
+                + ":"
+                + first
+                + "-"
+                + t.lastLine
+                + "  "
+                + t.display()
+                + tag(t.file);
+    }
+
     /** The types that share a name, one row each, so that one can be asked for. */
-    private static void appendNamesakes(StringBuilder out, String asked, List<FType> types) {
+    static void appendNamesakes(StringBuilder out, String asked, List<FType> types) {
         boolean distinct = types.stream().map(t -> t.fqn).distinct().count() == types.size();
         out.append(types.size())
                 .append(" types are named ")
@@ -287,16 +327,7 @@ record Source(Lookup lookup) {
         if (!isShort(first, t.lastLine, budget)) {
             return false;
         }
-        String header =
-                Lookup.rel(t.file.path)
-                        + ":"
-                        + first
-                        + "-"
-                        + t.lastLine
-                        + "  "
-                        + t.display()
-                        + tag(t.file);
-        appendCode(out, header, t.file.path, first, t.lastLine, budget);
+        appendCode(out, typeHeader(t, first), t.file.path, first, t.lastLine, budget);
         return true;
     }
 
@@ -307,13 +338,21 @@ record Source(Lookup lookup) {
     }
 
     /** A web declaration's row, and for a class or interface one row per member. */
-    private List<Reply.Row> webRows(WebSymbol d) {
+    List<Reply.Row> webRows(WebSymbol d) {
+        return webRows(d, m -> false);
+    }
+
+    /** As above without the members the test picks. */
+    List<Reply.Row> webRows(WebSymbol d, Predicate<WebSymbol> shown) {
         Symbols symbols = lookup.index.symbols();
         List<WebSymbol> members = webMembers(d);
         List<Reply.Row> rows = new ArrayList<>();
         rows.add(Lookup.row(d.file(), d.line(), heading(d)).until(end(d)));
         Map<String, Signature> signatures = members.isEmpty() ? Map.of() : symbols.signatures(d);
         for (WebSymbol m : members) {
+            if (shown.test(m)) {
+                continue;
+            }
             String name = m.name().substring(d.name().length() + 1);
             Signature s = signatures.get(m.line() + ":" + name);
             rows.add(Lookup.row(m.file(), m.line(), s == null ? name : text(s)).until(end(m)));
@@ -322,7 +361,7 @@ record Source(Lookup lookup) {
     }
 
     /** The last line of a web declaration; its own line when that is not known. */
-    private int end(WebSymbol d) {
+    int end(WebSymbol d) {
         return lookup.index.symbols().spans(d).stream()
                 .filter(s -> s.file().equals(d.file()))
                 .filter(s -> s.first() <= d.line() && d.line() <= s.last())
@@ -355,89 +394,6 @@ record Source(Lookup lookup) {
         return Outline.line(s.text(), Outline.sentence(s.comment()));
     }
 
-    /** The outline of the file a path names; null when the text is no path to answer. */
-    private String ofPath(String asked) {
-        // regex: tells a file path from a declared name
-        boolean path =
-                asked.indexOf(' ') < 0
-                        && asked.indexOf('(') < 0
-                        && (asked.indexOf('/') >= 0
-                                || asked.matches(".+\\.(java|tsx?|jsx?|mjs|cjs|html)"));
-        if (!path) {
-            return null;
-        }
-        List<String> files = filesNamed(asked);
-        if (files.size() > 1) {
-            return several(asked, files);
-        }
-        String outline = files.isEmpty() ? "" : outline(files.get(0));
-        if (!outline.isEmpty()) {
-            return outline;
-        }
-        // without a folder the text may still be a name such as Config.html
-        return files.isEmpty() && asked.indexOf('/') < 0 ? null : "Not found: " + asked;
-    }
-
-    static String several(String asked, List<String> files) {
-        return "Several files match " + asked + ":\n  " + String.join("\n  ", files) + "\n";
-    }
-
-    /**
-     * The indexed files that are the path, else those that end in it; test files only when the path
-     * is one of them or names no other file.
-     */
-    List<String> filesNamed(String asked) {
-        List<String> all =
-                Stream.concat(
-                                lookup.index.files().stream().map(f -> Lookup.rel(f.path)),
-                                lookup.index.webFiles().stream().map(Lookup::rel))
-                        .sorted()
-                        .distinct()
-                        .toList();
-        List<String> test =
-                lookup.index
-                        .testTypes()
-                        .map(t -> Lookup.rel(t.file.path))
-                        .sorted()
-                        .distinct()
-                        .toList();
-        if (all.contains(asked) || test.contains(asked)) {
-            return List.of(asked);
-        }
-        List<String> found = ending(all, asked);
-        return found.isEmpty() ? ending(test, asked) : found;
-    }
-
-    private static List<String> ending(List<String> files, String asked) {
-        return files.stream().filter(f -> f.endsWith("/" + asked)).toList();
-    }
-
-    /** One file's top-level types and functions; "" when it declares none. */
-    private String outline(String file) {
-        List<Reply.Row> rows = new ArrayList<>();
-        if (file.endsWith(".java")) {
-            Stream.concat(
-                            lookup.index.files().stream().flatMap(f -> f.types.stream()),
-                            lookup.index.testTypes().sorted(Comparator.comparingInt(t -> t.line)))
-                    .filter(t -> Lookup.rel(t.file.path).equals(file))
-                    .filter(t -> t.outer == null)
-                    .forEach(t -> rows.addAll(typeRows(t, rows.isEmpty())));
-        } else {
-            Symbols symbols = lookup.index.symbols();
-            List<WebSymbol> top =
-                    file.endsWith(".html")
-                            ? symbols.templateOwners(file)
-                            : symbols.declared().stream()
-                                    .filter(d ->
-                                            d.file().equals(file) && !"member".equals(d.kind()))
-                                    .toList();
-            top.forEach(d -> rows.addAll(webRows(d)));
-        }
-        StringBuilder out = new StringBuilder();
-        Reply.rows(out, rows);
-        return out.toString();
-    }
-
     private static List<FMethod> distinctMethods(List<FMethod> methods) {
         Set<FMethod> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         List<FMethod> out = new ArrayList<>();
@@ -449,7 +405,7 @@ record Source(Lookup lookup) {
         return out;
     }
 
-    private static List<FType> distinctTypes(List<FType> types) {
+    static List<FType> distinctTypes(List<FType> types) {
         Set<FType> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         List<FType> out = new ArrayList<>();
         for (FType t : types) {
@@ -464,6 +420,14 @@ record Source(Lookup lookup) {
      * A method or constructor: header, lines, uses, and implementations for an interface method.
      */
     void appendMethod(StringBuilder out, FMethod m, int[] budget) {
+        appendMethod(out, m, budget, Collections.newSetFromMap(new IdentityHashMap<>()));
+    }
+
+    /**
+     * As above without the rows of the fields and implementations in {@code said}; the field rows
+     * shown join it.
+     */
+    void appendMethod(StringBuilder out, FMethod m, int[] budget, Set<Object> said) {
         if (m.implicit) {
             Reply.rows(out, List.of(row(m.owner.file, m.line, m.display())));
             return;
@@ -486,9 +450,9 @@ record Source(Lookup lookup) {
         if (!fits) {
             return;
         }
-        appendUses(out, m);
+        appendUses(out, m, said);
         if (m.owner.isInterface) {
-            appendImplementations(out, m);
+            appendImplementations(out, m, said);
         }
     }
 
@@ -518,10 +482,10 @@ record Source(Lookup lookup) {
     }
 
     /** Fields of the method's own type that its body reads or writes, once. */
-    private void appendUses(StringBuilder out, FMethod m) {
+    private void appendUses(StringBuilder out, FMethod m, Set<Object> said) {
         List<Reply.Row> rows = new ArrayList<>();
         m.owner.members.stream()
-                .filter(f -> referenced(m, f))
+                .filter(f -> referenced(m, f) && said.add(f))
                 .sorted(Comparator.comparingInt(FMember::line).thenComparing(FMember::name))
                 .forEach(f -> {
                     String subject = m.owner.display() + "." + f.name();
@@ -547,12 +511,13 @@ record Source(Lookup lookup) {
     }
 
     /** An interface method's implementations, one row each. */
-    private void appendImplementations(StringBuilder out, FMethod target) {
+    private void appendImplementations(StringBuilder out, FMethod target, Set<Object> said) {
         List<FMethod> impls = new ArrayList<>();
         for (FMethod m : lookup.index.methods(target.name)) {
             if (m != target
                     && !impls.contains(m)
                     && m.owner != target.owner
+                    && !said.contains(m)
                     && lookup.typing.reaches(m, target)) {
                 impls.add(m);
             }
@@ -572,11 +537,16 @@ record Source(Lookup lookup) {
      * A type: its declaration row, then one row per field and method with its signature, with lines
      * and no bodies.
      */
-    private List<Reply.Row> typeRows(FType t, boolean first) {
+    List<Reply.Row> typeRows(FType t, boolean first) {
+        return typeRows(t, first, o -> false);
+    }
+
+    /** As above without the fields, methods and nested types the test picks. */
+    List<Reply.Row> typeRows(FType t, boolean first, Predicate<Object> shown) {
         record MemberRow(int line, int last, String name, String subject) {}
         List<String> lines = readLines(t.file.path);
         List<MemberRow> rows = new ArrayList<>();
-        for (FMember f : t.members) {
+        for (FMember f : t.members.stream().filter(f -> !shown.test(f)).toList()) {
             rows.add(
                     new MemberRow(
                             f.line(),
@@ -584,18 +554,16 @@ record Source(Lookup lookup) {
                             f.name(),
                             Outline.line(Outline.field(t, f), Outline.doc(lines, f.firstLine()))));
         }
-        for (FMethod m : t.methods) {
-            // nobody wrote it: the component's row says it
-            if (m.recordAccessor) {
-                continue;
-            }
+        // nobody wrote a record accessor: the component's row says it
+        for (FMethod m :
+                t.methods.stream().filter(m -> !m.recordAccessor && !shown.test(m)).toList()) {
             String doc = m.implicit ? "" : Outline.doc(lines, m.firstLine);
             rows.add(
                     new MemberRow(
                             m.line, m.lastLine, m.display(), Outline.line(Outline.method(m), doc)));
         }
         for (FType n : t.file.types) {
-            if (n.outer == t && !n.local) {
+            if (n.outer == t && !n.local && !shown.test(n)) {
                 rows.add(
                         new MemberRow(
                                 n.line, n.synthetic ? n.line : n.lastLine, n.simple, nested(n)));

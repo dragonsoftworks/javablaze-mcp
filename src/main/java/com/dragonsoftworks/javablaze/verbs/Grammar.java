@@ -15,6 +15,7 @@ import java.util.Set;
 public final class Grammar {
 
     private static final String PAGE = " page ";
+    private static final String BRIEF = "brief";
     private static final String DEPTH = " depth ";
     private static final Set<String> HTTP_VERBS =
             Set.of("ANY", "GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS");
@@ -73,6 +74,7 @@ public final class Grammar {
     private final Search search;
     private final Source source;
     private final EntryPoints entries;
+    private final Brief brief;
 
     public Grammar(SourceIndex index) {
         Lookup lookup = new Lookup(index);
@@ -80,13 +82,27 @@ public final class Grammar {
         this.calls = new Calls(lookup);
         this.search = new Search(lookup);
         this.source = new Source(lookup);
+        this.brief = new Brief(lookup, source);
         this.entries = new EntryPoints(lookup);
+    }
+
+    /** A brief; failed when a target could not be told apart and the text says why. */
+    public record Briefed(String text, boolean failed) {}
+
+    /** The brief the text asks for; empty when it is no {@code brief} question. */
+    public Optional<Briefed> brief(String question) {
+        String q = question.strip();
+        if (!BRIEF.equals(q) && !q.startsWith(BRIEF + " ")) {
+            return Optional.empty();
+        }
+        return Optional.of(brief.of(splitTargets(q.substring(BRIEF.length()).strip())));
     }
 
     /** The reply to a question written as a call. */
     public String answer(String question) {
-        return Call.parse(question)
-                .map(this::answer)
+        return brief(question)
+                .map(Briefed::text)
+                .or(() -> Call.parse(question).map(this::answer))
                 .orElse("Unknown question: " + question.strip());
     }
 

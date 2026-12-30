@@ -24,41 +24,70 @@ record SourceLines(Source source, Lookup lookup) {
             Pattern.compile("([^ (:]*(?:/|\\.\\w)[^ (:]*):(\\d{1,9})(?:-(\\d{1,9}))?");
 
     /** A declaration around the asked lines; print is false when the lines answer better. */
-    private record Holder(int size, boolean type, Predicate<StringBuilder> print) {}
+    record Holder(int size, boolean type, Object what, Predicate<StringBuilder> print) {}
+
+    /** A web declaration and one of its spans; a class or interface is a type. */
+    record Web(WebSymbol symbol, WebSpan span, boolean type) {}
 
     /** The asked lines of one file. */
-    private record Asked(String file, int first, int last) {}
+    record Asked(String file, int first, int last) {}
+
+    /** The lines a target names, or the reply that says why it names none. */
+    record Read(Asked asked, String problem, String end) {}
 
     /** The reply; null when the text names no lines of a file. */
     String of(String asked, int[] budget) {
+        Read read = read(asked);
+        if (read == null) {
+            return null;
+        }
+        if (read.problem() != null) {
+            return read.problem();
+        }
+        StringBuilder out = new StringBuilder();
+        append(out, read.asked(), budget);
+        return out.append(read.end()).toString();
+    }
+
+    /** What the text reads as; null when it names no lines of a file. */
+    Read read(String asked) {
         // regex: tells a path with a line or a range of lines from a name
         Matcher target = TARGET.matcher(asked);
         if (!target.matches()) {
             return null;
         }
         String path = target.group(1);
-        List<String> files = source.filesNamed(path);
+        List<String> files = new SourceFiles(source, lookup).filesNamed(path);
         if (files.size() > 1) {
-            return Source.several(path, files);
+            return new Read(null, SourceFiles.several(path, files), "");
         }
         int first = Integer.parseInt(target.group(2));
         int last = target.group(3) == null ? first : Integer.parseInt(target.group(3));
         if (files.isEmpty() || first < 1 || last < first) {
-            return "Not found: " + asked;
+            return new Read(null, "Not found: " + asked, "");
         }
         String file = files.get(0);
         int length = source.readLines(file).size();
         String end = file + " has " + length + " lines\n";
         if (first > length) {
-            return end;
+            return new Read(null, end, "");
         }
-        StringBuilder out = new StringBuilder();
-        append(out, new Asked(file, first, Math.min(last, length)), budget);
-        return last > length ? out.append(end).toString() : out.toString();
+        Asked lines = new Asked(file, first, Math.min(last, length));
+        return new Read(lines, null, last > length ? end : "");
     }
 
     /** The smallest member or type that holds the lines; else the lines themselves. */
     private void append(StringBuilder out, Asked asked, int[] budget) {
+        Holder holder = holder(asked, budget);
+        if (holder != null && holder.print().test(out)) {
+            return;
+        }
+        String header = asked.file() + ":" + asked.first() + "-" + asked.last();
+        source.appendCode(out, header, asked.file(), asked.first(), asked.last(), budget);
+    }
+
+    /** The smallest declaration around the lines; null when none or two tie. */
+    Holder holder(Asked asked, int[] budget) {
         List<Holder> holders = new ArrayList<>();
         if (asked.file().endsWith(".java")) {
             addJava(holders, asked, budget);
@@ -66,11 +95,7 @@ record SourceLines(Source source, Lookup lookup) {
             addWeb(holders, asked, budget);
         }
         holders.sort(Comparator.comparingInt(Holder::size).thenComparing(Holder::type));
-        if (!holders.isEmpty() && !tied(holders) && holders.get(0).print().test(out)) {
-            return;
-        }
-        String header = asked.file() + ":" + asked.first() + "-" + asked.last();
-        source.appendCode(out, header, asked.file(), asked.first(), asked.last(), budget);
+        return holders.isEmpty() || tied(holders) ? null : holders.get(0);
     }
 
     /** Whether two declarations of one sort are equally small, so neither is the answer. */
@@ -95,6 +120,7 @@ record SourceLines(Source source, Lookup lookup) {
                     new Holder(
                             t.lastLine - t.firstLine,
                             true,
+                            t,
                             out -> source.appendTypeCode(out, t, budget)));
         }
         for (FMethod m : t.methods) {
@@ -104,6 +130,7 @@ record SourceLines(Source source, Lookup lookup) {
                 holders.add(
                         member(
                                 m.lastLine - m.firstLine,
+                                m,
                                 out -> source.appendMethod(out, m, budget)));
             }
         }
@@ -113,15 +140,17 @@ record SourceLines(Source source, Lookup lookup) {
                 holders.add(
                         member(
                                 f.lastLine() - f.firstLine(),
+                                found,
                                 out -> source.appendMember(out, found, budget)));
             }
         }
     }
 
-    private static Holder member(int size, Consumer<StringBuilder> print) {
+    private static Holder member(int size, Object what, Consumer<StringBuilder> print) {
         return new Holder(
                 size,
                 false,
+                what,
                 out -> {
                     print.accept(out);
                     return true;
@@ -152,6 +181,7 @@ record SourceLines(Source source, Lookup lookup) {
                             new Holder(
                                     s.last() - s.first(),
                                     type,
+                                    new Web(d, s, type),
                                     out -> appendWeb(out, d, s, type, budget)));
                 }
             }
