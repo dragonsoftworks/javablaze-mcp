@@ -29,6 +29,9 @@ public final class FType {
     /** Fields, enum constants and record components: the one source of the name-to-type view. */
     public final List<FMember> members = new ArrayList<>();
 
+    /** Field name to its type as written; a field without a written type has none. */
+    public final Map<String, String> writtenTypes = new HashMap<>();
+
     private final Map<String, FMember> memberByName = new HashMap<>();
     public final List<FMethod> methods = new ArrayList<>();
     public final Set<String> annotations = new LinkedHashSet<>();

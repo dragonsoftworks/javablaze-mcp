@@ -16,6 +16,9 @@ public final class FMethod {
     public final List<String> params = new ArrayList<>();
     public String ret;
 
+    /** The return type as written, type arguments included; null when none is written. */
+    public String writtenReturn;
+
     /** The type arguments written on each parameter type, parallel to {@link #params}. */
     public final List<List<String>> paramArgs = new ArrayList<>();
 

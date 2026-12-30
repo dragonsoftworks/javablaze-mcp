@@ -1,5 +1,7 @@
 package com.dragonsoftworks.javablaze.verbs;
 
+import com.dragonsoftworks.javablaze.index.web.ts.Signatures.Signature;
+import com.dragonsoftworks.javablaze.index.web.ts.Symbols;
 import com.dragonsoftworks.javablaze.model.FMember;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
@@ -17,6 +19,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /** {@code source}: declarations and code of a method, constructor, field or type. */
@@ -72,12 +75,7 @@ record Source(Lookup lookup) {
     /** A web declaration: its code; a class by its members' rows, as a Java type. */
     private void appendWeb(StringBuilder out, WebSymbol d, int[] budget) {
         if ("class".equals(d.kind())) {
-            List<Reply.Row> rows = new ArrayList<>();
-            rows.add(Lookup.row(d.file(), d.line(), d.name()));
-            lookup.index.symbols().declared().stream()
-                    .filter(m -> m.file().equals(d.file()) && m.name().startsWith(d.name() + "."))
-                    .forEach(m -> rows.add(Lookup.row(m.file(), m.line(), m.name())));
-            Reply.rows(out, rows);
+            appendWebClass(out, d);
             return;
         }
         for (WebSpan s : lookup.index.symbols().spans(d)) {
@@ -97,6 +95,34 @@ record Source(Lookup lookup) {
             out.append('\n');
             appendCodeLines(out, s.file(), s.first(), s.last());
         }
+    }
+
+    /** A web class: what Angular knows of it, then one row per member with its signature. */
+    private void appendWebClass(StringBuilder out, WebSymbol d) {
+        Symbols symbols = lookup.index.symbols();
+        Map<String, Signature> signatures = symbols.signatures(d);
+        List<Reply.Row> rows = new ArrayList<>();
+        String angular = symbols.angular(d);
+        rows.add(
+                Lookup.row(
+                        d.file(),
+                        d.line(),
+                        angular.isEmpty() ? d.name() : d.name() + "  " + angular));
+        symbols.declared().stream()
+                .filter(m -> m.file().equals(d.file()) && m.name().startsWith(d.name() + "."))
+                .forEach(m -> {
+                    String name = m.name().substring(d.name().length() + 1);
+                    Signature s = signatures.get(m.line() + ":" + name);
+                    rows.add(
+                            Lookup.row(
+                                    m.file(),
+                                    m.line(),
+                                    s == null
+                                            ? name
+                                            : Outline.line(
+                                                    s.text(), Outline.sentence(s.comment()))));
+                });
+        Reply.rows(out, rows);
     }
 
     private static List<FMethod> distinctMethods(List<FMethod> methods) {
@@ -218,17 +244,26 @@ record Source(Lookup lookup) {
                         .toList());
     }
 
-    /** A type: its declaration row, then one row per field and method, with lines and no bodies. */
-    private static void appendType(StringBuilder out, FType t) {
-        record MemberRow(int line, String subject) {}
+    /**
+     * A type: its declaration row, then one row per field and method with its signature, with lines
+     * and no bodies.
+     */
+    private void appendType(StringBuilder out, FType t) {
+        record MemberRow(int line, String name, String subject) {}
+        List<String> lines = readLines(t.file.path);
         List<MemberRow> rows = new ArrayList<>();
         for (FMember f : t.members) {
-            rows.add(new MemberRow(f.line(), t.display() + "." + f.name()));
+            rows.add(
+                    new MemberRow(
+                            f.line(),
+                            f.name(),
+                            Outline.line(Outline.field(t, f), Outline.doc(lines, f.firstLine()))));
         }
         for (FMethod m : t.methods) {
-            rows.add(new MemberRow(m.line, m.display()));
+            String doc = m.implicit ? "" : Outline.doc(lines, m.firstLine);
+            rows.add(new MemberRow(m.line, m.display(), Outline.line(Outline.method(m), doc)));
         }
-        rows.sort(Comparator.comparingInt(MemberRow::line).thenComparing(MemberRow::subject));
+        rows.sort(Comparator.comparingInt(MemberRow::line).thenComparing(MemberRow::name));
         List<Reply.Row> printed = new ArrayList<>();
         printed.add(Lookup.row(t.file.path, t.line, t.display()));
         rows.forEach(r -> printed.add(Lookup.row(t.file.path, r.line(), r.subject())));

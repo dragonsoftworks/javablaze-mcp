@@ -131,7 +131,7 @@ bracket as `also :a, :b`, at most five then `+N`; `xN` counts lines.
 | `search` | pattern, up to 10 comma-separated | types, members, routes, config keys by name |
 | `used_by` | method, constructor, type, member, route or key, up to 10 comma-separated; `depth` 1 to 5 | who uses it, level by level, up to routes and listeners |
 | `calls` | method, constructor, type, route or web declaration, up to 10 comma-separated; `depth` 1 to 3 | what it calls; an interface method lists its implementations; web code is followed up to the routes it requests |
-| `source` | method, constructor, field, type or web declaration, up to 10 comma-separated; no `page` or `depth` | code lines of a method or constructor with its `uses` section, a type's member rows, or a field's declaration lines; at most 400 code lines per reply |
+| `source` | method, constructor, field, type or web declaration, up to 10 comma-separated; no `page` or `depth` | code lines of a method or constructor with its `uses` section, a type's member rows with signatures and doc sentences, or a field's declaration lines; at most 400 code lines per reply |
 | `entry_points` | optional word or group | routes, listeners, scheduled methods, UI routes |
 
 A field's users include the call sites of its Lombok getter, setter and builder method.

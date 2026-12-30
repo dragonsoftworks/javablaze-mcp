@@ -260,6 +260,16 @@ public final class Symbols {
         return out;
     }
 
+    /** The members of a class as written, by {@code line:name}. */
+    public synchronized Map<String, Signatures.Signature> signatures(WebSymbol owner) {
+        return new Signatures(project).of(owner);
+    }
+
+    /** The selector or pipe name, template and styles of an Angular class; "" when it is none. */
+    public synchronized String angular(WebSymbol owner) {
+        return new Signatures(project).angular(owner);
+    }
+
     /** The lines of each declaration, its comment and decorators included. */
     public synchronized List<WebSpan> spans(WebSymbol target) {
         Callees c = new Callees(project, types);

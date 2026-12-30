@@ -118,9 +118,9 @@ class SourceTest {
     void typeShowsDeclarationAndMemberRowsWithoutBodies(@TempDir Path root) throws Exception {
         String out = FlatRows.of(project(root).answer("source Order"));
         assertTrue(out.contains("p/Order.java:4  Order"), out);
-        assertTrue(out.contains("p/Order.java:6  Order.status"), out);
-        assertTrue(out.contains("p/Order.java:14  Order.place(Order)"), out);
-        assertTrue(out.contains("p/Order.java:20  Order.place(int)"), out);
+        assertTrue(out.contains("p/Order.java:6  status: String"), out);
+        assertTrue(out.contains("p/Order.java:14  place(Order): void"), out);
+        assertTrue(out.contains("p/Order.java:20  place(int): void"), out);
         assertFalse(out.contains("this.status = \"x\""), out);
     }
 
@@ -197,5 +197,81 @@ class SourceTest {
         assertTrue(
                 FlatRows.of(project(root).answer("source OrderTest.checks"))
                         .startsWith("Not found: "));
+    }
+
+    @Test
+    void typeRowsGiveSignaturesAndTheFirstDocSentence(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/A.java",
+                """
+                package p;
+
+                public class A {
+                    /** The {@code store} of rows. More text. */
+                    private final Store store = null;
+                    static int MAX = 3;
+
+                    /**
+                     * Creates a connection from a request
+                     * and keeps it. Second sentence.
+                     */
+                    public java.util.List<String> create(String request, int... n) { return null; }
+                    /** Aaaaaaaaaa aaaaaaaaaa aaaaaaaaaa aaaaaaaaaa aaaaaaaaaa aaaaaaaaaa aaaaaaaaaa aaaaaaaaaa end */
+                    void longDoc() {}
+                }
+                """);
+        String out = new Grammar(SourceIndex.build(root, 1)).answer("source A");
+        assertTrue(out.contains(":5  store: Store  The store of rows.\n"), out);
+        assertTrue(out.contains(":6  static MAX: int\n"), out);
+        assertTrue(
+                out.contains(
+                        ":12  create(String,int...): java.util.List<String>  Creates a connection"
+                                + " from a request and keeps it.\n"),
+                out);
+        assertTrue(out.contains("longDoc(): void  Aaaaaaaaaa"), out);
+        assertTrue(out.contains(" ...\n"), out);
+        assertFalse(out.contains("A.create"), out);
+    }
+
+    @Test
+    void angularClassRowsGiveDecoratorAndMemberSignatures(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{\"name\":\"w\"}");
+        Fixtures.write(root, "web/src/row.html", "<div></div>");
+        Fixtures.write(
+                root,
+                "web/src/row.ts",
+                """
+                import { Component, Pipe, input, output, signal } from '@angular/core';
+
+                @Component({ selector: 'app-row', templateUrl: './row.html', styles: ':host{}' })
+                export class Row {
+                  /** Number of rows. */
+                  count = input(3);
+                  url = input.required<string>();
+                  changed = output<string>();
+                  open = signal<Item | null>(null);
+                  list = [1, 2];
+                  get size(): number { return 1; }
+                  async save(a: string, b = 2): Promise<X> {}
+                }
+
+                @Pipe({ name: 'short' })
+                export class ShortPipe {
+                  transform(value: string): string { return value; }
+                }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 1));
+        String row = g.answer("source Row");
+        assertTrue(
+                row.contains("Row  <app-row>  template: web/src/row.html  style: inline\n"), row);
+        assertTrue(row.contains(":6  input count = 3  Number of rows.\n"), row);
+        assertTrue(row.contains(":7  input.required url: string\n"), row);
+        assertTrue(row.contains(":8  output changed: string\n"), row);
+        assertTrue(row.contains(":9  signal open: Item | null = null\n"), row);
+        assertTrue(row.contains(":10  list = [1, 2]\n"), row);
+        assertTrue(row.contains(":11  get size(): number\n"), row);
+        assertTrue(row.contains(":12  method save(a: string, b = 2): Promise<X>\n"), row);
+        assertTrue(g.answer("source ShortPipe").contains("ShortPipe  pipe short\n"));
     }
 }
