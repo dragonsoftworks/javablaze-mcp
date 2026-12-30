@@ -9,7 +9,7 @@ import com.dragonsoftworks.javablaze.model.Route;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -23,51 +23,76 @@ public final class GeneratedSources {
 
     private GeneratedSources() {}
 
-    public static void apply(
-            Corpus index, List<FFile> generated, Function<FFile, List<Route>> routesOf) {
-        Map<String, List<Route>> routesByType = new HashMap<>();
-        Map<String, List<String>> supersByType = new HashMap<>();
-        Map<String, FType> typesByOwner = new HashMap<>();
-        for (FFile f : generated) {
-            for (FType t : f.types) {
-                supersByType.put(t.simple, t.supers);
-                typesByOwner.put(t.display(), t);
-            }
-            for (Route r : routesOf.apply(f)) {
-                routesByType.computeIfAbsent(r.owner(), k -> new ArrayList<>()).add(r);
-            }
-        }
-        if (routesByType.isEmpty()) {
-            return;
-        }
-        inheritInto(index, routesByType, supersByType, typesByOwner);
-        sortRoutes(index);
-    }
+    /** The generated types by simple name, and the routes each declares. */
+    private record Generated(Map<String, List<FType>> types, Map<FType, List<Route>> routes) {
 
-    private static void inheritInto(
-            Corpus index,
-            Map<String, List<Route>> routesByType,
-            Map<String, List<String>> supersByType,
-            Map<String, FType> typesByOwner) {
-        List<FType> projectTypes = new ArrayList<>(index.allTypes());
-        projectTypes.sort(
-                Comparator.comparing((FType t) -> t.file.path).thenComparing(t -> t.line));
-        for (FType t : projectTypes) {
-            Set<String> seen = new HashSet<>();
-            for (String s : t.supers) {
-                collect(s, supersByType, seen);
+        /**
+         * The types a supertype name of a file can mean: a spec may generate a server and clients
+         * of one name, which the import, else the package, tells apart.
+         */
+        List<FType> named(String name, FFile from) {
+            List<FType> all = types.getOrDefault(name, List.of());
+            String imported = from.single.get(name);
+            if (imported != null) {
+                return all.stream().filter(t -> imported.equals(fullName(t))).toList();
             }
-            for (String g : seen) {
-                FType generatedType = typesByOwner.get(g);
-                for (Route r : routesByType.getOrDefault(g, List.of())) {
-                    overrides(index, t, r, generatedType);
+            List<FType> near =
+                    all.stream()
+                            .filter(t ->
+                                    t.file.pkg.equals(from.pkg) || from.demand.contains(t.file.pkg))
+                            .toList();
+            return near.isEmpty() ? all : near;
+        }
+
+        private static String fullName(FType t) {
+            return t.file.pkg.isEmpty() ? t.display() : t.file.pkg + "." + t.display();
+        }
+
+        /** Adds the generated types above {@code t}, itself not. */
+        void above(FType t, Set<FType> seen) {
+            for (String s : t.supers) {
+                for (FType up : named(s, t.file)) {
+                    if (seen.add(up)) {
+                        above(up, seen);
+                    }
                 }
             }
         }
     }
 
-    private static void overrides(Corpus index, FType t, Route r, FType generated) {
-        FMethod base = generated == null ? null : generated.methodAt(r.handler(), r.line());
+    public static void apply(
+            Corpus index, List<FFile> files, Function<FFile, List<Route>> routesOf) {
+        Generated generated = new Generated(new HashMap<>(), new HashMap<>());
+        for (FFile f : files) {
+            Map<String, FType> byOwner = new HashMap<>();
+            for (FType t : f.types) {
+                generated.types.computeIfAbsent(t.simple, k -> new ArrayList<>()).add(t);
+                byOwner.put(t.display(), t);
+            }
+            for (Route r : routesOf.apply(f)) {
+                FType owner = byOwner.get(r.owner());
+                if (owner != null) {
+                    generated.routes.computeIfAbsent(owner, k -> new ArrayList<>()).add(r);
+                }
+            }
+        }
+        if (generated.routes.isEmpty()) {
+            return;
+        }
+        for (FType t : index.allTypes()) {
+            Set<FType> above = new LinkedHashSet<>();
+            generated.above(t, above);
+            for (FType g : above) {
+                for (Route r : generated.routes.getOrDefault(g, List.of())) {
+                    inherit(index, t, r, g);
+                }
+            }
+        }
+        sortRoutes(index);
+    }
+
+    private static void inherit(Corpus index, FType t, Route r, FType generated) {
+        FMethod base = generated.methodAt(r.handler(), r.line());
         if (base == null) {
             return;
         }
@@ -85,14 +110,6 @@ public final class GeneratedSources {
                                 .thenComparingInt(Route::line)
                                 .thenComparing(Route::verb)
                                 .thenComparing(Route::path));
-    }
-
-    private static void collect(String s, Map<String, List<String>> supers, Set<String> seen) {
-        if (supers.containsKey(s) && seen.add(s)) {
-            for (String up : supers.get(s)) {
-                collect(up, supers, seen);
-            }
-        }
     }
 
     private static void add(Corpus index, FType t, FMethod m, Route r) {

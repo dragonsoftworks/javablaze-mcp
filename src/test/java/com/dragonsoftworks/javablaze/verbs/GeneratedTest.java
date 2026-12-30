@@ -232,4 +232,48 @@ class GeneratedTest {
         System.arraycopy(args, 0, cmd, 1, args.length);
         new ProcessBuilder(cmd).directory(root.toFile()).inheritIO().start().waitFor();
     }
+
+    /** One spec generates a server interface and a client of the same name in another package. */
+    @Test
+    void aGeneratedClientOfTheSameNameHidesNoRoute(@TempDir Path root) throws Exception {
+        for (String client : List.of("a-client", "z-client")) {
+            Fixtures.write(
+                    root,
+                    "build/generated/"
+                            + client
+                            + "/src/main/java/c/"
+                            + client.charAt(0)
+                            + "/OrderApi.java",
+                    "package c."
+                            + client.charAt(0)
+                            + ";\n"
+                            + "public class OrderApi { public String list() { return \"\"; } }\n");
+        }
+        Fixtures.write(root, "build/generated/m-server/src/main/java/p/OrderApi.java", API);
+        controller(root);
+        String routes = ask(root, "entry_points");
+        assertTrue(routes.contains("GET /orders -> OrderController.list"), routes);
+    }
+
+    @Test
+    void theImportTellsGeneratedInterfacesOfOneNameApart(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "build/generated/src/main/java/p/OrderApi.java", API);
+        Fixtures.write(
+                root,
+                "build/generated/src/main/java/q/OrderApi.java",
+                API.replace("package p;", "package q;").replace("/orders", "/old-orders"));
+        Fixtures.write(
+                root,
+                "src/main/java/web/OrderController.java",
+                "package web;\n"
+                        + "import p.OrderApi;\n"
+                        + "import org.springframework.web.bind.annotation.*;\n"
+                        + "@RestController\n"
+                        + "public class OrderController implements OrderApi {\n"
+                        + "  public String list() { return \"\"; }\n"
+                        + "}\n");
+        String routes = ask(root, "entry_points");
+        assertTrue(routes.contains("GET /orders -> OrderController.list"), routes);
+        assertFalse(routes.contains("/old-orders"), routes);
+    }
 }
