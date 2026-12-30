@@ -45,10 +45,20 @@ record Tests(Lookup lookup) {
     /**
      * One way a test reaches the target.
      *
+     * @param file the file the test method is written in
+     * @param name the class that runs the test
      * @param method the test method; null for a spec file, which is named by its path alone
+     * @param run the file of the class that runs the test
      * @param via the step nearest the test; null when the test uses the target itself
      */
-    record Found(String file, String name, String method, int line, int steps, String via) {}
+    record Found(
+            String file, String name, String method, int line, int steps, String via, String run) {
+
+        /** A row whose test runs from the file it stands in. */
+        Found(String file, String name, String method, int line, int steps, String via) {
+            this(file, name, method, line, steps, via, file);
+        }
+    }
 
     /**
      * Ends a reply with how many test classes reach its target, and the question that lists them.
@@ -73,8 +83,14 @@ record Tests(Lookup lookup) {
         if (to < all.size()) {
             out.append("  +").append(all.size() - to);
             out.append(" more (page ").append(page + 1).append(")\n");
+        } else if (page > 1 && from == to && !all.isEmpty()) {
+            out.append("  page ")
+                    .append(page)
+                    .append(" is past the end (")
+                    .append(all.size())
+                    .append(" tests)\n");
         }
-        run.of(shown.stream().map(r -> Lookup.rel(r.get(0).file())).distinct().toList())
+        run.of(shown.stream().map(r -> Lookup.rel(r.get(0).run())).distinct().toList())
                 .forEach(r -> out.append("run  ").append(r).append('\n'));
     }
 

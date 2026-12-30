@@ -15,13 +15,17 @@ record TestsOf(Lookup lookup, UsedBy usedBy, SourceFiles files) {
         StringBuilder out = new StringBuilder();
         List<Tests.Target> targets = new ArrayList<>();
         List<Tests.Found> own = new ArrayList<>();
+        JavaTests java = new JavaTests(lookup);
+        boolean any = false;
         for (String name : names) {
-            String problem = add(name, targets, own);
+            String problem = add(name, targets, own, java);
             if (problem != null) {
                 out.append(problem).append(problem.endsWith("\n") ? "" : "\n");
+            } else {
+                any = true;
             }
         }
-        if (!targets.isEmpty() || !own.isEmpty()) {
+        if (any) {
             Path root = Path.of(lookup.index.root);
             new Tests(lookup).list(out, targets, own, page, new TestRun(root));
         }
@@ -29,14 +33,15 @@ record TestsOf(Lookup lookup, UsedBy usedBy, SourceFiles files) {
     }
 
     /** Adds what a name stands for; returns the reply that says why it stands for nothing. */
-    private String add(String name, List<Tests.Target> targets, List<Tests.Found> own) {
+    private String add(
+            String name, List<Tests.Target> targets, List<Tests.Found> own, JavaTests java) {
         if (SourceFiles.isPath(name)) {
             List<String> found = files.filesNamed(name);
             if (found.size() > 1) {
                 return SourceFiles.several(name, found);
             }
             if (found.size() == 1) {
-                addFile(found.get(0), targets, own);
+                addFile(found.get(0), targets, own, java);
                 return null;
             }
             if (name.indexOf('/') >= 0) {
@@ -49,11 +54,12 @@ record TestsOf(Lookup lookup, UsedBy usedBy, SourceFiles files) {
             return null;
         }
         List<FType> tests = lookup.findTestTypes(name);
-        tests.forEach(t -> addOwn(t, own));
+        tests.forEach(t -> addOwn(java, t, own));
         return tests.isEmpty() ? lookup.notFound(name) : null;
     }
 
-    private void addFile(String file, List<Tests.Target> targets, List<Tests.Found> own) {
+    private void addFile(
+            String file, List<Tests.Target> targets, List<Tests.Found> own, JavaTests java) {
         if (WebTests.spec(file)) {
             own.add(new Tests.Found(file, "", null, 1, 0, null));
             return;
@@ -65,7 +71,7 @@ record TestsOf(Lookup lookup, UsedBy usedBy, SourceFiles files) {
                         .filter(t -> !t.local)
                         .toList();
         if (!types.isEmpty() && types.get(0).file.test) {
-            types.forEach(t -> addOwn(t, own));
+            types.stream().filter(t -> t.outer == null).forEach(t -> addOwn(java, t, own));
             return;
         }
         List<WebSymbol> web = files.topWeb(file);
@@ -75,11 +81,11 @@ record TestsOf(Lookup lookup, UsedBy usedBy, SourceFiles files) {
     }
 
     /** A test class that is asked for itself. */
-    private static void addOwn(FType t, List<Tests.Found> own) {
-        for (FMethod m : t.methods) {
-            if (JavaTests.isTest(m)) {
-                own.add(new Tests.Found(t.file.path, t.display(), m.name, m.line, 0, null));
-            }
+    private static void addOwn(JavaTests java, FType t, List<Tests.Found> own) {
+        for (FMethod m : java.runs(t)) {
+            own.add(
+                    new Tests.Found(
+                            m.owner.file.path, t.display(), m.name, m.line, 0, null, t.file.path));
         }
     }
 }

@@ -101,6 +101,121 @@ class TestsToolTest {
         assertTrue(second.contains("More31Test") && !second.contains("ShipTest"), second);
     }
 
+    private static void orderTests(Path root, boolean nested) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/OrderService.java",
+                "package p; public class OrderService { public String place(String item) { return"
+                        + " \"placed:\" + item; } }");
+        Fixtures.write(
+                root,
+                "src/test/java/p/BaseOrderTest.java",
+                "package p;\n"
+                        + "import org.junit.jupiter.api.Test;\n"
+                        + "import static org.junit.jupiter.api.Assertions.assertEquals;\n"
+                        + "abstract class BaseOrderTest {\n"
+                        + "  abstract OrderService service();\n"
+                        + "  @Test void inheritedPlaceTest() {\n"
+                        + "    assertEquals(\"placed:pen\", service().place(\"pen\"));\n"
+                        + "  }\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "src/test/java/p/ConcreteOrderTest.java",
+                "package p;\n"
+                        + "class ConcreteOrderTest extends BaseOrderTest {\n"
+                        + "  @Override OrderService service() { return new OrderService(); }\n"
+                        + "}\n");
+        if (nested) {
+            Fixtures.write(
+                    root,
+                    "src/test/java/p/OrderServiceNestedTest.java",
+                    "package p;\n"
+                            + "import org.junit.jupiter.api.Nested;\n"
+                            + "import org.junit.jupiter.api.Test;\n"
+                            + "class OrderServiceNestedTest {\n"
+                            + "  @Nested class WhenPlacing {\n"
+                            + "    @Test void placesItem() { new OrderService().place(\"bag\"); }\n"
+                            + "  }\n"
+                            + "}\n");
+        }
+    }
+
+    @Test
+    void anAbstractTestsMethodIsListedAndRunInItsConcreteSubclass(@TempDir Path root)
+            throws Exception {
+        project(root);
+        orderTests(root, false);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String r = g.answer("tests OrderService.place");
+        assertTrue(r.startsWith("tests (1)\n"), r);
+        assertTrue(r.contains("ConcreteOrderTest.inheritedPlaceTest"), r);
+        assertTrue(r.contains("run  mvn test -Dtest=ConcreteOrderTest\n"), r);
+        assertFalse(r.contains("run  mvn test -Dtest=BaseOrderTest"), r);
+        String abstractAsked = g.answer("tests BaseOrderTest");
+        assertEquals("tests (0)\n", abstractAsked);
+        String concrete = g.answer("tests ConcreteOrderTest");
+        assertTrue(concrete.startsWith("tests (1)\n"), concrete);
+        assertTrue(concrete.contains("inheritedPlaceTest"), concrete);
+        assertTrue(concrete.contains("run  mvn test -Dtest=ConcreteOrderTest\n"), concrete);
+    }
+
+    @Test
+    void nestedTestsAreListedForTheirOuterClass(@TempDir Path root) throws Exception {
+        project(root);
+        orderTests(root, true);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String both = g.answer("tests OrderService.place");
+        assertTrue(both.startsWith("tests (2)\n"), both);
+        assertTrue(
+                both.contains("ConcreteOrderTest") && both.contains("OrderServiceNestedTest"),
+                both);
+        for (String question :
+                new String[] {
+                    "tests OrderServiceNestedTest",
+                    "tests src/test/java/p/OrderServiceNestedTest.java"
+                }) {
+            String r = g.answer(question);
+            assertTrue(r.startsWith("tests (1)\n"), r);
+            assertTrue(r.contains("OrderServiceNestedTest.java:") && r.contains("placesItem"), r);
+            assertTrue(r.contains("run  mvn test -Dtest=OrderServiceNestedTest\n"), r);
+        }
+    }
+
+    @Test
+    void aConcreteBaseTestIsListedOnlyItself(@TempDir Path root) throws Exception {
+        project(root);
+        Fixtures.write(
+                root,
+                "src/main/java/p/OrderService.java",
+                "package p; public class OrderService { public void place() {} }");
+        Fixtures.write(
+                root,
+                "src/test/java/p/PlainBaseTest.java",
+                "package p; class PlainBaseTest {\n"
+                    + "  @org.junit.jupiter.api.Test void base() { new OrderService().place(); }\n"
+                    + "}\n");
+        Fixtures.write(
+                root,
+                "src/test/java/p/ChildTest.java",
+                "package p; class ChildTest extends PlainBaseTest {\n"
+                        + "  @org.junit.jupiter.api.Test void child() {}\n"
+                        + "}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String r = g.answer("tests OrderService.place");
+        assertTrue(r.startsWith("tests (1)\n"), r);
+        assertTrue(r.contains("PlainBaseTest.java:") && r.contains("base"), r);
+        assertFalse(r.contains("ChildTest"), r);
+        assertTrue(r.contains("run  mvn test -Dtest=PlainBaseTest\n"), r);
+    }
+
+    @Test
+    void aPagePastTheLastSaysSo(@TempDir Path root) throws Exception {
+        Grammar g = project(root);
+        String r = g.answer("tests Ship.ship page 5");
+        assertTrue(r.contains("past the end"), r);
+    }
+
     @Test
     void aModuleRunsFromTheBuildItBelongsTo(@TempDir Path root) throws Exception {
         String test =
