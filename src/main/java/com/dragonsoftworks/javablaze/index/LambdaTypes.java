@@ -21,6 +21,7 @@ final class LambdaTypes {
     private final WrittenTypes written;
     private final TypeArguments arguments;
     private final CallVariables variables;
+    private final LibraryResultTypes library;
     private final ExpressionTypes values;
     private final SiteResolver resolver;
     private final Set<Taken> open = new HashSet<>();
@@ -29,11 +30,13 @@ final class LambdaTypes {
             WrittenTypes written,
             TypeArguments arguments,
             CallVariables variables,
+            LibraryResultTypes library,
             ExpressionTypes values,
             SiteResolver resolver) {
         this.written = Objects.requireNonNull(written);
         this.arguments = Objects.requireNonNull(arguments);
         this.variables = Objects.requireNonNull(variables);
+        this.library = Objects.requireNonNull(library);
         this.values = Objects.requireNonNull(values);
         this.resolver = Objects.requireNonNull(resolver);
     }
@@ -44,6 +47,10 @@ final class LambdaTypes {
             Set<T> elements = elements(at, param);
             if (!elements.isEmpty()) {
                 return only(elements);
+            }
+            T element = library.handedByFactory(at);
+            if (element != null) {
+                return List.of(element);
             }
         }
         List<T> function = values.typeOf(wanted, ctx);

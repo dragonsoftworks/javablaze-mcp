@@ -119,6 +119,21 @@ final class WrittenTypes {
         return new T(head.simple(), head.decl(), inner);
     }
 
+    /** A library type of the rule tables, whose names of one letter are variables. */
+    static T library(String written, Substitution known) {
+        int open = written.indexOf('<');
+        String name = open < 0 ? written : written.substring(0, open);
+        T held = name.length() == 1 ? known.of(name) : new T(name, null);
+        if (held == null || open < 0) {
+            return held;
+        }
+        List<T> args = new ArrayList<>();
+        for (String part : topLevelArguments(written, open)) {
+            args.add(library(part, known));
+        }
+        return new T(held.simple(), held.decl(), args);
+    }
+
     /** The arguments between the outer angle brackets, each as written. */
     private static List<String> topLevelArguments(String written, int open) {
         List<String> parts = new ArrayList<>();

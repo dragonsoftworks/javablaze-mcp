@@ -207,4 +207,41 @@ class LambdaTypingTest {
                             + "}");
         assertFalse(FlatRows.of(g.answer("used_by Spec.publish")).contains("Use.java"));
     }
+
+    @Test
+    void comparatorsAndCollectorsKeepTheElementType(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "p/Lot.java", "package p; class Lot { Spec spec() { return null; } }");
+        String[] calls = {
+            "all.stream().sorted(Comparator.comparing(s -> s.publish()));",
+            "all.sort(Comparator.comparingInt(s -> s.publish()));",
+            "all.stream().collect(Collectors.groupingBy(s -> s.publish()));",
+            "all.stream().collect(Collectors.toMap(s -> s.publish(), s -> 1));",
+            "all.stream().collect(toMap(s -> 1, s -> s.publish()));",
+            "Comparator<Spec> c = Comparator.comparing(s -> s.publish());",
+            "lots.stream().collect(Collectors.mapping(l -> l.spec(),"
+                    + " Collectors.partitioningBy(s -> s.publish())));",
+            "var l = all.stream().collect(Collectors.toList()); l.get(0).publish();",
+            "var m = all.stream().collect(Collectors.groupingBy(s -> 1));"
+                    + " m.get(1).get(0).publish();",
+            "var m = lots.stream().collect(Collectors.toMap(l -> l.spec(), l -> 1));"
+                    + " m.keySet().forEach(s -> s.publish());",
+            "var m = all.stream().collect(toMap(s -> 1, Function.identity()));"
+                    + " m.get(1).publish();",
+            "var t = all.stream().collect(Collectors.toCollection(TreeSet::new));"
+                    + " t.first().publish();",
+        };
+        StringBuilder use = new StringBuilder("import java.util.function.*;\n");
+        use.append("import static java.util.stream.Collectors.toMap;\n");
+        use.append("class Use { List<Spec> all; List<Lot> lots;\n");
+        for (int i = 0; i < calls.length; i++) {
+            use.append("  void a" + i + "() { " + calls[i] + " }\n");
+        }
+        Grammar g = project(root, use + "}");
+        String spec = FlatRows.of(g.answer("used_by Spec.publish"));
+        String other = FlatRows.of(g.answer("used_by Other.publish"));
+        for (int i = 0; i < calls.length; i++) {
+            assertTrue(spec.contains("Use.a" + i + "()"), calls[i] + "\n" + spec);
+            assertFalse(other.contains("Use.a" + i + "()"), calls[i] + "\n" + other);
+        }
+    }
 }

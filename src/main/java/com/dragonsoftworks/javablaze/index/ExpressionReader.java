@@ -30,6 +30,7 @@ import org.eclipse.jdt.internal.compiler.ast.Expression;
 import org.eclipse.jdt.internal.compiler.ast.FieldReference;
 import org.eclipse.jdt.internal.compiler.ast.LambdaExpression;
 import org.eclipse.jdt.internal.compiler.ast.MessageSend;
+import org.eclipse.jdt.internal.compiler.ast.NameReference;
 import org.eclipse.jdt.internal.compiler.ast.NullLiteral;
 import org.eclipse.jdt.internal.compiler.ast.OperatorIds;
 import org.eclipse.jdt.internal.compiler.ast.QualifiedNameReference;
@@ -77,9 +78,7 @@ final class ExpressionReader {
         }
         if (e instanceof ReferenceExpression r) {
             return new Function(
-                    r.isConstructorReference() && r.lhs instanceof TypeReference made
-                            ? declaredOrArray(made)
-                            : new CallOf(site(r)));
+                    r.isConstructorReference() ? constructed(r.lhs) : new CallOf(site(r)));
         }
         if (e instanceof LambdaExpression l) {
             return function(l);
@@ -89,6 +88,15 @@ final class ExpressionReader {
         }
         TExpr ref = reference(e);
         return ref != null ? ref : typed(e);
+    }
+
+    /** What {@code Type::new} builds: the parser reads a bare type there as a name. */
+    private static TExpr constructed(Expression type) {
+        return switch (type) {
+            case TypeReference t -> declaredOrArray(t);
+            case NameReference n -> new Named(n.toString());
+            default -> new Unknown();
+        };
     }
 
     private TExpr function(LambdaExpression l) {

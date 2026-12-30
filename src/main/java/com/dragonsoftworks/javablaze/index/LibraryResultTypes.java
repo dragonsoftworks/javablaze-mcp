@@ -1,12 +1,15 @@
 package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
+import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TExpr.CallOf;
 import com.dragonsoftworks.javablaze.model.TExpr.Function;
 import com.dragonsoftworks.javablaze.model.TExpr.Implicit;
+import com.dragonsoftworks.javablaze.model.TExpr.LambdaParam;
 import com.dragonsoftworks.javablaze.model.TExpr.Name;
+import com.dragonsoftworks.javablaze.model.TExpr.Taken;
 import com.dragonsoftworks.javablaze.rules.JdkLambdas;
 
 import java.util.ArrayList;
@@ -18,9 +21,11 @@ import java.util.Set;
 /** What a call into the JDK or Mockito gives back, read from its arguments. */
 final class LibraryResultTypes {
 
+    private final TypeScope scope;
     private final ExpressionTypes values;
 
-    LibraryResultTypes(ExpressionTypes values) {
+    LibraryResultTypes(TypeScope scope, ExpressionTypes values) {
+        this.scope = Objects.requireNonNull(scope);
         this.values = Objects.requireNonNull(values);
     }
 
@@ -87,15 +92,19 @@ final class LibraryResultTypes {
 
     /** The result type of a JDK generic method, from its receiver's or call's type arguments. */
     List<T> jdkResultType(Site site) {
+        T made = made(site);
+        if (made != null) {
+            return List.of(made);
+        }
         List<T> recv = values.typeOf(site.recv, site.ctx);
         if (recv.size() != 1 || recv.get(0).decl() != null) {
             return List.of();
         }
         T r = recv.get(0);
         boolean typed = !r.args().isEmpty();
-        List<T> made = typed ? lambdaResult(r, site) : List.of();
-        if (!made.isEmpty()) {
-            return made;
+        List<T> mapped = typed ? lambdaResult(r, site) : List.of();
+        if (!mapped.isEmpty()) {
+            return mapped;
         }
         JdkLambdas.Result ret =
                 typed
@@ -125,6 +134,10 @@ final class LibraryResultTypes {
         if ("entrySet".equals(site.name) && JdkLambdas.result(r.simple(), "values") != null) {
             return List.of(new T("Set", null, List.of(new T("Entry", null, r.args()))));
         }
+        if ("collect".equals(site.name) && "Stream".equals(r.simple()) && site.argc == 1) {
+            T collected = givenBack(site.args.get(0), site.ctx);
+            return collected == null ? List.of() : List.of(collected);
+        }
         Optional<String> into = JdkLambdas.mappedInto(r.simple(), site.name);
         if (into.isEmpty() || site.args.isEmpty() || !(site.args.get(0) instanceof Function f)) {
             return List.of();
@@ -142,11 +155,78 @@ final class LibraryResultTypes {
         return List.of(wrap.equals(given.simple()) ? given : new T(wrap, null, given.args()));
     }
 
-    private T valueType(Site site, int i) {
-        if (i >= site.args.size()) {
+    /** What a static factory of the JDK makes for the place it is written in; null when no one. */
+    private T made(Site site) {
+        String owner = staticOwner(site);
+        return JdkLambdas.made(owner, site.name, site.argc)
+                .map(type -> WrittenTypes.library(type, name -> part(name, site)))
+                .orElse(null);
+    }
+
+    /** E is the element a factory's result is made for; A, B and C what its arguments give back. */
+    private T part(String name, Site site) {
+        return switch (name) {
+            case "E" -> element(site);
+            case "A", "B", "C" -> givenBack(site.args.get(name.charAt(0) - 'A'), site.ctx);
+            default -> null;
+        };
+    }
+
+    private T element(Site site) {
+        return site.wanted == null ? null : only(new LambdaParam(site.wanted, 0), site.ctx);
+    }
+
+    /** What a lambda, a functional value or a collector gives back. */
+    private T givenBack(TExpr e, Ctx ctx) {
+        if (e instanceof Function f) {
+            return only(f.result(), ctx);
+        }
+        T value = only(e, ctx);
+        if (value == null || value.decl() != null) {
             return null;
         }
-        List<T> a = values.typeOf(site.args.get(i), site.ctx);
-        return a.size() == 1 ? a.get(0) : null;
+        return WrittenTypes.typeArg(value, JdkLambdas.givenBack(value.simple()));
+    }
+
+    private T only(TExpr e, Ctx ctx) {
+        List<T> types = values.typeOf(e, ctx);
+        return types.size() == 1 ? types.get(0) : null;
+    }
+
+    /**
+     * What a static factory hands the lambda, comparator or collector passed there: the element its
+     * own result is made for, or what the argument before gives back. Null when it is no such
+     * factory.
+     */
+    T handedByFactory(Taken at) {
+        Site site = at.call();
+        String owner = staticOwner(site);
+        if (JdkLambdas.takesElements(owner, site.name, at.arg())) {
+            return element(site);
+        }
+        return at.arg() == 1 && JdkLambdas.passesOn(owner, site.name)
+                ? givenBack(site.args.get(0), site.ctx)
+                : null;
+    }
+
+    /** The library type a static call names, written or imported; empty when none. */
+    private String staticOwner(Site site) {
+        if (site.recv instanceof Name) {
+            T named = only(site.recv, site.ctx);
+            return named == null || named.decl() != null ? "" : named.simple();
+        }
+        if (!(site.recv instanceof Implicit)
+                || !scope.staticOwnersOf(site.name, site.ctx).isEmpty()) {
+            return "";
+        }
+        String single = site.ctx.file.staticMembers.get(site.name);
+        if (single != null) {
+            return single;
+        }
+        return site.ctx.file.staticOwners.contains("Collectors") ? "Collectors" : "";
+    }
+
+    private T valueType(Site site, int i) {
+        return i < site.args.size() ? only(site.args.get(i), site.ctx) : null;
     }
 }

@@ -21,12 +21,12 @@ final class CallResultTypes {
     CallResultTypes(
             WrittenTypes written,
             CallVariables variables,
-            ExpressionTypes values,
+            LibraryResultTypes library,
             SiteResolver resolver) {
         this.written = Objects.requireNonNull(written);
         this.variables = Objects.requireNonNull(variables);
         this.resolver = Objects.requireNonNull(resolver);
-        this.library = new LibraryResultTypes(values);
+        this.library = Objects.requireNonNull(library);
     }
 
     List<T> callResultType(Site site) {

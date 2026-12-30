@@ -50,9 +50,10 @@ final class ExpressionTypes {
         this.written = Objects.requireNonNull(written);
         this.fields = Objects.requireNonNull(fields);
         this.arguments = Objects.requireNonNull(arguments);
+        LibraryResultTypes library = new LibraryResultTypes(scope, this);
         CallVariables variables = new CallVariables(scope, arguments, this);
-        this.lambdas = new LambdaTypes(written, arguments, variables, this, resolver);
-        this.results = new CallResultTypes(written, variables, this, resolver);
+        this.lambdas = new LambdaTypes(written, arguments, variables, library, this, resolver);
+        this.results = new CallResultTypes(written, variables, library, resolver);
     }
 
     /** Static type of an expression; empty = unknown. */
