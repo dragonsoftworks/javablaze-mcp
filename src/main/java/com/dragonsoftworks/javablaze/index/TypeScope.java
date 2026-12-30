@@ -4,6 +4,7 @@ import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
+import com.dragonsoftworks.javablaze.rules.LibrarySignatures;
 
 import org.jspecify.annotations.Nullable;
 
@@ -209,7 +210,11 @@ final class TypeScope {
                 return found;
             }
         }
-        return LibraryTypes.named("java.lang." + simple);
+        // a file that leaves the import out still means the one type known by that name
+        return LibraryTypes.named(
+                LibrarySignatures.names(simple)
+                        ? LibrarySignatures.fullName(simple)
+                        : "java.lang." + simple);
     }
 
     List<FType> typeInScopeStatic(String simple, Ctx ctx) {

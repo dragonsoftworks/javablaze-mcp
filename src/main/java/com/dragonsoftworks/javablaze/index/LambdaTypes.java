@@ -3,10 +3,8 @@ package com.dragonsoftworks.javablaze.index;
 import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
 import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FMethod;
-import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TExpr.Taken;
-import com.dragonsoftworks.javablaze.rules.JdkLambdas;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -44,31 +42,9 @@ final class LambdaTypes {
 
     /** What parameter {@code param} of a lambda gets where the type {@code wanted} is expected. */
     List<T> handed(TExpr wanted, int param, Ctx ctx) {
-        if (wanted instanceof Taken at) {
-            Set<T> elements = elements(at, param);
-            if (!elements.isEmpty()) {
-                return only(elements);
-            }
-        }
         List<T> function = values.typeOf(wanted, ctx);
         T given = function.size() == 1 ? functional.parameter(function.get(0), param) : null;
         return given == null ? List.of() : List.of(given);
-    }
-
-    /** The type arguments of the receiver that a library method hands a lambda passed to it. */
-    private Set<T> elements(Taken at, int param) {
-        Site call = at.call();
-        Set<T> hit = new LinkedHashSet<>();
-        for (T r : values.typeOf(call.recv, call.ctx)) {
-            int[] idx =
-                    r.type() == null
-                            ? JdkLambdas.argIndexes(r.simple(), call.name, at.arg())
-                            : new int[0];
-            if (param < idx.length && idx[param] < r.args().size()) {
-                hit.add(r.args().get(idx[param]));
-            }
-        }
-        return hit;
     }
 
     /** The one type the methods a call can reach declare for the argument there. */

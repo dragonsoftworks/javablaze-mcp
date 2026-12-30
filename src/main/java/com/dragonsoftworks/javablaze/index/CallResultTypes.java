@@ -68,7 +68,7 @@ final class CallResultTypes {
     private List<T> libraryResult(Site site) {
         List<FMethod> called = methods.called(site);
         if (called.isEmpty()) {
-            return library.byTable(site);
+            return library.copied(site);
         }
         Set<List<T>> results = new HashSet<>();
         for (FMethod m : called) {

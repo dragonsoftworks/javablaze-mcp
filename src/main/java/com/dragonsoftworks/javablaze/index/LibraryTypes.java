@@ -4,6 +4,7 @@ import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
+import com.dragonsoftworks.javablaze.rules.LibrarySignatures;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import org.jspecify.annotations.Nullable;
@@ -28,15 +29,16 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * The public types of the JDK, read from the one that runs: a type when a question first names it,
- * its methods when a question first calls one. Only the signatures as text stay.
+ * The public types of the JDK, read from the one that runs, and the types {@link LibrarySignatures}
+ * writes down: a type when a question first names it, its methods when a question first calls one.
+ * Only the signatures as text stay.
  */
 final class LibraryTypes {
 
     private LibraryTypes() {}
 
-    /** Where every type of the JDK is declared: its names are full names. */
-    private static final FFile JDK = libraryFile();
+    /** Where every library type is declared: its names are full names. */
+    private static final FFile LIBRARY = libraryFile();
 
     private static final Map<String, FType> TYPES = new ConcurrentHashMap<>();
 
@@ -53,7 +55,7 @@ final class LibraryTypes {
 
     /** The library type of that full name, a nested one dotted; null when none is known. */
     static @Nullable FType named(String fullName) {
-        if (!fullName.startsWith("java.")) {
+        if (!fullName.startsWith("java.") && !LibrarySignatures.has(fullName)) {
             return null;
         }
         FType known = TYPES.computeIfAbsent(fullName, LibraryTypes::read);
@@ -61,6 +63,13 @@ final class LibraryTypes {
     }
 
     private static FType read(String fullName) {
+        if (LibrarySignatures.has(fullName)) {
+            FType written = new FType();
+            written.file = LIBRARY;
+            written.isInterface = true;
+            SignatureReader.type(fullName, written);
+            return written;
+        }
         Optional<Class<?>> found = loaded(fullName);
         return found.isEmpty() ? NONE : type(found.orElseThrow());
     }
@@ -99,7 +108,7 @@ final class LibraryTypes {
         FType t = new FType();
         t.simple = from.getSimpleName();
         t.fqn = from.getCanonicalName();
-        t.file = JDK;
+        t.file = LIBRARY;
         t.isInterface = from.isInterface();
         t.typeParams.putAll(variables(from.getTypeParameters()));
         Stream.concat(
@@ -116,6 +125,9 @@ final class LibraryTypes {
     }
 
     private static Map<String, List<FMethod>> declared(FType type) {
+        if (LibrarySignatures.has(type.fqn)) {
+            return SignatureReader.methods(type);
+        }
         Class<?> from = loaded(type.fqn).orElseThrow();
         return Stream.<Executable>concat(
                         Arrays.stream(from.getDeclaredConstructors()),

@@ -53,8 +53,10 @@ Type variables go through a `Substitution`. `TypeArguments` builds it from a rec
 through those written on `extends` and `implements`; `CallVariables` adds a method's own variables, read from the call's
 arguments: a value, a `Class`, or what a lambda gives back. Method results, fields and lambda parameters read their
 types through it. A lambda and a static generic call also take the type expected where they are written (`Site.wanted`,
-`TExpr.LambdaParam`): of a variable, field, return, cast or assignment, or of the parameter they are passed to. What JDK
-methods, comparators and collectors hand their arguments and give back is in the tables of `rules/JdkLambdas`.
+`TExpr.LambdaParam`): of a variable, field, return, cast or assignment, or of the parameter they are passed to. A library
+type takes the same path as one of the sources: `LibraryTypes` reads the JDK's generic signatures by reflection from the
+JVM that runs, a type when a question first meets it, and those of Spring, Reactor and Mockito from
+`rules/LibrarySignatures`. `LibraryMethods` picks the overload; when those left disagree there is no type.
 Fields a framework reads by name (`rules/spring/SpringData`, `rules/MapStruct`) use the same typing: a rule gets a
 `Bean`, a type with its type arguments that knows its properties, inherited ones included; `index/TypedBean` answers it.
 A site with no single target stays unresolved and gives no row. A name declared in a supertype resolves up the
@@ -217,9 +219,8 @@ recorded in `corpus/LIMITS.md`. Plain `mvn verify` never runs it.
 ## Limits
 
 - A receiver is typed from locals, fields, parameters, imports, supertypes and written type arguments. Of generic
-  library code only the common `java.util` collections, streams, collectors, comparators, optionals and futures are
-  followed (`JdkLambdas`); a receiver of a known type that lacks the method gives no row.
-- Types outside the sources are known by simple name only.
+  library code the JDK's public types and those written in `rules/LibrarySignatures` are followed; a receiver of a known type that lacks the method gives no row.
+- Other types outside the sources are known by simple name only.
 - Overloads are told apart by argument count and argument types known by name.
 - A path or constant that is neither a literal nor a same-file or imported constant gives no route.
 - Generated sources are read when their folder is kept by the ignore rules.

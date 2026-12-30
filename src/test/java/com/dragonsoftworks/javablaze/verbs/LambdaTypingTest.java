@@ -339,33 +339,93 @@ class LambdaTypingTest {
 
     @Test
     void callsOfTheJdkKeepTheirTypes(@TempDir Path root) throws Exception {
-        String[] calls = JDK_CALLS.split("\n");
-        StringBuilder use =
-                new StringBuilder(
-                        """
-                        import java.lang.ref.*; import java.util.concurrent.*;
-                        import java.util.concurrent.atomic.*; import java.util.function.*;
-                        class Line { int t() { return 1; } } class Noise { int t() { return 2; } }
-                        class Ord { List<Line> ls() { return null; } Line line() { return null; } }
-                        class Use {
-                          Ord o; List<Ord> os; CompletableFuture<Ord> f; Function<Ord, Line> fn;
-                          TreeMap<String, Line> tm; Queue<Line> q; PriorityQueue<Line> pq; Deque<Line> dq;
-                          CopyOnWriteArrayList<Line> cow; ConcurrentHashMap<String, Line> chm;
-                          AtomicReference<Line> ref; ExecutorService ex; Supplier<Line> sup;
-                          BiFunction<Ord, Integer, Line> bf; UnaryOperator<Line> uo; ThreadLocal<Line> tl;
-                          Iterator<Line> it; WeakReference<Line> wr; Line[] arr;
-                        """);
+        String members =
+                """
+                import java.lang.ref.*; import java.util.concurrent.*;
+                import java.util.concurrent.atomic.*; import java.util.function.*;
+                class Line { int t() { return 1; } } class Noise { int t() { return 2; } }
+                class Ord { List<Line> ls() { return null; } Line line() { return null; } }
+                class Use {
+                  Ord o; List<Ord> os; CompletableFuture<Ord> f; Function<Ord, Line> fn;
+                  TreeMap<String, Line> tm; Queue<Line> q; PriorityQueue<Line> pq; Deque<Line> dq;
+                  CopyOnWriteArrayList<Line> cow; ConcurrentHashMap<String, Line> chm;
+                  AtomicReference<Line> ref; ExecutorService ex; Supplier<Line> sup;
+                  BiFunction<Ord, Integer, Line> bf; UnaryOperator<Line> uo; ThreadLocal<Line> tl;
+                  Iterator<Line> it; WeakReference<Line> wr; Line[] arr;
+                """;
+        assertEquals(List.of(), untyped(root, members, JDK_CALLS));
+    }
+
+    private static final String SPRING_CALLS =
+            """
+            m.map(Ord::line).subscribe(l -> l.t());
+            m.zipWith(ml).map(z -> z.getT2()).subscribe(l -> l.t());
+            m.map(o -> o.ls()).flatMapIterable(ls -> ls).next().block().t();
+            m.flatMap(o -> Mono.just(o.line())).thenReturn(1); ml.toFuture().join().t();
+            m.then(ml).block().t();
+            fl.collectList().subscribe(ls -> ls.get(0).t());
+            fl.reduce((a, b) -> { a.t(); return b; });
+            Mono.fromCallable(() -> o.line()).block().t();
+            Flux.fromIterable(o.ls()).blockFirst().t();
+            Mono.zip(m, ml).map(z -> z.getT2().t());
+            ml.onErrorResume(e -> Mono.empty()).block().t();
+            page.map(o -> o.line()).getContent().get(0).t();
+            page.stream().map(Ord::line).forEach(l -> l.t());
+            for (Ord x : page) { x.line().t(); }
+            slice.map(o -> o.line()).forEach(l -> l.t());
+            ResponseEntity.ok(o.line()).getBody().t();
+            ResponseEntity.status(200).body(o.line()).getBody().t();
+            new ResponseEntity<>(o.line(), null).getBody().t();
+            beans.getIfAvailable(() -> null).t();
+            beans.ifAvailable(l -> l.t());
+            beans.orderedStream().forEach(l -> l.t());
+            ArgumentCaptor.forClass(Line.class).getAllValues().forEach(l -> l.t());
+            captor.getAllValues().get(0).t();
+            """;
+
+    @Test
+    void callsOfSpringAndReactorKeepTheirTypes(@TempDir Path root) throws Exception {
+        String members =
+                """
+                import org.mockito.ArgumentCaptor; import org.springframework.beans.factory.*;
+                import org.springframework.data.domain.*; import org.springframework.http.*;
+                import reactor.core.publisher.*;
+                class Line { int t() { return 1; } } class Noise { int t() { return 2; } }
+                class Ord { List<Line> ls() { return null; } Line line() { return null; } }
+                class Use {
+                  Ord o; Mono<Ord> m; Mono<Line> ml; Flux<Line> fl; Page<Ord> page; Slice<Ord> slice;
+                  ObjectProvider<Line> beans; ArgumentCaptor<Line> captor;
+                """;
+        assertEquals(List.of(), untyped(root, members, SPRING_CALLS));
+    }
+
+    @Test
+    void aTypeOfTheProjectOrAnotherLibraryIsNoneOfReactor(@TempDir Path root) throws Exception {
+        String members =
+                """
+                import other.lib.Mono;
+                class Line { int t() { return 1; } } class Noise { int t() { return 2; } }
+                class Use {
+                  Mono<Line> m;
+                """;
+        assertEquals(List.of("m.block().t();"), untyped(root, members, "m.block().t();"));
+    }
+
+    /**
+     * The calls, each written in a method of its own, in which no use of {@code Line.t} is found.
+     */
+    private static List<String> untyped(Path root, String members, String lines) throws Exception {
+        String[] calls = lines.split("\n");
+        StringBuilder use = new StringBuilder(members);
         for (int i = 0; i < calls.length; i++) {
             use.append("  void c" + i + "() throws Exception { " + calls[i] + " }\n");
         }
         Grammar g = project(root, use + "}");
         String line = FlatRows.of(g.answer("used_by Line.t"));
-        List<String> missing =
-                IntStream.range(0, calls.length)
-                        .filter(i -> !line.contains("Use.c" + i + "()"))
-                        .mapToObj(i -> calls[i])
-                        .toList();
-        assertEquals(List.of(), missing);
         assertFalse(FlatRows.of(g.answer("used_by Noise.t")).contains("Use.c"));
+        return IntStream.range(0, calls.length)
+                .filter(i -> !line.contains("Use.c" + i + "()"))
+                .mapToObj(i -> calls[i])
+                .toList();
     }
 }

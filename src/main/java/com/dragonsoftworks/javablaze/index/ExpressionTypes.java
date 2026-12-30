@@ -23,7 +23,6 @@ import com.dragonsoftworks.javablaze.model.TExpr.Super;
 import com.dragonsoftworks.javablaze.model.TExpr.Taken;
 import com.dragonsoftworks.javablaze.model.TExpr.This;
 import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
-import com.dragonsoftworks.javablaze.rules.JdkLambdas;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -119,16 +118,14 @@ final class ExpressionTypes {
 
     /** What an array or a collection holds. */
     private List<T> elementOf(List<T> of) {
-        if (of.size() != 1 || of.get(0).type() == null && of.get(0).args().isEmpty()) {
+        if (of.size() != 1) {
             return List.of();
         }
         T t = of.get(0);
         T held =
                 WrittenTypes.ARRAY.equals(t.simple())
                         ? WrittenTypes.typeArg(t, 0)
-                        : t.type() == null
-                                ? WrittenTypes.typeArg(t, JdkLambdas.element(t.simple()))
-                                : arguments.of(t, ITERABLE).of("T");
+                        : arguments.of(t, ITERABLE).of("T");
         return held == null ? List.of() : List.of(held);
     }
 

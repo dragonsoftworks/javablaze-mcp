@@ -14,7 +14,6 @@ import com.dragonsoftworks.javablaze.model.TExpr.Super;
 import com.dragonsoftworks.javablaze.model.TExpr.Taken;
 import com.dragonsoftworks.javablaze.model.TExpr.This;
 import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
-import com.dragonsoftworks.javablaze.rules.JdkLambdas;
 
 import java.util.List;
 import java.util.Objects;
@@ -69,14 +68,12 @@ final class LibraryValues {
                                         && t.args().isEmpty()
                                         && t.simple() != null
                                         && t.simple().length() > 2
-                                        && !holds(t));
+                                        && (t.library() == null || !holds(t.library())));
     }
 
     /** Whether a library type holds values of a type its bare name does not tell. */
-    private static boolean holds(T t) {
-        return t.library() == null
-                ? JdkLambdas.holds(t.simple())
-                : "Object".equals(t.simple()) || !t.library().typeParams.isEmpty();
+    private static boolean holds(FType library) {
+        return "Object".equals(library.simple) || !library.typeParams.isEmpty();
     }
 
     /** Whether a method of a stream, a collection or an optional hands its lambda what it holds. */
