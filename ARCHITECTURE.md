@@ -125,8 +125,8 @@ written question a `depth` or `page` that cannot be read is said, never taken as
 the grammar a parsed call and refuses an argument the tool does not take as given. For `used_by`,
 `calls`, `search` and `source` the target may list up to 10 names separated by commas (commas inside (), <> or {} do not
 split), and `Type.{a,b}` stands for `Type.a, Type.b`: one name answers as before, but a name that stands for both a
-field and a method answers each under `== target`; several answer each name under `== name`, in the asked order, a
-repeated name once, with the tool's own limits applied to each; an unknown name leaves
+field and a method, or for members of same-named types in different packages, answers each under `== target`; several
+answer each name under `== name`, in the asked order, a repeated name once, with the tool's own limits applied to each; an unknown name leaves
 the others answered, and more than 10 says so in one line and answers the first 10. `Lookup` owns target resolution and
 how a hit reads; `NotFound` answers a name that resolves to nothing, with `NameRanking` and `NameDistance` choosing the
 real names it could mean. A constructor is named `Type(A,B)`, `Type()` or `Type::new` as `Type.<init>(A,B)` is; a nested

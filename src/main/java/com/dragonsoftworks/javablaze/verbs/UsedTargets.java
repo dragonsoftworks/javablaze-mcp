@@ -5,7 +5,9 @@ import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Route;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /** What a used_by target names, and the targets one name stands for when it is several. */
@@ -38,6 +40,8 @@ final class UsedTargets {
 
     /** One target a name stands for, with the label that names it when the name is several. */
     record Group(String label, Resolved resolved) {}
+
+    private record Part(FType owner, List<FMethod> methods, List<Lookup.Member> members) {}
 
     Resolved resolve(String target) {
         List<Route> routes = Grammar.isRoute(target) ? lookup.routesAt(target) : List.of();
@@ -83,24 +87,51 @@ final class UsedTargets {
     }
 
     /**
-     * The targets a resolved name stands for: a field and a method of one name are separate
-     * targets, while the overloads of one method stay together.
+     * The targets a resolved name stands for: a field and a method of one name, or members of
+     * several same-named types, are separate targets, while the overloads of one method stay
+     * together.
      */
     List<Group> groups(Resolved r) {
         if (!r.routes().isEmpty()
                 || !r.types().isEmpty()
                 || !r.inherited().isEmpty()
                 || r.key()
-                || r.methods().isEmpty()
-                || r.members().isEmpty()) {
+                || (r.methods().isEmpty() && r.members().isEmpty())) {
             return List.of(new Group("", r));
         }
-        if (r.methods().stream().allMatch(m -> m.recordAccessor)) {
+        Map<String, List<FMethod>> methodOwners = new LinkedHashMap<>();
+        for (FMethod m : r.methods()) {
+            methodOwners.computeIfAbsent(ownerKey(m.owner), k -> new ArrayList<>()).add(m);
+        }
+        Map<String, List<Lookup.Member>> memberOwners = new LinkedHashMap<>();
+        for (Lookup.Member m : r.members()) {
+            memberOwners.computeIfAbsent(ownerKey(m.owner()), k -> new ArrayList<>()).add(m);
+        }
+        List<Part> parts = new ArrayList<>();
+        for (Map.Entry<String, List<FMethod>> e : methodOwners.entrySet()) {
+            List<FMethod> methods = e.getValue();
+            FType owner = methods.get(0).owner;
+            List<Lookup.Member> members = memberOwners.get(e.getKey());
+            if (members != null
+                    && methods.stream().allMatch(m -> m.recordAccessor)
+                    && members.stream()
+                            .anyMatch(x -> x.member().name().equals(methods.get(0).name))) {
+                memberOwners.remove(e.getKey());
+                parts.add(new Part(owner, methods, members));
+            } else {
+                parts.add(new Part(owner, methods, List.of()));
+            }
+        }
+        memberOwners.forEach(
+                (key, members) -> parts.add(new Part(members.get(0).owner(), List.of(), members)));
+        if (parts.size() == 1) {
             return List.of(new Group("", r));
         }
+        boolean qualified = parts.stream().map(p -> ownerKey(p.owner())).distinct().count() > 1;
         List<Group> out = new ArrayList<>();
-        out.add(new Group(methodLabel(r.methods()), only(r.methods(), List.of())));
-        out.add(new Group(memberLabel(r.members()), only(List.of(), r.members())));
+        for (Part part : parts) {
+            out.add(new Group(label(part, qualified), only(part.methods(), part.members())));
+        }
         return out;
     }
 
@@ -108,16 +139,22 @@ final class UsedTargets {
         return new Resolved(List.of(), methods, List.of(), List.of(), members, false);
     }
 
-    private static String methodLabel(List<FMethod> methods) {
-        FMethod first = methods.get(0);
-        String head = first.owner.display() + "." + first.name;
-        if (methods.size() > 1) {
+    private static String ownerKey(FType owner) {
+        return owner.fqn == null ? owner.display() : owner.fqn;
+    }
+
+    private static String label(Part part, boolean qualified) {
+        String owner = qualified ? ownerKey(part.owner()) : part.owner().display();
+        if (!part.members().isEmpty()
+                && (part.methods().isEmpty()
+                        || part.methods().stream().allMatch(m -> m.recordAccessor))) {
+            return owner + "." + part.members().get(0).member().name();
+        }
+        FMethod first = part.methods().get(0);
+        String head = owner + "." + first.name;
+        if (part.methods().size() > 1) {
             return head + "(...)";
         }
         return head + "(" + String.join(",", first.params) + ")";
-    }
-
-    private static String memberLabel(List<Lookup.Member> members) {
-        return members.get(0).display();
     }
 }
