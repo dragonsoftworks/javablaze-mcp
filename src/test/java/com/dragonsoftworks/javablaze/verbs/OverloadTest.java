@@ -447,6 +447,43 @@ class OverloadTest {
     }
 
     @Test
+    void varargsCallSitesCreditOnlyOverloadsWhoseArityFits(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Pick.java",
+                """
+                package p;
+                class Pick {
+                  void pick(int i) {}
+                  void pick(Integer i) {}
+                  void pick(int... i) {}
+                  void take(int a, String b) {}
+                  void take(int a, int b) {}
+                  void take(int a, int... b) {}
+                  void run(Integer boxed) {
+                    pick(1, 2);
+                    take(1, 2, 3);
+                    pick(boxed);
+                  }
+                }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String calls = FlatRows.of(g.answer("calls Pick.run"));
+        assertTrue(
+                calls.contains("Pick.pick(int...)") && calls.contains("Pick.take(int,int...)"),
+                calls);
+        String integer = FlatRows.of(g.answer("used_by Pick.pick(Integer)"));
+        assertFalse(integer.contains("Pick.java:10"), integer);
+        assertFalse(integer.contains("Pick.java:11"), integer);
+        assertTrue(integer.contains("Pick.java:12"), integer);
+        assertFalse(FlatRows.of(g.answer("used_by Pick.pick(int)")).contains("Pick.java:10"));
+        assertFalse(
+                FlatRows.of(g.answer("used_by Pick.take(int,String)")).contains("Pick.java:11"));
+        assertFalse(FlatRows.of(g.answer("used_by Pick.take(int,int)")).contains("Pick.java:11"));
+        assertTrue(FlatRows.of(g.answer("used_by Pick.take(int,int...)")).contains("Pick.java:11"));
+    }
+
+    @Test
     void anExceptionGoesToTheNearestHandler(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,

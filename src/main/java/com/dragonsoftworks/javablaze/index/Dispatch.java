@@ -67,6 +67,9 @@ final class Dispatch {
      * the target has no overloads at this arity.
      */
     Bound bindOverload(Site s, FMethod target, List<FMethod> targets) {
+        if (!target.arityFits(s.argc)) {
+            return new Bound(false, null);
+        }
         List<FMethod> siblings = rivals(s, target);
         if (siblings.size() < 2) {
             return new Bound(true, null);
