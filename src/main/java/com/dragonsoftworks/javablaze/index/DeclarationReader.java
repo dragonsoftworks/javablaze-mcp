@@ -399,6 +399,7 @@ final class DeclarationReader {
         }
         for (Argument a : md.arguments) {
             m.params.add(Names.dimensionedName(a.type, a.isVarArgs()));
+            m.paramPaths.add(Names.written(a.type));
             m.paramNames.add(new String(a.name));
             m.paramArgs.add(Names.typeArgs(a.type));
             m.writtenParams.add(written(a.type, m.params.get(m.params.size() - 1)));

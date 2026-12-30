@@ -1,5 +1,6 @@
 package com.dragonsoftworks.javablaze.rules;
 
+import com.dragonsoftworks.javablaze.model.Bean;
 import com.dragonsoftworks.javablaze.model.FMember;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
@@ -18,13 +19,14 @@ import org.eclipse.jdt.internal.compiler.ast.TrueLiteral;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
-import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
 /** MapStruct mapper annotations: the annotations a stake and the properties a method maps. */
 public final class MapStruct {
 
+    private static final String PACKAGE = "org.mapstruct";
     private static final String MAPPER = "Mapper";
     private static final String MAPPING = "Mapping";
     private static final String MAPPINGS = "Mappings";
@@ -32,7 +34,8 @@ public final class MapStruct {
     /** A property read or written by a mapper method. */
     public record PropertyUse(FType owner, FMember member) {}
 
-    private record Prop(FMember member, String type) {}
+    /** A mapping method and the properties it reads and writes. */
+    public record Mapped(FMethod method, List<PropertyUse> uses) {}
 
     private MapStruct() {}
 
@@ -101,50 +104,49 @@ public final class MapStruct {
         }
     }
 
-    /** Whether the type carries the mapper annotation. */
+    /** Whether the type carries MapStruct's mapper annotation, not one of that name elsewhere. */
     public static boolean mapper(FType type) {
-        if (type == null) {
-            return false;
-        }
-        if (type.annotations.contains(MAPPER)) {
+        if (type.annotationLines.containsKey(PACKAGE + "." + MAPPER)) {
             return true;
         }
-        for (String name : type.annotationLines.keySet()) {
-            if (MAPPER.equals(Names.simple(name))) {
-                return true;
-            }
-        }
-        return false;
+        String imported = type.file.single.get(MAPPER);
+        return type.annotationLines.containsKey(MAPPER)
+                && (imported == null
+                        ? type.file.demand.contains(PACKAGE)
+                        : (PACKAGE + "." + MAPPER).equals(imported));
     }
 
-    /** The properties the mapper's method read and write, by its annotations. */
-    public static List<PropertyUse> uses(
-            FType mapper, FMethod method, Function<String, List<FType>> types) {
-        if (!mapper(mapper)
-                || method.params.size() != 1
-                || method.ret == null
-                || "void".equals(method.ret)) {
+    /** The mapping methods of a mapper, with the properties each reads and writes. */
+    public static List<Mapped> methods(Bean mapper) {
+        List<Mapped> out = new ArrayList<>();
+        for (FMethod method : mapper.type().methods) {
+            out.add(new Mapped(method, uses(mapper, method)));
+        }
+        return out;
+    }
+
+    private static List<PropertyUse> uses(Bean mapper, FMethod method) {
+        if (method.params.size() != 1) {
             return List.of();
         }
-        FType source = typeOf(method.params.get(0), types);
-        FType target = typeOf(method.ret, types);
-        if (source == null || target == null) {
+        Optional<Bean> source = mapper.parameter(method, 0);
+        Optional<Bean> target = mapper.returned(method);
+        if (source.isEmpty() || target.isEmpty()) {
             return List.of();
         }
         List<PropertyUse> out = new ArrayList<>();
         Set<String> overridden = new HashSet<>();
         for (FieldMapping mapping : method.mappings) {
-            addMapping(source, target, mapping, types, out, overridden);
+            addMapping(source.orElseThrow(), target.orElseThrow(), mapping, out, overridden);
         }
-        addEqualNames(source, target, overridden, out);
+        addEqualNames(source.orElseThrow(), target.orElseThrow(), overridden, out);
         return out;
     }
 
     private static void addMapping(
-            FType source,
-            FType target,
+            Bean source,
+            Bean target,
             FieldMapping mapping,
-            Function<String, List<FType>> types,
             List<PropertyUse> out,
             Set<String> overridden) {
         if (mapping.target() == null || mapping.target().isBlank()) {
@@ -159,96 +161,43 @@ public final class MapStruct {
             return;
         }
         if (mapping.source() != null && !mapping.source().isBlank()) {
-            out.addAll(path(source, mapping.source(), types));
+            out.addAll(path(source, mapping.source()));
         }
-        out.addAll(path(target, mapping.target(), types));
+        out.addAll(path(target, mapping.target()));
     }
 
     private static void addEqualNames(
-            FType source, FType target, Set<String> overridden, List<PropertyUse> out) {
-        for (FMember sm : source.members) {
-            if (source.statics.contains(sm.name()) || overridden.contains(sm.name())) {
+            Bean source, Bean target, Set<String> overridden, List<PropertyUse> out) {
+        List<Bean.Property> written = target.fields();
+        for (Bean.Property read : source.fields()) {
+            String name = read.member().name();
+            if (overridden.contains(name)) {
                 continue;
             }
-            FMember tm = member(target, sm.name());
-            if (tm != null && !target.statics.contains(tm.name())) {
-                out.add(new PropertyUse(source, sm));
-                out.add(new PropertyUse(target, tm));
+            for (Bean.Property w : written) {
+                if (w.member().name().equals(name)) {
+                    out.add(new PropertyUse(read.owner(), read.member()));
+                    out.add(new PropertyUse(w.owner(), w.member()));
+                }
             }
         }
     }
 
-    private static FMember member(FType type, String name) {
-        for (FMember m : type.members) {
-            if (m.name().equals(name)) {
-                return m;
-            }
-        }
-        return null;
-    }
-
-    private static List<PropertyUse> path(
-            FType root, String dotted, Function<String, List<FType>> types) {
+    private static List<PropertyUse> path(Bean root, String dotted) {
         List<PropertyUse> out = new ArrayList<>();
-        FType cur = root;
+        Optional<Bean> cur = Optional.of(root);
+        // regex: splits a dotted property path
         for (String part : dotted.split("\\.")) {
-            if (cur == null || part.isBlank()) {
+            Optional<Bean.Property> found = cur.flatMap(b -> b.property(part.trim()));
+            if (found.isEmpty()) {
                 break;
             }
-            Prop prop = property(cur, part.trim());
-            if (prop == null) {
-                break;
+            Bean.Property property = found.orElseThrow();
+            if (property.member() != null) {
+                out.add(new PropertyUse(property.owner(), property.member()));
             }
-            if (prop.member != null) {
-                out.add(new PropertyUse(cur, prop.member));
-            }
-            cur = typeOf(prop.type, types);
+            cur = property.type();
         }
         return out;
-    }
-
-    private static FType typeOf(String written, Function<String, List<FType>> types) {
-        if (written == null) {
-            return null;
-        }
-        String clean = written.trim();
-        int bracket = clean.indexOf('[');
-        if (bracket >= 0) {
-            clean = clean.substring(0, bracket);
-        }
-        int angle = clean.indexOf('<');
-        if (angle >= 0) {
-            clean = clean.substring(0, angle);
-        }
-        if (clean.isEmpty()) {
-            return null;
-        }
-        List<FType> found = types.apply(clean);
-        if (found.isEmpty() && clean.contains(".")) {
-            found = types.apply(Names.simple(clean));
-        }
-        return found.isEmpty() ? null : found.get(0);
-    }
-
-    private static Prop property(FType type, String name) {
-        for (FMember m : type.members) {
-            if (m.name().equals(name)) {
-                return new Prop(m, m.type());
-            }
-        }
-        String cap = cap(name);
-        for (FMethod m : type.methods) {
-            if (m.params.isEmpty() && m.name.equals("get" + cap) && m.ret != null) {
-                return new Prop(null, m.ret);
-            }
-            if (m.params.size() == 1 && m.name.equals("set" + cap)) {
-                return new Prop(null, m.params.get(0));
-            }
-        }
-        return null;
-    }
-
-    private static String cap(String name) {
-        return name.isEmpty() ? name : Character.toUpperCase(name.charAt(0)) + name.substring(1);
     }
 }

@@ -45,16 +45,23 @@ final class TypeArguments {
     /** The source supertypes, with the type arguments the value's own give them. */
     List<T> supertypes(T t) {
         FType type = t.decl();
-        Substitution known = bound(t);
         List<T> out = new ArrayList<>();
         for (int i = 0; i < type.supers.size(); i++) {
-            List<T> args = new ArrayList<>();
-            for (String arg : type.superArgs.get(i)) {
-                args.add(written.argument(arg, null, type.file, type, known));
-            }
+            List<T> args = toSupertype(t, i);
             scope.superType(type, i).forEach(s -> out.add(new T(s.simple, s, args)));
         }
         return out;
+    }
+
+    /** The type arguments the value's type gives the supertype it writes at that place. */
+    List<T> toSupertype(T t, int at) {
+        FType type = t.decl();
+        Substitution known = bound(t);
+        List<T> args = new ArrayList<>();
+        for (String arg : type.superArgs.get(at)) {
+            args.add(written.argument(arg, null, type.file, type, known));
+        }
+        return args;
     }
 
     private static Substitution bound(T t) {
