@@ -152,6 +152,7 @@ final class Types {
             }
             case "call_expression" -> call(e);
             case "new_expression" -> created(e);
+            case "instantiation_expression" -> instantiation(e);
             case "await_expression" -> unwrap(of(e.first()), "Promise");
             case "parenthesized_expression", "non_null_expression" -> of(e.first());
             case "sequence_expression" -> of(e.parts().get(e.parts().size() - 1));
@@ -425,6 +426,20 @@ final class Types {
                         ? c.text
                         : c.is("member_expression") ? c.get("property").text : "";
         return name.isEmpty() ? null : Library.named(name, args);
+    }
+
+    /** A value expression with type arguments, as the class with those arguments. */
+    private @Nullable Ty instantiation(Node e) {
+        Ty base = of(e.first());
+        List<Ty> args = typeArguments(e);
+        if (base instanceof Ty.Stat s) {
+            return new Ty.Inst(s.decl(), args);
+        }
+        if (base instanceof Ty.Ext x && x.name().startsWith("library:") && !args.isEmpty()) {
+            Ty named = Library.named(x.name().substring(8), args);
+            return named != null ? named : base;
+        }
+        return base;
     }
 
     private @Nullable Ty call(Node e) {
@@ -711,6 +726,9 @@ final class Types {
     static @Nullable Ty instance(@Nullable Ty t) {
         if (t instanceof Ty.Stat s) {
             return new Ty.Inst(s.decl(), List.of());
+        }
+        if (t instanceof Ty.Inst i) {
+            return i;
         }
         if (t instanceof Ty.Group g) {
             return g;
