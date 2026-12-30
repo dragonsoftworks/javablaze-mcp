@@ -4,6 +4,8 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -18,6 +20,9 @@ final class Template {
 
     /** Stands before the number of an event binding in the written text. */
     private static final String EVENT = "$event_";
+
+    /** Stands before the number of a value that has a name of its own in the written text. */
+    private static final String GIVEN = "$given_";
 
     /** Stands before the number of a context in the written text. */
     private static final String CONTEXT = "$context_";
@@ -47,6 +52,7 @@ final class Template {
     private static final Pattern AS = Pattern.compile("(?s)(.*?)\\s*\\bas\\s+([\\w$]+)\\s*");
     private static final Pattern NAMED =
             Pattern.compile("(?s)\\s*let\\s+([\\w$]+)(?:\\s*=\\s*([\\w$]+))?\\s*");
+    private static final Pattern OUTLET = Pattern.compile("(?s)(.+?)[\\s;,]+context\\b\\s*:?(.*)");
     private static final Pattern KEY = Pattern.compile("[\\w$]+");
     private static final Pattern EACH = Pattern.compile("(?s)\\s*let\\s+([\\w$]+)\\s+of\\s+(.*)");
     private static final String VOID =
@@ -57,6 +63,16 @@ final class Template {
 
     /** The event bindings by the name their event has in the written text. */
     final Map<String, Event> events = new HashMap<>();
+
+    /**
+     * The inputs bound on an element that binds events too, by the name each value has in there.
+     */
+    final Map<Element, Map<String, String>> inputs = new IdentityHashMap<>();
+
+    /** What the outlets show, by the name the context each gives has in the written text. */
+    final Map<String, String> outlets = new LinkedHashMap<>();
+
+    private int given;
 
     /** The elements whose directives give a context to a {@code let}, by its written name. */
     final Map<String, Element> contexts = new HashMap<>();
@@ -543,6 +559,13 @@ final class Template {
             on.add(new Attribute(name + "Of", "", a.line()));
         }
         Element template = new Element("ng-template", on, a.line());
+        Matcher outlet = OUTLET.matcher(a.value());
+        if ("ngTemplateOutlet".equals(name) && outlet.matches()) {
+            parts = split(outlet.group(2), ';');
+            expression(outlet.group(1), a.line());
+            outlets.put(named(parts.get(0), a.line()), outlet.group(1));
+            parts = parts.subList(1, parts.size());
+        }
         for (String part : parts) {
             structural(part, template, a.line());
         }
@@ -590,11 +613,52 @@ final class Template {
             }
         } else if (name.startsWith("[") || name.startsWith("bind-")) {
             if (!value.isBlank()) {
-                expression(value, from);
+                input(on, name, value, from);
             }
         } else {
             interpolations(value, from);
         }
+    }
+
+    /**
+     * A bound input; an event beside it may take its type from the value, which then has a name.
+     */
+    private void input(Element on, String name, String value, int from) {
+        if ("[ngTemplateOutletContext]".equals(name)) {
+            String context = named(value, from);
+            on.attributes().stream()
+                    .filter(a -> "[ngTemplateOutlet]".equals(a.name()))
+                    .forEach(a -> outlets.put(context, a.value()));
+        } else if (on.attributes().stream().anyMatch(a -> a.name().startsWith("("))) {
+            inputs.computeIfAbsent(on, e -> new LinkedHashMap<>())
+                    .put(Selector.plain(name).replaceFirst("^bind-", ""), named(value, from));
+        } else {
+            expression(value, from);
+        }
+    }
+
+    /** Writes a value under a name of its own and gives that name. */
+    private String named(String value, int from) {
+        String name = GIVEN + given;
+        given++;
+        emit("const " + name + " = (" + code(value, from) + ");", from);
+        return name;
+    }
+
+    /** The names of the contexts that outlets give the template an element is. */
+    List<String> shown(Element template) {
+        List<String> out = new ArrayList<>();
+        for (Attribute a : template.attributes()) {
+            if (a.name().startsWith("#")) {
+                String name = a.name().substring(1);
+                outlets.forEach((context, shown) -> {
+                    if (List.of(shown.split("[^\\w$]+")).contains(name)) {
+                        out.add(context);
+                    }
+                });
+            }
+        }
+        return out;
     }
 
     /** The {@code {{ }}} parts of a plain attribute. */

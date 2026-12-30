@@ -58,6 +58,42 @@ final class Generics {
         Map<String, Ty> env = new HashMap<>();
         Set<String> open = names(params);
         arguments(new Unifier(types, open, env, null), constructors.get(0), args);
+        return inOrder(open, env);
+    }
+
+    /** The type arguments of a class that the values bound to its inputs give, or none. */
+    List<Ty> bound(Node decl, Map<String, Node> inputs, int depth) {
+        Node params = decl.get("type_parameters");
+        if (params == null || inputs.isEmpty() || depth > Types.DEPTH) {
+            return List.of();
+        }
+        Map<String, Ty> env = new HashMap<>();
+        Set<String> open = names(params);
+        Unifier u = new Unifier(types, open, env, null);
+        inputs.forEach((name, value) ->
+                Bindings.taken(decl, name).forEach(t -> u.unify(t, types.of(value))));
+        Node heritage = decl.of("class_heritage");
+        if (heritage != null) {
+            above(heritage.of("extends_clause"), inputs, depth, u);
+        }
+        return inOrder(open, env);
+    }
+
+    /** What the inputs of the class above give, at the type arguments it is extended with. */
+    private void above(@Nullable Node ext, Map<String, Node> inputs, int depth, Unifier u) {
+        if (ext == null
+                || ext.get("type_arguments") == null
+                || !(types.of(ext.get("value")) instanceof Ty.Stat s)) {
+            return;
+        }
+        List<Node> args = ext.get("type_arguments").parts();
+        List<Ty> given = bound(s.decl(), inputs, depth + 1);
+        for (int i = 0; i < given.size() && i < args.size(); i++) {
+            u.unify(args.get(i), given.get(i));
+        }
+    }
+
+    private static List<Ty> inOrder(Set<String> open, Map<String, Ty> env) {
         if (env.isEmpty()) {
             return List.of();
         }
