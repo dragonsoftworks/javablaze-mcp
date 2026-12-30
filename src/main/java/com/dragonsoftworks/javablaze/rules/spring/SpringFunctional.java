@@ -34,9 +34,9 @@ import java.util.function.IntUnaryOperator;
 
 /**
  * Functional routes of one file: {@code route()...GET("/p", handler)...build()} chains, {@code
- * route(GET("/p"), handler)} and {@code andRoute}, under a literal {@code nest(path("/x"), chain)}.
- * Only what the written code says; a path or handler that is not a literal or a method reference is
- * named unknown.
+ * route(GET("/p"), handler)} and {@code andRoute}, under a literal {@code nest(path("/x"), chain)}
+ * or {@code path("/x", lambda)}. Only what the written code says; a path or handler that is not a
+ * literal or a method reference is named unknown.
  */
 public final class SpringFunctional {
 
@@ -164,7 +164,7 @@ public final class SpringFunctional {
         public boolean visit(MessageSend ms, BlockScope s) {
             String name = new String(ms.selector);
             int argc = ms.arguments == null ? 0 : ms.arguments.length;
-            if ("nest".equals(name) && argc == 2) {
+            if (argc == 2 && opensScope(ms, name)) {
                 nest(ms);
             } else if (VERBS.contains(name) && argc >= 1 && chainOfRoute(ms)) {
                 add(ms, name, ms.arguments[0], argc > 1 ? ms.arguments[1] : null);
@@ -175,6 +175,14 @@ public final class SpringFunctional {
                 add(ms, new String(p.selector), predicatePath(p), ms.arguments[1]);
             }
             return true;
+        }
+
+        /** {@code nest(predicate, routes)}, or the builder's {@code path(prefix, lambda)}. */
+        private boolean opensScope(MessageSend ms, String name) {
+            return "nest".equals(name)
+                    || "path".equals(name)
+                            && ms.arguments[1] instanceof LambdaExpression
+                            && chainOfRoute(ms);
         }
 
         private Expression predicatePath(MessageSend p) {

@@ -213,4 +213,40 @@ class FunctionalTest {
         assertTrue(!calls.contains("Helper.load"), calls);
         assertTrue(!g.answer("used_by GET /u").contains("p/Routes.java"), calls);
     }
+
+    private static Grammar handlerRoutes(Path root, String body) throws Exception {
+        Fixtures.write(root, "pom.xml", "<project><artifactId>spring-boot</artifactId></project>");
+        Fixtures.write(
+                root,
+                "p/UserHandler.java",
+                "package p; public class UserHandler {\n"
+                        + "  public Mono<ServerResponse> one(ServerRequest r) { return null; }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/Routes.java",
+                "package p;\n"
+                        + "class Routes {\n"
+                        + "  RouterFunction<ServerResponse> r(UserHandler h) {\n"
+                        + body
+                        + "  }\n"
+                        + "}");
+        return new Grammar(SourceIndex.build(root, 2));
+    }
+
+    @Test
+    void builderPathOpensAScopeThatNests(@TempDir Path root) throws Exception {
+        String out =
+                handlerRoutes(
+                                root,
+                                "    return route()\n"
+                                        + "        .path(\"/a\", b -> b.GET(\"/{id}\","
+                                        + " h::one).POST(h::one)\n"
+                                        + "            .path(\"/b\", c -> c.PUT(\"/c\","
+                                        + " h::one))).build();\n")
+                        .answer("entry_points");
+        assertTrue(out.contains("GET /a/{id} -> "), out);
+        assertTrue(out.contains("POST /a -> "), out);
+        assertTrue(out.contains("PUT /a/b/c -> "), out);
+    }
 }
