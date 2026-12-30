@@ -162,15 +162,15 @@ public final class SourceIndex implements Corpus {
                     (Sources.isGenerated(p.file().path) ? generated : parsed).add(p);
                 }
             }
+            index.assemble(parsed, generated, pool);
         }
-        index.assemble(parsed, generated);
         return index;
     }
 
     /**
      * What a file parsed to; a failure names the file, as a silent gap would look like an answer.
      */
-    private static Parsed result(String rel, Future<Parsed> read) throws InterruptedException {
+    private static <T> T result(String rel, Future<T> read) throws InterruptedException {
         try {
             return read.get();
         } catch (ExecutionException e) {
@@ -270,7 +270,8 @@ public final class SourceIndex implements Corpus {
         }
     }
 
-    private void assemble(List<Parsed> parsed, List<Parsed> generated) {
+    private void assemble(List<Parsed> parsed, List<Parsed> generated, ExecutorService pool)
+            throws InterruptedException {
         Set<String> memberNames = new HashSet<>();
         for (Parsed p : parsed) {
             p.file().types.forEach(t -> t.members.forEach(m -> memberNames.add(m.name())));
@@ -287,7 +288,7 @@ public final class SourceIndex implements Corpus {
                 SpringRules.buildFileMentionsSpring(rootPath)
                         || project.stream()
                                 .anyMatch(p -> p.spring() != null && p.spring().springMarker);
-        List<SpringRules.Result> results = inherit(project);
+        List<SpringRules.Result> results = inherit(project, pool);
         for (SpringRules.Result r : results) {
             // a functional route is Spring's: it counts only in a Spring project
             r.routes.stream().filter(x -> spring || !x.functional()).forEach(routes::add);
@@ -308,7 +309,8 @@ public final class SourceIndex implements Corpus {
     }
 
     /** A second read of the mapped files that have a project supertype, with what it hands down. */
-    private List<SpringRules.Result> inherit(List<Parsed> parsed) {
+    private List<SpringRules.Result> inherit(List<Parsed> parsed, ExecutorService pool)
+            throws InterruptedException {
         List<SpringRules.Result> results = new ArrayList<>();
         for (Parsed p : parsed) {
             results.add(p.spring());
@@ -322,11 +324,17 @@ public final class SourceIndex implements Corpus {
                 break;
             }
             ctx = next;
+            Map<Integer, Future<SpringRules.Result>> reads = new LinkedHashMap<>();
             for (int i = 0; i < parsed.size(); i++) {
                 SpringRules.Result r = results.get(i);
-                if (r != null && SpringRules.needsReread(r, ctx)) {
-                    results.set(i, reread(parsed.get(i).file(), ctx, r));
+                if (r != null && SpringRules.needsReread(r, next)) {
+                    FFile file = parsed.get(i).file();
+                    reads.put(i, pool.submit(() -> reread(file, next, r)));
                 }
+            }
+            for (Map.Entry<Integer, Future<SpringRules.Result>> read : reads.entrySet()) {
+                int at = read.getKey();
+                results.set(at, result(parsed.get(at).file().path, read.getValue()));
             }
         }
         return results.stream().filter(Objects::nonNull).toList();

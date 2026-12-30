@@ -42,6 +42,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.IntUnaryOperator;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -277,12 +278,12 @@ public final class SpringRules {
         List<TypeDeclaration> types = found.types;
         Map<String, String> consts = new HashMap<>();
         Map<TypeDeclaration, List<TypeFacts>> inherited = inheritConsts(types, ctx, consts);
-        projectConsts(ctx, consts);
-        staticConsts(cu, consts, out);
+        UnaryOperator<String> known = name -> constant(name, consts, ctx);
+        staticConsts(cu, consts, known, out);
         // a constant built from another resolves on a later pass
         for (int pass = 0; pass < 3; pass++) {
             for (TypeDeclaration td : types) {
-                Map<String, String> own = Literals.consts(td, src, consts);
+                Map<String, String> own = Literals.consts(td, src, known);
                 consts.putAll(own);
                 if (td.name != null) {
                     String type = new String(td.name);
@@ -291,7 +292,7 @@ public final class SpringRules {
             }
         }
         for (TypeDeclaration td : types) {
-            if (Literals.pending(td, src, consts)) {
+            if (Literals.pending(td, src, known)) {
                 out.constRef = true;
             }
         }
@@ -301,9 +302,9 @@ public final class SpringRules {
                 found.anns.stream()
                         .map(Names::annotationName)
                         .anyMatch(n -> n != null && MARKERS.contains(n));
-        Endpoint.Source source = new Endpoint.Source(file, consts, src, path, line);
+        Endpoint.Source source = new Endpoint.Source(file, known, src, path, line);
         FilePrefix filePrefix = filePrefix(types, source, endpoint);
-        recordFacts(out, types, source, consts, endpoint);
+        recordFacts(out, types, source, endpoint);
         Set<String> seen = new LinkedHashSet<>();
         for (TypeDeclaration td : types) {
             List<String> prefixes =
@@ -332,15 +333,27 @@ public final class SpringRules {
         return new String(src, a.sourceStart, Math.max(0, end - a.sourceStart));
     }
 
-    /** Every project type's constants, keyed {@code Type.NAME}; one owner for cross-class reads. */
-    private static void projectConsts(Map<String, TypeFacts> ctx, Map<String, String> consts) {
-        ctx.forEach(
-                (type, f) -> f.consts().forEach((k, v) -> consts.putIfAbsent(type + "." + k, v)));
+    /**
+     * The value of a constant the file knows, else of a project type's, named {@code Type.NAME};
+     * null when there is none.
+     */
+    private static String constant(
+            String name, Map<String, String> consts, Map<String, TypeFacts> ctx) {
+        String here = consts.get(name);
+        if (here != null) {
+            return here;
+        }
+        int dot = name.indexOf('.');
+        TypeFacts type = dot < 0 ? null : ctx.get(name.substring(0, dot));
+        return type == null ? null : type.consts().get(name.substring(dot + 1));
     }
 
     /** A bare constant imported statically resolves under its own name. */
     private static void staticConsts(
-            CompilationUnitDeclaration cu, Map<String, String> consts, Result out) {
+            CompilationUnitDeclaration cu,
+            Map<String, String> consts,
+            UnaryOperator<String> known,
+            Result out) {
         if (cu.imports == null) {
             return;
         }
@@ -352,7 +365,7 @@ public final class SpringRules {
             String type = new String(imp.tokens[n - 2]);
             String member = new String(imp.tokens[n - 1]);
             out.staticTypes.add(type);
-            String value = consts.get(type + "." + member);
+            String value = known.apply(type + "." + member);
             if (value != null) {
                 consts.putIfAbsent(member, value);
             }
@@ -393,17 +406,13 @@ public final class SpringRules {
     }
 
     private static void recordFacts(
-            Result out,
-            List<TypeDeclaration> types,
-            Endpoint.Source source,
-            Map<String, String> consts,
-            Endpoint endpoint) {
+            Result out, List<TypeDeclaration> types, Endpoint.Source source, Endpoint endpoint) {
         for (TypeDeclaration td : types) {
             if (td.name != null && td.name.length > 0) {
                 out.facts.put(
                         new String(td.name),
                         new TypeFacts(
-                                Literals.consts(td, source.src(), consts),
+                                Literals.consts(td, source.src(), source.consts()),
                                 endpoint.prefix(td, source)
                                         .map(Endpoint.Prefix::paths)
                                         .orElse(null),
@@ -494,7 +503,7 @@ public final class SpringRules {
      * name/value/prefix of {@code @ConditionalOnProperty}. A {@code "${" + CONST + ":d}"} folds a
      * same-file string constant by name; any other part makes the expression unknown.
      */
-    public static List<String> valueKeys(Annotation a, char[] src, Map<String, String> consts) {
+    public static List<String> valueKeys(Annotation a, char[] src, UnaryOperator<String> consts) {
         List<String> out = new ArrayList<>();
         String n = Names.annotationName(a);
         if ("Value".equals(n) && a instanceof SingleMemberAnnotation sm) {
@@ -515,7 +524,7 @@ public final class SpringRules {
      * The first timing attribute of a {@code @Scheduled} as written, {@code name=value}; null when
      * it is no literal or folded string constant, or there is no {@code @Scheduled}.
      */
-    public static String schedule(Annotation[] anns, char[] src, Map<String, String> consts) {
+    public static String schedule(Annotation[] anns, char[] src, UnaryOperator<String> consts) {
         if (anns == null) {
             return null;
         }
@@ -527,7 +536,8 @@ public final class SpringRules {
         return null;
     }
 
-    private static String firstTiming(NormalAnnotation na, char[] src, Map<String, String> consts) {
+    private static String firstTiming(
+            NormalAnnotation na, char[] src, UnaryOperator<String> consts) {
         for (String attr : SCHEDULE_ATTRS) {
             for (MemberValuePair p : pairs(na)) {
                 if (attr.equals(new String(p.name))) {
@@ -539,7 +549,7 @@ public final class SpringRules {
         return null;
     }
 
-    private static String timing(Expression e, Map<String, String> consts, char[] src) {
+    private static String timing(Expression e, UnaryOperator<String> consts, char[] src) {
         String s = Literals.concat(e, consts, src);
         if (s != null) {
             return s;
@@ -555,7 +565,7 @@ public final class SpringRules {
     }
 
     private static void conditionalKeys(
-            Annotation a, Map<String, String> consts, char[] src, List<String> out) {
+            Annotation a, UnaryOperator<String> consts, char[] src, List<String> out) {
         List<String> names = new ArrayList<>();
         String prefix = "";
         if (a instanceof SingleMemberAnnotation sm) {
@@ -577,14 +587,14 @@ public final class SpringRules {
         }
     }
 
-    private static String dotted(Expression e, Map<String, String> consts, char[] src) {
+    private static String dotted(Expression e, UnaryOperator<String> consts, char[] src) {
         List<String> v = new ArrayList<>();
         Literals.strings(e, consts, src, v);
         return v.isEmpty() || v.get(0).isBlank() ? "" : v.get(0) + ".";
     }
 
     private static void placeholder(
-            Expression e, Map<String, String> consts, char[] src, List<String> out) {
+            Expression e, UnaryOperator<String> consts, char[] src, List<String> out) {
         String raw = Literals.concat(e, consts, src);
         if (raw == null) {
             return;

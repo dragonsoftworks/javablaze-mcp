@@ -23,7 +23,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.AbstractList;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 
@@ -77,7 +76,7 @@ class EndpointTest {
         FFile file = new FFile("A.java");
         file.single.put("GET", "jakarta.ws.rs.GET");
         Endpoint.Source source =
-                new Endpoint.Source(file, new HashMap<>(), new char[0], "A.java", p -> 1);
+                new Endpoint.Source(file, name -> null, new char[0], "A.java", p -> 1);
         assertThrows(
                 IllegalStateException.class,
                 () ->

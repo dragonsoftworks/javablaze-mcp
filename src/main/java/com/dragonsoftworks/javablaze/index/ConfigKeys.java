@@ -27,10 +27,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.IntUnaryOperator;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 /**
@@ -47,7 +47,7 @@ public final class ConfigKeys {
 
     /** Reads the keys a source file's annotations bind, as it is extracted. */
     public record Binder(
-            FFile file, char[] src, Map<String, String> consts, IntUnaryOperator line) {
+            FFile file, char[] src, UnaryOperator<String> consts, IntUnaryOperator line) {
 
         /** The literal prefix of a type's {@code @ConfigurationProperties}, or null. */
         public String prefix(TypeDeclaration td) {

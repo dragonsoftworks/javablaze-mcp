@@ -34,6 +34,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.IntUnaryOperator;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 
 /** The one interpreter of the endpoint, endpoint-base and endpoint-path means. */
 public final class Endpoint {
@@ -43,7 +44,7 @@ public final class Endpoint {
     /** What one file gives the interpreter: imports, constants, text, path and line mapping. */
     public record Source(
             FFile file,
-            Map<String, String> consts,
+            UnaryOperator<String> consts,
             char[] src,
             String path,
             IntUnaryOperator line) {}

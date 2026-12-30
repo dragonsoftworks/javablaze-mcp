@@ -17,6 +17,7 @@ import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 
 /** Strings as written in an annotation argument: literals and same-file constants. */
 public final class Literals {
@@ -41,8 +42,11 @@ public final class Literals {
         return new String(src, start + 1, end - start - 1);
     }
 
-    /** A literal, a known constant, or a {@code +} of those; null when any part is unknown. */
-    public static String concat(Expression e, Map<String, String> known, char[] src) {
+    /**
+     * A literal, a known constant, or a {@code +} of those; null when any part is unknown. {@code
+     * known} gives the value of {@code NAME} or {@code Type.NAME}, or null.
+     */
+    public static String concat(Expression e, UnaryOperator<String> known, char[] src) {
         if (e instanceof BinaryExpression b
                 && (b.bits & ASTNode.OperatorMASK) >> ASTNode.OperatorSHIFT == OperatorIds.PLUS) {
             String l = concat(b.left, known, src);
@@ -57,7 +61,7 @@ public final class Literals {
             return new String(src, c.sourceStart + 1, c.sourceEnd - c.sourceStart - 1);
         }
         if (e instanceof SingleNameReference s) {
-            return known.get(new String(s.token));
+            return known.apply(new String(s.token));
         }
         if (e instanceof QualifiedNameReference q) {
             return qualified(q, known);
@@ -66,20 +70,20 @@ public final class Literals {
     }
 
     /** {@code Cls.NAME} is known as that key (set by the project context). */
-    private static String qualified(QualifiedNameReference q, Map<String, String> known) {
+    private static String qualified(QualifiedNameReference q, UnaryOperator<String> known) {
         int n = q.tokens.length;
         String last = new String(q.tokens[n - 1]);
-        return known.get(new String(q.tokens[n - 2]) + "." + last);
+        return known.apply(new String(q.tokens[n - 2]) + "." + last);
     }
 
     /** The string constants a type declares, by name. */
     public static Map<String, String> consts(TypeDeclaration td, char[] src) {
-        return consts(td, src, Map.of());
+        return consts(td, src, name -> null);
     }
 
     /** As above; a constant may be a concatenation of literals and constants already known. */
     public static Map<String, String> consts(
-            TypeDeclaration td, char[] src, Map<String, String> known) {
+            TypeDeclaration td, char[] src, UnaryOperator<String> known) {
         Map<String, String> out = new HashMap<>();
         if (td.fields == null) {
             return out;
@@ -95,7 +99,7 @@ public final class Literals {
     }
 
     private static String constOf(
-            FieldDeclaration f, boolean inInterface, char[] src, Map<String, String> known) {
+            FieldDeclaration f, boolean inInterface, char[] src, UnaryOperator<String> known) {
         if (!stringConst(f, inInterface)) {
             return null;
         }
@@ -112,7 +116,7 @@ public final class Literals {
     }
 
     /** Whether a string constant names a value not known yet, so a later read may resolve it. */
-    public static boolean pending(TypeDeclaration td, char[] src, Map<String, String> known) {
+    public static boolean pending(TypeDeclaration td, char[] src, UnaryOperator<String> known) {
         if (td.fields == null) {
             return false;
         }
@@ -136,16 +140,16 @@ public final class Literals {
 
     /** The strings an annotation value holds: one expression or an array of them. */
     public static void strings(
-            Expression e, Map<String, String> consts, char[] src, List<String> out) {
+            Expression e, UnaryOperator<String> known, char[] src, List<String> out) {
         if (e instanceof ArrayInitializer ai) {
             if (ai.expressions != null) {
                 for (Expression x : ai.expressions) {
-                    strings(x, consts, src, out);
+                    strings(x, known, src, out);
                 }
             }
             return;
         }
-        String v = concat(e, consts, src);
+        String v = concat(e, known, src);
         if (v != null) {
             out.add(v);
         }

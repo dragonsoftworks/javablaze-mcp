@@ -35,7 +35,8 @@ final class DeclarationReader {
 
     DeclarationReader(Cursor cursor) {
         this.cursor = Objects.requireNonNull(cursor);
-        this.binder = new ConfigKeys.Binder(cursor.file, cursor.src, cursor.consts, cursor::line);
+        this.binder =
+                new ConfigKeys.Binder(cursor.file, cursor.src, cursor.consts::get, cursor::line);
     }
 
     /** Reads a type with its fields and methods, and makes it the one the walk stands in. */
