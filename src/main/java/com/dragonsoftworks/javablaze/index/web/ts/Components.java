@@ -336,7 +336,10 @@ final class Components {
                 s.contexts.put(
                         name,
                         new Source.Context(
-                                on(c, e), t.shown(e), t.inputs.getOrDefault(e, Map.of()))));
+                                on(c, e),
+                                t.shown(e),
+                                t.inputs.getOrDefault(e, Map.of()),
+                                t.rows.get(name))));
         return s;
     }
 

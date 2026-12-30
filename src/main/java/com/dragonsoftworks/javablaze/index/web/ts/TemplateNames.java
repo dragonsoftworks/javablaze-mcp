@@ -44,7 +44,8 @@ final class TemplateNames {
 
     /**
      * What the first directive that has a context guard says its context is, else what the outlets
-     * of the template give it. An outlet inside the template itself passes on what it was given.
+     * of the template give it, else the source of the table it is a row of. An outlet inside the
+     * template itself passes on what it was given.
      */
     private @Nullable Ty context(Node at, Source.Context context) {
         Map<String, Node> inputs = contextInputs(at, context);
@@ -65,7 +66,16 @@ final class TemplateNames {
                 out = Types.union(out, types.of(given));
             }
         }
-        return out;
+        return out == null && context.rows() != null
+                ? row(types.of(at.source.given(context.rows())))
+                : out;
+    }
+
+    /** What a table hands to the templates of its rows and cells. */
+    private @Nullable Ty row(@Nullable Ty source) {
+        return source != null && types.value(Declarations.ROW_CONTEXT) instanceof Ty.Fn f
+                ? types.returned(generics.given(f, List.of(source)))
+                : null;
     }
 
     private static Map<String, Node> contextInputs(Node at, Source.Context context) {

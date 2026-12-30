@@ -179,6 +179,96 @@ class WebAngularLibrariesTest {
         assertEquals(List.of(10, 16), lines(g, "AppState.orders"));
     }
 
+    @Test
+    void materialDialogsAndTablesHoldWhatTheyAreMadeFor(@TempDir Path root) throws Exception {
+        Grammar g =
+                of(
+                        root,
+                        """
+                        import { Component, Inject, inject } from '@angular/core';
+                        import { MAT_DIALOG_DATA, MatDialog, MatDialogRef } from '@angular/material/dialog';
+                        import { MatTableDataSource, MatTableModule } from '@angular/material/table';
+                        import { SelectionModel } from '@angular/cdk/collections';
+                        export interface Order { id: number; status: string; }
+                        @Component({ selector: 'app-edit', template: `` })
+                        export class EditDialog {
+                          ref = inject<MatDialogRef<EditDialog, Order>>(MatDialogRef);
+                          data = inject<Order>(MAT_DIALOG_DATA);
+                          any = inject(MAT_DIALOG_DATA);
+                          constructor(@Inject(MAT_DIALOG_DATA) private old: Order) {}
+                          show() { return this.data.status
+                            + this.old.status; }
+                          none() { return this.any.status; }
+                          done() { this.ref.close({ id: 1, status: 'x' }); }
+                        }
+                        @Component({ selector: 'app-orders', imports: [MatTableModule], template: `` })
+                        export class OrdersPage {
+                          private dialog = inject(MatDialog);
+                          rows = new MatTableDataSource<Order>([]);
+                          of = new MatTableDataSource([] as Order[]);
+                          picked = new SelectionModel<Order>(true, []);
+                          constructor() { this.rows.filterPredicate = (o, text) => o.status.includes(text); }
+                          open() { return this.rows.data.filter(o => o.status === 'OPEN'); }
+                          edit() { this.dialog.open<EditDialog, void, Order>(EditDialog).afterClosed().subscribe(o => console.log(o?.status)); }
+                          inst() { return this.dialog.open(EditDialog).componentInstance.data.status; }
+                          fill() { this.rows.data = [{ id: 1, status: 'x' }]; return this.of.data[0]; }
+                          all() { return this.of.filteredData.map(o => o.status); }
+                          sel() { return this.picked.selected.map(o => o.status); }
+                          result() { this.dialog.open(EditDialog).afterClosed().subscribe(o => o.status); }
+                        }
+                        """);
+        assertEquals(List.of(12, 13, 15, 23, 24, 25, 26, 27, 28, 29), lines(g, "Order.status"));
+    }
+
+    @Test
+    void aRowOfATableHasTheTypeOfItsSource(@TempDir Path root) throws Exception {
+        Grammar g =
+                of(
+                        root,
+                        """
+                        import { Component } from '@angular/core';
+                        import { AsyncPipe } from '@angular/common';
+                        import { DataSource } from '@angular/cdk/collections';
+                        import { MatTableDataSource, MatTableModule } from '@angular/material/table';
+                        import { Observable } from 'rxjs';
+                        export interface Order { id: number; status: string; lines: Line[]; }
+                        export interface Line { id: number; status: string; }
+                        class Orders extends DataSource<Order> { }
+                        @Component({ selector: 'app-orders', imports: [AsyncPipe, MatTableModule], template: `
+                          <table mat-table [dataSource]="rows">
+                            <ng-container matColumnDef="status">
+                              <th mat-header-cell *matHeaderCellDef="let row">{{ row.status }}</th>
+                              <td mat-cell *matCellDef="let row; let i = index">{{ row.status }}
+                                <table mat-table [dataSource]="row.lines">
+                                  <td mat-cell *matCellDef="let line">{{ line.status }}</td>
+                                </table>
+                              </td>
+                              <td *matCellDef="let after">{{ after.status }}</td>
+                            </ng-container>
+                            <tr mat-row *matRowDef="let row; columns: cols" (click)="open(row.status)"></tr>
+                          </table>
+                          <mat-table [dataSource]="plain"><mat-cell *matCellDef="let row">{{ row.status }}</mat-cell></mat-table>
+                          <cdk-table [dataSource]="rows$"><ng-template cdkCellDef let-row>{{ row.status }}</ng-template></cdk-table>
+                          <mat-table [dataSource]="own"><mat-cell *matCellDef="let row">{{ row.status }}</mat-cell></mat-table>
+                          <mat-table [dataSource]="(rows$ | async) ?? []"><mat-cell *matCellDef="let row">{{ row.id }}</mat-cell></mat-table>
+                          <mat-table [dataSource]="what"><mat-cell *matCellDef="let row">{{ row.status }}</mat-cell></mat-table>
+                          <mat-cell *matCellDef="let row">{{ row.status }}</mat-cell>
+                        ` })
+                        export class OrdersPage {
+                          rows = new MatTableDataSource<Order>([]);
+                          plain: Order[] = [];
+                          rows$!: Observable<Order[]>;
+                          own = new Orders();
+                          what: any;
+                          cols = ['status'];
+                          open(s: string) {}
+                        }
+                        """);
+        assertEquals(List.of(13, 18, 20, 22, 23, 24), lines(g, "Order.status"));
+        assertEquals(List.of(25), lines(g, "Order.id"));
+        assertEquals(List.of(15), lines(g, "Line.status"));
+    }
+
     /** A project of one file. */
     private static Grammar of(Path root, String code) throws Exception {
         Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
