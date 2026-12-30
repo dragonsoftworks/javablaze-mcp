@@ -83,7 +83,7 @@ class TestsTest {
                         false,
                         lookup.webSymbols(target));
         StringBuilder out = new StringBuilder();
-        new Tests(lookup).section(out, asked, Set.of(shown));
+        new Tests(lookup).section(out, asked, Set.of(shown), 1);
         return out.toString();
     }
 
@@ -106,12 +106,22 @@ class TestsTest {
                     "package p; class More"
                             + i
                             + "Test {\n"
-                            + "  @org.junit.jupiter.api.Test void m() { new Ship().ship(); }\n"
+                            + "  @org.junit.jupiter.api.Test void m() { new Front().go(new Ship());"
+                            + " }\n"
                             + "}\n");
         }
         Lookup lookup = new Lookup(project(root));
         String r = section(lookup, "Ship.ship");
-        assertTrue(r.startsWith("tests (8)\n") && r.endsWith("\n  +3 more\n"), r);
+        assertTrue(r.startsWith("tests (8)\n") && r.endsWith("\n  +3 more (page 2)\n"), r);
+        String next = new Grammar(lookup.index).answer("used_by Ship.ship page 2");
+        assertTrue(
+                next.matches(
+                        "(?s).*used_by \\(\\d+\\)\n"
+                                + "tests \\(8\\)\n"
+                                + "(  src/test/java/p/\\S+  .*?\n"
+                                + ")+"),
+                next);
+        assertTrue(next.contains("More5Test") && !next.contains("ShipTest"), next);
         assertEquals("tests (0)\n", section(lookup, "Ship.idle"));
     }
 

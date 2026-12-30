@@ -32,7 +32,10 @@ public final class Session {
             return new Answer("javablaze: needs at least 512 MB of heap", true);
         }
         try {
-            return new Answer(grammarFor(root).answer(question), false);
+            Grammar grammar = grammarFor(root);
+            return grammar.brief(question)
+                    .map(b -> new Answer(b.text(), b.failed()))
+                    .orElseGet(() -> new Answer(grammar.answer(question), false));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return new Answer("Check failed: interrupted", true);

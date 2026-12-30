@@ -254,7 +254,7 @@ final class Lookup {
         return up.subList(1, up.size()).stream().anyMatch(a -> declares(a, t));
     }
 
-    private static FType enclosingNamed(FType type) {
+    static FType enclosingNamed(FType type) {
         FType o = type.outer;
         while (o != null && o.simple.startsWith("<anon")) {
             o = o.outer;

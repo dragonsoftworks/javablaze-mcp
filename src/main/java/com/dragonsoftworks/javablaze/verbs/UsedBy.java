@@ -39,40 +39,6 @@ record UsedBy(Lookup lookup) {
 
     private static final String PATH_REF = "path reference";
 
-    /** One row: where it is, who, how deep, and the tag that says how far it is trusted. */
-    private record Reach(
-            String file,
-            int line,
-            String who,
-            int depth,
-            String how,
-            boolean fold,
-            List<Integer> also) {
-
-        Reach(String file, int line, String who, int depth, String how) {
-            this(file, line, who, depth, how, false, List.of());
-        }
-
-        Reach(String file, int line, String who, int depth, String how, boolean fold) {
-            this(file, line, who, depth, how, fold, List.of());
-        }
-
-        static Reach at(Site s, int depth, String how) {
-            return new Reach(
-                    Lookup.rel(s.ctx.file.path), s.line, Lookup.who(s.ctx), depth, how, true);
-        }
-
-        static Reach at(TypeUse u, String how) {
-            return new Reach(
-                    Lookup.rel(u.ctx().file.path), u.line(), Lookup.who(u.ctx()), 1, how, true);
-        }
-
-        static Reach at(MemberUse u, String how) {
-            return new Reach(
-                    Lookup.rel(u.ctx().file.path), u.line(), Lookup.who(u.ctx()), 1, how, true);
-        }
-    }
-
     /** The rows so far, the methods already walked, and the callers left for the next level. */
     private static final class Walk {
         final List<Reach> rows = new ArrayList<>();
@@ -150,6 +116,29 @@ record UsedBy(Lookup lookup) {
         targetLines(out, target, r);
         boolean shown = r.none() && webTypes.isEmpty() && webTargetLines(out, target, web);
         List<FMethod> generated = generatedFor(r.members());
+        Walk w = walk(target, r, generated, webTypes, web, max);
+        List<Reach> rows = sorted(w.rows);
+        rows.addAll(fold(testRows(r, generated, w)));
+        if (rows.isEmpty()) {
+            unusedTarget(out, r, shown ? List.of() : web);
+        }
+        String tests = tests(r, testsTarget(r, generated, w, web, webTypes), rows, page);
+        if (page > 1 && !tests.isEmpty() && rows.size() <= (page - 1) * Reply.CAP) {
+            // only the tests go on
+            out.append("used_by (").append(rows.size()).append(")\n");
+        } else {
+            Reply.sectionOrZero(out, "used_by", rows.stream().map(UsedBy::text).toList(), page);
+        }
+        return out.append(tests).toString();
+    }
+
+    private Walk walk(
+            String target,
+            Resolved r,
+            List<FMethod> generated,
+            List<WebDecl> webTypes,
+            List<WebSymbol> web,
+            int max) {
         Walk w = new Walk();
         seeds(target, r, generated, w);
         walkUp(w, max);
@@ -162,17 +151,26 @@ record UsedBy(Lookup lookup) {
         if (r.key()) {
             keyRows(target, w);
         }
-        List<Reach> rows = sorted(w.rows);
-        rows.addAll(fold(testRows(r, generated, w)));
-        if (rows.isEmpty()) {
-            unusedTarget(out, r, shown ? List.of() : web);
+        return w;
+    }
+
+    Brief.Uses uses(String name) {
+        Resolved r = resolve(name);
+        return uses(name, r, webTypes(name, r), webSymbols(name, r));
+    }
+
+    Brief.Uses uses(String name, Source.Named d) {
+        Resolved r = new Resolved(List.of(), d.methods(), d.types(), List.of(), d.members(), false);
+        return uses(name, r, List.of(), d.web());
+    }
+
+    private Brief.Uses uses(String name, Resolved r, List<WebDecl> types, List<WebSymbol> web) {
+        if (r.none() && types.isEmpty() && web.isEmpty()) {
+            return Brief.Uses.NONE;
         }
-        Reply.sectionOrZero(out, "used_by", rows.stream().map(UsedBy::text).toList(), page);
-        if (page <= 1) {
-            Tests.Target reached = testsTarget(r, generated, w, web, webTypes);
-            appendTests(out, r, reached, testFiles(rows));
-        }
-        return out.toString();
+        List<FMethod> generated = generatedFor(r.members());
+        Walk w = walk(name, r, generated, types, web, 1);
+        return new Brief.Uses(sorted(w.rows), List.of(testsTarget(r, generated, w, web, types)));
     }
 
     /** Several web declarations, or one the name only selects: says which answer. */
@@ -192,13 +190,14 @@ record UsedBy(Lookup lookup) {
     }
 
     /** The tests of the target; a config key and test code have none. */
-    private void appendTests(
-            StringBuilder out, Resolved r, Tests.Target target, Set<String> shown) {
+    private String tests(Resolved r, Tests.Target target, List<Reach> rows, int page) {
         boolean testOnly =
                 r.none() && target.web().stream().allMatch(d -> lookup.index.symbols().test(d));
+        StringBuilder out = new StringBuilder();
         if (!r.key() && !testOnly) {
-            new Tests(lookup).section(out, target, shown);
+            new Tests(lookup).section(out, target, testFiles(rows), Math.max(page, 1));
         }
+        return out.toString();
     }
 
     private Tests.Target testsTarget(
@@ -370,7 +369,7 @@ record UsedBy(Lookup lookup) {
         return out;
     }
 
-    private static List<Reach> fold(List<Reach> rows) {
+    static List<Reach> fold(List<Reach> rows) {
         Map<String, SortedSet<Integer>> lines = new HashMap<>();
         for (Reach r : rows) {
             if (r.fold()) {
@@ -577,7 +576,7 @@ record UsedBy(Lookup lookup) {
     }
 
     /** One row per using method: its first line, with {@code xN} when it uses it on N lines. */
-    private static Reply.Row text(Reach r) {
+    static Reply.Row text(Reach r) {
         return Lookup.row(
                 r.file(),
                 r.line(),
