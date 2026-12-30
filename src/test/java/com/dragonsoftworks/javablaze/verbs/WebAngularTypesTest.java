@@ -560,6 +560,34 @@ class WebAngularTypesTest {
         assertEquals(Set.of(14), lines(g, "Store.log", "code.ts"));
     }
 
+    @Test
+    void theIdOfAnEntityConfigIsReadFromTheEntity(@TempDir Path root) throws Exception {
+        Grammar g =
+                code(
+                        root,
+                        """
+                        import { signalStore, type, withMethods } from '@ngrx/signals';
+                        import { entityConfig, withEntities } from '@ngrx/signals/entities';
+                        import { Line } from './line';
+                        const config = entityConfig({
+                          entity: type<Line>(),
+                          collection: 'line',
+                          selectId: (l) => l.id,
+                        });
+                        const early = entityConfig({ selectId: l => l.id, entity: type<Line>() });
+                        export const Store = signalStore(
+                          withEntities(config),
+                          withEntities(early),
+                          withMethods((store) => ({
+                            a() { store.lineEntities()[0].id; },
+                            b() { store.entities()[0].id; },
+                          })),
+                        );
+                        """);
+        assertEquals(Set.of(7, 9, 14, 15), lines(g, "Line.id", "code.ts"));
+        assertEquals(Set.of(14), lines(g, "Store.lineEntities", "code.ts"));
+    }
+
     /** A project of one file beside the lines. */
     private static Grammar code(Path root, String text) throws Exception {
         Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");

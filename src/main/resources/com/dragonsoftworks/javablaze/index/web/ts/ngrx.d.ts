@@ -37,7 +37,10 @@ export declare function createFeatureSelector<R>(name: string): MemoizedSelector
 export declare function createFeatureSelector<S, R>(name: string): MemoizedSelector<S, R>;
 export declare function createReducer<S>(initial: S, ...ons: ReducerTypes<S>[]): ActionReducer<S>;
 
-export declare function entityConfig<C>(config: C): C;
+export declare function type<T>(): T;
+export declare function entityConfig<C, E>(
+  config: C & { entity: E; selectId?: (entity: E) => any },
+): C;
 
 export interface RxMethod<T> {
   (input: T | Signal<T> | Observable<T>, config?: any): any;
