@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /** One declared type. */
@@ -121,6 +122,14 @@ public final class FType {
         return Math.toIntExact(
                         methods.stream().filter(m -> !m.implicit && !m.recordAccessor).count())
                 + members.size();
+    }
+
+    /** The only abstract method of an interface; empty for a class or another number of them. */
+    public Optional<FMethod> functionalMethod() {
+        List<FMethod> abstracts = methods.stream().filter(m -> m.isAbstract).toList();
+        return isInterface && abstracts.size() == 1
+                ? Optional.of(abstracts.get(0))
+                : Optional.empty();
     }
 
     public String display() {

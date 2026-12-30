@@ -77,15 +77,14 @@ final class LambdaTypes {
             }
             return written.argument(args.get(idx[p.param()]), m, m.ctx.file, m.owner);
         }
-        if (own.size() != 1 || !own.get(0).isInterface) {
+        if (own.size() != 1) {
             return null;
         }
         FType iface = own.get(0);
-        List<FMethod> abstracts = iface.methods.stream().filter(x -> !x.isStatic).toList();
-        if (abstracts.size() != 1 || p.param() >= abstracts.get(0).params.size()) {
+        FMethod only = iface.functionalMethod().orElse(null);
+        if (only == null || p.param() >= only.params.size()) {
             return null;
         }
-        return written.onlyType(
-                abstracts.get(0).params.get(p.param()), abstracts.get(0), iface.file, iface);
+        return written.onlyType(only.params.get(p.param()), only, iface.file, iface);
     }
 }

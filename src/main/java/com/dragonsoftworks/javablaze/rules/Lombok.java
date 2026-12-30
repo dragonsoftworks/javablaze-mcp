@@ -143,7 +143,7 @@ public record Lombok(FFile file, IntUnaryOperator line) {
     }
 
     private static String simpleType(TypeReference type) {
-        return Names.typeName(type) + "[]".repeat(type.dimensions());
+        return Names.dimensionedName(type, false);
     }
 
     /** The static values() and valueOf(String) every enum has, owned by the enum type. */

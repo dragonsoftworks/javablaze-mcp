@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Stream;
 
 /** Receiver typing rules, each on a small written source. */
 class ReceiverTypingTest {
@@ -314,5 +315,59 @@ class ReceiverTypingTest {
                         "class Other { void ping() {} }",
                         "class Use {\n java.util.List<Kid> kids;\n"
                                 + " void f() { for (var kids : kids) kids.ping(); }\n}"));
+    }
+
+    @Test
+    void aDefaultOrPrivateMethodLeavesAnInterfaceFunctional() throws Exception {
+        List<String> got =
+                targets(
+                        "ship",
+                        "class Order { void ship() {} }",
+                        "class Decoy { void ship() {} }",
+                        "interface Each { void on(Order o); default void other() {}"
+                                + " private void hidden() {} }",
+                        "interface Make<R> { R make(); default void other() {} }",
+                        "class Bag { void each(Each e) {} <R> R call(Make<R> m) { return null; } }",
+                        "class Use {\n void f(Bag b) {\n b.each(t -> t.ship());\n"
+                                + " b.call(() -> new Order()).ship();\n }\n}");
+        assertEquals(List.of("Order.ship()", "Order.ship()"), got);
+    }
+
+    @Test
+    void aTypeVariableWithoutABoundIsNoClassOfItsName() throws Exception {
+        List<String> got =
+                targets(
+                        "ping",
+                        "class Thing { void ping() {} }",
+                        "class Other { void ping() {} }",
+                        "interface Each<Thing> { void on(Thing t); }",
+                        "class Use {\n <Thing> void go(Thing x) { x.ping(); }\n"
+                                + " <Thing> Thing made() { return null; }\n"
+                                + " void f(Each<?> e) { take(t -> t.ping()); made().ping(); }\n"
+                                + " void take(Each<?> e) {}\n}");
+        assertEquals(List.of("-", "-", "-"), got);
+    }
+
+    @Test
+    void everyDimensionOfAParameterTellsOverloadsApart() throws Exception {
+        write(
+                "record Grid(int[][] cells) { Grid {} }",
+                "class Box {\n void put(String[] a) {}\n void put(String[][] a) {}\n"
+                        + " void add(String[]... a) {}\n}");
+        SourceIndex index = SourceIndex.build(root, 1);
+        List<String> got =
+                Stream.of("put", "add", "<init>")
+                        .flatMap(n -> index.methodsByName.get(n).stream())
+                        .filter(m -> !"Box.<init>".equals(m.owner.simple + "." + m.name))
+                        .map(FMethod::display)
+                        .sorted()
+                        .toList();
+        assertEquals(
+                List.of(
+                        "Box.add(String[])",
+                        "Box.put(String[])",
+                        "Box.put(String[][])",
+                        "Grid.<init>(int[][])"),
+                got);
     }
 }

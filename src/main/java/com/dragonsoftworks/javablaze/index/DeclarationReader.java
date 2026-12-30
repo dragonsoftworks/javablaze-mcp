@@ -22,6 +22,7 @@ import org.eclipse.jdt.internal.compiler.ast.RecordComponent;
 import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.TypeReference;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
+import org.eclipse.jdt.internal.compiler.lookup.ExtraCompilerModifiers;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -288,11 +289,7 @@ final class DeclarationReader {
     }
 
     private static String recordType(RecordComponent rc) {
-        String type = Names.typeName(rc.type);
-        if (type == null) {
-            return null;
-        }
-        return rc.type.dimensions() > 0 ? type + "[]" : type;
+        return Names.dimensionedName(rc.type, false);
     }
 
     private static List<String> written(TypeDeclaration record) {
@@ -369,6 +366,9 @@ final class DeclarationReader {
         }
         m.typeParams.putAll(Names.typeParams(md.typeParameters()));
         m.isStatic = md.isStatic();
+        m.isAbstract =
+                md instanceof MethodDeclaration
+                        && (md.modifiers & ExtraCompilerModifiers.AccSemicolonBody) != 0;
         m.access = methodAccess(t, md);
         m.line = cursor.line(md.sourceStart);
         m.firstLine = cursor.line(md.declarationSourceStart);
@@ -395,8 +395,7 @@ final class DeclarationReader {
             return;
         }
         for (Argument a : md.arguments) {
-            boolean array = a.type.dimensions() > 0 && !a.isVarArgs();
-            m.params.add(Names.typeName(a.type) + (array ? "[]" : ""));
+            m.params.add(Names.dimensionedName(a.type, a.isVarArgs()));
             m.paramNames.add(new String(a.name));
             m.paramArgs.add(Names.typeArgs(a.type));
             m.writtenParams.add(written(a.type, m.params.get(m.params.size() - 1)));

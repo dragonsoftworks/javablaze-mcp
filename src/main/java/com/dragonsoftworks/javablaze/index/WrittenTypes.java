@@ -11,8 +11,11 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /** Turns a type as written, type arguments and type variables included, into a {@link T}. */
 final class WrittenTypes {
@@ -25,6 +28,12 @@ final class WrittenTypes {
 
     static final String ARRAY = "[]";
 
+    /** The name of a type variable without a bound: no class can have it. */
+    private static final String UNBOUNDED = "?";
+
+    // regex: matches a Java type-variable name read from the index, not code text.
+    private static final Pattern VARIABLE_NAME = Pattern.compile("[A-Z][A-Z0-9]{0,2}");
+
     static T arrayOf(List<T> elem) {
         return new T(ARRAY, null, Collections.singletonList(elem.size() == 1 ? elem.get(0) : null));
     }
@@ -35,12 +44,16 @@ final class WrittenTypes {
         }
         String name = simple;
         Set<String> variables = new HashSet<>();
-        for (String bound = boundOf(name, ctx.method, ctx.type);
-                bound != null;
-                bound = boundOf(name, ctx.method, ctx.type)) {
+        for (Optional<Map<String, String>> declared = declaring(name, ctx.method, ctx.type);
+                declared.isPresent();
+                declared = declaring(name, ctx.method, ctx.type)) {
             // bounds that lead back to a variable name no type
             if (!variables.add(name)) {
                 return List.of();
+            }
+            String bound = declared.orElseThrow().get(name);
+            if (bound == null) {
+                return List.of(new T(UNBOUNDED, null));
             }
             name = bound;
         }
@@ -105,7 +118,7 @@ final class WrittenTypes {
 
     /** The one type a written name stands for there; a type variable stands for none. */
     T onlyType(String name, FMethod method, FFile file, FType from) {
-        if (name == null || boundOf(name, method, from) != null) {
+        if (name == null || declaring(name, method, from).isPresent()) {
             return null;
         }
         List<FType> d = scope.named(name, file, from);
@@ -116,19 +129,20 @@ final class WrittenTypes {
     }
 
     /**
-     * The bound written on a type variable in scope (the method's, then the enclosing types'), else
-     * null: a bounded type variable is typed as its bound.
+     * The type parameters that declare the name as a variable in scope (the method's, then the
+     * enclosing types'), else none. Each name has the bound written on it, or null.
      */
-    private static String boundOf(String name, FMethod method, FType type) {
+    private static Optional<Map<String, String>> declaring(
+            String name, FMethod method, FType type) {
         if (method != null && method.typeParams.containsKey(name)) {
-            return method.typeParams.get(name);
+            return Optional.of(method.typeParams);
         }
         for (FType t = type; t != null; t = t.outer) {
             if (t.typeParams.containsKey(name)) {
-                return t.typeParams.get(name);
+                return Optional.of(t.typeParams);
             }
         }
-        return null;
+        return Optional.empty();
     }
 
     static T typeArg(T r, int i) {
@@ -136,13 +150,13 @@ final class WrittenTypes {
     }
 
     static boolean allTypeVariables(List<T> types, FFile file) {
-        // regex: matches a Java type-variable name read from the index, not code text.
         return types.stream()
                 .allMatch(t ->
                         t.decl() == null
                                 && t.simple() != null
                                 // an imported one is a class: URI
                                 && !file.single.containsKey(t.simple())
-                                && t.simple().matches("[A-Z][A-Z0-9]{0,2}"));
+                                && (UNBOUNDED.equals(t.simple())
+                                        || VARIABLE_NAME.matcher(t.simple()).matches()));
     }
 }
