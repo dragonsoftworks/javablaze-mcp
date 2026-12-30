@@ -114,7 +114,7 @@ public final class SpringRules {
         return false;
     }
 
-    private static List<String> supersOf(TypeDeclaration td) {
+    static List<String> supersOf(TypeDeclaration td) {
         List<String> out = new ArrayList<>();
         if (td.superclass != null) {
             out.add(Names.typeName(td.superclass));
@@ -259,15 +259,6 @@ public final class SpringRules {
             FFile file,
             String path,
             char[] src,
-            IntUnaryOperator line) {
-        return extract(cu, file, path, src, line, Map.of(), Endpoint.ALL);
-    }
-
-    public static Result extract(
-            CompilationUnitDeclaration cu,
-            FFile file,
-            String path,
-            char[] src,
             IntUnaryOperator line,
             Map<String, TypeFacts> ctx,
             Endpoint endpoint) {
@@ -382,7 +373,7 @@ public final class SpringRules {
         return List.of("");
     }
 
-    private static String ownerName(TypeDeclaration td) {
+    static String ownerName(TypeDeclaration td) {
         StringBuilder b = new StringBuilder(new String(td.name));
         for (TypeDeclaration t = td.enclosingType; t != null; t = t.enclosingType) {
             b.insert(0, new String(t.name) + ".");

@@ -7,8 +7,4 @@ import org.jspecify.annotations.Nullable;
  * names the schema when this is {@code type X = z.infer<typeof S>}, else null.
  */
 public record WebDecl(String name, String file, int line, @Nullable String of) {
-
-    public WebDecl(String name, String file, int line) {
-        this(name, file, line, null);
-    }
 }

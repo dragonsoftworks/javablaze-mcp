@@ -52,16 +52,7 @@ public final class FType {
     /** The names of the static fields. */
     public final Set<String> statics = new HashSet<>();
 
-    /** Adds a member unless one of that name is there. */
-    public void addMember(String name, String type, int line) {
-        addMember(name, type, line, List.of());
-    }
-
-    /** Adds a member with the type arguments written on its type. */
-    public void addMember(String name, String type, int line, List<String> args) {
-        addMember(name, type, line, args, line, line);
-    }
-
+    /** Adds a member with its declaration's first and last source line unless that name is there. */
     /** Adds a member with its declaration's first and last source line. */
     public void addMember(
             String name, String type, int line, List<String> args, int firstLine, int lastLine) {

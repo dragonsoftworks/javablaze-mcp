@@ -1,20 +1,17 @@
 package com.dragonsoftworks.javablaze.rules.spring;
 
 import com.dragonsoftworks.javablaze.rules.support.Literals;
-import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import org.eclipse.jdt.internal.compiler.ast.ASTNode;
 import org.eclipse.jdt.internal.compiler.ast.CompilationUnitDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.ImportReference;
 import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.TypeReference;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 
 /** String constants of one file, resolved in the scope of the type that names them. */
@@ -107,7 +104,7 @@ final class SpringConstants {
         if (declared != null && declared.containsKey(name)) {
             return declared.get(name);
         }
-        for (String sup : supers(td)) {
+        for (String sup : SpringRules.supersOf(td)) {
             TypeDeclaration same = sameFileType(sup);
             String value =
                     same == null
@@ -166,7 +163,7 @@ final class SpringConstants {
                 continue;
             }
             String simple = new String(td.name);
-            if (!name.equals(simple) && !name.equals(ownerName(td))) {
+            if (!name.equals(simple) && !name.equals(SpringRules.ownerName(td))) {
                 continue;
             }
             if (found != null && found != td) {
@@ -208,27 +205,5 @@ final class SpringConstants {
 
     private static boolean onDemand(ImportReference imp) {
         return (imp.bits & ASTNode.OnDemand) != 0;
-    }
-
-    private static List<String> supers(TypeDeclaration td) {
-        List<String> out = new ArrayList<>();
-        if (td.superclass != null) {
-            out.add(Names.typeName(td.superclass));
-        }
-        if (td.superInterfaces != null) {
-            for (TypeReference t : td.superInterfaces) {
-                out.add(Names.typeName(t));
-            }
-        }
-        out.removeIf(Objects::isNull);
-        return out;
-    }
-
-    private static String ownerName(TypeDeclaration td) {
-        StringBuilder b = new StringBuilder(new String(td.name));
-        for (TypeDeclaration t = td.enclosingType; t != null; t = t.enclosingType) {
-            b.insert(0, new String(t.name) + ".");
-        }
-        return b.toString();
     }
 }
