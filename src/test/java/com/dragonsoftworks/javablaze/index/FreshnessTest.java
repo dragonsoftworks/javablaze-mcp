@@ -74,6 +74,25 @@ class FreshnessTest {
     }
 
     @Test
+    void aChangeThatLeavesAVeryRecentTimeIsAChange() throws Exception {
+        Path file = root.resolve("src/Invoice.java");
+        Path folder = root.resolve("src");
+        later(file);
+        later(folder);
+        FileTime fileTime = Files.getLastModifiedTime(file);
+        FileTime folderTime = Files.getLastModifiedTime(folder);
+        index = SourceIndex.build(root, 1);
+        write("src/Invoice.java", "class Invoicf {}");
+        Files.setLastModifiedTime(file, fileTime);
+        assertTrue(index.changed());
+
+        index = SourceIndex.build(root, 1);
+        write("src/Customer.java", "class Customer {}");
+        Files.setLastModifiedTime(folder, folderTime);
+        assertTrue(index.changed());
+    }
+
+    @Test
     void anAddedFileIsAChange() throws Exception {
         write("src/Customer.java", "class Customer {}");
         assertTrue(index.changed());

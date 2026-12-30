@@ -424,7 +424,7 @@ public final class Sources {
         @Override
         public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) {
             if (d.equals(dir)) {
-                folders.putIfAbsent(relative(root, d), a.lastModifiedTime());
+                folders.putIfAbsent(relative(root, d), Freshness.settled(a.lastModifiedTime()));
                 return FileVisitResult.CONTINUE;
             }
             String rel = relative(dir, d);
@@ -438,7 +438,7 @@ public final class Sources {
             if (skip) {
                 return FileVisitResult.SKIP_SUBTREE;
             }
-            folders.putIfAbsent(base + rel, a.lastModifiedTime());
+            folders.putIfAbsent(base + rel, Freshness.settled(a.lastModifiedTime()));
             return FileVisitResult.CONTINUE;
         }
 

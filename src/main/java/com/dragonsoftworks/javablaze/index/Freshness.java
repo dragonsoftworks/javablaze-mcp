@@ -27,10 +27,20 @@ final class Freshness {
                 return GONE;
             }
         }
+
+        Stat settled() {
+            return new Stat(size, Freshness.settled(time));
+        }
     }
 
     /** What is known of one listed file: its stat and the hash of its content. */
     private record Rec(Stat stat, String hash) {}
+
+    /** Above the step in which file systems count time. */
+    private static final long STEP_MILLIS = 20;
+
+    /** Equal to no time a file has. */
+    private static final FileTime UNSETTLED = FileTime.fromMillis(-2);
 
     private final Path root;
     private final Map<String, Rec> records = new ConcurrentHashMap<>();
@@ -41,6 +51,14 @@ final class Freshness {
     Freshness(Path root, Map<String, FileTime> folders) {
         this.root = Objects.requireNonNull(root);
         this.folders = Objects.requireNonNull(folders);
+    }
+
+    /**
+     * The time to remember for what is read next: a later change within the same step would leave
+     * the time as it is, so a time that recent is not trusted and the next check looks again.
+     */
+    static FileTime settled(FileTime time) {
+        return time.toMillis() < System.currentTimeMillis() - STEP_MILLIS ? time : UNSETTLED;
     }
 
     private static String hash(byte[] bytes) {
@@ -55,7 +73,7 @@ final class Freshness {
     byte[] read(String rel) throws IOException {
         Path p = root.resolve(rel);
         // stat before the read: a change during the read shows at the next check
-        Stat stat = Stat.of(p);
+        Stat stat = Stat.of(p).settled();
         try {
             byte[] bytes = Files.readAllBytes(p);
             records.put(rel, new Rec(stat, hash(bytes)));
@@ -117,10 +135,11 @@ final class Freshness {
         if (stat.equals(old.stat())) {
             return false;
         }
+        Stat settled = stat.settled();
         if (!hashOrEmpty(p).equals(old.hash())) {
             return true;
         }
-        records.put(rel, new Rec(stat, old.hash()));
+        records.put(rel, new Rec(settled, old.hash()));
         return false;
     }
 
