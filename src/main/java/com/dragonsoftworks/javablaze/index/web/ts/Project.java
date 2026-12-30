@@ -50,6 +50,7 @@ final class Project {
     private final Resolve resolve;
     private final Path root;
     private final Set<String> tests;
+    private final List<String> declarationFiles;
     final Map<String, String> texts = new LinkedHashMap<>();
     private final Map<String, Parsed> sources = new ConcurrentHashMap<>();
     private final Map<String, Exported> exported = new ConcurrentHashMap<>();
@@ -58,6 +59,7 @@ final class Project {
     Project(Syntax syntax, Resolve resolve, Path root, List<String> main, List<String> tests) {
         this.tests = Set.copyOf(tests);
         List<String> files = Stream.concat(main.stream(), tests.stream()).sorted().toList();
+        this.declarationFiles = files.stream().filter(f -> f.endsWith(".d.ts")).toList();
         this.syntax = syntax;
         this.resolve = resolve;
         this.root = root;
@@ -235,9 +237,9 @@ final class Project {
 
     /** What a {@code .d.ts} without imports or exports declares for every file, or null. */
     private @Nullable Symbol global(String name) {
-        for (Map.Entry<String, String> e : texts.entrySet()) {
-            if (e.getKey().endsWith(".d.ts") && e.getValue().contains(name)) {
-                Source s = source(e.getKey());
+        for (String file : declarationFiles) {
+            if (texts.get(file).contains(name)) {
+                Source s = source(file);
                 if (s != null
                         && s.imports.isEmpty()
                         && s.exports.isEmpty()
