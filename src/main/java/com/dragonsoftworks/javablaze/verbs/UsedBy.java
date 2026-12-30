@@ -80,6 +80,12 @@ record UsedBy(Lookup lookup) {
         final List<FMethod> later = new ArrayList<>();
         List<FType> named = List.of();
         final List<Reach> webTests = new ArrayList<>();
+        // the target is test code: the walk stays in test files
+        boolean tests;
+
+        String how() {
+            return tests ? "test" : null;
+        }
     }
 
     /** What a target names: a route, methods, types, inherited library calls or a config key. */
@@ -135,7 +141,9 @@ record UsedBy(Lookup lookup) {
         List<WebDecl> webTypes = webTypes(target, r);
         List<WebSymbol> web = webSymbols(target, r);
         if (r.none() && webTypes.isEmpty() && web.isEmpty()) {
-            return lookup.notFound(target);
+            // test code answers only for a name main code does not have, parameters aside
+            Resolved test = lookup.inMain(target) ? r : resolveTest(target);
+            return test.none() ? lookup.notFound(target) : ofTest(target, test, max, page);
         }
         StringBuilder out = new StringBuilder();
         targetLines(out, target, r);
@@ -160,18 +168,51 @@ record UsedBy(Lookup lookup) {
         if (r.key()) {
             keyRows(target, w);
         }
-        List<Reach> rows = fold(w.rows);
-        rows.sort(
-                Comparator.comparingInt(Reach::depth)
-                        .thenComparing(Reach::file)
-                        .thenComparingInt(Reach::line)
-                        .thenComparing(Reach::who));
+        List<Reach> rows = sorted(w.rows);
         rows.addAll(fold(testRows(r, generated, w)));
         if (rows.isEmpty()) {
             unusedTarget(out, r, shown ? List.of() : web);
         }
         Reply.sectionOrZero(out, "used_by", rows.stream().map(UsedBy::text).toList(), page);
         return out.toString();
+    }
+
+    /** As #resolve, among the test types; a route or a config key is never one. */
+    private Resolved resolveTest(String target) {
+        List<FMethod> methods = lookup.findMethods(target, lookup::findTestTypes);
+        List<FType> types = methods.isEmpty() ? lookup.findTestTypes(target) : List.of();
+        List<Lookup.Member> members =
+                methods.isEmpty() && types.isEmpty() && target.indexOf('(') < 0
+                        ? lookup.findMembers(target, lookup::findTestTypes)
+                        : List.of();
+        return new Resolved(List.of(), methods, types, List.of(), members, false);
+    }
+
+    /** The users of a test target: main code cannot name test code, so every row is a test one. */
+    private String ofTest(String target, Resolved r, int max, int page) {
+        StringBuilder out = new StringBuilder();
+        targetLines(out, target, r);
+        Walk w = new Walk();
+        w.tests = true;
+        seeds(target, r, generatedFor(r.members()), w);
+        walkUp(w, max);
+        List<Reach> rows = sorted(w.rows);
+        if (rows.isEmpty()) {
+            unusedTarget(out, r, List.of());
+        }
+        Reply.sectionOrZero(out, "used_by", rows.stream().map(UsedBy::text).toList(), page);
+        return out.toString();
+    }
+
+    /** Folded to one row per user, by depth then place. */
+    private static List<Reach> sorted(List<Reach> found) {
+        List<Reach> rows = fold(found);
+        rows.sort(
+                Comparator.comparingInt(Reach::depth)
+                        .thenComparing(Reach::file)
+                        .thenComparingInt(Reach::line)
+                        .thenComparing(Reach::who));
+        return rows;
     }
 
     /** The lines that say what the typed name resolved to, where that is not plain. */
@@ -208,17 +249,22 @@ record UsedBy(Lookup lookup) {
     private void seeds(String target, Resolved r, List<FMethod> generated, Walk w) {
         w.frontier.addAll(r.methods());
         if (r.routes().isEmpty()) {
-            w.named = lookup.inheritingOwners(target);
+            w.named =
+                    w.tests
+                            ? lookup.inheritingOwners(target, lookup::findTestTypes)
+                            : lookup.inheritingOwners(target);
         }
         w.frontier.addAll(generated);
         r.inherited().forEach(h -> seed(w, h.site(), Lookup.LIBRARY_SUPERTYPE));
         r.types().forEach(t -> typeSeeds(t, w));
-        r.types().forEach(t -> listenerRows(t, w));
+        if (!w.tests) {
+            r.types().forEach(t -> listenerRows(t, w));
+        }
         // what goes on from a field beside a method of its name would drown the method's own
         // callers
         boolean onward = r.key() || r.methods().stream().allMatch(m -> m.recordAccessor);
-        for (MemberUse u : lookup.memberUses(r.members(), false)) {
-            w.rows.add(Reach.at(u, null));
+        for (MemberUse u : lookup.memberUses(r.members(), w.tests)) {
+            w.rows.add(Reach.at(u, w.how()));
             if (onward) {
                 later(w, u.ctx().method);
             }
@@ -506,8 +552,8 @@ record UsedBy(Lookup lookup) {
 
     private void typeSeeds(FType t, Walk w) {
         w.frontier.addAll(t.methods);
-        for (TypeUse u : lookup.typeUses(List.of(t), t.simple, false)) {
-            w.rows.add(Reach.at(u, null));
+        for (TypeUse u : lookup.typeUses(List.of(t), t.simple, w.tests)) {
+            w.rows.add(Reach.at(u, w.how()));
             later(w, u.ctx().method);
         }
     }
@@ -541,7 +587,8 @@ record UsedBy(Lookup lookup) {
      * The callers of the level; the first level drops receivers unrelated to an inheriting target.
      */
     private List<Lookup.Hit> directAt(List<FMethod> level, int depth, Walk w) {
-        return lookup.narrowed(lookup.directCallers(level), depth == 1 ? w.named : List.of());
+        List<Lookup.Hit> hits = w.tests ? lookup.testCallers(level) : lookup.directCallers(level);
+        return lookup.narrowed(hits, depth == 1 ? w.named : List.of());
     }
 
     /** Adds the callers of the level as rows and the walkable ones to next. */
@@ -552,13 +599,13 @@ record UsedBy(Lookup lookup) {
             if (!sure && depth > 1) {
                 continue;
             }
-            w.rows.add(Reach.at(h.site(), depth, null));
+            w.rows.add(Reach.at(h.site(), depth, w.how()));
             FMethod by = h.site().ctx.method;
             if (by != null && sure) {
                 if (w.seen.add(by)) {
                     next.add(by);
                 }
-                if (depth < max) {
+                if (depth < max && !w.tests) {
                     routeRows(by, h.site().line, depth + 1, w);
                     handlerRequests(by, depth + 1, max, w);
                 }
