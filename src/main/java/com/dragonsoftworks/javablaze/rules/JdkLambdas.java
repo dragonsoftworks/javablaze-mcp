@@ -4,12 +4,14 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
- * Which type argument of a JDK generic type each parameter of a lambda gets when the lambda is
- * passed to one of its methods.
+ * Which type argument of a generic type of the JDK, Spring or Reactor each parameter of a lambda
+ * gets when the lambda is passed to one of its methods.
  */
 public final class JdkLambdas {
 
@@ -45,9 +47,35 @@ public final class JdkLambdas {
                     "ConcurrentMap",
                     "ConcurrentHashMap");
 
+    private static final Set<String> PUBLISHERS = Set.of("Mono", "Flux");
+
+    /** The publisher methods that hand their lambda one element. */
+    private static final Map<String, int[]> PUBLISHED =
+            Stream.of(
+                            "map",
+                            "mapNotNull",
+                            "flatMap",
+                            "flatMapMany",
+                            "concatMap",
+                            "flatMapSequential",
+                            "switchMap",
+                            "filter",
+                            "filterWhen",
+                            "doOnNext",
+                            "doOnSuccess",
+                            "delayUntil",
+                            "subscribe",
+                            "any",
+                            "all",
+                            "takeWhile",
+                            "skipWhile")
+                    .collect(Collectors.toMap(m -> m, m -> new int[] {0}));
+
     /** Method name to the type-argument index of each lambda parameter, per receiver family. */
     private static final Map<String, Map<String, int[]>> TABLE =
             Map.of(
+                    "Mono", PUBLISHED,
+                    "Flux", PUBLISHED,
                     "collection",
                             Map.of(
                                     "forEach", new int[] {0},
@@ -90,10 +118,14 @@ public final class JdkLambdas {
                                     Map.entry("dropWhile", new int[] {0})));
 
     /**
-     * The type-argument index each lambda parameter has when passed to {@code method} of the JDK
-     * type {@code type}; empty when the table does not say.
+     * The type-argument index each parameter of a lambda has when the lambda is argument {@code
+     * arg} of {@code method} of the library type {@code type}; empty when the table does not say.
      */
-    public static int[] argIndexes(String type, String method) {
+    public static int[] argIndexes(String type, String method, int arg) {
+        if (arg > 0 && PUBLISHERS.contains(type)) {
+            // subscribe(value -> .., error -> ..): only the first lambda gets an element
+            return NONE;
+        }
         String family = family(type);
         return TABLE.getOrDefault(family, Map.of()).getOrDefault(method, NONE);
     }
@@ -143,6 +175,32 @@ public final class JdkLambdas {
 
     /** A JDK method's result: a wrapper type over the parts, or the one part itself. */
     public record Result(String wrap, int[] from) {}
+
+    /** The publisher methods whose result is a publisher of the same elements. */
+    private static final String[] SAME_ELEMENTS = {
+        "filter",
+        "filterWhen",
+        "switchIfEmpty",
+        "defaultIfEmpty",
+        "doOnNext",
+        "doOnSuccess",
+        "doOnError",
+        "doOnSubscribe",
+        "doFinally",
+        "delayUntil",
+        "onErrorResume",
+        "onErrorMap",
+        "onErrorReturn",
+        "retry",
+        "retryWhen",
+        "timeout",
+        "cache",
+        "contextWrite",
+        "subscribeOn",
+        "publishOn",
+        "checkpoint",
+        "log"
+    };
 
     private static final Map<String, Map<String, Result>> RESULTS =
             Map.ofEntries(
@@ -216,6 +274,22 @@ public final class JdkLambdas {
                                             "dropWhile"),
                                     holding("Optional", 0, "findFirst", "findAny", "max", "min"),
                                     holding("List", 0, "toList"))),
+                    Map.entry(
+                            "Mono",
+                            merged(
+                                    holding("Mono", 0, SAME_ELEMENTS),
+                                    holding("Flux", 0, "flux", "repeat"),
+                                    holding(null, 0, "block"),
+                                    holding("Optional", 0, "blockOptional"))),
+                    Map.entry(
+                            "Flux",
+                            merged(
+                                    holding("Flux", 0, SAME_ELEMENTS),
+                                    holding("Flux", 0, "distinct", "sort", "take", "skip"),
+                                    holding("Flux", 0, "takeWhile", "skipWhile"),
+                                    holding("Mono", 0, "next", "last", "single", "elementAt"),
+                                    holding(null, 0, "blockFirst", "blockLast"),
+                                    holding("Stream", 0, "toStream"))),
                     Map.entry("Supplier", holding(null, 0, "get")),
                     Map.entry("Callable", holding(null, 0, "call")),
                     Map.entry(
@@ -260,6 +334,11 @@ public final class JdkLambdas {
                             Map.of(
                                     "of", new Result("Optional", new int[] {0}),
                                     "ofNullable", new Result("Optional", new int[] {0})),
+                    "Mono",
+                            Map.of(
+                                    "just", new Result("Mono", new int[] {0}),
+                                    "justOrEmpty", new Result("Mono", new int[] {0})),
+                    "Flux", Map.of("just", new Result("Flux", new int[] {0})),
                     "Stream", Map.of("of", new Result("Stream", new int[] {0})));
 
     private static final Set<String> ELEMENT_LAMBDAS =
@@ -287,6 +366,7 @@ public final class JdkLambdas {
         return COLLECTIONS.contains(type)
                 || MAPS.contains(type)
                 || FUTURES.contains(type)
+                || PUBLISHERS.contains(type)
                 || Set.of(
                                 "Object",
                                 "Optional",
@@ -302,6 +382,31 @@ public final class JdkLambdas {
                                 "ThreadLocal",
                                 "ObjectProvider")
                         .contains(type);
+    }
+
+    /**
+     * The generic type a mapping method gives back over what its lambda returned; empty when the
+     * method does not map.
+     */
+    public static Optional<String> mappedInto(String type, String method) {
+        boolean many = "flatMapMany".equals(method);
+        return switch (type) {
+            case "Stream", "Optional" -> Optional.of(type).filter(t -> MAPPING.contains(method));
+            case "Mono" ->
+                    Optional.of(many ? "Flux" : type)
+                            .filter(t -> many || PUBLISHER_MAPPING.contains(method));
+            case "Flux" -> Optional.of(type).filter(t -> PUBLISHER_MAPPING.contains(method));
+            default -> Optional.empty();
+        };
+    }
+
+    private static final Set<String> MAPPING = Set.of("map", "flatMap");
+    private static final Set<String> PUBLISHER_MAPPING =
+            Set.of("map", "mapNotNull", "flatMap", "concatMap", "flatMapSequential", "switchMap");
+
+    /** Whether a mapping method unwraps what its lambda returns. */
+    public static boolean flattens(String method) {
+        return !method.startsWith("map");
     }
 
     /** The type-argument source of a method's result on an instance of a JDK generic type. */

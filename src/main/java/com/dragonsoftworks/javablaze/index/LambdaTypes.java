@@ -38,7 +38,9 @@ final class LambdaTypes {
         Set<T> hit = new LinkedHashSet<>();
         for (T r : values.typeOf(call.recv, call.ctx)) {
             int[] idx =
-                    r.decl() == null ? JdkLambdas.argIndexes(r.simple(), call.name) : new int[0];
+                    r.decl() == null
+                            ? JdkLambdas.argIndexes(r.simple(), call.name, p.arg())
+                            : new int[0];
             if (p.param() < idx.length && idx[p.param()] < r.args().size()) {
                 hit.add(r.args().get(idx[p.param()]));
             }

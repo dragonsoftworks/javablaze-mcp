@@ -90,4 +90,28 @@ class LambdaTypingTest {
         assertTrue(g.answer("used_by Spec.publish").contains("Use.java:3"));
         assertFalse(g.answer("used_by Other.publish").contains("Use.java:3"));
     }
+
+    @Test
+    void publisherLambdaParamsTakeTheElementThroughTheChain(@TempDir Path root) throws Exception {
+        Grammar g =
+                project(
+                        root,
+                        "class Use {\n"
+                            + "  Mono<Spec> find(String id) { return null; }\n"
+                            + "  Flux<Other> all() { return null; }\n"
+                            + "  void a() { find(\"a\").filter(x -> true).doOnNext(s ->"
+                            + " s.publish()); }\n"
+                            + "  void b() { all().map(o -> o).flatMap(o -> find(\"b\"))\n"
+                            + "      .switchIfEmpty(null).map(s -> { s.publish(); return s; }); }\n"
+                            + "  void c() { find(\"c\").flatMapMany(s -> all()).next()\n"
+                            + "      .subscribe(o -> o.publish(), e -> e.publish()); }\n"
+                            + "}");
+        String spec = g.answer("used_by Spec.publish");
+        String other = g.answer("used_by Other.publish");
+        assertTrue(spec.contains("Use.java:5") && spec.contains("Use.java:7"), spec);
+        assertFalse(spec.contains("Use.java:9"), spec);
+        assertTrue(other.contains("Use.java:9"), other);
+        assertFalse(other.contains("x2") || other.contains("Use.java:5"), other);
+        assertFalse(other.contains("Use.java:7"), other);
+    }
 }

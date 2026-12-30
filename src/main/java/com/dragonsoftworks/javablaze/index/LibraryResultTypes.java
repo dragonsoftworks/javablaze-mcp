@@ -12,6 +12,7 @@ import com.dragonsoftworks.javablaze.rules.JdkLambdas;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /** What a call into the JDK or Mockito gives back, read from its arguments. */
@@ -119,24 +120,26 @@ final class LibraryResultTypes {
         return List.of(new T(ret.wrap(), null, parts));
     }
 
-    /** A stream or an optional of what a lambda gives back, and the entries of a map. */
+    /** A stream, optional or publisher of what a lambda gives back, and the entries of a map. */
     private List<T> lambdaResult(T r, Site site) {
         if ("entrySet".equals(site.name) && JdkLambdas.result(r.simple(), "values") != null) {
             return List.of(new T("Set", null, List.of(new T("Entry", null, r.args()))));
         }
-        boolean holder = "Stream".equals(r.simple()) || "Optional".equals(r.simple());
-        boolean flat = "flatMap".equals(site.name);
-        if (!holder
-                || !(flat || "map".equals(site.name))
-                || site.args.isEmpty()
-                || !(site.args.get(0) instanceof Function f)) {
+        Optional<String> into = JdkLambdas.mappedInto(r.simple(), site.name);
+        if (into.isEmpty() || site.args.isEmpty() || !(site.args.get(0) instanceof Function f)) {
             return List.of();
         }
+        String wrap = into.orElseThrow();
         List<T> back = values.typeOf(f.result(), site.ctx);
         if (back.size() != 1) {
-            return List.of(new T(r.simple(), null));
+            return List.of(new T(wrap, null));
         }
-        return List.of(flat ? back.get(0) : new T(r.simple(), null, List.of(back.get(0))));
+        T given = back.get(0);
+        if (!JdkLambdas.flattens(site.name)) {
+            return List.of(new T(wrap, null, List.of(given)));
+        }
+        // a Flux of the elements of a Mono, a list or another publisher its lambda returned
+        return List.of(wrap.equals(given.simple()) ? given : new T(wrap, null, given.args()));
     }
 
     private T valueType(Site site, int i) {
