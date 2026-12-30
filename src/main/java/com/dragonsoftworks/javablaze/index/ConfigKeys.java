@@ -156,6 +156,16 @@ public final class ConfigKeys {
 
     private static final Set<String> LISTS = Set.of("List", "Set", "Collection");
 
+    private static final Set<String> MAPS =
+            Set.of(
+                    "Map",
+                    "HashMap",
+                    "LinkedHashMap",
+                    "SortedMap",
+                    "TreeMap",
+                    "ConcurrentHashMap",
+                    "ConcurrentMap");
+
     private final SourceIndex index;
     private final ReceiverTyping typing;
     private List<Line> lines;
@@ -178,9 +188,20 @@ public final class ConfigKeys {
      * Whether two normalized keys name the same property; indices match only when both write them.
      */
     private static boolean sameKey(String want, String key) {
-        return want.contains("[") && key.contains("[")
-                ? want.equals(key)
-                : baseNorm(want).equals(baseNorm(key));
+        if (want.contains("[") && key.contains("[") && !want.contains("*") && !key.contains("*")) {
+            return want.equals(key);
+        }
+        String[] w = baseNorm(want).split("\\.", -1);
+        String[] k = baseNorm(key).split("\\.", -1);
+        if (w.length != k.length) {
+            return false;
+        }
+        for (int i = 0; i < w.length; i++) {
+            if (!w[i].equals(k[i]) && !"*".equals(w[i]) && !"*".equals(k[i])) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static String baseNorm(String key) {
@@ -221,6 +242,23 @@ public final class ConfigKeys {
         return bound;
     }
 
+    private record Child(String type, String prefix) {}
+
+    private static Child child(FMember m, String key) {
+        String type = m.type();
+        if (type == null) {
+            return new Child(null, key);
+        }
+        String simple = Names.simple(type);
+        if (LISTS.contains(simple) && m.args().size() == 1) {
+            return new Child(m.args().get(0), key);
+        }
+        if (MAPS.contains(simple) && m.args().size() == 2) {
+            return new Child(m.args().get(1), key + ".*");
+        }
+        return new Child(type, key);
+    }
+
     /** A type's fields under a prefix, and those of the project types they have. */
     private void nested(FType t, String prefix, List<FType> path, List<Bound> out) {
         for (FMember m : t.members) {
@@ -230,19 +268,21 @@ public final class ConfigKeys {
             }
             String key = prefix + "." + Binder.kebab(m.name());
             out.add(new Bound(t, new Bind(m.name(), key, m.line())));
-            String type = m.type();
-            if (type != null && LISTS.contains(Names.simple(type)) && m.args().size() == 1) {
-                type = m.args().get(0);
-            }
-            List<FType> of = type == null ? List.of() : typing.named(type, t.file, t);
+            Child child = child(m, key);
+            List<FType> of =
+                    child.type() == null ? List.of() : typing.named(child.type(), t.file, t);
             if (of.size() != 1
                     || of.get(0).isEnum
                     || of.get(0).isInterface
                     || path.contains(of.get(0))) {
                 continue;
             }
-            FType inner = of.get(0);
-            nested(inner, key, Stream.concat(path.stream(), Stream.of(inner)).toList(), out);
+            FType value = of.get(0);
+            nested(
+                    value,
+                    child.prefix(),
+                    Stream.concat(path.stream(), Stream.of(value)).toList(),
+                    out);
         }
     }
 

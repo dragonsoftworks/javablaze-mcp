@@ -174,6 +174,42 @@ class ConfigTest {
     }
 
     @Test
+    void aMapValueTypeBindsItsFieldsUnderAnyMapKey(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/ShopProperties.java",
+                "package p;\n"
+                        + "@ConfigurationProperties(prefix = \"shop\")\n"
+                        + "record ShopProperties(java.util.Map<String, ClientRule> clients) {\n"
+                        + "  record ClientRule(int timeoutSeconds) {}\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "p/AppSettings.java",
+                "package p;\n"
+                        + "@ConfigurationProperties(prefix = \"acme\")\n"
+                        + "record AppSettings(java.util.Map<String, Tenant> tenants) {\n"
+                        + "  record Tenant(int maxUsers) {}\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "src/main/resources/application.yaml",
+                "shop:\n"
+                        + "  clients:\n"
+                        + "    billing:\n"
+                        + "      timeout-seconds: 3\n"
+                        + "acme:\n"
+                        + "  tenants:\n"
+                        + "    gold:\n"
+                        + "      max-users: 5\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String timeout = FlatRows.of(g.answer("used_by shop.clients.billing.timeout-seconds"));
+        assertTrue(timeout.contains("ClientRule.timeoutSeconds"), timeout);
+        String max = FlatRows.of(g.answer("used_by acme.tenants.gold.max-users"));
+        assertTrue(max.contains("Tenant.maxUsers"), max);
+    }
+
+    @Test
     void aValueFindsEveryPlaceholderInItsText(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,
