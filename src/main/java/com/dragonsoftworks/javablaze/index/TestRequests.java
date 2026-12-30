@@ -15,6 +15,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -32,6 +33,8 @@ public final class TestRequests {
 
     /** A test request: the route it reaches, the test method that holds it and its line. */
     public record TestRequest(Route route, FMethod by, int line) {}
+
+    private static final int MAX_HELPERS = 4;
 
     private static final Set<String> BUILDER_VERBS =
             Set.of("get", "post", "put", "patch", "delete", "head", "options", "trace");
@@ -130,9 +133,7 @@ public final class TestRequests {
                         TestValues.verb(raw.verb(), method.owner, method, data.consts()),
                         raw.line(),
                         0);
-        if (!TestValues.hasParam(start.path()) && !TestValues.hasParam(start.verb())) {
-            out.add(start);
-        }
+        expand(start, out, data);
     }
 
     private List<TestRequest> match(List<Draft> drafts) {
@@ -261,5 +262,106 @@ public final class TestRequests {
     private static ArgExpr arg(Site s, int i, Map<Site, List<ArgExpr>> args) {
         List<ArgExpr> list = args.get(s);
         return list != null && i >= 0 && i < list.size() ? list.get(i) : new ArgExpr.Unknown();
+    }
+
+    private void expand(Draft d, List<Draft> out, Data data) {
+        if (!TestValues.hasParam(d.path()) && !TestValues.hasParam(d.verb())) {
+            out.add(d);
+            return;
+        }
+        if (d.helpers() >= MAX_HELPERS || d.method() == null) {
+            return;
+        }
+        for (Site call : callers(d.method(), data)) {
+            if (!callsTarget(call, d.method()) || call.ctx.method == null) {
+                continue;
+            }
+            FMethod caller = call.ctx.method;
+            List<ArgExpr> callArgs = data.args().get(call);
+            Draft next =
+                    new Draft(
+                            call.ctx.type,
+                            call.ctx.file,
+                            caller,
+                            TestValues.substitute(
+                                    d.path(), d.method(), callArgs, caller, data.consts(), false),
+                            TestValues.substitute(
+                                    d.verb(), d.method(), callArgs, caller, data.consts(), true),
+                            call.line,
+                            d.helpers() + 1);
+            expand(next, out, data);
+        }
+    }
+
+    private List<Site> callers(FMethod method, Data data) {
+        List<Site> out = new ArrayList<>();
+        for (Site call : data.sitesByName().getOrDefault(method.name, List.of())) {
+            if (!call.methodRef && call.ctx != null && call.ctx.method != null) {
+                out.add(call);
+            }
+        }
+        return out;
+    }
+
+    private boolean callsTarget(Site call, FMethod target) {
+        if (!target.name.equals(call.name) || !target.arityFits(call.argc)) {
+            return false;
+        }
+        FType from = call.ctx.type;
+        return from != null && targetOf(call, from) == target;
+    }
+
+    private @Nullable FMethod targetOf(Site call, FType from) {
+        if (call.recv instanceof TExpr.Super) {
+            return findInSupers(from, call.name, call.argc);
+        }
+        if (call.recv instanceof TExpr.Implicit || call.recv instanceof TExpr.This) {
+            return findMethod(from, call.name, call.argc, new HashSet<>());
+        }
+        if (call.recv instanceof TExpr.Named n) {
+            return findMethod(
+                    TestConsts.findType(index, n.simple(), from.file),
+                    call.name,
+                    call.argc,
+                    new HashSet<>());
+        }
+        if (call.recv instanceof TExpr.Name n) {
+            return findMethod(
+                    TestConsts.findType(index, n.id(), from.file),
+                    call.name,
+                    call.argc,
+                    new HashSet<>());
+        }
+        return null;
+    }
+
+    private @Nullable FMethod findInSupers(FType from, String name, int argc) {
+        Set<FType> seen = new HashSet<>();
+        seen.add(from);
+        return findInSupers(from, name, argc, seen);
+    }
+
+    private @Nullable FMethod findInSupers(FType from, String name, int argc, Set<FType> seen) {
+        for (String sup : from.supers) {
+            FType type = TestConsts.findType(index, sup, from.file);
+            FMethod found = findMethod(type, name, argc, seen);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    private @Nullable FMethod findMethod(
+            @Nullable FType type, String name, int argc, Set<FType> seen) {
+        if (type == null || !seen.add(type)) {
+            return null;
+        }
+        for (FMethod m : type.methods) {
+            if (m.name.equals(name) && m.arityFits(argc)) {
+                return m;
+            }
+        }
+        return findInSupers(type, name, argc, seen);
     }
 }

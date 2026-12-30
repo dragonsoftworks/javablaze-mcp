@@ -130,6 +130,34 @@ final class TestValues {
         return f.there() && f.value() != null && VERBS.contains(f.value().toUpperCase(Locale.ROOT));
     }
 
+    static List<Piece> substitute(
+            List<Piece> parts,
+            FMethod callee,
+            @Nullable List<ArgExpr> callArgs,
+            FMethod caller,
+            TestConsts consts,
+            boolean forVerb) {
+        List<Piece> out = new ArrayList<>();
+        for (Piece p : parts) {
+            if (p instanceof Param param && param.method() == callee) {
+                ArgExpr given =
+                        callArgs != null && param.index() < callArgs.size()
+                                ? callArgs.get(param.index())
+                                : new ArgExpr.Unknown();
+                List<Piece> replacement =
+                        forVerb
+                                ? verb(given, caller.owner, caller, consts)
+                                : value(given, caller.owner, caller, consts);
+                appendAll(out, replacement);
+            } else if (p instanceof Param) {
+                append(out, new Any());
+            } else {
+                append(out, p);
+            }
+        }
+        return out;
+    }
+
     static boolean hasParam(List<Piece> parts) {
         for (Piece p : parts) {
             if (p instanceof Param) {

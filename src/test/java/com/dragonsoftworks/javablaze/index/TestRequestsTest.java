@@ -127,6 +127,59 @@ class TestRequestsTest {
     }
 
     @Test
+    void helpersGiveTheCallerAndKeepCompleteHelpers() throws Exception {
+        controller();
+        write(
+                "src/test/java/shop/BaseTest.java",
+                """
+                package shop;
+                import org.springframework.http.HttpMethod;
+                import org.springframework.test.web.servlet.assertj.MockMvcTester;
+                class BaseTest {
+                  MockMvcTester mvc;
+                  void send(HttpMethod method, String path) {
+                    mvc.method(method).uri("/api" + path);
+                  }
+                  void complete() {
+                    mvc.get().uri("/api/orders");
+                  }
+                }
+                """);
+        write(
+                "src/test/java/shop/OrderTest.java",
+                """
+                package shop;
+                import org.junit.jupiter.api.Test;
+                import org.springframework.http.HttpMethod;
+                class OrderTest extends BaseTest {
+                  @Test void inheritedVerbAndPath() {
+                    send(HttpMethod.POST, "/orders/" + id + "/ship");
+                  }
+                  @Test void completeHelper() {
+                    complete();
+                  }
+                  @Test void throughFourHelpers() {
+                    first("/orders/" + id);
+                  }
+                  @Test void throughFiveHelpers() {
+                    extra("/orders/" + id);
+                  }
+                  void extra(String path) { first(path); }
+                  void first(String path) { second(path); }
+                  void second(String path) { third(path); }
+                  void third(String path) { send(HttpMethod.PUT, path); }
+                }
+                """);
+        List<TestRequest> found = requests(root);
+        assertEquals(
+                List.of(
+                        "GET /api/orders by complete:10",
+                        "POST /api/orders/{id}/ship by inheritedVerbAndPath:6",
+                        "PUT /api/orders/{id} by throughFourHelpers:12"),
+                rows(found));
+    }
+
+    @Test
     void noLiteralSegmentAndATieAndALiteralRouteGiveNothing() throws Exception {
         write(
                 "src/main/java/shop/OtherController.java",
@@ -161,5 +214,50 @@ class TestRequestsTest {
                 }
                 """);
         assertTrue(requests(root).isEmpty());
+    }
+
+    @Test
+    void constantsOfAnotherClassAndOfATestBaseResolve() throws Exception {
+        controller();
+        write(
+                "src/test/java/shop/Api.java",
+                """
+                package shop;
+                public class Api {
+                  public static final String VERSION = "/v2";
+                  public static final String ORDERS = "/api/orders";
+                }
+                """);
+        write(
+                "src/test/java/shop/Base.java",
+                """
+                package shop;
+                import org.springframework.test.web.servlet.assertj.MockMvcTester;
+                class Base {
+                  static final String BASE = "/api/orders";
+                  MockMvcTester mvc;
+                  void get(String path) {
+                    mvc.get().uri(BASE + path);
+                  }
+                }
+                """);
+        write(
+                "src/test/java/shop/ApiTest.java",
+                """
+                package shop;
+                import static shop.Api.ORDERS;
+                import org.junit.jupiter.api.Test;
+                class ApiTest extends Base {
+                  @Test void imported() {
+                    mvc.get().uri(ORDERS + "/new");
+                  }
+                  @Test void inherited() {
+                    get("/" + id);
+                  }
+                }
+                """);
+        assertEquals(
+                List.of("GET /api/orders/new by imported:6", "GET /api/orders/{id} by inherited:9"),
+                rows(requests(root)));
     }
 }
