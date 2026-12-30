@@ -192,4 +192,36 @@ class ResolveTest {
                         .toList();
         assertEquals(List.of("GET /api/orders orders.ts:4", "GET /users orders.ts:5"), rows);
     }
+
+    @Test
+    void aConfigCutShortDeepInAChainIsReadAgainFromNearer(@TempDir Path dir) throws Exception {
+        for (int i = 0; i < 10; i++) {
+            Files.createDirectory(dir.resolve("c" + i));
+            Files.writeString(
+                    dir.resolve("c" + i + "/tsconfig.json"),
+                    "{\"extends\": \"../c" + (i + 1) + "/tsconfig\"}");
+        }
+        Files.createDirectory(dir.resolve("c10"));
+        Files.writeString(
+                dir.resolve("c10/tsconfig.json"),
+                "{\"compilerOptions\": {\"paths\": {\"@lib\": [\"lib\"]}}}");
+        Files.writeString(dir.resolve("c10/lib.ts"), "");
+        Resolve r = new Resolve(Syntax.standard(), dir);
+        assertNull(r.module("c0/a.ts", "@lib"));
+        assertEquals("c10/lib.ts", r.module("c5/a.ts", "@lib"));
+    }
+
+    @Test
+    void configsThatExtendAndReferenceEachOtherAreEachRead(@TempDir Path dir) throws Exception {
+        Files.writeString(
+                dir.resolve("tsconfig.json"),
+                "{\"references\": [{\"path\": \"./tsconfig.app.json\"},"
+                        + " {\"path\": \"./tsconfig.app.json\"}]}");
+        Files.writeString(
+                dir.resolve("tsconfig.app.json"),
+                "{\"extends\": \"./tsconfig.json\","
+                        + " \"compilerOptions\": {\"paths\": {\"@lib\": [\"lib\"]}}}");
+        Files.writeString(dir.resolve("lib.ts"), "");
+        assertEquals("lib.ts", new Resolve(Syntax.standard(), dir).module("a.ts", "@lib"));
+    }
 }
