@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /** One TypeScript file, or the template of a component written as TypeScript. */
 final class Source {
@@ -39,7 +40,7 @@ final class Source {
     private @Nullable Map<String, List<Node>> leaves;
 
     Source(String path) {
-        this.path = path;
+        this.path = Objects.requireNonNull(path);
     }
 
     List<Node> leaves(String text) {
@@ -103,13 +104,8 @@ final class Source {
         declared.computeIfAbsent(name, k -> new ArrayList<>()).add(decl);
     }
 
-    private static @Nullable String spec(Node s) {
-        Node from = s.get("source");
-        return from == null ? null : from.string();
-    }
-
     private void readImport(Node s) {
-        String spec = spec(s);
+        String spec = s.stringAt("source");
         Node clause = s.of("import_clause");
         if (spec == null || clause == null) {
             return;
@@ -133,7 +129,7 @@ final class Source {
     }
 
     private void readExport(Node s) {
-        String spec = spec(s);
+        String spec = s.stringAt("source");
         Node clause = s.of("export_clause");
         if (clause != null) {
             for (Node e : clause.parts()) {

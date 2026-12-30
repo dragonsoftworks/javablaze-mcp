@@ -116,9 +116,9 @@ final class Types {
             if (n.is("identifier") && n.text.startsWith(Template.PIPE)) {
                 String pipe = n.text.substring(Template.PIPE.length());
                 t =
-                        pipe.equals("async")
+                        "async".equals(pipe)
                                 ? unwrap(unwrap(t, "Observable"), "Promise")
-                                : pipe.equals("slice") ? t : null;
+                                : "slice".equals(pipe) ? t : null;
             }
         }
         return t;
@@ -127,13 +127,13 @@ final class Types {
     private @Nullable Ty binary(Node e) {
         Node op = e.get("operator");
         String o = op == null ? "" : op.kind;
-        if (o.equals("??") || o.equals("||")) {
+        if ("??".equals(o) || "||".equals(o)) {
             return union(of(e.get("left")), of(e.get("right")));
         }
-        if (o.equals("&&")) {
+        if ("&&".equals(o)) {
             return of(e.get("right"));
         }
-        return o.equals("+") ? null : ext("boolean");
+        return "+".equals(o) ? null : ext("boolean");
     }
 
     private @Nullable Ty array(Node e) {
@@ -469,7 +469,7 @@ final class Types {
         if (f instanceof Ty.Ext e && e.name().startsWith("library:")) {
             return Library.libraryArgument(this, e.name().substring(8), call, args, at);
         }
-        if (f instanceof Ty.Ext e && e.name().equals("Signal")) {
+        if (f instanceof Ty.Ext e && "Signal".equals(e.name())) {
             return null;
         }
         if (f instanceof Ty.Fn g) {
@@ -486,7 +486,7 @@ final class Types {
         if (fn == null || !fn.is("member_expression") || !"pipe".equals(fn.get("property").text)) {
             return null;
         }
-        if (!(of(fn.get("object")) instanceof Ty.Ext o) || !o.name().equals("Observable")) {
+        if (!(of(fn.get("object")) instanceof Ty.Ext o) || !"Observable".equals(o.name())) {
             return null;
         }
         Ty in = stage(o, arguments(outer), arguments(outer).indexOf(call));
@@ -554,7 +554,7 @@ final class Types {
         if (fn.is("member_expression")) {
             Ty o = of(fn.get("object"));
             String name = fn.get("property").text;
-            if (name.equals("pipe") && o instanceof Ty.Ext x && x.name().equals("Observable")) {
+            if ("pipe".equals(name) && o instanceof Ty.Ext x && "Observable".equals(x.name())) {
                 return stage(x, args, args.size());
             }
             Ty known = Library.call(this, o, name, e, args);
@@ -575,7 +575,7 @@ final class Types {
             return out;
         }
         if (f instanceof Ty.Ext e) {
-            if (e.name().equals("Signal")) {
+            if ("Signal".equals(e.name())) {
                 return e.arg(0);
             }
             return e.name().startsWith("library:")
@@ -701,7 +701,7 @@ final class Types {
             }
             case "union_type" -> t.parts().forEach(p -> unify(p, a, open, env, depth + 1));
             case "array_type" -> {
-                if (a instanceof Ty.Ext e && e.name().equals("Array")) {
+                if (a instanceof Ty.Ext e && "Array".equals(e.name())) {
                     unify(t.first(), e.arg(0), open, env, depth + 1);
                 }
             }
@@ -719,7 +719,7 @@ final class Types {
             case "function_type" -> {
                 if (a instanceof Ty.Fn f) {
                     unify(t.get("return_type"), returned(f), open, env, depth + 1);
-                } else if (a instanceof Ty.Ext e && e.name().equals("Signal")) {
+                } else if (a instanceof Ty.Ext e && "Signal".equals(e.name())) {
                     unify(t.get("return_type"), e.arg(0), open, env, depth + 1);
                 }
             }
@@ -742,7 +742,7 @@ final class Types {
                     type(t.first(), env, depth + 1);
             case "predefined_type" -> {
                 String k = t.children.isEmpty() ? t.text : t.children.get(0).kind;
-                yield k.equals("any") || k.equals("unknown") || k.equals("object") ? null : ext(k);
+                yield "any".equals(k) || "unknown".equals(k) || "object".equals(k) ? null : ext(k);
             }
             case "literal_type" -> {
                 Node in = t.first();
@@ -761,7 +761,7 @@ final class Types {
                 Node name = t.get("name");
                 if (name.is("type_identifier") && a != null) {
                     String n = name.text;
-                    if (n.equals("ReturnType") && !args.isEmpty()) {
+                    if ("ReturnType".equals(n) && !args.isEmpty()) {
                         yield args.get(0) instanceof Ty.Fn f ? returned(f) : null;
                     }
                 }
@@ -986,7 +986,7 @@ final class Types {
         }
         if (t instanceof Ty.Callback) {
             // an observer object takes in its next what a plain callback takes
-            return name.equals("next") ? t : null;
+            return "next".equals(name) ? t : null;
         }
         Ty out = null;
         for (Member m : members(t, name)) {
@@ -1070,7 +1070,7 @@ final class Types {
             return new Ty.Inst(s.decl(), List.of());
         }
         return t instanceof Ty.Ext e
-                ? e.name().equals("InjectionToken")
+                ? "InjectionToken".equals(e.name())
                         ? e.arg(0)
                         : e.name().startsWith("library:")
                                 ? Library.named(e.name().substring(8), List.of())

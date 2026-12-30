@@ -105,11 +105,11 @@ final class Library {
         String family = family(name);
         if (given.isEmpty() && !args.isEmpty()) {
             Ty first = types.of(args.get(0));
-            if (family.equals("Set")) {
+            if ("Set".equals(family)) {
                 of = one(types.element(first, null));
-            } else if (family.equals("Map") && types.element(first, null) instanceof Ty.Tuple t) {
+            } else if ("Map".equals(family) && types.element(first, null) instanceof Ty.Tuple t) {
                 of = t.of();
-            } else if (name.equals("BehaviorSubject")) {
+            } else if ("BehaviorSubject".equals(name)) {
                 of = one(first);
             }
         }
@@ -169,7 +169,7 @@ final class Library {
                         typed != null
                                 ? typed
                                 : Types.instance(read == null ? first : types.of(read));
-                return name.equals("inject")
+                return "inject".equals(name)
                         ? one
                         : signal(name.endsWith("ren") ? Types.ext("Array", one) : one);
             case "signal", "input", "model":
@@ -206,14 +206,14 @@ final class Library {
             case "from":
                 return Types.ext(
                         "Observable",
-                        first instanceof Ty.Ext e && e.name().equals("Array")
+                        first instanceof Ty.Ext e && "Array".equals(e.name())
                                 ? e.arg(0)
                                 : Types.unwrap(Types.unwrap(first, "Promise"), "Observable"));
             case "defer":
                 return Types.ext(
                         "Observable", Types.unwrap(types.returnedBy(args, 0), "Observable"));
             case "merge", "concat", "race":
-                return first instanceof Ty.Ext e && e.name().equals("Observable") ? first : null;
+                return first instanceof Ty.Ext e && "Observable".equals(e.name()) ? first : null;
             case "untracked", "runInInjectionContext":
                 Ty given2 = types.returnedBy(args, args.size() - 1);
                 return given2 != null ? given2 : Types.unwrap(first, "Signal");
@@ -251,31 +251,31 @@ final class Library {
         Ty a = e.arg(0);
         switch (e.name()) {
             case "Resource":
-                return name.equals("value")
+                return "value".equals(name)
                         ? signal(a)
                         : Set.of("isLoading", "error", "status").contains(name)
                                 ? signal(null)
                                 : null;
             case "ResourceOptions":
-                return name.equals("stream") || name.equals("loader")
+                return "stream".equals(name) || "loader".equals(name)
                         ? callback(Types.ext("ResourceParams", a))
                         : null;
             case "ResourceParams":
-                return name.equals("params") || name.equals("request") ? a : null;
+                return "params".equals(name) || "request".equals(name) ? a : null;
             case "LinkedOptions":
-                return name.equals("computation") ? callback(a) : null;
+                return "computation".equals(name) ? callback(a) : null;
             case "Record":
                 return e.arg(1);
             case "ElementRef":
-                return name.equals("nativeElement") ? a : null;
+                return "nativeElement".equals(name) ? a : null;
             case "ComponentFixture":
-                return name.equals("componentInstance")
+                return "componentInstance".equals(name)
                         ? a
-                        : name.equals("componentRef") ? Types.ext("ComponentRef", a) : null;
+                        : "componentRef".equals(name) ? Types.ext("ComponentRef", a) : null;
             case "ComponentRef":
-                return name.equals("instance") ? a : null;
+                return "instance".equals(name) ? a : null;
             case "library:input", "library:model", "library:viewChild", "library:contentChild":
-                return name.equals("required") ? e : null;
+                return "required".equals(name) ? e : null;
             case "library:JSON", "library:Object":
                 return null;
             default:
@@ -313,31 +313,31 @@ final class Library {
                     default -> null;
                 };
             case "Set":
-                return name.equals("values") ? Types.ext("Array", a) : null;
+                return "values".equals(name) ? Types.ext("Array", a) : null;
             case "Signal":
                 return SAME_SIGNAL.contains(name) ? e : null;
             case "Resource":
-                return name.equals("asReadonly") ? e : null;
+                return "asReadonly".equals(name) ? e : null;
             case "Promise":
-                return name.equals("then")
+                return "then".equals(name)
                         ? Types.ext("Promise", Types.unwrap(types.returnedBy(args, 0), "Promise"))
-                        : name.equals("catch") || name.equals("finally") ? e : null;
+                        : "catch".equals(name) || "finally".equals(name) ? e : null;
             case "Observable":
-                return name.equals("asObservable") ? e : null;
+                return "asObservable".equals(name) ? e : null;
             case "HttpClient":
                 return HTTP.contains(name)
                         ? Types.ext("Observable", given.isEmpty() ? null : given.get(0))
                         : null;
             case "Injector", "EnvironmentInjector", "library:TestBed", "TestBed":
-                if (name.equals("get") || name.equals("inject")) {
+                if ("get".equals(name) || "inject".equals(name)) {
                     return args.isEmpty() ? null : Types.instance(types.of(args.get(0)));
                 }
-                if (name.equals("createComponent")) {
+                if ("createComponent".equals(name)) {
                     return args.isEmpty()
                             ? null
                             : Types.ext("ComponentFixture", Types.instance(types.of(args.get(0))));
                 }
-                return name.equals("runInInjectionContext") ? types.returnedBy(args, 0) : e;
+                return "runInInjectionContext".equals(name) ? types.returnedBy(args, 0) : e;
             default:
                 return null;
         }
@@ -409,7 +409,7 @@ final class Library {
             }
             return out;
         }
-        if (on == null && at == 1 && name.equals("from")) {
+        if (on == null && at == 1 && "from".equals(name)) {
             return callback(types.element(types.of(args.get(0)), null));
         }
         if (!(on instanceof Ty.Ext e)) {
@@ -418,13 +418,13 @@ final class Library {
         Ty a = e.arg(0);
         switch (e.name()) {
             case "Array":
-                if (name.equals("reduce")) {
+                if ("reduce".equals(name)) {
                     return callback(args.size() > 1 ? types.of(args.get(1)) : a, a);
                 }
-                if (name.equals("push")
-                        || name.equals("unshift")
-                        || name.equals("includes")
-                        || name.equals("indexOf")) {
+                if ("push".equals(name)
+                        || "unshift".equals(name)
+                        || "includes".equals(name)
+                        || "indexOf".equals(name)) {
                     return a;
                 }
                 return SORTS.contains(name)
@@ -433,25 +433,25 @@ final class Library {
                                 ? callback(a, Types.ext("number"), e)
                                 : null;
             case "Set":
-                return name.equals("forEach") ? callback(a, a) : name.equals("add") ? a : null;
+                return "forEach".equals(name) ? callback(a, a) : "add".equals(name) ? a : null;
             case "Map":
-                return name.equals("forEach")
+                return "forEach".equals(name)
                         ? callback(e.arg(1), a)
-                        : name.equals("set") && at == 1 ? e.arg(1) : null;
+                        : "set".equals(name) && at == 1 ? e.arg(1) : null;
             case "Signal":
-                return name.equals("set")
+                return "set".equals(name)
                         ? a
-                        : name.equals("update")
+                        : "update".equals(name)
                                 ? callback(a)
-                                : name.equals("subscribe") ? callback(a) : null;
+                                : "subscribe".equals(name) ? callback(a) : null;
             case "Resource":
-                return name.equals("set") ? a : name.equals("update") ? callback(a) : null;
+                return "set".equals(name) ? a : "update".equals(name) ? callback(a) : null;
             case "Promise":
-                return name.equals("then") && at == 0 ? callback(a) : null;
+                return "then".equals(name) && at == 0 ? callback(a) : null;
             case "Observable":
-                return name.equals("subscribe")
+                return "subscribe".equals(name)
                         ? callback(a)
-                        : name.equals("next") || name.equals("emit") ? a : null;
+                        : "next".equals(name) || "emit".equals(name) ? a : null;
             default:
                 return null;
         }
@@ -462,7 +462,7 @@ final class Library {
     /** What an observable is after one operator. */
     static Ty operator(Types types, Ty in, String name, List<Node> args) {
         Ty a = in instanceof Ty.Ext e ? e.arg(0) : null;
-        if (name.equals("map")) {
+        if ("map".equals(name)) {
             return Types.ext("Observable", types.returnedBy(args, 0));
         }
         if (FLATTENING.contains(name)) {
@@ -470,10 +470,10 @@ final class Library {
                     "Observable",
                     Types.unwrap(Types.unwrap(types.returnedBy(args, 0), "Observable"), "Promise"));
         }
-        if (name.equals("toArray") || name.equals("pairwise") || name.equals("bufferCount")) {
+        if ("toArray".equals(name) || "pairwise".equals(name) || "bufferCount".equals(name)) {
             return Types.ext("Observable", Types.ext("Array", a));
         }
-        if (name.equals("catchError")) {
+        if ("catchError".equals(name)) {
             return Types.ext(
                     "Observable",
                     Types.union(a, Types.unwrap(types.returnedBy(args, 0), "Observable")));

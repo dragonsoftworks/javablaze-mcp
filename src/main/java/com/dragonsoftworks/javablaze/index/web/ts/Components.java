@@ -10,6 +10,7 @@ import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /** The Angular components, directives and pipes of a project, and what each template uses. */
@@ -42,12 +43,10 @@ final class Components {
     private static final Set<String> KINDS = Set.of("Component", "Directive", "Pipe");
 
     private final Project project;
-    private final Types types;
     private @Nullable Map<Node, Component> all;
 
-    Components(Project project, Types types) {
-        this.project = project;
-        this.types = types;
+    Components(Project project) {
+        this.project = Objects.requireNonNull(project);
     }
 
     /** Every component, directive and pipe, by its class. */
@@ -85,14 +84,13 @@ final class Components {
         if (c == null || !c.is(Scopes.CLASSES)) {
             return;
         }
-        Component x = new Component(c, c.get("name") == null ? "" : c.get("name").text);
+        Component x = new Component(c, c.textAt("name"));
         List<Node> args = Types.arguments(call);
         Node meta = args.isEmpty() ? null : args.get(0);
         if (meta != null && meta.is("object")) {
-            String selector = string(meta, "selector");
-            x.selector = Selector.of(selector == null ? "" : selector);
-            String pipe = string(meta, "name");
-            x.pipe = pipe == null || !fn.text.equals("Pipe") ? "" : pipe;
+            x.selector = Selector.of(Objects.requireNonNullElse(string(meta, "selector"), ""));
+            String pipe = "Pipe".equals(fn.text) ? string(meta, "name") : null;
+            x.pipe = Objects.requireNonNullElse(pipe, "");
             Node imports = value(meta, "imports");
             x.imports = imports == null ? List.of() : List.of(imports);
             template(x, meta);
@@ -106,8 +104,8 @@ final class Components {
     }
 
     private static @Nullable String string(Node object, String name) {
-        Node v = value(object, name);
-        return v == null ? null : v.string();
+        List<Node> m = Scopes.members(object, name);
+        return m.isEmpty() ? null : m.get(0).stringAt("value");
     }
 
     private void template(Component x, Node meta) {
@@ -135,7 +133,7 @@ final class Components {
         x.template = new Template(text, line);
         if (host != null && host.is("object") && url == null) {
             for (Node m : Scopes.members(host)) {
-                String v = m.get("value") == null ? null : m.get("value").string();
+                String v = m.stringAt("value");
                 if (v != null) {
                     x.template.host(Scopes.nameText(m.get("key")), v, m.line);
                 }
@@ -144,7 +142,7 @@ final class Components {
             // the host stands in the class file, the template in its own: a template of its own
             Template t = new Template("", 1);
             for (Node m : Scopes.members(host)) {
-                String v = m.get("value") == null ? null : m.get("value").string();
+                String v = m.stringAt("value");
                 if (v != null) {
                     t.host(Scopes.nameText(m.get("key")), v, m.line);
                 }
@@ -158,9 +156,9 @@ final class Components {
     private static String clean(String path) {
         List<String> out = new ArrayList<>();
         for (String p : path.split("/")) {
-            if (p.equals("..") && !out.isEmpty()) {
+            if ("..".equals(p) && !out.isEmpty()) {
                 out.remove(out.size() - 1);
-            } else if (!p.equals(".")) {
+            } else if (!".".equals(p)) {
                 out.add(p);
             }
         }

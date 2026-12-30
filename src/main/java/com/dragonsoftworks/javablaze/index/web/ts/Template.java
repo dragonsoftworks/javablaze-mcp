@@ -220,7 +220,7 @@ final class Template {
 
     private void open(String kind, String head, int from) {
         List<String> parts = split(head, ';');
-        if (kind.equals("for")) {
+        if ("for".equals(kind)) {
             Matcher f = FOR.matcher(parts.get(0));
             if (f.matches()) {
                 emit(
@@ -243,10 +243,10 @@ final class Template {
             }
         }
         emit("{", from);
-        if (kind.equals("if")
-                || kind.equals("else if")
-                || kind.equals("switch")
-                || kind.equals("case")) {
+        if ("if".equals(kind)
+                || "else if".equals(kind)
+                || "switch".equals(kind)
+                || "case".equals(kind)) {
             if (!parts.get(0).isBlank()) {
                 expression(parts.get(0), from);
                 for (String p : parts.subList(1, parts.size())) {
@@ -261,7 +261,7 @@ final class Template {
                     }
                 }
             }
-        } else if (kind.equals("defer")) {
+        } else if ("defer".equals(kind)) {
             parts.stream()
                     .map(String::strip)
                     .filter(p -> p.startsWith("when "))
@@ -333,7 +333,7 @@ final class Template {
         opened(
                 new Element(name, attributes, from),
                 self || (" " + VOID + " ").contains(" " + name + " "));
-        if (!self && (name.equals("script") || name.equals("style"))) {
+        if (!self && ("script".equals(name) || "style".equals(name))) {
             int end = text.indexOf("</" + name, at);
             to(end < 0 ? text.length() : end);
         }

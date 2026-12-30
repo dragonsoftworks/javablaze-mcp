@@ -17,7 +17,9 @@ import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * The screens of an Angular router: the tables given to {@code provideRouter} and {@code
@@ -67,7 +69,7 @@ final class Screens {
             }
         });
         project.warm(files);
-        return files.stream().map(project::source).filter(java.util.Objects::nonNull).toList();
+        return files.stream().map(project::source).filter(Objects::nonNull).toList();
     }
 
     /** The first arguments of the calls of a router function. */
@@ -162,9 +164,7 @@ final class Screens {
         }
         Node holder = d.parent.is("export_statement") ? d.parent : d;
         for (Node deco :
-                java.util.stream.Stream.concat(holder.children.stream(), d.children.stream())
-                        .distinct()
-                        .toList()) {
+                Stream.concat(holder.children.stream(), d.children.stream()).distinct().toList()) {
             Node call = deco.is("decorator") ? deco.first() : null;
             if (call == null || !call.is("call_expression") || Types.arguments(call).isEmpty()) {
                 continue;
@@ -175,7 +175,7 @@ final class Screens {
                 boolean child =
                         f != null
                                 && f.is("member_expression")
-                                && f.get("property").text.equals("forChild");
+                                && "forChild".equals(f.get("property").text);
                 if (child && !Types.arguments(i).isEmpty()) {
                     routes(values.of(Types.arguments(i).get(0), Map.of()), base, depth + 1);
                 } else if (i.is("identifier") && values.of(i, Map.of()) instanceof Cls next) {

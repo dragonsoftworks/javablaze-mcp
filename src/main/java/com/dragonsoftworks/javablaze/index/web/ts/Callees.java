@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 /** What the code of web declarations calls, and the lines that code takes. */
@@ -20,8 +21,8 @@ final class Callees {
     private final Types types;
 
     Callees(Project project, Types types) {
-        this.project = project;
-        this.types = types;
+        this.project = Objects.requireNonNull(project);
+        this.types = Objects.requireNonNull(types);
     }
 
     /** The calls and the walked declarations of a question. */
@@ -123,8 +124,7 @@ final class Callees {
             Node d = m.decls().get(m.decls().size() - 1);
             Node owner = m.owner().get("name");
             Target t =
-                    new Target(
-                            d, (owner == null ? Symbols.who(m.owner()) : owner.text) + "." + name);
+                    new Target(d, (owner == null ? Uses.who(m.owner()) : owner.text) + "." + name);
             if (!out.contains(t)) {
                 out.add(t);
             }

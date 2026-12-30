@@ -2,7 +2,6 @@ package com.dragonsoftworks.javablaze.index.web.ts;
 
 import com.dragonsoftworks.javablaze.index.web.Resolve;
 import com.dragonsoftworks.javablaze.index.web.Syntax;
-import com.dragonsoftworks.javablaze.index.web.ts.Components.Component;
 import com.dragonsoftworks.javablaze.index.web.ts.Project.Symbol;
 import com.dragonsoftworks.javablaze.model.web.UiRoute;
 import com.dragonsoftworks.javablaze.model.web.WebCall;
@@ -16,15 +15,10 @@ import org.jspecify.annotations.Nullable;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.TreeSet;
-import java.util.regex.Pattern;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /** The TypeScript declarations of a project by name, and the places that use one. */
@@ -81,7 +75,7 @@ public final class Symbols {
                         files,
                         tests);
         this.types = new Types(project);
-        this.components = new Components(project, types);
+        this.components = new Components(project);
     }
 
     /** Every top-level declaration and every member of a class or interface, sorted by place. */
@@ -107,7 +101,7 @@ public final class Symbols {
             WebNode member = row.get("member");
             if (member != null) {
                 String name = member.text();
-                if (name != null && !name.equals("constructor")) {
+                if (name != null && !"constructor".equals(name)) {
                     out.add(
                             new WebSymbol(
                                     row.get("owner").text() + "." + name,
@@ -169,24 +163,27 @@ public final class Symbols {
         while (leaf.first() != null) {
             leaf = leaf.first();
         }
-        return named(file, who(leaf));
+        return named(file, Uses.who(leaf));
     }
 
     /** The declaration around a use; a template belongs to its component. */
     public synchronized @Nullable WebSymbol around(WebUse use) {
         return use.template()
-                ? declared().stream()
-                        .filter(d -> d.kind().equals("class") && d.name().equals(use.who()))
-                        .findFirst()
-                        .orElse(null)
+                ? firstDeclared(d -> "class".equals(d.kind()) && d.name().equals(use.who()))
                 : named(use.file(), use.who());
     }
 
     private @Nullable WebSymbol named(String file, String name) {
-        return declared().stream()
-                .filter(d -> d.file().equals(file) && d.name().equals(name))
-                .findFirst()
-                .orElse(null);
+        return firstDeclared(d -> d.file().equals(file) && d.name().equals(name));
+    }
+
+    private @Nullable WebSymbol firstDeclared(Predicate<WebSymbol> wanted) {
+        for (WebSymbol d : declared()) {
+            if (wanted.test(d)) {
+                return d;
+            }
+        }
+        return null;
     }
 
     /** The screens of an Angular router, sorted by place. */
@@ -195,6 +192,11 @@ public final class Symbols {
             screens = new Screens(project).all();
         }
         return screens;
+    }
+
+    /** The places that use a declaration: code, tests and templates, one per place, in order. */
+    public synchronized List<WebUse> uses(WebSymbol target) {
+        return new Uses(project, types, components, this).of(target);
     }
 
     // ---- targets
@@ -226,7 +228,7 @@ public final class Symbols {
         return out.stream().distinct().toList();
     }
 
-    private List<Types.Member> membersOf(WebSymbol owner, String member) {
+    List<Types.Member> membersOf(WebSymbol owner, String member) {
         List<Types.Member> out = new ArrayList<>();
         for (Node d : project.decls(new Symbol(owner.file(), owner.name(), false))) {
             Ty t =
@@ -283,400 +285,5 @@ public final class Symbols {
             }
         }
         return out;
-    }
-
-    // ---- uses
-
-    /** The places that use a declaration: code, tests and templates, one per place, in order. */
-    public synchronized List<WebUse> uses(WebSymbol target) {
-        Set<WebUse> out = new LinkedHashSet<>();
-        int dot = target.name().indexOf('.');
-        if (dot < 0) {
-            nameUses(target, out);
-        } else {
-            memberUses(
-                    target, target.name().substring(0, dot), target.name().substring(dot + 1), out);
-        }
-        List<WebUse> sorted = new ArrayList<>(out);
-        sorted.sort(
-                Comparator.comparing(WebUse::test)
-                        .thenComparing(WebUse::file)
-                        .thenComparingInt(WebUse::line)
-                        .thenComparing(WebUse::who));
-        return sorted;
-    }
-
-    private List<Source> holding(String word) {
-        List<String> files =
-                project.texts.entrySet().stream()
-                        .filter(e ->
-                                Project.code(e.getKey())
-                                        && e.getValue().contains(word)
-                                        && !project.generated(e.getKey()))
-                        .map(Map.Entry::getKey)
-                        .toList();
-        project.warm(files);
-        List<Source> out = new ArrayList<>();
-        for (String f : files) {
-            Source s = project.source(f);
-            if (s != null) {
-                out.add(s);
-            }
-        }
-        return out;
-    }
-
-    /** A name and the names some {@code export { name as other }} gives it. */
-    private Set<String> exportedAs(String name) {
-        Set<String> out = new TreeSet<>(Set.of(name));
-        // regex: a text test; every name found is resolved after
-        Pattern as = Pattern.compile("\\b" + Pattern.quote(name) + "\\s+as\\s+(\\w+)");
-        project.texts.forEach((file, text) -> {
-            if (Project.code(file) && text.contains(name)) {
-                as.matcher(text)
-                        .results()
-                        .map(m -> m.group(1))
-                        .filter(n -> !n.equals("const"))
-                        .forEach(out::add);
-            }
-        });
-        return out;
-    }
-
-    private void nameUses(WebSymbol target, Set<WebUse> out) {
-        Symbol wanted = new Symbol(target.file(), target.name(), false);
-        Set<String> names = exportedAs(target.name());
-        Set<Source> files = new LinkedHashSet<>();
-        names.forEach(n -> files.addAll(holding(n)));
-        for (Source s : files) {
-            Set<String> locals = new HashSet<>();
-            if (!s.declared.containsKey(target.name())
-                    && !s.imports.containsKey(target.name())
-                    && wanted.equals(project.top(s, target.name()))) {
-                locals.add(target.name());
-            }
-            if (s.declared.containsKey(target.name()) && s.path.equals(target.file())) {
-                locals.add(target.name());
-            }
-            s.imports.forEach((local, i) -> {
-                boolean may = names.contains(i.name()) || i.name().equals("default");
-                if (may && wanted.equals(project.top(s, local))) {
-                    locals.add(local);
-                }
-            });
-            for (String local : locals) {
-                for (Node n : s.leaves(local)) {
-                    if (standsFor(n)) {
-                        add(n, out);
-                    }
-                }
-            }
-            for (Node n : s.leaves(target.name())) {
-                if (wanted.equals(viaModule(n))) {
-                    add(n, out);
-                }
-            }
-        }
-        for (Node d : project.decls(wanted)) {
-            Component c = d.is(Scopes.CLASSES) ? components.all().get(d) : null;
-            if (c != null) {
-                templateUses(c, out);
-            }
-        }
-    }
-
-    /** Whether a leaf is a use of the top-level name it spells. */
-    private static boolean standsFor(Node n) {
-        if (!n.is("identifier", "type_identifier", "shorthand_property_identifier")) {
-            return false;
-        }
-        Node p = n.parent;
-        boolean declares =
-                "name".equals(n.field)
-                        && (p.kind.endsWith("_declaration")
-                                || p.is(
-                                        "variable_declarator",
-                                        "function_signature",
-                                        "type_parameter"));
-        if (declares || Scopes.around(n, "import_statement", "export_clause") != null) {
-            return false;
-        }
-        if (p.is("nested_type_identifier") && "name".equals(n.field)) {
-            return false;
-        }
-        return Scopes.local(n, n.text) == null;
-    }
-
-    /** The declaration a member of a whole file stands for: {@code api.X}, {@code (m) => m.X}. */
-    private @Nullable Symbol viaModule(Node n) {
-        Node p = n.parent;
-        if (p == null) {
-            return null;
-        }
-        if (p.is("nested_type_identifier") && "name".equals(n.field) && p.get("module") != null) {
-            Symbol m = project.top(n.source, p.get("module").text);
-            return m != null && !m.library() && "*".equals(m.name())
-                    ? project.export(m.file(), n.text)
-                    : null;
-        }
-        Ty on = null;
-        if (p.is("member_expression") && "property".equals(n.field)) {
-            on = types.of(p.get("object"));
-        } else if (n.is("shorthand_property_identifier_pattern")) {
-            on = types.pattern(p.is("object_pattern") ? p : p.parent);
-        } else if (p.is("pair_pattern") && "key".equals(n.field)) {
-            on = types.pattern(p.parent);
-        }
-        return on instanceof Ty.Module m ? project.export(m.file(), n.text) : null;
-    }
-
-    private void templateUses(Component target, Set<WebUse> out) {
-        for (Component c : components.all().values()) {
-            if (c.template == null || !components.imported(c).contains(target)) {
-                continue;
-            }
-            boolean test = project.test(c.decl.source.path);
-            for (Template.Element e : c.template.elements) {
-                if (target.selector.matches(e)) {
-                    out.add(new WebUse(c.file, e.line(), c.name, test, true));
-                }
-            }
-            for (Template.Pipe p : c.template.pipes) {
-                if (p.name().equals(target.pipe)) {
-                    out.add(new WebUse(c.file, p.line(), c.name, test, true));
-                }
-            }
-        }
-    }
-
-    // ---- members
-
-    private void memberUses(WebSymbol target, String owner, String name, Set<WebUse> out) {
-        Set<Node> owners = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
-        Set<Node> decls = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
-        for (WebSymbol o : declared()) {
-            if (o.name().equals(owner)) {
-                for (Types.Member m : membersOf(o, name)) {
-                    Node d = m.decls().get(0);
-                    if (d.source.path.equals(target.file())) {
-                        owners.add(m.owner());
-                        decls.addAll(m.decls());
-                    }
-                }
-            }
-        }
-        if (owners.isEmpty()) {
-            return;
-        }
-        List<Source> all = new ArrayList<>(holding(name));
-        for (Component c : components.all().values()) {
-            if (c.template != null) {
-                all.addAll(holds(c, name) ? components.written(c) : List.of());
-            }
-        }
-        for (Source s : all) {
-            for (Node n : s.leaves(name)) {
-                if (!isDeclaration(n) && reaches(n, name, owners, decls)) {
-                    add(n, out);
-                }
-            }
-        }
-        Set<String> bound = boundAs(name, decls);
-        for (Component c : components.all().values()) {
-            for (Node o : owners) {
-                if (c.decl == o || above(c.decl, o, 0)) {
-                    inputs(c, bound, out);
-                }
-            }
-        }
-    }
-
-    private boolean holds(Component c, String name) {
-        return project.texts.getOrDefault(c.file, "").contains(name)
-                || project.texts.getOrDefault(c.decl.source.path, "").contains(name);
-    }
-
-    private static boolean isDeclaration(Node n) {
-        Node p = n.parent;
-        return "name".equals(n.field)
-                && p.is(
-                        "public_field_definition",
-                        "method_definition",
-                        "method_signature",
-                        "property_signature",
-                        "abstract_method_signature",
-                        "enum_assignment")
-                && !(p.parent != null && p.parent.is("object"));
-    }
-
-    private boolean reaches(Node n, String name, Set<Node> owners, Set<Node> decls) {
-        Node p = n.parent;
-        if (p == null) {
-            return false;
-        }
-        Ty on = null;
-        if (p.is("member_expression") && "property".equals(n.field)) {
-            on = types.of(p.get("object"));
-        } else if (n.is("shorthand_property_identifier_pattern")) {
-            on = types.pattern(p.is("object_pattern") ? p : p.parent);
-        } else if (p.is("pair_pattern") && "key".equals(n.field)) {
-            on = types.pattern(p.parent);
-        } else if (p.is("pair", "method_definition") && p.parent.is("object")
-                || n.is("shorthand_property_identifier")) {
-            on = types.expected(n.is("shorthand_property_identifier") ? p : p.parent);
-        } else if (n.is("identifier") && !isBinding(n)) {
-            Node local = Scopes.local(n, name);
-            if (local != null) {
-                // a parameter that is a property too
-                return decls.stream()
-                        .anyMatch(d ->
-                                d.is("required_parameter", "optional_parameter")
-                                        && local.parent == d);
-            }
-            if (n.source.component != null) {
-                on = new Ty.Inst(n.source.component, List.of());
-            }
-        }
-        for (Types.Member m : types.members(on, name)) {
-            if (owners.contains(m.owner()) || related(m.owner(), name, owners)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean isBinding(Node n) {
-        return "name".equals(n.field) && n.parent.is("variable_declarator")
-                || "pattern".equals(n.field);
-    }
-
-    /**
-     * Whether one of the owners stands above or below another type that declares the same member.
-     */
-    private boolean related(Node found, String name, Set<Node> owners) {
-        for (Node o : owners) {
-            if (above(found, o, 0) || above(o, found, 0)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private boolean above(Node low, Node high, int depth) {
-        if (depth > 8 || low.is("object", "object_type", "enum_declaration")) {
-            return false;
-        }
-        for (Types.Base b : types.bases(low, Map.of(), true)) {
-            if (b.decl() == high || above(b.decl(), high, depth + 1)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * The attribute names that bind a member: its alias or its name, and the change event of a
-     * model.
-     */
-    private static Set<String> boundAs(String name, Set<Node> decls) {
-        Set<String> out = new HashSet<>();
-        for (Node d : decls) {
-            Node call = d.get("value");
-            String maker = "";
-            String as = null;
-            if (call != null && call.is("call_expression")) {
-                Node f = call.get("function");
-                maker = f.is("member_expression") ? f.get("object").text : f.text;
-                for (Node a : Types.arguments(call)) {
-                    Node alias = a.is("object") ? Components.value(a, "alias") : null;
-                    as = alias == null ? as : alias.string();
-                }
-            }
-            for (Node deco : d.children) {
-                Node in = deco.is("decorator") ? deco.first() : null;
-                if (in != null
-                        && in.is("call_expression")
-                        && in.get("function").text.matches("Input|Output")) {
-                    maker = "input";
-                    List<Node> args = Types.arguments(in);
-                    as = args.isEmpty() ? as : args.get(0).string();
-                }
-            }
-            if (Set.of("input", "output", "model", "outputFromObservable").contains(maker)) {
-                String bound = as == null ? name : as;
-                out.add(bound);
-                if (maker.equals("model")) {
-                    out.add(bound + "Change");
-                }
-            }
-        }
-        return out;
-    }
-
-    /** The templates that bind an input, output or model of a component. */
-    private void inputs(Component target, Set<String> bound, Set<WebUse> out) {
-        for (Component c : components.all().values()) {
-            if (c.template == null || !components.imported(c).contains(target)) {
-                continue;
-            }
-            for (Template.Element e : c.template.elements) {
-                for (Template.Attribute a : e.attributes()) {
-                    String plain = Selector.plain(a.name());
-                    if (bound.contains(plain) && target.selector.matches(e)) {
-                        out.add(
-                                new WebUse(
-                                        c.file,
-                                        a.line(),
-                                        c.name,
-                                        project.test(c.decl.source.path),
-                                        true));
-                    }
-                }
-            }
-        }
-    }
-
-    // ---- rows
-
-    private void add(Node n, Set<WebUse> out) {
-        Source s = n.source;
-        boolean template = s.component != null;
-        String owner = template ? s.component.source.path : s.path;
-        out.add(new WebUse(s.path, s.line(n), who(n), project.test(owner), template));
-    }
-
-    /** The class member or top-level declaration around a node, or the file's name. */
-    static String who(Node n) {
-        if (n.source.component != null) {
-            Node name = n.source.component.get("name");
-            return name == null ? "" : name.text;
-        }
-        String member = "";
-        String top = "";
-        for (Node p = n; p != null; p = p.parent) {
-            Node name = p.get("name");
-            boolean inClass = p.parent != null && p.parent.is("class_body", "interface_body");
-            if (inClass && name != null) {
-                member = Scopes.nameText(name);
-            } else if (p.is("variable_declarator")
-                    && name != null
-                    && name.is("identifier")
-                    && topLevel(p.parent)) {
-                top = name.text;
-            } else if (name != null && topLevel(p) && !p.is("variable_declarator")) {
-                top = name.text;
-            }
-        }
-        if (top.isEmpty()) {
-            String f = n.source.path;
-            return f.substring(f.lastIndexOf('/') + 1);
-        }
-        return member.isEmpty() ? top : top + "." + member;
-    }
-
-    private static boolean topLevel(Node n) {
-        Node p = n.parent;
-        return p != null
-                && (p.parent == null || (p.is("export_statement") && p.parent.parent == null));
     }
 }

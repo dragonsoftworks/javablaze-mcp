@@ -60,6 +60,26 @@ public final class Node {
         return null;
     }
 
+    /** The text of the child under a field name, "" when there is none. */
+    String textAt(String name) {
+        for (Node c : children) {
+            if (c.field.equals(name)) {
+                return c.text;
+            }
+        }
+        return "";
+    }
+
+    /** The string literal under a field name, or null when there is none. */
+    @Nullable String stringAt(String name) {
+        for (Node c : children) {
+            if (c.field.equals(name)) {
+                return c.string();
+            }
+        }
+        return null;
+    }
+
     /** The first child of a kind, or null. */
     @Nullable Node of(String wanted) {
         for (Node c : children) {
@@ -74,7 +94,7 @@ public final class Node {
     List<Node> parts() {
         List<Node> out = new ArrayList<>(children.size());
         for (Node c : children) {
-            if (c.named && !c.kind.equals("comment")) {
+            if (c.named && !"comment".equals(c.kind)) {
                 out.add(c);
             }
         }
@@ -84,7 +104,7 @@ public final class Node {
     /** The first part, or null. */
     @Nullable Node first() {
         for (Node c : children) {
-            if (c.named && !c.kind.equals("comment")) {
+            if (c.named && !"comment".equals(c.kind)) {
                 return c;
             }
         }
@@ -93,18 +113,17 @@ public final class Node {
 
     /** The text of a string literal, or null when it is none. */
     @Nullable String string() {
-        if (is("literal_type")) {
-            Node in = first();
-            return in == null ? null : in.string();
+        Node literal = this;
+        while (literal != null && literal.is("literal_type")) {
+            literal = literal.first();
         }
-        if (is("template_string") && of("template_substitution") != null) {
-            return null;
-        }
-        if (!is("string", "template_string")) {
+        if (literal == null
+                || !literal.is("string", "template_string")
+                || literal.of("template_substitution") != null) {
             return null;
         }
         StringBuilder b = new StringBuilder();
-        for (Node c : children) {
+        for (Node c : literal.children) {
             if (c.named) {
                 b.append(c.text);
             }
