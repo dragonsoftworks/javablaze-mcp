@@ -2,12 +2,17 @@ package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.rules.support.Literals;
 
+import org.eclipse.jdt.internal.compiler.ast.ASTNode;
 import org.eclipse.jdt.internal.compiler.ast.BinaryExpression;
+import org.eclipse.jdt.internal.compiler.ast.Block;
 import org.eclipse.jdt.internal.compiler.ast.CastExpression;
 import org.eclipse.jdt.internal.compiler.ast.Expression;
 import org.eclipse.jdt.internal.compiler.ast.FieldReference;
+import org.eclipse.jdt.internal.compiler.ast.LambdaExpression;
+import org.eclipse.jdt.internal.compiler.ast.MessageSend;
 import org.eclipse.jdt.internal.compiler.ast.OperatorIds;
 import org.eclipse.jdt.internal.compiler.ast.QualifiedNameReference;
+import org.eclipse.jdt.internal.compiler.ast.ReturnStatement;
 import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
 import org.eclipse.jdt.internal.compiler.ast.ThisReference;
 
@@ -38,6 +43,18 @@ sealed interface ArgExpr {
         if (literal != null) {
             return new Lit(literal);
         }
+        if (e instanceof LambdaExpression l) {
+            return lambda(l, src);
+        }
+        return reference(e, src);
+    }
+
+    private static ArgExpr lambda(LambdaExpression l, char[] src) {
+        ArgExpr path = pathCall(l.body, src);
+        return path != null ? path : new Unknown();
+    }
+
+    private static ArgExpr reference(Expression e, char[] src) {
         if (e instanceof SingleNameReference n) {
             return new Ref(new String(n.token));
         }
@@ -52,11 +69,68 @@ sealed interface ArgExpr {
             return new Ref(new String(f.token));
         }
         if (e instanceof BinaryExpression b
-                && (b.bits & org.eclipse.jdt.internal.compiler.ast.ASTNode.OperatorMASK)
-                                >> org.eclipse.jdt.internal.compiler.ast.ASTNode.OperatorSHIFT
-                        == OperatorIds.PLUS) {
+                && (b.bits & ASTNode.OperatorMASK) >> ASTNode.OperatorSHIFT == OperatorIds.PLUS) {
             return new Plus(of(b.left, src), of(b.right, src));
         }
         return new Unknown();
+    }
+
+    /** The path a URI builder lambda writes with {@code path(...)}, else null. */
+    private static ArgExpr pathCall(ASTNode node, char[] src) {
+        if (node instanceof MessageSend ms) {
+            return messagePath(ms, src);
+        }
+        if (node instanceof Block b) {
+            return blockPath(b, src);
+        }
+        if (node instanceof ReturnStatement r) {
+            return pathCall(r.expression, src);
+        }
+        return null;
+    }
+
+    private static ArgExpr messagePath(MessageSend ms, char[] src) {
+        ArgExpr direct = pathArgument(ms, src);
+        if (direct != null) {
+            return direct;
+        }
+        ArgExpr inReceiver = pathCall(ms.receiver, src);
+        if (inReceiver != null) {
+            return inReceiver;
+        }
+        if (ms.arguments == null) {
+            return null;
+        }
+        for (Expression arg : ms.arguments) {
+            ArgExpr found = pathCall(arg, src);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    private static ArgExpr pathArgument(MessageSend ms, char[] src) {
+        if (!"path".equals(new String(ms.selector))
+                || ms.arguments == null
+                || ms.arguments.length < 1) {
+            return null;
+        }
+        ArgExpr value = of(ms.arguments[0], src);
+        return value instanceof Unknown ? null : value;
+    }
+
+    private static ArgExpr blockPath(Block b, char[] src) {
+        if (b.statements == null) {
+            return null;
+        }
+        ASTNode[] statements = b.statements;
+        for (ASTNode statement : statements) {
+            ArgExpr found = pathCall(statement, src);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
     }
 }
