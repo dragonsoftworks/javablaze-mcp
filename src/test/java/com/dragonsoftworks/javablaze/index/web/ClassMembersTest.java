@@ -418,4 +418,19 @@ class ClassMembersTest {
                         "GET /field src/svc.ts:7 b"),
                 rows("src/base.ts", "src/svc.ts"));
     }
+
+    @Test
+    void aBaseThatEndsInItsOwnSlashKeepsTheRequest() throws Exception {
+        write(
+                "src/a.ts",
+                """
+                const admin = window.location.href.replace('frame/', '') + 'api/admin';
+                export function a(id: string) { return fetch(`${admin}/comments/${id}`); }
+                export function b() { return fetch(process.env.ROOT + 'api/b'); }
+                export function c() { return fetch(`${process.env.ROOT}?x=1`); }
+                """);
+        assertEquals(
+                List.of("GET /api/admin/comments/{} src/a.ts:2 a", "GET /api/b src/a.ts:3 b"),
+                rows("src/a.ts"));
+    }
 }

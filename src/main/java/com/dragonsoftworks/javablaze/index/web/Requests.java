@@ -455,7 +455,10 @@ final class Requests {
         while (i < folded.length() && folded.startsWith(BASE, i)) {
             i += BASE.length();
         }
-        return folded.substring(i).replace(BASE, Fold.ANY);
+        String rel = folded.substring(i).replace(BASE, Fold.ANY);
+        // a name right after a base: the base ends in the slash
+        boolean named = i > 0 && !rel.isEmpty() && Character.isLetterOrDigit(rel.charAt(0));
+        return named && !isAbsolute(rel) ? "/" + rel : rel;
     }
 
     /** The same-origin path of a base and a url, or null when it leaves the origin. */
