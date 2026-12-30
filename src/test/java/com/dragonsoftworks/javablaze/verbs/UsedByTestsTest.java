@@ -314,6 +314,46 @@ class UsedByTestsTest {
     }
 
     @Test
+    void aConfigurationIsInheritedAndExpressionsUseTheirHelpers(@TempDir Path root)
+            throws Exception {
+        write(
+                root,
+                "b/PersonEntity.java",
+                "package b; class PersonEntity { String givenName; String phone; String nickname;"
+                        + " }");
+        write(
+                root,
+                "b/PersonDto.java",
+                "package b; class PersonDto { String firstName; String contactPhone; String"
+                        + " displayTag; }");
+        write(
+                root,
+                "b/NameFormatter.java",
+                "package b; class NameFormatter { static String tag(String v) { return v; } }");
+        write(
+                root,
+                "b/PersonMapper.java",
+                "package b; "
+                        + MAPPER
+                        + "@Mapper interface PersonMapper {\n"
+                        + "  @Mapping(target = \"firstName\", source = \"givenName\")\n"
+                        + "  @Mapping(target = \"contactPhone\", source = \"phone\")\n"
+                        + "  @Mapping(target = \"displayTag\", expression ="
+                        + " \"java(NameFormatter.tag(entity.nickname))\")\n"
+                        + "  PersonDto toDto(PersonEntity entity);\n"
+                        + "  @InheritConfiguration(name = \"toDto\")\n"
+                        + "  void updateDto(PersonEntity entity, @MappingTarget PersonDto dto);\n"
+                        + "}");
+        assertUsers(
+                root, "b.PersonEntity.givenName", "PersonMapper.toDto", "PersonMapper.updateDto");
+        assertUsers(root, "b.PersonEntity.phone", "PersonMapper.toDto", "PersonMapper.updateDto");
+        assertUsers(
+                root, "b.PersonDto.contactPhone", "PersonMapper.toDto", "PersonMapper.updateDto");
+        assertUsers(root, "b.PersonEntity.nickname", "PersonMapper.toDto");
+        assertUsers(root, "b.NameFormatter.tag", "PersonMapper.toDto");
+    }
+
+    @Test
     void equalPropertyNamesMapWithoutAnAnnotation(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,

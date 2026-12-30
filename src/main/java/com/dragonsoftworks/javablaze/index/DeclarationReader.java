@@ -65,7 +65,7 @@ final class DeclarationReader {
         Ctx enclosing = cursor.contexts.isEmpty() ? null : cursor.ctx();
         cursor.contexts.add(new Ctx(cursor.file, t, null, enclosing));
         addMethods(t, td);
-        Lombok.synthesize(td, t, cursor.file, cursor::line);
+        Lombok.synthesize(td, t, cursor.file, cursor.src, cursor::line);
         addRecordComponentAnnotations(t, td);
     }
 
@@ -432,6 +432,8 @@ final class DeclarationReader {
         }
         m.mappings.addAll(MapStruct.mappings(md.annotations, cursor.consts::get, cursor.src));
         m.inheritInverse = MapStruct.inheritInverse(md.annotations, cursor.consts::get, cursor.src);
+        m.inheritForward =
+                MapStruct.inheritConfiguration(md.annotations, cursor.consts::get, cursor.src);
         m.listens.addAll(SpringRules.listenedClasses(md.annotations));
         binder.methodKeys(t, md, m.name);
         m.runs.addAll(

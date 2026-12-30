@@ -1,6 +1,7 @@
 package com.dragonsoftworks.javablaze.index.web;
 
 import com.dragonsoftworks.javablaze.model.web.WebNode;
+import com.dragonsoftworks.javablaze.rules.web.Fold;
 import com.dragonsoftworks.javablaze.rules.web.HttpRules;
 
 import org.jspecify.annotations.Nullable;
@@ -21,9 +22,13 @@ import java.util.stream.Collectors;
 /** What a web file declares that its requests need: functions, axios instances, client names. */
 final class FileInfo {
 
+    /** A variable an object pattern parameter binds to a property of the argument. */
+    record Property(int position, String name, @Nullable WebNode fallback) {}
+
     /**
-     * A named function, the range it covers, its parameter names ("" for a pattern) and the
-     * defaults by parameter position. A class member also names its class.
+     * A named function, the range it covers, its parameter names ("" for a pattern), the defaults
+     * by parameter position and the properties a destructured parameter binds. A class member also
+     * names its class.
      */
     record Fn(
             String name,
@@ -31,6 +36,7 @@ final class FileInfo {
             int end,
             List<String> params,
             Map<Integer, WebNode> defaults,
+            Map<String, Property> properties,
             boolean member,
             String owner) {
 
@@ -50,6 +56,7 @@ final class FileInfo {
                     span.end(),
                     params == null ? List.of() : paramNames(params),
                     params == null ? Map.of() : paramDefaults(params),
+                    params == null ? Map.of() : paramProperties(params),
                     MEMBERS.contains(span.kind()),
                     "");
         }
@@ -75,8 +82,18 @@ final class FileInfo {
         }
     }
 
-    /** A function by its parameters, their defaults and the one expression it returns. */
-    record Function(List<String> params, Map<Integer, WebNode> defaults, @Nullable WebNode body) {}
+    /** A function by its parameters, their defaults, destructured properties and returns. */
+    record Function(
+            List<String> params,
+            Map<Integer, WebNode> defaults,
+            Map<String, Property> properties,
+            List<WebNode> bodies) {
+
+        /** The one expression it returns, or null when it returns several or none. */
+        @Nullable WebNode body() {
+            return bodies.size() == 1 ? bodies.get(0) : null;
+        }
+    }
 
     /** A small function declared under a name at an offset. */
     private record Named(String name, int at, Function function) {}
@@ -115,6 +132,7 @@ final class FileInfo {
                                     f.end(),
                                     f.params(),
                                     f.defaults(),
+                                    f.properties(),
                                     true,
                                     inner.name()));
         }
@@ -157,24 +175,161 @@ final class FileInfo {
         return new Function(
                 given == null ? List.of() : paramNames(given),
                 given == null ? Map.of() : paramDefaults(given),
+                given == null ? Map.of() : paramProperties(given),
                 returned(value.child("body")));
     }
 
     /**
-     * The one expression a function body returns, after nothing but constants; null when it does
-     * anything else.
+     * The expressions a function body returns, through branches of {@code if} and {@code switch},
+     * after nothing but constants; empty when it does anything else or branches too many times.
      */
-    static @Nullable WebNode returned(@Nullable WebNode body) {
-        if (body == null || !"statement_block".equals(body.kind())) {
-            return body;
+    static List<WebNode> returned(@Nullable WebNode body) {
+        if (body == null) {
+            return List.of();
         }
-        List<WebNode> rest =
-                named(body).stream().filter(s -> !"lexical_declaration".equals(s.kind())).toList();
-        if (rest.size() != 1 || !"return_statement".equals(rest.get(0).kind())) {
+        if (!"statement_block".equals(body.kind())) {
+            return List.of(body);
+        }
+        List<WebNode> out = new ArrayList<>();
+        for (WebNode statement : named(body)) {
+            if (!statements(statement, out)) {
+                return List.of();
+            }
+        }
+        return out.size() <= Fold.LIMIT ? out : List.of();
+    }
+
+    /** Collects the expressions a statement of a function body returns. */
+    private static boolean statements(WebNode statement, List<WebNode> out) {
+        switch (statement.kind()) {
+            case "lexical_declaration":
+                return true;
+            case "return_statement":
+                return returnValue(statement, out);
+            case "statement_block", "else_clause":
+                return each(named(statement), out);
+            case "if_statement":
+                return branch(statement.child("consequence"), out)
+                        && branch(statement.child("alternative"), out);
+            case "switch_statement":
+                return branch(statement.child("body"), out);
+            case "switch_body":
+                return each(named(statement), out);
+            case "switch_case", "switch_default":
+                return each(
+                        statement.children().stream()
+                                .filter(c -> "body".equals(c.field()) && c.named())
+                                .toList(),
+                        out);
+            default:
+                return false;
+        }
+    }
+
+    private static boolean returnValue(WebNode statement, List<WebNode> out) {
+        List<WebNode> value = named(statement);
+        if (value.size() != 1) {
+            return false;
+        }
+        out.add(value.get(0));
+        return true;
+    }
+
+    private static boolean branch(@Nullable WebNode statement, List<WebNode> out) {
+        return statement == null || statements(statement, out);
+    }
+
+    private static boolean each(List<WebNode> statements, List<WebNode> out) {
+        for (WebNode s : statements) {
+            if (!statements(s, out)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** The properties and defaults an object pattern parameter binds, by variable name. */
+    static Map<String, Property> paramProperties(WebNode params) {
+        List<WebNode> all = named(params);
+        Map<String, Property> out = new HashMap<>();
+        for (int i = 0; i < all.size(); i++) {
+            WebNode param = all.get(i);
+            WebNode pattern = param.child("pattern");
+            WebNode shape = pattern == null ? param : pattern;
+            if ("object_pattern".equals(shape.kind())) {
+                properties(shape, i, out);
+            }
+        }
+        return out;
+    }
+
+    private static void properties(WebNode object, int position, Map<String, Property> out) {
+        for (WebNode c : named(object)) {
+            String name = propertyName(c);
+            Property property = property(c, position);
+            if (name != null && property != null) {
+                out.put(name, property);
+            }
+        }
+    }
+
+    private static @Nullable String propertyName(WebNode c) {
+        return switch (c.kind()) {
+            case "shorthand_property_identifier_pattern" -> c.text();
+            case "object_assignment_pattern" -> identifier(c.child("left"));
+            case "pair_pattern" -> identifier(c.child("value"));
+            default -> null;
+        };
+    }
+
+    private static @Nullable String identifier(@Nullable WebNode node) {
+        if (node == null) {
             return null;
         }
-        List<WebNode> value = named(rest.get(0));
-        return value.size() == 1 ? value.get(0) : null;
+        return "assignment_pattern".equals(node.kind())
+                ? identifier(node.child("left"))
+                : node.text();
+    }
+
+    private static @Nullable Property property(WebNode c, int position) {
+        return switch (c.kind()) {
+            case "shorthand_property_identifier_pattern" ->
+                    c.text() == null ? null : new Property(position, c.text(), null);
+            case "object_assignment_pattern" -> {
+                WebNode left = c.child("left");
+                yield left == null || left.text() == null
+                        ? null
+                        : new Property(position, left.text(), c.child("right"));
+            }
+            case "pair_pattern" -> pairProperty(c, position);
+            default -> null;
+        };
+    }
+
+    private static @Nullable Property pairProperty(WebNode c, int position) {
+        String name = keyOf(c.child("key"));
+        WebNode value = c.child("value");
+        return name == null || value == null ? null : pairValue(name, value, position);
+    }
+
+    private static @Nullable Property pairValue(String name, WebNode value, int position) {
+        if ("assignment_pattern".equals(value.kind())) {
+            WebNode left = value.child("left");
+            return left == null || left.text() == null
+                    ? null
+                    : new Property(position, name, value.child("right"));
+        }
+        return value.text() == null ? null : new Property(position, name, null);
+    }
+
+    private static @Nullable String keyOf(@Nullable WebNode key) {
+        if (key == null) {
+            return null;
+        }
+        if ("property_identifier".equals(key.kind())) {
+            return key.text();
+        }
+        return "string".equals(key.kind()) ? Fold.fold(key, Fold.Scope.NONE) : null;
     }
 
     /** The default value of each parameter of a list that states one. */
@@ -245,6 +400,7 @@ final class FileInfo {
                                 span.end(),
                                 List.of(),
                                 Map.of(),
+                                Map.of(),
                                 false,
                                 ""));
             } else if (row.containsKey("gverb")) {
@@ -303,6 +459,7 @@ final class FileInfo {
                         new Function(
                                 paramNames(row.get("tp")),
                                 paramDefaults(row.get("tp")),
+                                paramProperties(row.get("tp")),
                                 returned(row.get("tb")));
                 functions.add(new Named(name.text(), name.start(), made));
             }

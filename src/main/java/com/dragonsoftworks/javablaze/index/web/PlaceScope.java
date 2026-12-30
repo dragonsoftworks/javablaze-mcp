@@ -382,12 +382,17 @@ final class PlaceScope implements Fold.Values {
 
     @Override
     public List<String> calls(String callee, List<String> args) {
+        return calls(callee, args, List.of());
+    }
+
+    @Override
+    public List<String> calls(String callee, List<String> args, List<WebNode> nodes) {
         int dot = callee.lastIndexOf('.');
         String object = dot < 0 ? "" : callee.substring(0, dot);
         String name = callee.substring(dot + 1);
         if (THIS.equals(object)) {
             ClassFacts.Type type = instance();
-            return type == null ? List.of() : ownMethod(type, name, args);
+            return type == null ? List.of() : ownMethod(type, name, args, nodes);
         }
         if (HttpRules.INJECT.equals(callee) && !args.isEmpty() && !local(callee)) {
             return List.of(args.get(0));
@@ -395,13 +400,24 @@ final class PlaceScope implements Fold.Values {
         FileInfo.Function here =
                 dot < 0 ? info().function(name, at) : function(inObject(object, name));
         if (here != null) {
-            return run(file, here.params(), here.defaults(), here.body(), args, self);
+            return run(
+                    new Call(
+                            file,
+                            here.params(),
+                            here.defaults(),
+                            here.properties(),
+                            here.bodies(),
+                            self),
+                    args,
+                    nodes);
         }
         if (local(head(callee))) {
             return List.of();
         }
         ClassFacts.Type type = dot < 0 ? null : classNamed(object);
-        return type == null ? imported(object, name, args) : method(type, name, args, true);
+        return type == null
+                ? imported(object, name, args, nodes)
+                : method(type, name, args, nodes, true);
     }
 
     private static FileInfo.@Nullable Function function(@Nullable WebNode value) {
@@ -409,13 +425,12 @@ final class PlaceScope implements Fold.Values {
     }
 
     /** What a function at the top of a file gives, or one a constant object there holds. */
-    private List<String> imported(String object, String name, List<String> args) {
+    private List<String> imported(
+            String object, String name, List<String> args, List<WebNode> nodes) {
         Tokens.Value held = object.isEmpty() ? null : inConstant(object, name);
         if (held != null) {
             FileInfo.Function made = function(held.node());
-            return made == null
-                    ? List.of()
-                    : run(held.file(), made.params(), made.defaults(), made.body(), args, null);
+            return made == null ? List.of() : run(call(held.file(), made, null), args, nodes);
         }
         Resolve.Binding b = resolve.bind(file, object.isEmpty() ? name : object);
         if (b != null && FileFacts.NAMESPACE.equals(b.name())) {
@@ -424,9 +439,7 @@ final class PlaceScope implements Fold.Values {
             return List.of();
         }
         FileInfo.Function made = b == null ? null : requests.info(b.file()).function(b.name(), -1);
-        return made == null
-                ? List.of()
-                : run(b.file(), made.params(), made.defaults(), made.body(), args, null);
+        return made == null ? List.of() : run(call(b.file(), made, null), args, nodes);
     }
 
     private ClassFacts.@Nullable Type classNamed(String name) {
@@ -434,51 +447,116 @@ final class PlaceScope implements Fold.Values {
     }
 
     /** What {@code this.name(...)} gives; in a static method it is a static method. */
-    private List<String> ownMethod(ClassFacts.Type type, String name, List<String> args) {
-        List<String> texts = method(type, name, args, false);
-        return texts.isEmpty() ? method(type, name, args, true) : texts;
+    private List<String> ownMethod(
+            ClassFacts.Type type, String name, List<String> args, List<WebNode> nodes) {
+        List<String> texts = method(type, name, args, nodes, false);
+        return texts.isEmpty() ? method(type, name, args, nodes, true) : texts;
     }
 
     private List<String> method(
-            ClassFacts.Type type, String name, List<String> args, boolean isStatic) {
+            ClassFacts.Type type,
+            String name,
+            List<String> args,
+            List<WebNode> nodes,
+            boolean isStatic) {
         Classes.Source from = requests.classes().method(type, name, isStatic);
-        return from == null
-                ? List.of()
-                : run(
+        if (from == null) {
+            return List.of();
+        }
+        WebNode node = from.member().node();
+        return run(
+                new Call(
                         from.owner().file(),
                         from.member().params(),
                         from.member().defaults(),
-                        from.member().node(),
-                        args,
-                        type);
+                        from.member().properties(),
+                        node == null ? List.of() : List.of(node),
+                        type),
+                args,
+                nodes);
     }
 
-    /** What the one expression a function returns gives for these arguments. */
-    private List<String> run(
+    /** What a function is called with, and where its bodies stand. */
+    private record Call(
             String where,
             List<String> params,
             Map<Integer, WebNode> defaults,
-            @Nullable WebNode body,
-            List<String> args,
-            ClassFacts.@Nullable Type as) {
-        if (body == null) {
+            Map<String, FileInfo.Property> properties,
+            List<WebNode> bodies,
+            ClassFacts.@Nullable Type as) {}
+
+    private static Call call(String where, FileInfo.Function made, ClassFacts.@Nullable Type as) {
+        return new Call(
+                where, made.params(), made.defaults(), made.properties(), made.bodies(), as);
+    }
+
+    /** What the expressions a function returns give for these arguments. */
+    private List<String> run(Call call, List<String> args, List<WebNode> nodes) {
+        if (call.bodies().isEmpty()) {
             return List.of();
         }
         Map<String, String> given = new HashMap<>();
-        for (int i = 0; i < params.size(); i++) {
+        positional(call, args, given);
+        destructured(call, nodes, given);
+        List<String> out = new ArrayList<>();
+        for (WebNode body : call.bodies()) {
+            out.addAll(
+                    fold(
+                            call.where() + ":" + body.start(),
+                            body,
+                            new PlaceScope(
+                                    requests,
+                                    call.where(),
+                                    body.start(),
+                                    null,
+                                    call.as(),
+                                    given,
+                                    active)));
+        }
+        return out.size() <= 1 ? out : Fold.either(out);
+    }
+
+    private void positional(Call call, List<String> args, Map<String, String> given) {
+        for (int i = 0; i < call.params().size(); i++) {
             String value;
             if (i < args.size()) {
                 value = args.get(i);
             } else {
-                WebNode fallback = defaults.get(i);
-                value = fallback == null ? Fold.ANY : defaultValue(where, fallback, as, given);
+                WebNode fallback = call.defaults().get(i);
+                value =
+                        fallback == null
+                                ? Fold.ANY
+                                : defaultValue(call.where(), fallback, call.as(), given);
             }
-            given.put(params.get(i), value);
+            given.put(call.params().get(i), value);
         }
-        return fold(
-                where + ":" + body.start(),
-                body,
-                new PlaceScope(requests, where, body.start(), null, as, given, active));
+    }
+
+    private void destructured(Call call, List<WebNode> nodes, Map<String, String> given) {
+        for (Map.Entry<String, FileInfo.Property> e : call.properties().entrySet()) {
+            given.put(e.getKey(), property(call, e.getValue(), nodes, given));
+        }
+    }
+
+    private String property(
+            Call call, FileInfo.Property property, List<WebNode> nodes, Map<String, String> given) {
+        WebNode value = argumentProperty(property, nodes);
+        if (value != null) {
+            List<String> texts = fold(key(value), value, this);
+            return texts.size() == 1 ? texts.get(0) : Fold.ANY;
+        }
+        return property.fallback() == null
+                ? Fold.ANY
+                : defaultValue(call.where(), property.fallback(), call.as(), given);
+    }
+
+    private static @Nullable WebNode argumentProperty(
+            FileInfo.Property property, List<WebNode> nodes) {
+        if (property.position() >= nodes.size()) {
+            return null;
+        }
+        WebNode argument = Fold.unwrap(nodes.get(property.position()));
+        return "object".equals(argument.kind()) ? Requests.pair(argument, property.name()) : null;
     }
 
     private String defaultValue(
