@@ -23,7 +23,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
-import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /** {@code source}: declarations and code of a method, constructor, field or type. */
@@ -342,20 +341,12 @@ record Source(Lookup lookup) {
 
     /** A web declaration's row, and for a class or interface one row per member. */
     List<Reply.Row> webRows(WebSymbol d) {
-        return webRows(d, m -> false);
-    }
-
-    /** As above without the members the test picks. */
-    List<Reply.Row> webRows(WebSymbol d, Predicate<WebSymbol> shown) {
         Symbols symbols = lookup.index.symbols();
         List<WebSymbol> members = webMembers(d);
         List<Reply.Row> rows = new ArrayList<>();
         rows.add(Lookup.row(d.file(), d.line(), heading(d)).until(end(d)));
         Map<String, Signature> signatures = members.isEmpty() ? Map.of() : symbols.signatures(d);
         for (WebSymbol m : members) {
-            if (shown.test(m)) {
-                continue;
-            }
             String name = m.name().substring(d.name().length() + 1);
             Signature s = signatures.get(m.line() + ":" + name);
             rows.add(Lookup.row(m.file(), m.line(), s == null ? name : text(s)).until(end(m)));
@@ -423,14 +414,6 @@ record Source(Lookup lookup) {
      * A method or constructor: header, lines, uses, and implementations for an interface method.
      */
     void appendMethod(StringBuilder out, FMethod m, int[] budget) {
-        appendMethod(out, m, budget, Collections.newSetFromMap(new IdentityHashMap<>()));
-    }
-
-    /**
-     * As above without the rows of the fields and implementations in {@code said}; the field rows
-     * shown join it.
-     */
-    void appendMethod(StringBuilder out, FMethod m, int[] budget, Set<Object> said) {
         if (m.implicit) {
             Reply.rows(out, List.of(row(m.owner.file, m.line, m.display())));
             return;
@@ -453,9 +436,9 @@ record Source(Lookup lookup) {
         if (!fits) {
             return;
         }
-        appendUses(out, m, said);
+        appendUses(out, m);
         if (m.owner.isInterface) {
-            appendImplementations(out, m, said);
+            appendImplementations(out, m);
         }
     }
 
@@ -485,10 +468,10 @@ record Source(Lookup lookup) {
     }
 
     /** Fields of the method's own type that its body reads or writes, once. */
-    private void appendUses(StringBuilder out, FMethod m, Set<Object> said) {
+    private void appendUses(StringBuilder out, FMethod m) {
         List<Reply.Row> rows = new ArrayList<>();
         m.owner.members.stream()
-                .filter(f -> referenced(m, f) && said.add(f))
+                .filter(f -> referenced(m, f))
                 .sorted(Comparator.comparingInt(FMember::line).thenComparing(FMember::name))
                 .forEach(f -> {
                     String subject = m.owner.display() + "." + f.name();
@@ -514,11 +497,10 @@ record Source(Lookup lookup) {
     }
 
     /** An interface method's implementations, one row each. */
-    private void appendImplementations(StringBuilder out, FMethod target, Set<Object> said) {
+    private void appendImplementations(StringBuilder out, FMethod target) {
         Reply.rows(
                 out,
                 lookup.typing.implementations(List.of(target)).stream()
-                        .filter(m -> !said.contains(m))
                         .map(m -> Lookup.row(m.owner.file.path, m.line, m.display()))
                         .toList());
     }
@@ -528,15 +510,10 @@ record Source(Lookup lookup) {
      * and no bodies.
      */
     List<Reply.Row> typeRows(FType t, boolean first) {
-        return typeRows(t, first, o -> false);
-    }
-
-    /** As above without the fields, methods and nested types the test picks. */
-    List<Reply.Row> typeRows(FType t, boolean first, Predicate<Object> shown) {
         record MemberRow(int line, int last, String name, String subject) {}
         List<String> lines = readLines(t.file.path);
         List<MemberRow> rows = new ArrayList<>();
-        for (FMember f : t.members.stream().filter(f -> !shown.test(f)).toList()) {
+        for (FMember f : t.members) {
             rows.add(
                     new MemberRow(
                             f.line(),
@@ -545,15 +522,14 @@ record Source(Lookup lookup) {
                             Outline.line(Outline.field(t, f), Outline.doc(lines, f.firstLine()))));
         }
         // nobody wrote a record accessor: the component's row says it
-        for (FMethod m :
-                t.methods.stream().filter(m -> !m.recordAccessor && !shown.test(m)).toList()) {
+        for (FMethod m : t.methods.stream().filter(m -> !m.recordAccessor).toList()) {
             String doc = m.implicit ? "" : Outline.doc(lines, m.firstLine);
             rows.add(
                     new MemberRow(
                             m.line, m.lastLine, m.display(), Outline.line(Outline.method(m), doc)));
         }
         for (FType n : t.file.types) {
-            if (n.outer == t && !n.local && !shown.test(n)) {
+            if (n.outer == t && !n.local) {
                 rows.add(
                         new MemberRow(
                                 n.line, n.synthetic ? n.line : n.lastLine, n.simple, nested(n)));

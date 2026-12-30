@@ -32,7 +32,7 @@ public final class Session {
         return onIndex(
                 root,
                 grammar ->
-                        grammar.brief(question)
+                        grammar.askOnly(question)
                                 .map(b -> new Answer(b.text(), b.failed()))
                                 .orElseGet(() -> new Answer(grammar.answer(question), false)));
     }

@@ -61,21 +61,21 @@ record Changed(Lookup lookup, Source source, UsedBy usedBy) {
     private record Found(List<Decl> main, List<FMethod> helpers, List<Tests.Found> tests) {}
 
     /** The answer against the main branch, or against the branch or commit named. */
-    Grammar.Briefed of(String base, int page) {
+    Grammar.AskReply of(String base, int page) {
         GitChanges changes;
         try {
             changes = GitChanges.read(Path.of(lookup.index.root), base);
         } catch (IOException e) {
-            return new Grammar.Briefed("changed needs a git checkout: " + e.getMessage(), true);
+            return new Grammar.AskReply("changed needs a git checkout: " + e.getMessage(), true);
         }
         if (changes == null) {
             String text =
                     base.isEmpty()
                             ? "No main branch found; name one: changed <branch>\n"
                             : "Not found: " + base + "\n";
-            return new Grammar.Briefed(text, true);
+            return new Grammar.AskReply(text, true);
         }
-        return new Grammar.Briefed(answer(changes, page), false);
+        return new Grammar.AskReply(answer(changes, page), false);
     }
 
     private String answer(GitChanges changes, int page) {
@@ -85,14 +85,14 @@ record Changed(Lookup lookup, Source source, UsedBy usedBy) {
         addWhole(changes, found);
         StringBuilder out = new StringBuilder("changed since ");
         out.append(changes.base()).append(" (").append(changes.name()).append("): ");
-        out.append(Brief.count(changes.files().size(), "file")).append(", ");
-        out.append(Brief.count(found.main().size(), "declaration"));
+        out.append(count(changes.files().size(), "file")).append(", ");
+        out.append(count(found.main().size(), "declaration"));
         long unread = unread(changes);
         if (unread > 0) {
             out.append("; ").append(unread).append(" not read, neither Java nor web code");
         }
         out.append('\n');
-        Map<Decl, Brief.Uses> uses = new LinkedHashMap<>();
+        Map<Decl, UsedBy.Uses> uses = new LinkedHashMap<>();
         found.main().forEach(d -> uses.put(d, usedBy.uses(d.name(), d.named())));
         List<Reply.Row> affected = affected(uses);
         if (page == 1 || affected.size() > (page - 1) * Reply.CAP) {
@@ -179,12 +179,12 @@ record Changed(Lookup lookup, Source source, UsedBy usedBy) {
         for (FMember f : t.members) {
             if (diff.in(f.firstLine(), f.lastLine())) {
                 Lookup.Member m = new Lookup.Member(t, f);
-                add(found, m.display(), diff.file(), f.firstLine(), f.lastLine(), Brief.java(m));
+                add(found, m.display(), diff.file(), f.firstLine(), f.lastLine(), java(m));
             }
         }
         int head = diff.head(t.line);
         if (diff.in(t.firstLine, head)) {
-            Source.Named named = Brief.java(t);
+            Source.Named named = java(t);
             found.main().add(new Decl(t.simple, diff.file(), t.firstLine, head, t.lastLine, named));
         }
     }
@@ -196,7 +196,7 @@ record Changed(Lookup lookup, Source source, UsedBy usedBy) {
             found.helpers().add(m);
         } else {
             String name = t.simple + "." + m.name;
-            add(found, name, file, m.firstLine, m.lastLine, Brief.java(m));
+            add(found, name, file, m.firstLine, m.lastLine, java(m));
         }
     }
 
@@ -219,7 +219,7 @@ record Changed(Lookup lookup, Source source, UsedBy usedBy) {
                 // the members of a type are changed on their own
                 int last = type ? diff.head(d.line()) : s.last();
                 if (s.file().equals(d.file()) && diff.in(s.first(), last)) {
-                    Source.Named named = Brief.web(List.of(d));
+                    Source.Named named = web(d);
                     found.main()
                             .add(new Decl(d.name(), d.file(), s.first(), last, s.last(), named));
                 }
@@ -238,14 +238,13 @@ record Changed(Lookup lookup, Source source, UsedBy usedBy) {
                         lookup.index
                                 .symbols()
                                 .templateOwners(file)
-                                .forEach(d ->
-                                        add(found, d.name(), file, 1, 0, Brief.web(List.of(d))));
+                                .forEach(d -> add(found, d.name(), file, 1, 0, web(d)));
                     }
                 });
     }
 
     /** The users no change touched, each once with the changed names it uses. */
-    private static List<Reply.Row> affected(Map<Decl, Brief.Uses> uses) {
+    private static List<Reply.Row> affected(Map<Decl, UsedBy.Uses> uses) {
         Map<String, Reach> users = new LinkedHashMap<>();
         Map<String, Set<String>> names = new LinkedHashMap<>();
         uses.forEach((d, u) -> {
@@ -274,7 +273,7 @@ record Changed(Lookup lookup, Source source, UsedBy usedBy) {
     }
 
     /** The targets tests are looked for, joined so that one walk serves many. */
-    private static List<Tests.Target> targets(Map<Decl, Brief.Uses> uses, List<FMethod> helpers) {
+    private static List<Tests.Target> targets(Map<Decl, UsedBy.Uses> uses, List<FMethod> helpers) {
         List<Tests.Target> all = new ArrayList<>();
         for (boolean onward : new boolean[] {false, true}) {
             List<Tests.Target> part =
@@ -293,6 +292,26 @@ record Changed(Lookup lookup, Source source, UsedBy usedBy) {
                             List.of()));
         }
         return all;
+    }
+
+    private static String count(int n, String what) {
+        return n + " " + what + (n == 1 ? "" : "s");
+    }
+
+    private static Source.Named java(FMethod m) {
+        return new Source.Named(List.of(m), List.of(), List.of(), List.of());
+    }
+
+    private static Source.Named java(FType t) {
+        return new Source.Named(List.of(), List.of(t), List.of(), List.of());
+    }
+
+    private static Source.Named java(Lookup.Member m) {
+        return new Source.Named(List.of(), List.of(), List.of(m), List.of());
+    }
+
+    private static Source.Named web(WebSymbol d) {
+        return new Source.Named(List.of(), List.of(), List.of(), List.of(d));
     }
 
     private static Tests.Target joined(List<Tests.Target> part, boolean onward) {

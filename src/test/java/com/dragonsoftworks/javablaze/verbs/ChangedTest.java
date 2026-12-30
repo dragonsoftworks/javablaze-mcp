@@ -46,8 +46,8 @@ class ChangedTest {
         assertEquals(0, git.waitFor(), () -> String.join(" ", args));
     }
 
-    private Grammar.Briefed ask(String question) throws Exception {
-        return new Grammar(SourceIndex.build(root, 2)).brief(question).orElseThrow();
+    private Grammar.AskReply ask(String question) throws Exception {
+        return new Grammar(SourceIndex.build(root, 2)).askOnly(question).orElseThrow();
     }
 
     @BeforeEach
