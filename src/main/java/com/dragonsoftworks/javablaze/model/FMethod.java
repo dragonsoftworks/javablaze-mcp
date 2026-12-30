@@ -97,6 +97,9 @@ public final class FMethod {
     /** The annotations written on each parameter, by the same names as #annotationLines. */
     public final List<Map<String, Integer>> paramAnnotations = new ArrayList<>();
 
+    /** The bean name written on each annotated parameter, by parameter name. */
+    public final Map<String, String> paramWires = new HashMap<>();
+
     /** The property mappings a mapper annotation on the method names. */
     public final List<FieldMapping> mappings = new ArrayList<>();
 

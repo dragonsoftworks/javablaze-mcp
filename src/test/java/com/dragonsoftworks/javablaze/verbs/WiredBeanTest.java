@@ -225,6 +225,119 @@ class WiredBeanTest {
         assertTrue(out.contains("SmsJob.remind"), out);
     }
 
+    /** Renamed constructor parameters, setters and class qualifiers pick their bean. */
+    private static Grammar qualifiers(Path root) throws Exception {
+        renderers(root);
+        alerts(root);
+        codecs(root);
+        return new Grammar(SourceIndex.build(root, 2));
+    }
+
+    private static void renderers(Path root) throws Exception {
+        Fixtures.write(
+                root, "p/Renderer.java", "package p; public interface Renderer { void render(); }");
+        Fixtures.write(
+                root,
+                "p/TextRenderer.java",
+                "package p; @Component public class TextRenderer implements Renderer {"
+                        + " public void render() {} }");
+        Fixtures.write(
+                root,
+                "p/HtmlRenderer.java",
+                "package p; import org.springframework.context.annotation.*;\n"
+                        + "@Primary @Component public class HtmlRenderer implements Renderer {"
+                        + " public void render() {} }");
+        Fixtures.write(
+                root,
+                "p/CliService.java",
+                "package p; import org.springframework.beans.factory.annotation.Qualifier;\n"
+                        + "@Service public class CliService {\n"
+                        + "  private final Renderer r;\n"
+                        + "  CliService(@Qualifier(\"textRenderer\") Renderer param) { this.r ="
+                        + " param; }\n"
+                        + "  void format() { r.render(); }\n"
+                        + "}");
+    }
+
+    private static void alerts(Path root) throws Exception {
+        Fixtures.write(root, "p/Alert.java", "package p; public interface Alert { void fire(); }");
+        Fixtures.write(
+                root,
+                "p/PagerAlert.java",
+                "package p; @Component(\"pager\") public class PagerAlert implements Alert {"
+                        + " public void fire() {} }");
+        Fixtures.write(
+                root,
+                "p/SlackAlert.java",
+                "package p; import org.springframework.context.annotation.*;\n"
+                        + "@Primary @Component public class SlackAlert implements Alert {"
+                        + " public void fire() {} }");
+        Fixtures.write(
+                root,
+                "p/OpsService.java",
+                "package p; import org.springframework.beans.factory.annotation.*;\n"
+                        + "@Service public class OpsService {\n"
+                        + "  private Alert alert;\n"
+                        + "  @Autowired void setAlert(@Qualifier(\"pager\") Alert alert) {"
+                        + " this.alert = alert; }\n"
+                        + "  void notifyOps() { alert.fire(); }\n"
+                        + "}");
+    }
+
+    private static void codecs(Path root) throws Exception {
+        Fixtures.write(
+                root, "p/Codec.java", "package p; public interface Codec { void encode(); }");
+        Fixtures.write(
+                root,
+                "p/JsonCodec.java",
+                "package p; import org.springframework.beans.factory.annotation.Qualifier;\n"
+                    + "@Component @Qualifier(\"json\") public class JsonCodec implements Codec {"
+                    + " public void encode() {} }");
+        Fixtures.write(
+                root,
+                "p/XmlCodec.java",
+                "package p; import org.springframework.context.annotation.*;\n"
+                        + "@Primary @Component public class XmlCodec implements Codec {"
+                        + " public void encode() {} }");
+        Fixtures.write(
+                root,
+                "p/SameNameClient.java",
+                "package p; import org.springframework.beans.factory.annotation.Qualifier;\n"
+                        + "@Service public class SameNameClient {\n"
+                        + "  @Qualifier(\"json\") Codec codec;\n"
+                        + "  void run() { codec.encode(); }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/PrimaryClient.java",
+                "package p; import org.springframework.beans.factory.annotation.Autowired;\n"
+                        + "@Service public class PrimaryClient {\n"
+                        + "  @Autowired Codec codec;\n"
+                        + "  void run() { codec.encode(); }\n"
+                        + "}");
+    }
+
+    @Test
+    void aRenamedConstructorParameterTakesTheQualifierOfTheFieldItFills(@TempDir Path root)
+            throws Exception {
+        String out = qualifiers(root).answer("used_by TextRenderer.render");
+        assertTrue(out.contains("CliService.format"), out);
+    }
+
+    @Test
+    void aSetterQualifierTakesTheBeanItNames(@TempDir Path root) throws Exception {
+        String out = qualifiers(root).answer("used_by PagerAlert.fire");
+        assertTrue(out.contains("OpsService.notifyOps"), out);
+    }
+
+    @Test
+    void aClassQualifierTakesTheBeanItNames(@TempDir Path root) throws Exception {
+        Grammar g = qualifiers(root);
+        String out = g.answer("used_by XmlCodec.encode");
+        assertTrue(out.contains("PrimaryClient.run"), out);
+        assertFalse(out.contains("SameNameClient.run"), out);
+    }
+
     @Test
     void aPrimaryBeanOfOneProfileLeavesTheOthersReachable(@TempDir Path root) throws Exception {
         twoBeans(root);

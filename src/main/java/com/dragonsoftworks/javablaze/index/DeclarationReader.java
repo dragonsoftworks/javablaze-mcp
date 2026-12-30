@@ -7,6 +7,7 @@ import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.rules.Lombok;
 import com.dragonsoftworks.javablaze.rules.MapStruct;
+import com.dragonsoftworks.javablaze.rules.spring.BeanNames;
 import com.dragonsoftworks.javablaze.rules.spring.SpringFunctional;
 import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
 import com.dragonsoftworks.javablaze.rules.support.Literals;
@@ -54,6 +55,8 @@ final class DeclarationReader {
         cursor.consts.putAll(Literals.consts(td, cursor.src));
         binder.typeKeys(t, td);
         t.beanName = SpringRules.beanName(td.annotations, cursor.src, t.simple);
+        t.beanNames.addAll(
+                BeanNames.classBeanNames(td.annotations, cursor.src, cursor.consts::get, t.simple));
         t.channel = SpringRules.channel(td.annotations, cursor.src, cursor.consts::get);
         addFields(t, td);
         cursor.types.add(t);
@@ -390,7 +393,7 @@ final class DeclarationReader {
         }
         addParams(m, md);
         if (md instanceof ConstructorDeclaration) {
-            addParamWires(t, md);
+            addParamWires(t, m);
         }
         if (md instanceof ConstructorDeclaration
                 && td.recordComponents != null
@@ -448,22 +451,20 @@ final class DeclarationReader {
             Map<String, Integer> annotations = new HashMap<>();
             addAnnotations(annotations, a.annotations);
             m.paramAnnotations.add(annotations);
+            String wire =
+                    SpringRules.writtenName(a.annotations, SpringRules.WIRE_NAMERS, cursor.src);
+            if (wire != null) {
+                m.paramWires.put(m.paramNames.get(m.paramNames.size() - 1), wire);
+            }
             observed(m, a);
         }
         m.varargs = md.arguments[md.arguments.length - 1].isVarArgs();
     }
 
     /** A constructor parameter qualifier picks the bean its same-named field receives. */
-    private void addParamWires(FType t, AbstractMethodDeclaration md) {
-        if (md.arguments == null) {
-            return;
-        }
-        for (Argument a : md.arguments) {
-            String wire =
-                    SpringRules.writtenName(a.annotations, SpringRules.WIRE_NAMERS, cursor.src);
-            if (wire != null) {
-                t.wires.putIfAbsent(new String(a.name), wire);
-            }
+    private void addParamWires(FType t, FMethod m) {
+        for (Map.Entry<String, String> e : m.paramWires.entrySet()) {
+            t.wires.putIfAbsent(e.getKey(), e.getValue());
         }
     }
 
