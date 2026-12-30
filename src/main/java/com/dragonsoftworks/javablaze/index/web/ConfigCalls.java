@@ -12,7 +12,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
@@ -35,7 +34,7 @@ final class ConfigCalls {
     private final Syntax syntax;
     private final Resolve resolve;
     private final Requests requests;
-    private final Map<Resolve.Binding, Optional<String>> verbs = new ConcurrentHashMap<>();
+    private final Map<Resolve.Binding, String> verbs = new ConcurrentHashMap<>();
 
     ConfigCalls(Syntax syntax, Resolve resolve, Requests requests) {
         this.syntax = Objects.requireNonNull(syntax);
@@ -57,47 +56,53 @@ final class ConfigCalls {
                 continue;
             }
             for (WebNode config : branches(row.get("cfg"))) {
-                WebNode url = "object".equals(config.kind()) ? Requests.pair(config, "url") : null;
-                String verb = url == null ? null : verb(config, callee);
-                for (WebNode one : verb == null ? List.<WebNode>of() : branches(url)) {
-                    String folded = Fold.foldOpen(one, requests.urlScope(file));
-                    String path = folded == null ? null : Requests.full("", folded);
-                    if (path != null) {
-                        out.add(
-                                new Request(
-                                        verb,
-                                        path,
-                                        file,
-                                        one.line(),
-                                        requests.functionAt(file, fn.start())));
-                    }
-                }
+                read(file, fn, callee, config, out);
             }
         }
         return out;
+    }
+
+    /** Adds what one config object sends: a request per path its url may be. */
+    private void read(
+            String file, WebNode fn, Resolve.Binding callee, WebNode config, List<Request> out) {
+        WebNode url = "object".equals(config.kind()) ? Requests.pair(config, "url") : null;
+        String verb = url == null ? null : verb(config, callee);
+        if (verb == null) {
+            return;
+        }
+        for (WebNode one : branches(url)) {
+            String folded = Fold.foldOpen(one, requests.urlScope(file));
+            String path = folded == null ? null : Requests.full("", folded);
+            if (path != null) {
+                String caller = requests.functionAt(file, fn.start());
+                out.add(new Request(verb, path, file, one.line(), caller));
+            }
+        }
     }
 
     private @Nullable String verb(WebNode config, Resolve.Binding callee) {
         boolean stated = Requests.pair(config, "method") != null;
         String verb = Requests.verbOf(config);
         // verbOf reads no method as GET; here the function that takes the config decides
-        return stated || verb == null
-                ? verb
-                : verbs.computeIfAbsent(callee, this::own).orElse(null);
+        if (stated || verb == null) {
+            return verb;
+        }
+        String own = verbs.computeIfAbsent(callee, this::own);
+        return own.isEmpty() ? null : own;
     }
 
-    /** The method a function defaults to, or the only one it states. */
-    private Optional<String> own(Resolve.Binding callee) {
+    /** The method a function defaults to, or the only one it states; "" when it is neither. */
+    private String own(Resolve.Binding callee) {
         String text = requests.text(callee.file());
         String body = text == null ? null : requests.source(callee.file(), callee.name(), text);
         if (body == null) {
-            return Optional.empty();
+            return "";
         }
         Set<String> found = methods(DEFAULT, body);
         if (found.isEmpty()) {
             found = methods(STATED, body);
         }
-        return found.size() == 1 ? Optional.of(found.iterator().next()) : Optional.empty();
+        return found.size() == 1 ? found.iterator().next() : "";
     }
 
     private static Set<String> methods(Pattern pattern, String text) {

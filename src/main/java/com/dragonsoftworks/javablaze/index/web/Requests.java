@@ -7,8 +7,6 @@ import com.dragonsoftworks.javablaze.rules.web.HttpRules;
 
 import org.jspecify.annotations.Nullable;
 
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -16,7 +14,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -47,12 +44,16 @@ final class Requests {
         this.wrappers = new Wrappers(syntax, resolve, this);
     }
 
+    private boolean mayDeclareInstance(String file) {
+        String text = text(file);
+        return text != null && text.contains(HttpRules.INSTANCE_HINT);
+    }
+
     /** Finds the files that declare an axios instance, before any request is read. */
     void prepare(List<String> files) {
         files.parallelStream()
                 .filter(f -> Syntax.langOf(f) != Syntax.Lang.HTML)
-                .filter(f ->
-                        Optional.ofNullable(text(f)).orElse("").contains(HttpRules.INSTANCE_HINT))
+                .filter(this::mayDeclareInstance)
                 .filter(f -> info(f).hasAnyInstance())
                 .forEach(f -> {
                     instanceFiles.add(f);
@@ -104,11 +105,7 @@ final class Requests {
     }
 
     @Nullable String text(String file) {
-        try {
-            return Files.readString(root.resolve(file));
-        } catch (IOException | RuntimeException e) {
-            return null;
-        }
+        return RepoFiles.read(root, file);
     }
 
     /** What an imported file declares: read once, whether or not it sends requests itself. */
@@ -208,7 +205,7 @@ final class Requests {
             @Nullable WebNode options) {
         return stated != null
                 ? method(Fold.fold(stated, Fold.Scope.NONE))
-                : verb(Optional.ofNullable(word).map(WebNode::text).orElse(null), config, options);
+                : verb(word == null ? null : word.text(), config, options);
     }
 
     /**

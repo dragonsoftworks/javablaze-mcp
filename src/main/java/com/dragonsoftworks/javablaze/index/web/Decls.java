@@ -4,10 +4,6 @@ import com.dragonsoftworks.javablaze.model.web.WebDecl;
 import com.dragonsoftworks.javablaze.model.web.WebNode;
 import com.dragonsoftworks.javablaze.rules.web.Schemas;
 
-import org.jspecify.annotations.Nullable;
-
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -59,7 +55,7 @@ public final class Decls {
     }
 
     private static List<WebDecl> of(Syntax syntax, Path root, String file) {
-        String text = read(root, file);
+        String text = RepoFiles.read(root, file);
         Syntax.Lang lang = Syntax.langOf(file);
         if (text == null || lang == null || lang == Syntax.Lang.HTML || !mayDeclare(text)) {
             return List.of();
@@ -155,13 +151,5 @@ public final class Decls {
             at = "member_expression".equals(at.kind()) ? at.child("object") : at.child("function");
         }
         return "";
-    }
-
-    private static @Nullable String read(Path root, String file) {
-        try {
-            return Files.readString(root.resolve(file));
-        } catch (IOException | RuntimeException e) {
-            return null;
-        }
     }
 }

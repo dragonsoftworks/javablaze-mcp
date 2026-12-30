@@ -5,7 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -129,5 +131,19 @@ class ResolveTest {
                 new Resolve.Binding("src/deep/d0.ts", "DEEP"),
                 resolve.export("src/deep/d8.ts", "DEEP"));
         assertNull(resolve.export("src/deep/d9.ts", "DEEP"));
+    }
+
+    @Test
+    void aBrokenOrOutsideConfigNamesNoFileAndDoesNotStopTheAnswer(@TempDir Path dir)
+            throws Exception {
+        Files.writeString(dir.resolve("a.ts"), "");
+        for (String config :
+                List.of(
+                        "{\"compilerOptions\": {\"baseUrl\": \"\\uZZZZ\"}}",
+                        "{\"compilerOptions\": {\"baseUrl\": \"\\u00",
+                        "{\"files\": [], \"references\": [{\"path\": \"../../outside\"}]}")) {
+            Files.writeString(dir.resolve("tsconfig.json"), config);
+            assertNull(new Resolve(Syntax.standard(), dir).module("a.ts", "lib/x"), config);
+        }
     }
 }

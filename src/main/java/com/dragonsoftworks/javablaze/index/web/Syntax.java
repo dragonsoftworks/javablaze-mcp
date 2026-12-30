@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.index.web;
 import com.dragonsoftworks.javablaze.model.web.WebNode;
 
 import org.jspecify.annotations.Nullable;
+import org.treesitter.TSException;
 import org.treesitter.TSLanguage;
 import org.treesitter.TSNode;
 import org.treesitter.TSParser;
@@ -61,6 +62,24 @@ public final class Syntax {
 
     private record Key(Lang lang, String pattern) {}
 
+    /** The last trees by use; the one that falls out is closed. */
+    private static final class Trees extends LinkedHashMap<Key, TSTree> {
+        private static final long serialVersionUID = 1L;
+
+        Trees() {
+            super(8, 0.75f, true);
+        }
+
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Key, TSTree> eldest) {
+            if (size() <= KEEP) {
+                return false;
+            }
+            eldest.getValue().close();
+            return true;
+        }
+    }
+
     private final Loader loader;
     private final Map<Lang, TSLanguage> languages = new ConcurrentHashMap<>();
     private final ThreadLocal<Map<Lang, TSParser>> parsers =
@@ -71,18 +90,7 @@ public final class Syntax {
      */
     private static final int KEEP = 3;
 
-    private final ThreadLocal<Map<Key, TSTree>> last =
-            ThreadLocal.withInitial(() ->
-                    new LinkedHashMap<>(8, 0.75f, true) {
-                        @Override
-                        protected boolean removeEldestEntry(Map.Entry<Key, TSTree> eldest) {
-                            if (size() <= KEEP) {
-                                return false;
-                            }
-                            eldest.getValue().close();
-                            return true;
-                        }
-                    });
+    private final ThreadLocal<Map<Key, TSTree>> last = ThreadLocal.withInitial(Trees::new);
     private final Map<Key, TSQuery> queries = new ConcurrentHashMap<>();
     private final AtomicReference<@Nullable String> off = new AtomicReference<>();
 
@@ -104,9 +112,8 @@ public final class Syntax {
         if (p.endsWith(".ts")) {
             return Lang.TS;
         }
-        // the tsx grammar also reads plain javascript, and typed javascript (flow) that the
-        // javascript
-        // grammar breaks on
+        // the tsx grammar also reads plain javascript, and the typed javascript (flow) that the
+        // javascript grammar breaks on
         if (p.endsWith(".js") || p.endsWith(".jsx") || p.endsWith(".mjs") || p.endsWith(".cjs")) {
             return Lang.TSX;
         }
@@ -129,12 +136,7 @@ public final class Syntax {
             return List.of();
         }
         try {
-            TSParser parser = parsers.get().get(lang);
-            if (parser == null) {
-                parser = new TSParser();
-                parser.setLanguage(language(lang));
-                parsers.get().put(lang, parser);
-            }
+            TSParser parser = parser(lang);
             TSQuery query = queries.computeIfAbsent(new Key(lang, pattern), this::compile);
             byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
             List<Map<String, WebNode>> out = new ArrayList<>();
@@ -170,7 +172,7 @@ public final class Syntax {
                             + "-"
                             + System.getProperty("os.arch"));
             return List.of();
-        } catch (RuntimeException e) {
+        } catch (TSException | IllegalStateException | IndexOutOfBoundsException e) {
             return List.of();
         }
     }
@@ -200,12 +202,7 @@ public final class Syntax {
             return false;
         }
         try {
-            TSParser parser = parsers.get().get(lang);
-            if (parser == null) {
-                parser = new TSParser();
-                parser.setLanguage(language(lang));
-                parsers.get().put(lang, parser);
-            }
+            TSParser parser = parser(lang);
             byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
             try (TSTree tree = parser.parseString(null, text);
                     TSTreeCursor cursor = new TSTreeCursor(tree.getRootNode())) {
@@ -217,7 +214,7 @@ public final class Syntax {
                         visitor);
             }
             return true;
-        } catch (LinkageError | RuntimeException e) {
+        } catch (LinkageError | TSException | IllegalStateException | IndexOutOfBoundsException e) {
             return false;
         }
     }
@@ -265,9 +262,20 @@ public final class Syntax {
         }
         try {
             queries.computeIfAbsent(new Key(lang, pattern), this::compile);
-        } catch (LinkageError | RuntimeException e) {
-            off.compareAndSet(null, null); // the first real query reports it
+        } catch (LinkageError | TSException | IllegalStateException ignored) {
+            // the first real query reports it
         }
+    }
+
+    private TSParser parser(Lang lang) {
+        TSParser known = parsers.get().get(lang);
+        if (known != null) {
+            return known;
+        }
+        TSParser fresh = new TSParser();
+        fresh.setLanguage(language(lang));
+        parsers.get().put(lang, fresh);
+        return fresh;
     }
 
     private TSTree treeOf(TSParser parser, Lang lang, String text) {
