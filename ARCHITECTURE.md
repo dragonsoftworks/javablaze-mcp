@@ -198,6 +198,7 @@ recorded in `corpus/LIMITS.md`. Plain `mvn verify` never runs it.
 - A path or constant that is neither a literal nor a same-file or imported constant gives no route.
 - Generated sources are read when their folder is kept by the ignore rules.
 - Web: `fetch`, `axios` and Angular client calls, React Router and Angular route tables; no dynamic URLs; no Vue.
-- Test files give callers and type users, tagged `[test]`; their declarations are not targets or `search` rows, so
-  `source` answers `Not found` for a test method.
+- Test files give callers and type users, tagged `[test]`. Their declarations are no targets of `used_by` or `calls`;
+  `source` answers for Java test code when main code has no such name, or the path names the test file, and tags its
+  rows `[test]`.
 - One index per process, one root at a time.

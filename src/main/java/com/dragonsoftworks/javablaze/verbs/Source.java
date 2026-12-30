@@ -2,6 +2,7 @@ package com.dragonsoftworks.javablaze.verbs;
 
 import com.dragonsoftworks.javablaze.index.web.ts.Signatures.Signature;
 import com.dragonsoftworks.javablaze.index.web.ts.Symbols;
+import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.FMember;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
@@ -21,6 +22,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 /** {@code source}: declarations and code of a method, constructor, field or type. */
@@ -35,18 +37,20 @@ record Source(Lookup lookup) {
         if (outline != null) {
             return outline;
         }
-        List<FMethod> methods = distinctMethods(lookup.findMethods(asked));
-        List<FType> types =
-                methods.isEmpty() ? distinctTypes(lookup.findTypes(asked)) : new ArrayList<>();
-        List<Lookup.Member> members =
-                methods.isEmpty() && types.isEmpty()
-                        ? new ArrayList<>(lookup.findMembers(asked))
-                        : new ArrayList<>();
-        if (methods.isEmpty() && types.isEmpty() && members.isEmpty()) {
+        List<FMethod> methods = new ArrayList<>();
+        List<FType> types = new ArrayList<>();
+        List<Lookup.Member> members = new ArrayList<>();
+        if (!find(asked, lookup::findTypes, methods, types, members)) {
             List<WebSymbol> web = lookup.webSymbols(asked);
             StringBuilder out = new StringBuilder();
             web.forEach(d -> appendWeb(out, d, budget));
-            return web.isEmpty() ? lookup.notFound(asked) : out.toString();
+            if (!web.isEmpty()) {
+                return out.toString();
+            }
+            // test code answers only for a name main code does not have, parameters aside
+            if (inMain(asked) || !find(asked, lookup::findTestTypes, methods, types, members)) {
+                return lookup.notFound(asked);
+            }
         }
         methods.sort(
                 Comparator.comparing((FMethod m) -> m.owner.file.path)
@@ -75,6 +79,40 @@ record Source(Lookup lookup) {
                 .filter(d -> !lookup.index.symbols().generated(d))
                 .forEach(d -> appendWeb(out, d, budget));
         return out.toString();
+    }
+
+    /** Fills the lists with what the name stands for on the types given; false when nothing. */
+    private boolean find(
+            String asked,
+            Function<String, List<FType>> typesNamed,
+            List<FMethod> methods,
+            List<FType> types,
+            List<Lookup.Member> members) {
+        methods.addAll(distinctMethods(lookup.findMethods(asked, typesNamed)));
+        if (methods.isEmpty()) {
+            types.addAll(distinctTypes(typesNamed.apply(asked)));
+        }
+        if (methods.isEmpty() && types.isEmpty()) {
+            members.addAll(lookup.findMembers(asked, typesNamed));
+        }
+        return !methods.isEmpty() || !types.isEmpty() || !members.isEmpty();
+    }
+
+    /** Whether main code has the name without the parameters written after it. */
+    private boolean inMain(String asked) {
+        int paren = asked.indexOf('(');
+        if (paren < 0) {
+            return false;
+        }
+        String bare = asked.substring(0, paren);
+        return !lookup.findMethods(bare).isEmpty() || !lookup.findTypes(bare).isEmpty();
+    }
+
+    /** A row, tagged when it stands in test code. */
+    private static Reply.Row row(FFile file, int line, String subject) {
+        return file.test
+                ? Lookup.row(file.path, line, subject, "test")
+                : Lookup.row(file.path, line, subject);
     }
 
     /** A web declaration: its code; a class by its members' rows, as a Java type. */
@@ -168,7 +206,10 @@ record Source(Lookup lookup) {
         return files.isEmpty() && asked.indexOf('/') < 0 ? null : "Not found: " + asked;
     }
 
-    /** The indexed files that are the path, else those that end in it. */
+    /**
+     * The indexed files that are the path, else those that end in it; test files only when the path
+     * is one of them or names no other file.
+     */
     private List<String> filesNamed(String asked) {
         List<String> all =
                 Stream.concat(
@@ -177,18 +218,32 @@ record Source(Lookup lookup) {
                         .sorted()
                         .distinct()
                         .toList();
-        return all.contains(asked)
-                ? List.of(asked)
-                : all.stream().filter(f -> f.endsWith("/" + asked)).toList();
+        List<String> test =
+                lookup.index
+                        .testTypes()
+                        .map(t -> Lookup.rel(t.file.path))
+                        .sorted()
+                        .distinct()
+                        .toList();
+        if (all.contains(asked) || test.contains(asked)) {
+            return List.of(asked);
+        }
+        List<String> found = ending(all, asked);
+        return found.isEmpty() ? ending(test, asked) : found;
+    }
+
+    private static List<String> ending(List<String> files, String asked) {
+        return files.stream().filter(f -> f.endsWith("/" + asked)).toList();
     }
 
     /** One file's top-level types and functions; "" when it declares none. */
     private String outline(String file) {
         List<Reply.Row> rows = new ArrayList<>();
         if (file.endsWith(".java")) {
-            lookup.index.files().stream()
-                    .filter(f -> Lookup.rel(f.path).equals(file))
-                    .flatMap(f -> f.types.stream())
+            Stream.concat(
+                            lookup.index.files().stream().flatMap(f -> f.types.stream()),
+                            lookup.index.testTypes().sorted(Comparator.comparingInt(t -> t.line)))
+                    .filter(t -> Lookup.rel(t.file.path).equals(file))
                     .filter(t -> t.outer == null)
                     .forEach(t -> rows.addAll(typeRows(t)));
         } else {
@@ -234,7 +289,7 @@ record Source(Lookup lookup) {
      */
     private void appendMethod(StringBuilder out, FMethod m, int[] budget) {
         if (m.implicit) {
-            Reply.rows(out, List.of(Lookup.row(m.owner.file.path, m.line, m.display())));
+            Reply.rows(out, List.of(row(m.owner.file, m.line, m.display())));
             return;
         }
         String fieldName = m.recordAccessor ? m.name : m.lombokField;
@@ -246,7 +301,7 @@ record Source(Lookup lookup) {
             }
         }
         if (m.firstLine <= 0 || m.lastLine < m.firstLine) {
-            Reply.rows(out, List.of(Lookup.row(m.owner.file.path, m.line, m.display())));
+            Reply.rows(out, List.of(row(m.owner.file, m.line, m.display())));
             return;
         }
         int first = codeStart(m.owner.file.path, m.firstLine, m.lastLine);
@@ -266,7 +321,18 @@ record Source(Lookup lookup) {
     }
 
     private static String methodHeader(FMethod m, int first) {
-        return Lookup.rel(m.owner.file.path) + ":" + first + "-" + m.lastLine + "  " + m.display();
+        return Lookup.rel(m.owner.file.path)
+                + ":"
+                + first
+                + "-"
+                + m.lastLine
+                + "  "
+                + m.display()
+                + tag(m.owner.file);
+    }
+
+    private static String tag(FFile file) {
+        return file.test ? "  [test]" : "";
     }
 
     private Lookup.Member fieldOf(FMethod m, String name) {
@@ -290,13 +356,17 @@ record Source(Lookup lookup) {
                     if (f.type() != null && !f.type().isEmpty()) {
                         subject += "  " + f.type();
                     }
-                    rows.add(Lookup.row(m.owner.file.path, f.line(), subject));
+                    rows.add(row(m.owner.file, f.line(), subject));
                 });
         Reply.section(out, "uses", rows, 1);
     }
 
     private boolean referenced(FMethod m, FMember f) {
-        for (MemberUse u : lookup.index.memberUses(f.name())) {
+        List<MemberUse> uses =
+                m.owner.file.test
+                        ? lookup.index.testMemberUses(f.name())
+                        : lookup.index.memberUses(f.name());
+        for (MemberUse u : uses) {
             if (u.ctx().method == m && lookup.typing.memberOwners(u).contains(m.owner)) {
                 return true;
             }
@@ -361,11 +431,8 @@ record Source(Lookup lookup) {
         }
         rows.sort(Comparator.comparingInt(MemberRow::line).thenComparing(MemberRow::name));
         List<Reply.Row> printed = new ArrayList<>();
-        printed.add(
-                Lookup.row(t.file.path, t.line, t.display())
-                        .until(t.synthetic ? t.line : t.lastLine));
-        rows.forEach(
-                r -> printed.add(Lookup.row(t.file.path, r.line(), r.subject()).until(r.last())));
+        printed.add(row(t.file, t.line, t.display()).until(t.synthetic ? t.line : t.lastLine));
+        rows.forEach(r -> printed.add(row(t.file, r.line(), r.subject()).until(r.last())));
         return printed;
     }
 
@@ -405,7 +472,8 @@ record Source(Lookup lookup) {
                         + "  "
                         + owner.display()
                         + "."
-                        + f.name();
+                        + f.name()
+                        + tag(owner.file);
         if (count > budget[0]) {
             out.append(header).append("  [not shown: ").append(count).append(" lines]\n");
             return;

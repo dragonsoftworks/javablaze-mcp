@@ -112,14 +112,19 @@ final class Lookup {
     /** A method inherited from a library supertype: no source declaration. */
     record LibraryCall(List<FType> owners, String member, Integer arity) {}
 
-    /** A target text split into its owner part, member and optional parameter text. */
-    private record Target(String owner, String member, String sig) {}
-
     // ---- targets
 
     List<FType> findTypes(String name) {
-        String simple = Names.simple(name);
-        return index.types(simple).stream()
+        return named(index.types(Names.simple(name)), name);
+    }
+
+    /** As #findTypes, among the types of test files. */
+    List<FType> findTestTypes(String name) {
+        return named(index.testTypes(Names.simple(name)), name);
+    }
+
+    private static List<FType> named(List<FType> types, String name) {
+        return types.stream()
                 .filter(t ->
                         !name.contains(".")
                                 || ("." + t.fqn).endsWith("." + name)
@@ -127,77 +132,24 @@ final class Lookup {
                 .toList();
     }
 
-    /** The target split at its last dot; null when it has no owner part or an open parenthesis. */
-    private static Target split(String target) {
-        if (target.endsWith("::new")) {
-            String head = target.substring(0, target.length() - "::new".length()).strip();
-            if (!head.isEmpty() && !head.contains("(")) {
-                return new Target(head, "<init>", null);
-            }
-        }
-        int paren = target.indexOf('(');
-        if (paren >= 0 && !target.endsWith(")")) {
-            return null;
-        }
-        String sig = paren < 0 ? null : target.substring(paren + 1, target.lastIndexOf(')'));
-        String head = paren < 0 ? target : target.substring(0, paren);
-        int dot = head.lastIndexOf('.');
-        if (dot < 0) {
-            return null;
-        }
-        String cleaned = sig == null ? null : normalizeSig(sig);
-        return new Target(head.substring(0, dot), head.substring(dot + 1), cleaned);
-    }
-
-    /**
-     * A signature without spaces or type arguments; {@code Collection<String>} reads Collection.
-     */
-    private static String normalizeSig(String sig) {
-        StringBuilder out = new StringBuilder();
-        int depth = 0;
-        for (int i = 0; i < sig.length(); i++) {
-            char c = sig.charAt(i);
-            if (Character.isWhitespace(c)) {
-                continue;
-            }
-            if (c == '<') {
-                depth++;
-            } else if (c == '>' && depth > 0) {
-                depth--;
-            } else if (depth == 0) {
-                out.append(c);
-            }
-        }
-        return out.toString();
-    }
-
-    /** {@code Type(A)} and {@code Outer.Inner(A)} name the constructor as {@code <init>(A)}. */
-    private static Target constructorTarget(String target) {
-        int paren = target.indexOf('(');
-        if (paren <= 0 || !target.endsWith(")")) {
-            return null;
-        }
-        String head = target.substring(0, paren).strip();
-        if (head.isEmpty() || head.contains(" ")) {
-            return null;
-        }
-        String sig = normalizeSig(target.substring(paren + 1, target.length() - 1));
-        return new Target(head, "<init>", sig);
-    }
-
     List<FMethod> findMethods(String target) {
-        Target t = split(target);
+        return findMethods(target, this::findTypes);
+    }
+
+    /** The methods a target names, on the types the function gives for its owner. */
+    List<FMethod> findMethods(String target, Function<String, List<FType>> types) {
+        TargetText t = TargetText.split(target);
         List<FMethod> out = new ArrayList<>();
         if (t != null) {
-            for (FType type : findTypes(t.owner())) {
+            for (FType type : types.apply(t.owner())) {
                 addDeclared(out, type, t);
                 addInherited(out, type, t);
             }
         }
         if (out.isEmpty()) {
-            Target c = constructorTarget(target);
+            TargetText c = TargetText.constructor(target);
             if (c != null) {
-                for (FType type : findTypes(c.owner())) {
+                for (FType type : types.apply(c.owner())) {
                     addNamed(out, type, c);
                 }
             }
@@ -206,7 +158,7 @@ final class Lookup {
     }
 
     /** The type's methods of the target's name; anonymous classes answer under the named type. */
-    private static void addDeclared(List<FMethod> out, FType type, Target t) {
+    private static void addDeclared(List<FMethod> out, FType type, TargetText t) {
         addNamed(out, type, t);
         for (FType anon : type.file.types) {
             if (anon.simple.startsWith("<anon") && enclosingNamed(anon) == type) {
@@ -220,7 +172,7 @@ final class Lookup {
      * theirs.
      */
     List<FType> inheritingOwners(String target) {
-        Target t = split(target);
+        TargetText t = TargetText.split(target);
         if (t == null) {
             return List.of();
         }
@@ -250,7 +202,7 @@ final class Lookup {
     }
 
     /** The type declares no such method: the nearest supertype that does answers. */
-    private void addInherited(List<FMethod> out, FType type, Target t) {
+    private void addInherited(List<FMethod> out, FType type, TargetText t) {
         if (declares(type, t)) {
             return;
         }
@@ -263,7 +215,7 @@ final class Lookup {
         }
     }
 
-    private boolean ancestorDeclares(FType type, Target t) {
+    private boolean ancestorDeclares(FType type, TargetText t) {
         List<FType> up = typing.ancestry(type);
         return up.subList(1, up.size()).stream().anyMatch(a -> declares(a, t));
     }
@@ -276,13 +228,13 @@ final class Lookup {
         return o;
     }
 
-    private static boolean declares(FType type, Target t) {
+    private static boolean declares(FType type, TargetText t) {
         List<FMethod> own = new ArrayList<>();
         addNamed(own, type, t);
         return !own.isEmpty();
     }
 
-    private static void addNamed(List<FMethod> out, FType type, Target t) {
+    private static void addNamed(List<FMethod> out, FType type, TargetText t) {
         for (FMethod m : type.methods) {
             if (m.name.equals(t.member()) && (t.sig() == null || written(m, t.sig()))) {
                 out.add(m);
@@ -302,12 +254,17 @@ final class Lookup {
 
     /** The members a {@code Type.NAME} target names; none when it has parameters or no owner. */
     List<Member> findMembers(String target) {
-        Target t = split(target);
+        return findMembers(target, this::findTypes);
+    }
+
+    /** As #findMembers, on the types the function gives for the owner. */
+    List<Member> findMembers(String target, Function<String, List<FType>> types) {
+        TargetText t = TargetText.split(target);
         if (t == null || t.sig() != null) {
             return List.of();
         }
         List<Member> out = new ArrayList<>();
-        for (FType type : findTypes(t.owner())) {
+        for (FType type : types.apply(t.owner())) {
             FMember m = type.member(t.member());
             FType owner = type;
             if (m == null) {
@@ -349,7 +306,7 @@ final class Lookup {
 
     /** The library call a target names, or null when it names a declared method or none. */
     LibraryCall libraryCall(String target) {
-        Target t = split(target);
+        TargetText t = TargetText.split(target);
         if (t == null || !findMethods(target).isEmpty()) {
             return null;
         }
