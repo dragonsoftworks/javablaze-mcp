@@ -173,7 +173,7 @@ final class UnusedUse {
         }
         List<Lookup.Hit> hits =
                 main ? lookup.directCallers(overloads) : lookup.testCallers(overloads);
-        return hits.stream().anyMatch(h -> h.tag() == null);
+        return hits.stream().anyMatch(h -> h.res().declared().size() > 1);
     }
 
     boolean[] memberUsed(FType owner, FMember f) {

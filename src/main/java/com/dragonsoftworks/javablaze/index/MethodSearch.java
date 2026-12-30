@@ -1,5 +1,6 @@
 package com.dragonsoftworks.javablaze.index;
 
+import com.dragonsoftworks.javablaze.index.ReceiverTyping.Res;
 import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
@@ -11,6 +12,7 @@ import com.dragonsoftworks.javablaze.model.TExpr.Named;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -32,9 +34,15 @@ final class MethodSearch {
     private final TypeArguments arguments;
     private final ExpressionTypes values;
     private final LambdaFit lambdas;
+    private final Overrides overrides;
 
     MethodSearch(
-            TypeScope scope, FieldTypes fields, TypeArguments arguments, ExpressionTypes values) {
+            TypeScope scope,
+            FieldTypes fields,
+            TypeArguments arguments,
+            ExpressionTypes values,
+            Overrides overrides) {
+        this.overrides = Objects.requireNonNull(overrides);
         this.arguments = Objects.requireNonNull(arguments);
         this.scope = Objects.requireNonNull(scope);
         this.fields = Objects.requireNonNull(fields);
@@ -42,52 +50,49 @@ final class MethodSearch {
         this.lambdas = values.lambdaFit();
     }
 
-    /** The method of the name on the type, its supertypes' overloads included. */
-    FMethod onType(FType t, Site s) {
-        if ("<init>".equals(s.name)) {
-            return nearest(t.methods, s);
+    /**
+     * What Java makes of a call among the methods of its name.
+     *
+     * @param first the method the call is shown as: a call of an overload that is not known is
+     *     still a call
+     * @param left the overloads the arguments leave open; none when none takes that many
+     */
+    record Choice(FMethod first, List<FMethod> left) {
+
+        Res as(String how) {
+            return new Res(List.of(first), how, left);
         }
-        List<FMethod> candidates = methodsIn(t, s.name, -1);
-        return candidates.isEmpty() ? null : nearest(candidates, s);
+    }
+
+    /** The method of the name on the type, its supertypes' overloads included. */
+    @Nullable Choice onType(FType t, Site s) {
+        return choice("<init>".equals(s.name) ? t.methods : methodsIn(t, s.name), s);
     }
 
     /** The method the site names among those of several types, which may each have overloads. */
-    FMethod onTypes(List<FType> types, Site s) {
-        List<FMethod> candidates =
-                types.stream().flatMap(t -> methodsIn(t, s.name, -1).stream()).toList();
-        return candidates.isEmpty() ? null : nearest(candidates, s);
+    @Nullable Choice onTypes(List<FType> types, Site s) {
+        return choice(types.stream().flatMap(t -> methodsIn(t, s.name).stream()).toList(), s);
     }
 
-    /**
-     * The method of the site's name among these: a fitting arity first; among several, the one Java
-     * picks by the argument types, or the first of those they leave: a call of an overload that is
-     * not known is still a call, and #select tells whether it is known.
-     */
-    private FMethod nearest(List<FMethod> methods, Site s) {
+    /** The choice among the methods of the site's name; null when there is none. */
+    private @Nullable Choice choice(List<FMethod> methods, Site s) {
         FMethod only = handed(methods, s);
         if (only != null) {
-            return only;
+            return new Choice(only, List.of(only));
         }
-        FMethod first = null;
-        List<FMethod> fitting = new ArrayList<>();
-        for (FMethod m : methods) {
-            if (!m.name.equals(s.name)) {
-                continue;
-            }
-            if (first == null) {
-                first = m;
-            }
-            if (m.arityFits(s.argc)) {
-                fitting.add(m);
-            }
+        List<FMethod> named = methods.stream().filter(m -> m.name.equals(s.name)).toList();
+        if (named.isEmpty()) {
+            return null;
         }
+        List<FMethod> fitting = named.stream().filter(m -> m.arityFits(s.argc)).toList();
         if (fitting.isEmpty()) {
-            return first;
+            return new Choice(named.get(0), List.of());
         }
-        if (fitting.size() == 1 || (s.args.isEmpty() && noReferenceArgs(s))) {
-            return fitting.get(0);
-        }
-        return left(fitting, s).get(0);
+        List<FMethod> left =
+                fitting.size() == 1 || (s.args.isEmpty() && noReferenceArgs(s))
+                        ? fitting
+                        : left(fitting, s);
+        return new Choice(left.get(0), left);
     }
 
     /**
@@ -126,11 +131,6 @@ final class MethodSearch {
         return out;
     }
 
-    /** Whether the expected functional type tells the arguments a reference hands its method. */
-    boolean hasReferenceArgs(Site s) {
-        return referenceArgs(s).isPresent();
-    }
-
     /** The arguments the method takes at the site: a reference's drop their receiver if unbound. */
     private List<Arg> argsFor(Site s, FMethod m) {
         return referenceArgs(s)
@@ -162,7 +162,7 @@ final class MethodSearch {
 
     /**
      * The overload Java picks for these arguments, by primitive widening, then boxing and unboxing,
-     * then varargs; several when the arguments leave them open.
+     * then varargs; several when the arguments leave them open or fit none.
      */
     private List<FMethod> left(List<FMethod> fitting, Site s) {
         for (int phase = 1; phase <= VARARGS; phase++) {
@@ -173,7 +173,7 @@ final class MethodSearch {
                 return mostSpecific(kept, s, phase);
             }
         }
-        return fitting.subList(0, 1);
+        return fitting;
     }
 
     private List<FMethod> mostSpecific(List<FMethod> kept, Site s, int phase) {
@@ -187,12 +187,6 @@ final class MethodSearch {
                                 kept.stream().allMatch(n -> n == m || moreSpecific(m, n, phase, s)))
                         .toList();
         return best.size() == 1 ? best : kept;
-    }
-
-    /** The method among candidates Java picks for the site's arguments, or null when undecided. */
-    FMethod select(List<FMethod> candidates, Site s) {
-        List<FMethod> left = candidates.isEmpty() ? candidates : left(candidates, s);
-        return left.size() == 1 ? left.get(0) : null;
     }
 
     private boolean applies(FMethod m, List<Arg> args, int phase) {
@@ -442,13 +436,15 @@ final class MethodSearch {
         return paramMoreSpecific(ea, eb, m, n);
     }
 
-    /** Methods named so in a type's hierarchy, nearest declaration per signature. */
-    List<FMethod> methodsIn(FType t, String name, int argc) {
+    /** Methods named so in a type's hierarchy, without those another of them overrides. */
+    private List<FMethod> methodsIn(FType t, String name) {
         List<FMethod> out = new ArrayList<>();
-        Set<String> sigs = new LinkedHashSet<>();
+        Set<String> sigs = new HashSet<>();
         for (FType a : scope.ancestry(t)) {
             for (FMethod m : a.methods) {
-                if (m.name.equals(name) && m.arityFits(argc) && sigs.add(FMethod.signatureOf(m))) {
+                if (m.name.equals(name)
+                        && sigs.add(FMethod.signatureOf(m))
+                        && out.stream().noneMatch(x -> overrides.overrides(x, m))) {
                     out.add(m);
                 }
             }
@@ -537,14 +533,6 @@ final class MethodSearch {
             }
         }
         return true;
-    }
-
-    List<List<String>> argNames(Site s) {
-        return argNames(args(s));
-    }
-
-    List<List<String>> argNames(Site s, FMethod m) {
-        return argNames(argsFor(s, m));
     }
 
     private List<List<String>> argNames(List<Arg> args) {

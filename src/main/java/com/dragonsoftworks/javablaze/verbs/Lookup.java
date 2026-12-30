@@ -119,8 +119,8 @@ final class Lookup {
                 || !findMembers(name).isEmpty();
     }
 
-    /** A call site that reaches a target; the tag says which overload it binds to. */
-    record Hit(Site site, ReceiverTyping.Res res, String tag) {}
+    /** A call site that reaches a target. */
+    record Hit(Site site, ReceiverTyping.Res res) {}
 
     /** A field, enum constant or record component and the type that declares it. */
     record Member(FType owner, FMember member) {
@@ -297,7 +297,7 @@ final class Lookup {
                             .anyMatch(r -> lc.owners().stream().anyMatch(o -> o.fqn.equals(r.fqn)));
             ReceiverTyping.Res r = exact ? typing.resolve(s) : null;
             if (r != null && r.candidates().isEmpty() && "library".equals(r.how())) {
-                hits.add(new Hit(s, new ReceiverTyping.Res(List.of(), LIBRARY_SUPERTYPE), null));
+                hits.add(new Hit(s, new ReceiverTyping.Res(List.of(), LIBRARY_SUPERTYPE)));
             }
         }
         return byPosition(hits, h -> h.site().ctx.file.path, h -> h.site().line);
@@ -345,28 +345,14 @@ final class Lookup {
         return byPosition(hits, h -> h.site().ctx.file.path, h -> h.site().line);
     }
 
-    /** The hit when a candidate is a target or an overload of one that the site binds to. */
+    /** The hit when each declaration the site may bind to is a target or runs one. */
     private Optional<Hit> reaching(Site s, ReceiverTyping.Res r, List<FMethod> targets) {
-        for (FMethod t : targets) {
-            boolean near =
-                    r.candidates().stream()
-                            .anyMatch(c ->
-                                    (typing.reaches(c, t) && typing.dispatchesTo(s, c, t))
-                                            || typing.overloadOf(c, t));
-            // a reference names every overload: what it is handed decides among them
-            near |=
-                    s.methodRef
-                            && r.candidates().stream()
-                                    .anyMatch(c -> c.owner == t.owner && c.name.equals(t.name));
-            ReceiverTyping.Bound b =
-                    near && !typing.wiredElsewhere(s, t)
-                            ? typing.bindOverload(s, t, targets)
-                            : null;
-            if (b != null && b.binds()) {
-                return Optional.of(new Hit(s, r, b.tag()));
-            }
-        }
-        return Optional.empty();
+        boolean all =
+                !r.declared().isEmpty()
+                        && r.declared().stream()
+                                .allMatch(d ->
+                                        targets.stream().anyMatch(t -> typing.credits(s, d, t)));
+        return all ? Optional.of(new Hit(s, r)) : Optional.empty();
     }
 
     /** Sorts by file path, then line: the one order every row list uses. */

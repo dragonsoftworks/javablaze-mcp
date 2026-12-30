@@ -270,7 +270,7 @@ final class TypeArguments {
 
     /**
      * Whether a value of that type can be an instance of {@code candidate}, both seen as {@code
-     * owner}: false only when type arguments of both are known and differ.
+     * owner}: false only when type arguments of both are known and cannot be the same.
      */
     boolean mayBe(T value, FType owner, FType candidate) {
         T asOwner = viewed(value, owner);
@@ -294,6 +294,9 @@ final class TypeArguments {
         if (a == null || b == null) {
             return false;
         }
+        if (a.open() || b.open()) {
+            return !mayMeet(a, b);
+        }
         if (headDifferent(a, b)) {
             return true;
         }
@@ -306,6 +309,21 @@ final class TypeArguments {
             }
         }
         return false;
+    }
+
+    /** Whether a type variable, known by its bound, can stand for the other type. */
+    private boolean mayMeet(T a, T b) {
+        if (a.type() == null || b.type() == null) {
+            return true;
+        }
+        if (a.open() && b.open() && (a.type().isInterface || b.type().isInterface)) {
+            return true;
+        }
+        return b.open() && mayExtend(a, b) || a.open() && mayExtend(b, a);
+    }
+
+    private boolean mayExtend(T sub, T sup) {
+        return reached(sub.type()).contains(sup.type()) || scope.hasUnknownSuper(sub.decl());
     }
 
     private boolean headDifferent(T a, T b) {

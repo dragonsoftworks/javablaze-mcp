@@ -182,7 +182,7 @@ final class WrittenTypes {
     /** The one source type a variable extends, or null. */
     private T sourceBound(String variable, Ctx at) {
         List<T> bound = resolveName(variable, at);
-        return bound.size() == 1 && bound.get(0).decl() != null ? bound.get(0) : null;
+        return bound.size() == 1 && bound.get(0).decl() != null ? bound.get(0).asBound() : null;
     }
 
     /**

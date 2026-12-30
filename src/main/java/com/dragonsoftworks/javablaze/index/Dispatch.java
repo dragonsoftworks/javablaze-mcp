@@ -1,11 +1,11 @@
 package com.dragonsoftworks.javablaze.index;
 
-import com.dragonsoftworks.javablaze.index.ReceiverTyping.Bound;
 import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
 import com.dragonsoftworks.javablaze.model.Access;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Site;
+import com.dragonsoftworks.javablaze.model.TExpr.Implicit;
 import com.dragonsoftworks.javablaze.model.TExpr.Name;
 import com.dragonsoftworks.javablaze.model.TExpr.Super;
 import com.dragonsoftworks.javablaze.rules.spring.SpringData;
@@ -15,14 +15,14 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 
-/** Whether a resolved call can reach a given method: overrides, overloads and bean wiring. */
+/** Which bodies a call may run once its declaration is chosen: overrides and bean wiring. */
 final class Dispatch {
 
     private final SourceIndex index;
     private final TypeScope scope;
     private final FieldTypes fields;
     private final ExpressionTypes values;
-    private final MethodSearch methods;
+    private final Overrides overrides;
     private final TypeArguments arguments;
     private final Beans beans;
 
@@ -32,13 +32,13 @@ final class Dispatch {
             FieldTypes fields,
             ExpressionTypes values,
             WrittenTypes written,
-            MethodSearch methods,
+            Overrides overrides,
             TypeArguments arguments) {
         this.index = Objects.requireNonNull(index);
         this.scope = Objects.requireNonNull(scope);
         this.fields = Objects.requireNonNull(fields);
         this.values = Objects.requireNonNull(values);
-        this.methods = Objects.requireNonNull(methods);
+        this.overrides = Objects.requireNonNull(overrides);
         this.arguments = Objects.requireNonNull(arguments);
         this.beans = new Beans(index, scope, values, written, arguments);
     }
@@ -46,7 +46,7 @@ final class Dispatch {
     /**
      * The site calls through a field that Spring fills with a bean unrelated to the target's owner.
      */
-    boolean wiredElsewhere(Site s, FMethod target) {
+    private boolean wiredElsewhere(Site s, FMethod target) {
         if (!(s.recv instanceof Name n) || LocalScopes.is(s.ctx, n.id(), n.pos())) {
             return false;
         }
@@ -55,142 +55,42 @@ final class Dispatch {
         return declaring != null && beans.otherThan(target.owner, declaring, n.id());
     }
 
-    /** True when c is a same-arity overload of target in one hierarchy. */
-    boolean overloadOf(FMethod c, FMethod target) {
-        return c != target
-                && (!"<init>".equals(c.name) || c.owner == target.owner)
-                && c.name.equals(target.name)
-                && c.params.size() == target.params.size()
-                && !FMethod.sameParams(c, target)
-                && !c.isStatic
-                && !target.isStatic
-                && (scope.isSubtype(c.owner, target.owner)
-                        || scope.isSubtype(target.owner, c.owner));
-    }
-
     /**
-     * Which overload a site binds to, by the argument types known by name: one fitting overload, or
-     * the only one of the arguments' own types, is decided; anything else gets no tag. Null tag:
-     * the target has no overloads at this arity.
+     * Whether a call that Java binds to {@code declared} may run the target: that declaration
+     * itself, or an override of it that the receiver can have. The arguments chose the declaration;
+     * they are not asked again.
      */
-    Bound bindOverload(Site s, FMethod target, List<FMethod> targets) {
-        if (!target.arityFits(s.argc)) {
-            return new Bound(false, null);
-        }
-        List<FMethod> siblings = rivals(s, target);
-        if (siblings.size() < 2) {
-            return new Bound(true, null);
-        }
-        boolean reference = s.methodRef;
-        boolean known = !reference || methods.hasReferenceArgs(s);
-        List<FMethod> kept = siblings;
-        if (known) {
-            if (reference) {
-                kept =
-                        siblings.stream()
-                                .filter(m -> MethodSearch.takes(m, methods.argNames(s, m)))
-                                .toList();
-            } else {
-                List<List<String>> names = methods.argNames(s);
-                kept = siblings.stream().filter(m -> MethodSearch.fits(m, names)).toList();
-            }
-        }
-        // a generic declaration the target overrides is no overload of it
-        if (known && targetOverridesAll(s, target, siblings)) {
-            return new Bound(true, null);
-        }
-        List<FMethod> fitting = kept;
-        kept = kept.stream().filter(m -> !overridden(m, fitting)).toList();
-        // a method that calls its own name with several overloads calls a sibling, not itself
-        boolean self = s.ctx.method == target;
-        FMethod chosen = known ? kept.size() == 1 ? kept.get(0) : methods.select(kept, s) : null;
-        if (chosen == null) {
-            return new Bound(!self && mayBind(kept, target, targets), null);
-        }
-        boolean same = FMethod.sameParams(chosen, target);
-        return new Bound(same, "overload " + chosen.display());
+    boolean credits(Site s, FMethod declared, FMethod target) {
+        return !wiredElsewhere(s, target)
+                && (declared == target
+                        || overrides.overrides(target, declared)
+                                && dispatchesTo(s, declared, target));
     }
 
-    /** Whether the target fits the site while every sibling is one it overrides. */
-    private boolean targetOverridesAll(Site s, FMethod target, List<FMethod> siblings) {
-        List<List<String>> names = s.methodRef ? methods.argNames(s, target) : methods.argNames(s);
-        return MethodSearch.fits(target, names)
-                && siblings.stream().allMatch(m -> m == target || overridden(m, List.of(target)));
-    }
-
-    /** Whether the expected functional type tells the arguments a reference hands its method. */
-    boolean hasReferenceArgs(Site s) {
-        return methods.hasReferenceArgs(s);
-    }
-
-    /** The overloads that compete with the target at this site. */
-    private List<FMethod> rivals(Site s, FMethod target) {
-        List<FMethod> siblings = methods.methodsIn(target.owner, target.name, s.argc);
-        // constructors are not inherited: a reference names the type's own
-        if (s.methodRef && "<init>".equals(target.name)) {
-            siblings.removeIf(m -> m.owner != target.owner);
-            return siblings;
-        }
-        // overloads the receiver's own ancestry adds are rivals of the target too
-        for (FType r : values.receiverTypes(s)) {
-            for (FMethod m : methods.methodsIn(r, target.name, s.argc)) {
-                if (siblings.stream().noneMatch(x -> FMethod.sameParams(x, m))) {
-                    siblings.add(m);
-                }
-            }
-        }
-        return siblings;
-    }
-
-    /** Whether one of these, declared in a subtype of the method's owner, overrides it. */
-    private boolean overridden(FMethod m, List<FMethod> by) {
-        return by.stream()
-                .anyMatch(x ->
-                        x.owner != m.owner && x.overrides(m) && scope.isSubtype(x.owner, m.owner));
-    }
-
-    /**
-     * When the types do not pick one overload: none fitting leaves the target, and among several it
-     * stays only when a question about all of them is being answered.
-     */
-    private static boolean mayBind(List<FMethod> kept, FMethod target, List<FMethod> targets) {
-        boolean fitting = kept.stream().anyMatch(m -> FMethod.sameParams(m, target));
-        boolean all =
-                kept.stream()
-                        .allMatch(m -> targets.stream().anyMatch(t -> FMethod.sameParams(t, m)));
-        return kept.isEmpty() || (fitting && all);
-    }
-
-    /**
-     * False when the site's candidate is an inherited declaration above the target and the known
-     * receiver types are unknown or unrelated to the target's owner: dispatch cannot be shown.
-     */
-    boolean dispatchesTo(Site s, FMethod c, FMethod target) {
-        if (c == target || c.owner == target.owner) {
-            return true;
-        }
-        if (!receiverFitsOwner(s, c.owner, target.owner)) {
+    /** Whether the receiver of the site can be of the type that overrides the declaration. */
+    private boolean dispatchesTo(Site s, FMethod declared, FMethod override) {
+        if (!dispatchesAt(s) || !receiverFitsOwner(s, declared.owner, override.owner)) {
             return false;
         }
-        // the nearest declaration on the receiver's ancestry is the one credited, not the
-        // ancestor it overrides
-        if (scope.isSubtype(c.owner, target.owner)
-                && values.receiverTypes(s).stream().anyMatch(r -> scope.isSubtype(r, c.owner))) {
-            return false;
-        }
-        if (!scope.isSubtype(target.owner, c.owner)) {
-            return true;
-        }
-        if (!dispatchesAt(s)) {
-            return false;
-        }
-        List<FType> recv = values.receiverTypes(s);
-        // a type variable names no source type: its bound already led to the candidate
+        List<FType> recv = receivers(s, declared);
+        // a type variable names no source type: its bound already led to the declaration
         if (recv.isEmpty()) {
             return !values.typeOf(s.recv, s.ctx).isEmpty();
         }
         return recv.stream()
-                .anyMatch(r -> scope.isSubtype(target.owner, r) || fragmentOf(target.owner, r));
+                .anyMatch(r -> scope.isSubtype(override.owner, r) || fragmentOf(override.owner, r));
+    }
+
+    /** The receiver's types; for a call without one, the type around it that has the method. */
+    private List<FType> receivers(Site s, FMethod declared) {
+        if (s.recv instanceof Implicit) {
+            for (FType t = s.ctx.type; t != null; t = t.outer) {
+                if (scope.isSubtype(t, declared.owner)) {
+                    return List.of(t);
+                }
+            }
+        }
+        return values.receiverTypes(s);
     }
 
     /** Whether a repository call reaches a Spring Data fragment implementation by convention. */
@@ -219,15 +119,9 @@ final class Dispatch {
                 .anyMatch(s -> s != null && SpringData.isRepository(s));
     }
 
-    /** A candidate reaches a target: same method, or an override either way (dispatch). */
+    /** Whether two methods are the same, or one overrides the other. */
     boolean reaches(FMethod c, FMethod target) {
-        if (c == target) {
-            return true;
-        }
-        if (!c.overrides(target)) {
-            return false;
-        }
-        return scope.isSubtype(c.owner, target.owner) || scope.isSubtype(target.owner, c.owner);
+        return c == target || overrides.overrides(c, target) || overrides.overrides(target, c);
     }
 
     /**
@@ -271,13 +165,10 @@ final class Dispatch {
     /** Project methods below the target's owner that override it, by place. */
     private List<FMethod> overrides(FMethod target, Site site) {
         return index.methods(target.name).stream()
-                .filter(m -> m.owner != target.owner && reaches(m, target))
                 .filter(m ->
-                        target.owner.isInterface
-                                || target.isAbstract
-                                || scope.isSubtype(m.owner, target.owner))
-                .filter(m ->
-                        site == null || !wiredElsewhere(site, m) && dispatchesTo(site, target, m))
+                        site == null
+                                ? overrides.overrides(m, target)
+                                : m != target && credits(site, target, m))
                 .distinct()
                 .sorted(
                         Comparator.comparing((FMethod m) -> m.owner.file.path)
