@@ -22,9 +22,11 @@ import java.util.stream.Stream;
 final class Values {
 
     /** A value; null stands for one that cannot be told. */
-    sealed interface Value permits Str, Bool, Arr, Obj, Fun, Cls, Mod, Any {}
+    sealed interface Value permits Str, Num, Bool, Arr, Obj, Fun, Cls, Mod, Any {}
 
     record Str(String text) implements Value {}
+
+    record Num(long is) implements Value {}
 
     record Bool(boolean is) implements Value {}
 
@@ -51,7 +53,19 @@ final class Values {
     record Field(Node at, Map<String, Value> env) {}
 
     private static final int DEPTH = 120;
+
+    /** How many texts one expression may stand for. */
+    private static final int TEXTS = 12;
+
     private static final int STEPS = 200_000;
+    private static final String[] PATTERNS = {
+        "object_pattern",
+        "array_pattern",
+        "pair_pattern",
+        "object_assignment_pattern",
+        "assignment_pattern",
+        "rest_pattern"
+    };
 
     private final Project project;
     private int depth;
@@ -79,6 +93,7 @@ final class Values {
         return switch (e.kind) {
             case "string" -> new Str(Objects.requireNonNullElse(e.string(), ""));
             case "template_string" -> template(e, env);
+            case "number" -> e.text.matches("\\d{1,9}") ? new Num(Long.parseLong(e.text)) : null;
             case "true" -> new Bool(true);
             case "false" -> new Bool(false);
             case "array" -> new Arr(items(e, env));
@@ -98,10 +113,7 @@ final class Values {
                     "await_expression" ->
                     of(e.first(), env);
             case "ternary_expression" -> choice(e, env);
-            case "unary_expression" ->
-                    e.of("!") != null && of(e.get("argument"), env) instanceof Bool b
-                            ? new Bool(!b.is())
-                            : null;
+            case "unary_expression" -> unary(e, env);
             case "binary_expression" -> binary(e, env);
             case "member_expression" -> member(of(e.get("object"), env), e.get("property").text);
             case "new_expression" -> {
@@ -120,19 +132,37 @@ final class Values {
     }
 
     private @Nullable Value template(Node e, Map<String, Value> env) {
-        StringBuilder b = new StringBuilder();
+        Value out = new Str("");
         for (Node p : e.parts()) {
-            if (!p.is("template_substitution")) {
-                b.append(p.text);
-                continue;
-            }
-            if (of(p.first(), env) instanceof Str s) {
-                b.append(s.text());
-            } else {
-                return null;
-            }
+            out = plus(out, p.is("template_substitution") ? of(p.first(), env) : new Str(p.text));
         }
-        return new Str(b.toString());
+        return out;
+    }
+
+    /** Two texts as one; of several each with each, null when one cannot be told. */
+    private static @Nullable Value plus(@Nullable Value a, @Nullable Value b) {
+        List<String> left = texts(a);
+        List<String> right = texts(b);
+        if (left.isEmpty() || right.isEmpty() || left.size() * right.size() > TEXTS) {
+            return null;
+        }
+        List<Value> all = new ArrayList<>();
+        left.forEach(x -> right.forEach(y -> all.add(new Str(x + y))));
+        return a instanceof Any || b instanceof Any ? new Any(all) : all.get(0);
+    }
+
+    /** The texts a value may stand for, none when one of them cannot be told. */
+    static List<String> texts(@Nullable Value v) {
+        if (v instanceof Any a) {
+            List<List<String>> all = a.options().stream().map(Values::texts).toList();
+            return all.stream().anyMatch(List::isEmpty)
+                    ? List.of()
+                    : all.stream().flatMap(List::stream).distinct().toList();
+        }
+        if (v instanceof Num n) {
+            return List.of(Long.toString(n.is()));
+        }
+        return v instanceof Str s ? List.of(s.text()) : List.of();
     }
 
     private List<Value> items(Node array, Map<String, Value> env) {
@@ -185,9 +215,9 @@ final class Values {
     }
 
     private @Nullable Value choice(Node e, Map<String, Value> env) {
-        Value test = of(e.get("condition"), env);
-        if (test instanceof Bool b) {
-            return of(e.get(b.is() ? "consequence" : "alternative"), env);
+        Boolean test = truth(of(e.get("condition"), env));
+        if (test != null) {
+            return of(e.get(test ? "consequence" : "alternative"), env);
         }
         return any(List.of(e.get("consequence"), e.get("alternative")), env);
     }
@@ -201,28 +231,74 @@ final class Values {
         return known.isEmpty() ? null : known.size() == 1 ? known.get(0) : new Any(known);
     }
 
+    /** Whether a condition takes a value as true; null when that cannot be told. */
+    private static @Nullable Boolean truth(@Nullable Value v) {
+        if (unread(v) || v instanceof Any) {
+            return null;
+        }
+        return switch (v) {
+            case Bool b -> b.is();
+            case Str s -> !s.text().isEmpty();
+            case Num n -> n.is() != 0;
+            default -> true;
+        };
+    }
+
+    /** Whether nothing is known of a value: a name from a library may be no class. */
+    private static boolean unread(@Nullable Value v) {
+        return v == null || v instanceof Cls c && c.decl() == null;
+    }
+
+    private @Nullable Value unary(Node e, Map<String, Value> env) {
+        Value v = of(e.get("argument"), env);
+        if (e.of("-") != null) {
+            return v instanceof Num n ? new Num(-n.is()) : null;
+        }
+        Boolean test = e.of("!") == null ? null : truth(v);
+        return test == null ? null : new Bool(!test);
+    }
+
     private @Nullable Value binary(Node e, Map<String, Value> env) {
         Value a = of(e.get("left"), env);
         Value b = of(e.get("right"), env);
-        String op = e.kindAt("operator");
-        if ("&&".equals(op) && a instanceof Bool x) {
-            return x.is() ? b : a;
-        }
-        if ("||".equals(op) && a instanceof Bool x) {
-            return x.is() ? a : b;
-        }
-        if ("??".equals(op)) {
-            return a;
-        }
-        if (!(a instanceof Str x) || !(b instanceof Str y)) {
-            return null;
-        }
-        return switch (op) {
-            case "+" -> new Str(x.text() + y.text());
-            case "===", "==" -> new Bool(x.equals(y));
-            case "!==", "!=" -> new Bool(!x.equals(y));
+        return switch (e.kindAt("operator")) {
+            case "&&" -> and(a, b);
+            case "||" -> or(a, b);
+            case "??" -> unread(a) ? either(a, b) : a;
+            case "+" -> a instanceof Num && b instanceof Num ? null : plus(a, b);
+            case "===", "==" -> same(a, b, true);
+            case "!==", "!=" -> same(a, b, false);
             default -> null;
         };
+    }
+
+    private static @Nullable Value and(@Nullable Value a, @Nullable Value b) {
+        Boolean test = truth(a);
+        if (test == null) {
+            return either(null, b);
+        }
+        return test ? b : a;
+    }
+
+    private static @Nullable Value or(@Nullable Value a, @Nullable Value b) {
+        Boolean test = truth(a);
+        if (test == null) {
+            return either(a, b);
+        }
+        return test ? a : b;
+    }
+
+    /** One of the two, which one is not known: no test on it can be told, even with one side. */
+    private static @Nullable Value either(@Nullable Value a, @Nullable Value b) {
+        List<Value> known = Stream.<@Nullable Value>of(a, b).filter(Objects::nonNull).toList();
+        return known.isEmpty() ? null : new Any(known);
+    }
+
+    private static @Nullable Value same(@Nullable Value a, @Nullable Value b, boolean wanted) {
+        boolean plain = a instanceof Str || a instanceof Num || a instanceof Bool;
+        return plain && b != null && a.getClass() == b.getClass()
+                ? new Bool(a.equals(b) == wanted)
+                : null;
     }
 
     // ---- names
@@ -254,10 +330,27 @@ final class Values {
     }
 
     private @Nullable Value declared(Node d, Map<String, Value> env) {
-        if (!d.is("identifier")) {
+        if (!d.is("identifier", "shorthand_property_identifier_pattern")) {
             return of(d, env);
         }
-        return d.parent.is("variable_declarator") ? of(d.parent.get("value"), env) : null;
+        Node up = d.parent;
+        while (up.is(PATTERNS)) {
+            up = up.parent;
+        }
+        if (!up.is("variable_declarator")) {
+            return null;
+        }
+        Map<String, Value> bound = new HashMap<>();
+        bind(up.get("name"), of(up.get("value"), env), bound, env);
+        return bound.get(d.text);
+    }
+
+    /** An item of an array, or of each side of a choice. */
+    private static @Nullable Value item(@Nullable Value on, int at) {
+        if (on instanceof Arr a) {
+            return at < a.items().size() ? a.items().get(at) : null;
+        }
+        return on instanceof Any a ? any(a.options().stream().map(v -> item(v, at))) : null;
     }
 
     /** A member of an object, a module or each side of a choice. */
@@ -323,9 +416,31 @@ final class Values {
                     first instanceof Str && all.stream().allMatch(Str.class::isInstance)
                             ? new Bool(all.contains(first))
                             : null;
-            case "slice", "reverse", "toReversed" -> on;
+            case "slice" -> sliced(on, args);
+            case "reverse", "toReversed" -> on;
             default -> null;
         };
+    }
+
+    /** The items between two places, counted from the end when negative; all when not told. */
+    private static Value sliced(Value on, List<Value> args) {
+        if (on instanceof Any a) {
+            return new Any(a.options().stream().map(v -> sliced(v, args)).toList());
+        }
+        if (!(on instanceof Arr a)) {
+            return on;
+        }
+        int size = a.items().size();
+        int end = place(args, 1, size, size);
+        return new Arr(a.items().subList(Math.min(place(args, 0, size, 0), end), end));
+    }
+
+    /** The place an argument tells in a list, or the one that stands for none. */
+    private static int place(List<Value> args, int at, int size, int none) {
+        if (at < args.size() && args.get(at) instanceof Num n) {
+            return Math.clamp(n.is() < 0 ? size + n.is() : n.is(), 0, size);
+        }
+        return none;
     }
 
     /** {@code text.replace(from, to)} with both ends told. */
@@ -360,7 +475,7 @@ final class Values {
         for (int i = 0; i < parameters.size(); i++) {
             Value v = i < args.size() ? args.get(i) : null;
             Node otherwise = parameters.get(i).get("value");
-            bind(Scopes.pattern(parameters.get(i)), v == null ? of(otherwise, env) : v, env);
+            bind(Scopes.pattern(parameters.get(i)), v == null ? of(otherwise, env) : v, env, env);
         }
         Node body = fn.node().get("body");
         if (body == null || !body.is("statement_block")) {
@@ -371,29 +486,45 @@ final class Values {
         return any(returns, env);
     }
 
-    private void bind(Node pattern, @Nullable Value v, Map<String, Value> env) {
-        if (pattern.is("identifier")) {
-            env.put(pattern.text, v);
-        } else if (pattern.is("array_pattern")) {
-            bindItems(pattern, v, env);
-        } else if (pattern.is("object_pattern")) {
-            pattern.parts().forEach(p -> bindProperty(p, v, env));
+    /** Gives each name of a pattern its value; defaults are read with the names around. */
+    private void bind(
+            Node pattern, @Nullable Value v, Map<String, Value> into, Map<String, Value> around) {
+        switch (pattern.kind) {
+            case "identifier", "shorthand_property_identifier_pattern" -> into.put(pattern.text, v);
+            case "assignment_pattern", "object_assignment_pattern" ->
+                    bind(
+                            pattern.get("left"),
+                            v == null ? of(pattern.get("right"), around) : v,
+                            into,
+                            around);
+            case "array_pattern" -> bindItems(pattern, v, into, around);
+            case "object_pattern" -> pattern.parts().forEach(p -> bindProperty(p, v, into, around));
+            // what a rest takes is not told, and hides the same name further out
+            default -> Scopes.bound(pattern).forEach(n -> into.put(n.text, null));
         }
     }
 
-    private void bindItems(Node pattern, @Nullable Value v, Map<String, Value> env) {
-        List<Value> items = each(v).toList();
-        List<Node> parts = pattern.parts();
-        for (int i = 0; i < parts.size(); i++) {
-            bind(parts.get(i), i < items.size() ? items.get(i) : null, env);
+    private void bindItems(
+            Node pattern, @Nullable Value v, Map<String, Value> into, Map<String, Value> around) {
+        int at = 0;
+        for (Node c : pattern.children) {
+            if (c.is(",")) {
+                // a place may be left empty: [, second]
+                at++;
+            } else if (c.named && !c.is("comment")) {
+                bind(c, item(v, at), into, around);
+            }
         }
     }
 
-    private void bindProperty(Node p, @Nullable Value v, Map<String, Value> env) {
-        if (p.is("shorthand_property_identifier_pattern")) {
-            env.put(p.text, member(v, p.text));
-        } else if (p.is("pair_pattern")) {
-            bind(p.get("value"), member(v, Scopes.nameText(p.get("key"))), env);
+    private void bindProperty(
+            Node p, @Nullable Value v, Map<String, Value> into, Map<String, Value> around) {
+        if (p.is("pair_pattern")) {
+            bind(p.get("value"), member(v, Scopes.nameText(p.get("key"))), into, around);
+        } else if (p.is("rest_pattern")) {
+            bind(p, null, into, around);
+        } else {
+            bind(p, member(v, Scopes.bound(p).get(0).text), into, around);
         }
     }
 }
