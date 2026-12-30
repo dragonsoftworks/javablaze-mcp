@@ -101,7 +101,10 @@ public enum Tool {
             null,
             "What runs on its own: routes, listeners, scheduled jobs, UI routes. Start here in an"
                 + " unfamiliar repo. Rows are `file:line  name`, or `:line  name` under their file:"
-                + " read those lines. Arguments: `filter` (optional), `root`, `page`. Examples:"
+                + " read those lines. Angular rows name the guards of the route and its parents:"
+                + " `[guard signedInGuard]`, `unread` for one the tool cannot read; `not mounted`"
+                + " is a table no app here mounts. Arguments: `filter` (optional), `root`, `page`."
+                + " Examples:"
                 + " `entry_points` with no arguments; `filter`=`orders` (routes with `orders` in"
                 + " the path).");
 
