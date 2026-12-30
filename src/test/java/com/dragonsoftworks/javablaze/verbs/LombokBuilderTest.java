@@ -84,6 +84,35 @@ class LombokBuilderTest {
     }
 
     @Test
+    void chainedAndFluentAccessorsReturnTheirType(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Dto.java",
+                "package p; @lombok.Data @lombok.experimental.Accessors(chain = true)\n"
+                        + "class Dto { String a; String b; }");
+        Fixtures.write(
+                root,
+                "p/Flu.java",
+                "package p; @lombok.Data class Flu {\n"
+                        + "  @lombok.experimental.Accessors(fluent = true) String a;\n"
+                        + "  @lombok.experimental.Accessors(fluent = true) String b; }");
+        Fixtures.write(
+                root,
+                "p/Use.java",
+                "package p; class Use {\n"
+                        + "  void a() { new Dto().setA(\"1\").setB(\"2\"); }\n"
+                        + "  void b() { new Flu().a(\"1\").b(\"2\").a(); }\n"
+                        + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String chained = FlatRows.of(g.answer("used_by Dto.setB"));
+        assertTrue(chained.contains("Use.java:2  Use.a"), chained);
+        String fluent = FlatRows.of(g.answer("used_by Flu.b(String)"));
+        assertTrue(fluent.contains("Use.java:3  Use.b"), fluent);
+        String getter = FlatRows.of(g.answer("used_by Flu.a()"));
+        assertTrue(getter.contains("Use.java:3  Use.b"), getter);
+    }
+
+    @Test
     void toBuilderOnAVarWithAKnownInitializerType(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,
