@@ -7,11 +7,14 @@ import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TExpr.Function;
 import com.dragonsoftworks.javablaze.model.TExpr.Implicit;
+import com.dragonsoftworks.javablaze.model.TExpr.Taken;
 import com.dragonsoftworks.javablaze.rules.JdkLambdas;
+import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.IntPredicate;
 
 /** What the type variables of a called method and of its class stand for in one call. */
 final class CallVariables {
@@ -28,21 +31,51 @@ final class CallVariables {
 
     /** The variables read from the receiver and from every argument. */
     Substitution in(FMethod m, Site site) {
-        return known(m, site, true);
+        return known(m, site, name -> variable(m, name, site, i -> true));
     }
 
-    /** As {@link #in}, without what a lambda gives back: its parameters are typed first. */
-    Substitution beforeLambdas(FMethod m, Site site) {
-        return known(m, site, false);
+    /**
+     * The variables that decide the type of one argument: read from the others, else from the type
+     * expected of the result. What a lambda gives back does not count, for its parameters are typed
+     * first.
+     */
+    Substitution beside(FMethod m, Taken at) {
+        Site site = at.call();
+        IntPredicate others = i -> i != at.arg() && !(site.args.get(i) instanceof Function);
+        return known(
+                m,
+                site,
+                name -> {
+                    T given = variable(m, name, site, others);
+                    return given == null ? expected(m, name, site) : given;
+                });
     }
 
-    private Substitution known(FMethod m, Site site, boolean lambdas) {
+    private Substitution known(FMethod m, Site site, Substitution own) {
         return name -> {
             if (m.typeParams.containsKey(name)) {
-                return variable(m, name, site, lambdas);
+                return own.of(name);
             }
             return m.owner.typeParams.containsKey(name) ? receiver(m.owner, site).of(name) : null;
         };
+    }
+
+    /** What the type expected of the call's result says the variable is. */
+    private T expected(FMethod m, String name, Site site) {
+        List<T> wanted = site.wanted == null ? List.of() : values.typeOf(site.wanted, site.ctx);
+        if (wanted.size() != 1 || WrittenTypes.allTypeVariables(wanted, site.ctx.file)) {
+            return null;
+        }
+        T type = wanted.get(0);
+        if (name.equals(m.ret)) {
+            return type;
+        }
+        List<FType> made = scope.named(m.ret, m.ctx.file, m.owner);
+        boolean same =
+                made.isEmpty()
+                        ? type.decl() == null && type.simple().equals(Names.simple(m.ret))
+                        : made.size() == 1 && made.get(0) == type.decl();
+        return same ? WrittenTypes.typeArg(type, m.retArgs.indexOf(name)) : null;
     }
 
     /** What the variables of the class stand for in the one receiver that has the member. */
@@ -64,12 +97,12 @@ final class CallVariables {
 
     /**
      * What a method's type variable stands for in one call: the type of the argument declared as
-     * it, the type argument at its place, or what a lambda passed there gives back. Null when no
-     * argument tells.
+     * it, the type argument at its place, or what a lambda passed there gives back. Null when none
+     * of the arguments read tells.
      */
-    private T variable(FMethod m, String name, Site site, boolean lambdas) {
+    private T variable(FMethod m, String name, Site site, IntPredicate read) {
         for (int i = 0; i < Math.min(m.params.size(), site.args.size()); i++) {
-            if (!lambdas && site.args.get(i) instanceof Function) {
+            if (!read.test(i)) {
                 continue;
             }
             List<T> types = told(m, name, i, site);

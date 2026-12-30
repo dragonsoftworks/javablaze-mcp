@@ -10,6 +10,7 @@ import com.dragonsoftworks.javablaze.model.TExpr.Implicit;
 import com.dragonsoftworks.javablaze.model.TExpr.LambdaParam;
 import com.dragonsoftworks.javablaze.model.TExpr.Name;
 import com.dragonsoftworks.javablaze.model.TExpr.Super;
+import com.dragonsoftworks.javablaze.model.TExpr.Taken;
 import com.dragonsoftworks.javablaze.model.TExpr.This;
 import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
 import com.dragonsoftworks.javablaze.rules.JdkLambdas;
@@ -44,9 +45,10 @@ final class LibraryValues {
         }
         return e instanceof Name n
                 && LocalScopes.at(ctx, n.id(), n.pos()) instanceof LambdaParam p
-                && JdkLambdas.handsElements(p.call().name)
-                && p.call().argc == 1
-                && libraryValue(p.call().recv, p.call().ctx, depth + 1);
+                && p.wanted() instanceof Taken at
+                && JdkLambdas.handsElements(at.call().name)
+                && at.call().argc == 1
+                && libraryValue(at.call().recv, at.call().ctx, depth + 1);
     }
 
     private boolean libraryValue(TExpr e, Ctx ctx, int depth) {
@@ -73,14 +75,15 @@ final class LibraryValues {
      * ({@code Consumer<Map.Entry<K, V>>}): it names no source type, so no by-name guess.
      */
     boolean untypedLocal(Name n, Ctx ctx) {
-        if (!(LocalScopes.at(ctx, n.id(), n.pos()) instanceof LambdaParam p)) {
+        if (!(LocalScopes.at(ctx, n.id(), n.pos()) instanceof LambdaParam p)
+                || !(p.wanted() instanceof Taken at)) {
             return false;
         }
-        List<FMethod> called = resolver.resolve(p.call()).candidates();
-        if (called.size() != 1 || p.arg() >= called.get(0).paramArgs.size()) {
+        List<FMethod> called = resolver.resolve(at.call()).candidates();
+        if (called.size() != 1 || at.arg() >= called.get(0).paramArgs.size()) {
             return false;
         }
-        List<String> args = called.get(0).paramArgs.get(p.arg());
+        List<String> args = called.get(0).paramArgs.get(at.arg());
         String arg = p.param() < args.size() ? args.get(p.param()) : null;
         return arg != null
                 && !WrittenTypes.allTypeVariables(List.of(new T(arg, null)), ctx.file)

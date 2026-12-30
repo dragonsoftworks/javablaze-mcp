@@ -1,18 +1,21 @@
 package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
+import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.Site;
-import com.dragonsoftworks.javablaze.model.TExpr.LambdaParam;
+import com.dragonsoftworks.javablaze.model.TExpr;
+import com.dragonsoftworks.javablaze.model.TExpr.Taken;
 import com.dragonsoftworks.javablaze.rules.JdkLambdas;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
-/** The type of a lambda parameter, from where the lambda is passed. */
+/** The type of a lambda parameter, from the type expected where the lambda is written. */
 final class LambdaTypes {
 
     private final WrittenTypes written;
@@ -20,6 +23,7 @@ final class LambdaTypes {
     private final CallVariables variables;
     private final ExpressionTypes values;
     private final SiteResolver resolver;
+    private final Set<Taken> open = new HashSet<>();
 
     LambdaTypes(
             WrittenTypes written,
@@ -34,47 +38,66 @@ final class LambdaTypes {
         this.resolver = Objects.requireNonNull(resolver);
     }
 
-    /**
-     * A lambda parameter's type: from the declared type arguments of the receiver the lambda is
-     * passed to (JDK table), else from the functional interface a project method takes there.
-     */
-    List<T> lambdaParamType(LambdaParam p) {
-        Site call = p.call();
+    /** What parameter {@code param} of a lambda gets where the type {@code wanted} is expected. */
+    List<T> handed(TExpr wanted, int param, Ctx ctx) {
+        if (wanted instanceof Taken at) {
+            Set<T> elements = elements(at, param);
+            if (!elements.isEmpty()) {
+                return only(elements);
+            }
+        }
+        List<T> function = values.typeOf(wanted, ctx);
+        T given = function.size() == 1 ? parameterOf(function.get(0), param) : null;
+        return given == null ? List.of() : List.of(given);
+    }
+
+    /** The type arguments of the receiver that a library method hands a lambda passed to it. */
+    private Set<T> elements(Taken at, int param) {
+        Site call = at.call();
         Set<T> hit = new LinkedHashSet<>();
         for (T r : values.typeOf(call.recv, call.ctx)) {
             int[] idx =
                     r.decl() == null
-                            ? JdkLambdas.argIndexes(r.simple(), call.name, p.arg())
+                            ? JdkLambdas.argIndexes(r.simple(), call.name, at.arg())
                             : new int[0];
-            if (p.param() < idx.length && idx[p.param()] < r.args().size()) {
-                hit.add(r.args().get(idx[p.param()]));
+            if (param < idx.length && idx[param] < r.args().size()) {
+                hit.add(r.args().get(idx[param]));
             }
         }
-        if (hit.isEmpty()) {
-            Set<T> taken = new LinkedHashSet<>();
-            for (FMethod m : resolver.resolve(call).candidates()) {
-                taken.add(takenType(m, p));
-            }
-            return taken.size() == 1 && !taken.contains(null) ? new ArrayList<>(taken) : List.of();
-        }
-        if (hit.size() != 1 || hit.contains(null)) {
-            return List.of();
-        }
-        return new ArrayList<>(hit);
+        return hit;
     }
 
-    /** The type the method's functional parameter at the lambda's place hands its parameter. */
-    private T takenType(FMethod m, LambdaParam p) {
-        if (p.arg() >= m.params.size()) {
-            return null;
+    /** The one type the methods a call can reach declare for the argument there. */
+    List<T> taken(Taken at) {
+        // arguments that wait for each other's type tell nothing
+        if (!open.add(at)) {
+            return List.of();
         }
-        List<T> taken =
-                written.declared(
-                        m.params.get(p.arg()),
-                        m.argsOf(p.arg()),
-                        m.ctx,
-                        variables.beforeLambdas(m, p.call()));
-        return taken.size() == 1 ? parameterOf(taken.get(0), p.param()) : null;
+        try {
+            return declaredFor(at);
+        } finally {
+            open.remove(at);
+        }
+    }
+
+    private List<T> declaredFor(Taken at) {
+        Set<T> types = new LinkedHashSet<>();
+        for (FMethod m : resolver.resolve(at.call()).candidates()) {
+            if (at.arg() >= m.params.size()) {
+                return List.of();
+            }
+            types.addAll(
+                    written.declared(
+                            m.params.get(at.arg()),
+                            m.argsOf(at.arg()),
+                            m.ctx,
+                            variables.beside(m, at)));
+        }
+        return only(types);
+    }
+
+    private static List<T> only(Set<T> types) {
+        return types.size() == 1 && !types.contains(null) ? new ArrayList<>(types) : List.of();
     }
 
     /**

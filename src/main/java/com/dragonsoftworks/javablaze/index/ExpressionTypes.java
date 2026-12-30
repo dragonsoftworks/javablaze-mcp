@@ -17,6 +17,7 @@ import com.dragonsoftworks.javablaze.model.TExpr.Name;
 import com.dragonsoftworks.javablaze.model.TExpr.Named;
 import com.dragonsoftworks.javablaze.model.TExpr.QName;
 import com.dragonsoftworks.javablaze.model.TExpr.Super;
+import com.dragonsoftworks.javablaze.model.TExpr.Taken;
 import com.dragonsoftworks.javablaze.model.TExpr.This;
 import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
 import com.dragonsoftworks.javablaze.rules.JdkLambdas;
@@ -67,7 +68,8 @@ final class ExpressionTypes {
             case Applied a ->
                     written.withArgs(
                             written.resolveName(a.simple(), ctx), a.args(), ctx.file, ctx.type);
-            case LambdaParam p -> lambdas.lambdaParamType(p);
+            case LambdaParam p -> lambdas.handed(p.wanted(), p.param(), ctx);
+            case Taken t -> lambdas.taken(t);
             case Name n -> nameType(n.id(), n.pos(), ctx);
             case QName q -> qualifiedType(q, ctx);
             case FieldOf f -> fields.fieldOf(typeOf(f.recv(), ctx), f.field());

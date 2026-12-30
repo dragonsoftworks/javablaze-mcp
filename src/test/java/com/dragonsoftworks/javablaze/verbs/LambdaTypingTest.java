@@ -157,4 +157,54 @@ class LambdaTypingTest {
         assertTrue(FlatRows.of(g.answer("used_by Panel.pad")).contains("Use.java:6"));
         assertFalse(FlatRows.of(g.answer("used_by Label.pad")).contains("Use.java:6"));
     }
+
+    @Test
+    void aLambdaTakesTheTypeOfThePlaceItIsWrittenFor(@TempDir Path root) throws Exception {
+        Grammar g =
+                project(
+                        root,
+                        "interface Seen<N> { void see(N n, int at); }\n"
+                            + "class Box<T> { static <T> Box<T> of(Seen<T> s) { return null; } }\n"
+                            + "class Use {\n"
+                            + "  void a() { java.util.function.Function<Spec, Other> f =\n"
+                            + "      s -> { s.publish(); return null; }; }\n"
+                            + "  java.util.function.Consumer<Spec> b() {\n"
+                            + "    return s -> s.publish(); }\n"
+                            + "  Seen<Spec> field =\n"
+                            + "      (s, i) -> s.publish();\n"
+                            + "  Object c() {\n"
+                            + "    return (java.util.function.Consumer<Spec>) s -> s.publish(); }\n"
+                            + "  void d() {\n"
+                            + "    field = (s, i) -> s.publish(); }\n"
+                            + "  Box<Spec> e() {\n"
+                            + "    return Box.of((s, i) -> s.publish()); }\n"
+                            + "  java.util.function.Consumer<Spec> f() {\n"
+                            + "    Runnable r = () -> { return; };\n"
+                            + "    var o = new Object() { Object g() {\n"
+                            + "      return x -> x.publish(); } };\n"
+                            + "    return null; }\n"
+                            + "}");
+        String spec = FlatRows.of(g.answer("used_by Spec.publish"));
+        String other = FlatRows.of(g.answer("used_by Other.publish"));
+        for (int line : new int[] {6, 8, 10, 12, 14, 16}) {
+            assertTrue(spec.contains("Use.java:" + line + " "), line + ": " + spec);
+            assertFalse(other.contains("Use.java:" + line + " "), other);
+        }
+        assertFalse(spec.contains("Use.java:20 "), spec);
+    }
+
+    @Test
+    void argumentsThatWaitForEachOtherTellNoType(@TempDir Path root) throws Exception {
+        Grammar g =
+                project(
+                        root,
+                        "interface Seen<N> { N see(N n); }\n"
+                            + "class Use {\n"
+                            + "  static <T> List<T> of(Seen<T> s) { return null; }\n"
+                            + "  static <X> void both(List<X> a, List<X> b) {}\n"
+                            + "  void a() { var l = of(x -> { x.publish(); return x; }); }\n"
+                            + "  void b() { both(of(x -> x.publish()), of(y -> y.publish())); }\n"
+                            + "}");
+        assertFalse(FlatRows.of(g.answer("used_by Spec.publish")).contains("Use.java"));
+    }
 }

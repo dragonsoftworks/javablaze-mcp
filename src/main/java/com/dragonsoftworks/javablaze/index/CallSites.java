@@ -1,14 +1,17 @@
 package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.model.Site;
+import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TExpr.LambdaParam;
 import com.dragonsoftworks.javablaze.model.TExpr.Named;
 import com.dragonsoftworks.javablaze.model.TExpr.Super;
+import com.dragonsoftworks.javablaze.model.TExpr.Taken;
 import com.dragonsoftworks.javablaze.model.TExpr.This;
 import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import org.eclipse.jdt.internal.compiler.ast.AllocationExpression;
+import org.eclipse.jdt.internal.compiler.ast.ConditionalExpression;
 import org.eclipse.jdt.internal.compiler.ast.ExplicitConstructorCall;
 import org.eclipse.jdt.internal.compiler.ast.Expression;
 import org.eclipse.jdt.internal.compiler.ast.LambdaExpression;
@@ -22,19 +25,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-/** The call sites of one file, and which argument of a call each lambda or reference is. */
+/** The call sites of one file, and the type expected where a call or a lambda is written. */
 final class CallSites {
-    /** An argument position of a call: what a lambda or method reference was passed as. */
-    record Passed(Site site, int arg) {}
-
     private static final Expression[] NO_ARGS = {};
 
     final List<Site> sites = new ArrayList<>();
     final Map<Site, List<ArgExpr>> argValues = new IdentityHashMap<>();
     private final Cursor cursor;
     private final ExpressionReader expressions;
-    private final Map<LambdaExpression, Passed> lambdas = new IdentityHashMap<>();
-    private final Map<ReferenceExpression, Passed> references = new IdentityHashMap<>();
+    private final Map<LambdaExpression, TExpr> lambdas = new IdentityHashMap<>();
+    private final Map<ReferenceExpression, Taken> references = new IdentityHashMap<>();
 
     CallSites(Cursor cursor, ExpressionReader expressions) {
         this.cursor = Objects.requireNonNull(cursor);
@@ -92,17 +92,30 @@ final class CallSites {
         } else {
             site.recv = expressions.read(lhs);
         }
-        Passed at = references.get(re);
+        Taken at = references.get(re);
         if (at != null && !re.isConstructorReference()) {
             // what the functional parameter hands the referenced method picks the overload
-            site.args.add(new LambdaParam(at.site(), at.arg(), 0));
+            site.args.add(new LambdaParam(at, 0));
         }
         sites.add(site);
     }
 
-    /** Where the lambda is a call argument; null when it is not one. */
-    Passed passed(LambdaExpression l) {
+    /** The type expected where the lambda is written; null when nothing says. */
+    TExpr wanted(LambdaExpression l) {
         return lambdas.get(l);
+    }
+
+    /** Notes the type expected where an expression is written, on either branch of a choice. */
+    void want(Expression e, TExpr type) {
+        switch (e) {
+            case ConditionalExpression c -> {
+                want(c.valueIfTrue, type);
+                want(c.valueIfFalse, type);
+            }
+            case LambdaExpression l -> lambdas.put(l, type);
+            case MessageSend ms -> expressions.site(ms).wanted = type;
+            case null, default -> {}
+        }
     }
 
     private void arguments(Site site, Expression[] args) {
@@ -110,10 +123,10 @@ final class CallSites {
         site.argc = given.length;
         for (int i = 0; i < site.argc; i++) {
             site.args.add(expressions.read(given[i]));
-            if (given[i] instanceof LambdaExpression l) {
-                lambdas.put(l, new Passed(site, i));
-            } else if (given[i] instanceof ReferenceExpression r) {
-                references.put(r, new Passed(site, i));
+            Taken at = new Taken(site, i);
+            want(given[i], at);
+            if (given[i] instanceof ReferenceExpression r) {
+                references.put(r, at);
             }
         }
         if (cursor.file.test) {
