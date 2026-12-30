@@ -37,7 +37,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.IntUnaryOperator;
@@ -292,18 +291,20 @@ public final class SpringRules {
                         .anyMatch(n -> n != null && MARKERS.contains(n));
         Function<TypeDeclaration, Endpoint.Source> sources =
                 td -> new Endpoint.Source(file, name -> consts.resolve(td, name), src, path, line);
-        FilePrefix filePrefix = filePrefix(types, sources, endpoint);
         recordFacts(out, types, consts.own, sources, endpoint);
         Set<String> seen = new LinkedHashSet<>();
         for (TypeDeclaration td : types) {
+            Endpoint.Source source = sources.apply(td);
             List<String> prefixes =
-                    prefixFor(filePrefix.own() ? filePrefix.paths() : null, inherited.get(td));
+                    endpoint.prefix(td, source)
+                            .map(Endpoint.Prefix::paths)
+                            .orElseGet(() -> prefixFor(inherited.get(td)));
             endpoint.routes(
                     td,
                     ownerName(td),
                     prefixes,
                     inheritedRoutes(inherited.get(td)),
-                    sources.apply(td),
+                    source,
                     seen,
                     out.routes);
         }
@@ -329,27 +330,6 @@ public final class SpringRules {
             inherited.put(td, ancestors(supersOf(td), ctx, new HashSet<>()));
         }
         return inherited;
-    }
-
-    /** The class-level prefix written earliest in the file, and where. */
-    private record FilePrefix(List<String> paths, int at) {
-        boolean own() {
-            return at != Integer.MAX_VALUE;
-        }
-    }
-
-    private static FilePrefix filePrefix(
-            List<TypeDeclaration> types,
-            Function<TypeDeclaration, Endpoint.Source> sources,
-            Endpoint endpoint) {
-        FilePrefix best = new FilePrefix(List.of(""), Integer.MAX_VALUE);
-        for (TypeDeclaration td : types) {
-            Optional<Endpoint.Prefix> p = endpoint.prefix(td, sources.apply(td));
-            if (p.isPresent() && p.orElseThrow().at() < best.at()) {
-                best = new FilePrefix(p.orElseThrow().paths(), p.orElseThrow().at());
-            }
-        }
-        return best;
     }
 
     private static void recordFacts(
@@ -393,10 +373,7 @@ public final class SpringRules {
         return out;
     }
 
-    private static List<String> prefixFor(List<String> fileWide, List<TypeFacts> up) {
-        if (fileWide != null) {
-            return fileWide;
-        }
+    private static List<String> prefixFor(List<TypeFacts> up) {
         for (TypeFacts f : up) {
             if (f.prefix() != null) {
                 return f.prefix();

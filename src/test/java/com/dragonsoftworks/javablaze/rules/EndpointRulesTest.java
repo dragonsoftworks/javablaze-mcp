@@ -46,6 +46,7 @@ class EndpointRulesTest {
     @BeforeAll
     static void project() throws Exception {
         springMappings();
+        springScopedFixtures();
         springLookalikes();
         jaxRsMappings();
         jaxRsLookalikes();
@@ -102,6 +103,9 @@ class EndpointRulesTest {
                         + "  @org.springframework.web.bind.annotation.PostMapping(\"/qualified\")"
                         + " String m() { return \"\"; }\n"
                         + "}\n");
+    }
+
+    private static void springScopedFixtures() throws IOException {
         source(
                 "sp/SpConstants.java",
                 "package sp;\nimport "
@@ -114,6 +118,21 @@ class EndpointRulesTest {
                         + "class SpConstB {\n"
                         + "  static final String P = \"/pb\";\n"
                         + "  @GetMapping(P) String b() { return \"\"; }\n"
+                        + "}\n");
+        source(
+                "sp/SpPrefixes.java",
+                "package sp;\nimport "
+                        + SPRING_PKG
+                        + "*;\n"
+                        + "@RestController\n"
+                        + "@RequestMapping(\"/alpha\")\n"
+                        + "class SpAlpha {\n"
+                        + "  @GetMapping(\"/a\") String a() { return \"\"; }\n"
+                        + "}\n"
+                        + "@RestController\n"
+                        + "@RequestMapping(\"/beta\")\n"
+                        + "class SpBeta {\n"
+                        + "  @GetMapping(\"/b\") String b() { return \"\"; }\n"
                         + "}\n");
     }
 
@@ -237,6 +256,14 @@ class EndpointRulesTest {
         has("GET /pb -> SpConstB.b");
         lacks("GET /pa -> SpConstB.b");
         lacks("GET /pb -> SpConstA.a");
+    }
+
+    @Test
+    void eachControllerUsesItsOwnPrefix() {
+        has("GET /alpha/a -> SpAlpha.a");
+        has("GET /beta/b -> SpBeta.b");
+        lacks("/alpha/b");
+        lacks("/beta/a");
     }
 
     @Test
