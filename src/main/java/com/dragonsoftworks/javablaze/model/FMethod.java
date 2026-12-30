@@ -42,6 +42,20 @@ public final class FMethod {
         return param < paramArgs.size() ? paramArgs.get(param) : List.of();
     }
 
+    /** One parameter type as written, dotted when qualified, less what varargs adds to it. */
+    public String pathOf(int param) {
+        if (param >= paramPaths.size() || paramPaths.get(param) == null) {
+            return params.get(param);
+        }
+        String path = paramPaths.get(param);
+        return varargs && param == params.size() - 1 ? path.substring(0, path.length() - 2) : path;
+    }
+
+    /** The parameter that takes an argument, the last for all that varargs takes; -1 for none. */
+    public int paramOf(int arg) {
+        return arg < params.size() ? arg : varargs ? params.size() - 1 : -1;
+    }
+
     /** The type arguments written on the return type (null = unbounded wildcard). */
     public List<String> retArgs = List.of();
 

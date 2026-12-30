@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.index;
 import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
 import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FMethod;
+import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TExpr.CallOf;
@@ -17,6 +18,7 @@ import com.dragonsoftworks.javablaze.rules.JdkLambdas;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Stream;
 
 /** Tells a receiver that holds a library value, where a by-name guess would be wrong. */
 final class LibraryValues {
@@ -46,7 +48,7 @@ final class LibraryValues {
         return e instanceof Name n
                 && LocalScopes.at(ctx, n.id(), n.pos()) instanceof LambdaParam p
                 && p.wanted() instanceof Taken at
-                && JdkLambdas.handsElements(at.call().name)
+                && handsElements(at.call().name)
                 && at.call().argc == 1
                 && libraryValue(at.call().recv, at.call().ctx, depth + 1);
     }
@@ -67,7 +69,30 @@ final class LibraryValues {
                                         && t.args().isEmpty()
                                         && t.simple() != null
                                         && t.simple().length() > 2
-                                        && !JdkLambdas.holds(t.simple()));
+                                        && !holds(t));
+    }
+
+    /** Whether a library type holds values of a type its bare name does not tell. */
+    private static boolean holds(T t) {
+        return t.library() == null
+                ? JdkLambdas.holds(t.simple())
+                : "Object".equals(t.simple()) || !t.library().typeParams.isEmpty();
+    }
+
+    /** Whether a method of a stream, a collection or an optional hands its lambda what it holds. */
+    private static boolean handsElements(String method) {
+        return Stream.of("java.util.stream.Stream", "java.util.List", "java.util.Optional")
+                .map(LibraryTypes::named)
+                .anyMatch(t -> hands(t, method));
+    }
+
+    private static boolean hands(FType type, String method) {
+        return LibraryTypes.methods(type, method).stream()
+                        .flatMap(m -> m.paramArgs.stream())
+                        .anyMatch(args -> args.stream().anyMatch(type.typeParams::containsKey))
+                || type.superPaths.stream()
+                        .map(LibraryTypes::named)
+                        .anyMatch(up -> up != null && hands(up, method));
     }
 
     /**

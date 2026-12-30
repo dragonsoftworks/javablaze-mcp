@@ -1,5 +1,6 @@
 package com.dragonsoftworks.javablaze.verbs;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -10,6 +11,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.IntStream;
 
 class LambdaTypingTest {
 
@@ -243,5 +246,126 @@ class LambdaTypingTest {
             assertTrue(spec.contains("Use.a" + i + "()"), calls[i] + "\n" + spec);
             assertFalse(other.contains("Use.a" + i + "()"), calls[i] + "\n" + other);
         }
+    }
+
+    /** One call of the JDK a line: each hands a Line on to {@code t()}. */
+    private static final String JDK_CALLS =
+            """
+                os.stream().flatMap(o -> o.ls().stream()).reduce((a, b) -> a).get().t();
+                os.stream().map(Ord::ls).flatMap(List::stream).forEach(l -> l.t());
+                os.stream().map(Ord::ls).flatMap(Collection::stream).forEach(Line::t);
+                f.thenApply(o -> o.ls()).thenAccept(ls -> ls.forEach(l -> l.t()));
+                f.thenApply(Ord::line).thenAccept(l -> l.t());
+                f.thenCompose(o -> CompletableFuture.supplyAsync(() -> o.line())).join().t();
+                CompletableFuture.supplyAsync(() -> o.line()).thenAccept(l -> l.t());
+                f.whenComplete((o2, e) -> o2.line().t());
+                f.handle((o2, e) -> o2.line()).join().t();
+                fn.apply(o).t();
+                fn.andThen(l -> { l.t(); return 1; });
+                Arrays.asList(o.line()).get(0).t();
+                Arrays.asList(o.line()).forEach(l -> l.t());
+                Collections.unmodifiableList(o.ls()).get(0).t();
+                Collections.max(o.ls(), null).t();
+                Collections.emptyList(); new ArrayList<>(o.ls()).get(0).t();
+                new ArrayList<>(o.ls()).forEach(l -> l.t());
+                new HashSet<>(o.ls()).stream().forEach(l -> l.t());
+                o.ls().iterator().next().t();
+                o.ls().listIterator().next().t();
+                o.ls().stream().toArray(Line[]::new)[0].t();
+                Map.of("a", o.line()).get("a").t();
+                Map.entry("a", o.line()).getValue().t();
+                tm.firstEntry().getValue().t();
+                tm.headMap("a").values().iterator().next().t();
+                tm.entrySet().stream().sorted(Map.Entry.comparingByKey()).map(e -> \
+            e.getValue()).forEach(l -> l.t());
+                tm.entrySet().stream().max(Map.Entry.comparingByValue(Comparator.comparing(l -> \
+            l.t()))).get();
+                tm.merge("a", o.line(), (a, b) -> { a.t(); return b; });
+                tm.compute("a", (k, v) -> v).t();
+                tm.computeIfAbsent("a", k -> o.line()).t();
+                Stream.of(o.line(), o.line()).forEach(l -> l.t());
+                Stream.concat(o.ls().stream(), o.ls().stream()).forEach(l -> l.t());
+                Stream.generate(() -> o.line()).findFirst().get().t();
+                Stream.iterate(o.line(), l -> l).findFirst().get().t();
+                IntStream.range(0, 3).mapToObj(i -> o.line()).forEach(l -> l.t());
+                o.ls().stream().collect(Collectors.toCollection(ArrayList::new)).get(0).t();
+                o.ls().stream().toList().getFirst().t();
+                Optional.of(o).map(Ord::line).orElseGet(null).t();
+                Optional.of(o).flatMap(x -> Optional.of(x.line())).stream().forEach(l -> l.t());
+                Optional.ofNullable(o.line()).or(() -> Optional.empty()).get().t();
+                Objects.requireNonNullElseGet(o.line(), () -> null).t();
+                q.poll().t();
+                pq.peek().t();
+                dq.peekLast().t();
+                cow.get(0).t();
+                chm.values().stream().findFirst().get().t();
+                ref.get().t();
+                ref.updateAndGet(l -> { l.t(); return l; });
+                ex.submit(() -> o.line()).get().t();
+                ex.invokeAll(new ArrayList<Callable<Line>>()).get(0).get().t();
+                sup.get().t();
+                bf.apply(o, 1).t();
+                uo.apply(o.line()).t();
+                tl.get().t();
+                o.ls().stream().mapMulti((l, s) -> l.t());
+                o.ls().stream().reduce(o.line(), (a, b) -> b).t();
+                o.ls().toArray(new Line[0])[0].t();
+                o.ls().stream().collect(Collectors.toMap(l -> 1, Function.identity())).get(1).t();
+                o.ls().stream().collect(Collectors.groupingBy(l -> 1, TreeMap::new, \
+            Collectors.toList())).firstEntry().getValue().get(0).t();
+                o.ls().stream().collect(Collectors.teeing(Collectors.toList(), \
+            Collectors.counting(), (a, b) -> a)).get(0).t();
+                List.copyOf(o.ls()).get(0).t();
+                Set.copyOf(o.ls()).iterator().next().t();
+                o.ls().stream().sorted(Comparator.comparing((Line l) -> 1).thenComparing(l -> \
+            l.t()));
+                o.ls().stream().sorted(Collections.reverseOrder(Comparator.comparing(l -> l.t())));
+                o.ls().reversed().get(0).t();
+                o.ls().stream().map(l -> Map.entry(l, 1)).forEach(e -> e.getKey().t());
+                it.forEachRemaining(l -> l.t());
+                o.ls().spliterator().tryAdvance(l -> l.t());
+                StreamSupport.stream(o.ls().spliterator(), false).forEach(l -> l.t());
+                wr.get().t();
+                Arrays.stream(arr).map(l -> l).forEach(l -> l.t());
+                Stream.of(arr).forEach(l -> l.t());
+                List.of(arr).get(0).t();
+                arr.clone()[0].t();
+                new Thread(() -> o.line().t()).start();
+                new HashMap<>(tm).get("a").t();
+                Optional.of(o.ls()).orElse(List.of()).get(0).t();
+                Optional.of(o.ls()).orElseGet(ArrayList::new).get(0).t();
+                (o.ls() == null ? List.<Line>of() : o.ls()).get(0).t();
+            """;
+
+    @Test
+    void callsOfTheJdkKeepTheirTypes(@TempDir Path root) throws Exception {
+        String[] calls = JDK_CALLS.split("\n");
+        StringBuilder use =
+                new StringBuilder(
+                        """
+                        import java.lang.ref.*; import java.util.concurrent.*;
+                        import java.util.concurrent.atomic.*; import java.util.function.*;
+                        class Line { int t() { return 1; } } class Noise { int t() { return 2; } }
+                        class Ord { List<Line> ls() { return null; } Line line() { return null; } }
+                        class Use {
+                          Ord o; List<Ord> os; CompletableFuture<Ord> f; Function<Ord, Line> fn;
+                          TreeMap<String, Line> tm; Queue<Line> q; PriorityQueue<Line> pq; Deque<Line> dq;
+                          CopyOnWriteArrayList<Line> cow; ConcurrentHashMap<String, Line> chm;
+                          AtomicReference<Line> ref; ExecutorService ex; Supplier<Line> sup;
+                          BiFunction<Ord, Integer, Line> bf; UnaryOperator<Line> uo; ThreadLocal<Line> tl;
+                          Iterator<Line> it; WeakReference<Line> wr; Line[] arr;
+                        """);
+        for (int i = 0; i < calls.length; i++) {
+            use.append("  void c" + i + "() throws Exception { " + calls[i] + " }\n");
+        }
+        Grammar g = project(root, use + "}");
+        String line = FlatRows.of(g.answer("used_by Line.t"));
+        List<String> missing =
+                IntStream.range(0, calls.length)
+                        .filter(i -> !line.contains("Use.c" + i + "()"))
+                        .mapToObj(i -> calls[i])
+                        .toList();
+        assertEquals(List.of(), missing);
+        assertFalse(FlatRows.of(g.answer("used_by Noise.t")).contains("Use.c"));
     }
 }

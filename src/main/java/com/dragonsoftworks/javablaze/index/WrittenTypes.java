@@ -52,7 +52,7 @@ final class WrittenTypes {
                 return List.of();
             }
             String bound = declared.orElseThrow().get(name);
-            if (bound == null) {
+            if (bound == null || ctx.file.library) {
                 return List.of(new T(UNBOUNDED, null));
             }
             name = bound;
@@ -61,16 +61,38 @@ final class WrittenTypes {
             List<T> elem = resolveName(name.substring(0, name.length() - 2), ctx);
             return List.of(arrayOf(elem));
         }
-        List<FType> decls = scope.named(name, ctx.file, ctx.type);
+        List<FType> decls = named(name, ctx.file, ctx.type);
         return decls.isEmpty()
-                ? List.of(new T(Names.simple(name), null))
+                ? List.of(outside(name, ctx.file))
                 : decls.stream().map(d -> new T(d.simple, d)).toList();
+    }
+
+    /** No source declares a library's types. */
+    private List<FType> named(String name, FFile file, FType from) {
+        return file.library ? List.of() : scope.named(name, file, from);
+    }
+
+    /** Whether a dotted name stands for a type there. */
+    boolean namesType(String name, Ctx ctx) {
+        return scope.library(name, ctx.file) != null || !named(name, ctx.file, ctx.type).isEmpty();
+    }
+
+    private T outside(String name, FFile file) {
+        return new T(Names.simple(name), null, List.of(), scope.library(name, file));
     }
 
     /** The type a declaration writes, its type variables read through what is known of them. */
     List<T> declared(String name, List<String> args, Ctx at, Substitution known) {
         if (name != null && known.of(name.replace("[]", "")) != null) {
             return List.of(argument(name, at.method, at.file, at.type, known));
+        }
+        if (name != null && name.endsWith("[]") && !args.isEmpty()) {
+            int dims = name.indexOf('[');
+            List<T> elem = declared(name.substring(0, dims), args, at, known);
+            for (int i = dims; i < name.length(); i += 2) {
+                elem = List.of(arrayOf(elem));
+            }
+            return elem;
         }
         List<T> types = resolveName(name, at);
         if (args.isEmpty()) {
@@ -80,7 +102,7 @@ final class WrittenTypes {
         for (String arg : args) {
             resolved.add(argument(arg, at.method, at.file, at.type, known));
         }
-        return types.stream().map(t -> new T(t.simple(), t.decl(), resolved)).toList();
+        return types.stream().map(t -> t.with(resolved)).toList();
     }
 
     /** The types with their written type arguments resolved in the declaring scope. */
@@ -92,7 +114,7 @@ final class WrittenTypes {
         for (String name : args) {
             resolved.add(argument(name, null, file, from, Substitution.NONE));
         }
-        return types.stream().map(t -> new T(t.simple(), t.decl(), resolved)).toList();
+        return types.stream().map(t -> t.with(resolved)).toList();
     }
 
     /** A type argument as written, its own arguments included; null when it names no one type. */
@@ -116,22 +138,23 @@ final class WrittenTypes {
         for (String part : topLevelArguments(written, open)) {
             inner.add(argument(part, method, file, from, known));
         }
-        return new T(head.simple(), head.decl(), inner);
+        return head.with(inner);
     }
 
-    /** A library type of the rule tables, whose names of one letter are variables. */
-    static T library(String written, Substitution known) {
+    /** A type written with its type arguments, without them; the brackets of an array stay. */
+    static String head(String written) {
         int open = written.indexOf('<');
-        String name = open < 0 ? written : written.substring(0, open);
-        T held = name.length() == 1 ? known.of(name) : new T(name, null);
-        if (held == null || open < 0) {
-            return held;
-        }
-        List<T> args = new ArrayList<>();
-        for (String part : topLevelArguments(written, open)) {
-            args.add(library(part, known));
-        }
-        return new T(held.simple(), held.decl(), args);
+        return open < 0
+                ? written
+                : written.substring(0, open) + written.substring(written.lastIndexOf('>') + 1);
+    }
+
+    /** The type arguments of a written type, each as written. */
+    static List<String> arguments(String written) {
+        int open = written.indexOf('<');
+        return open < 0
+                ? List.of()
+                : topLevelArguments(written.substring(0, written.lastIndexOf('>') + 1), open);
     }
 
     /** The arguments between the outer angle brackets, each as written. */
@@ -158,11 +181,11 @@ final class WrittenTypes {
         if (declaring(name, method, from).isPresent()) {
             return known.of(name);
         }
-        List<FType> d = scope.named(name, file, from);
+        List<FType> d = named(name, file, from);
         if (d.size() == 1) {
             return new T(d.get(0).simple, d.get(0));
         }
-        return d.isEmpty() && name.length() > 2 ? new T(Names.simple(name), null) : null;
+        return d.isEmpty() && name.length() > 2 ? outside(name, file) : null;
     }
 
     /**

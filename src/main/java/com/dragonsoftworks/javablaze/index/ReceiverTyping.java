@@ -22,12 +22,27 @@ import java.util.Objects;
 public final class ReceiverTyping {
 
     /**
-     * A type as far as names reach: a source declaration, or only a simple name (outside the
-     * sources).
+     * A type as far as names reach: a source declaration, a library type whose signatures are
+     * known, or only a simple name.
      */
-    public record T(String simple, FType decl, List<T> args) {
+    public record T(String simple, FType decl, List<T> args, FType library) {
         public T(String simple, FType decl) {
-            this(simple, decl, List.of());
+            this(simple, decl, List.of(), null);
+        }
+
+        public T(String simple, FType decl, List<T> args) {
+            this(simple, decl, args, null);
+        }
+
+        /** The type with these type arguments; a library type is bare when none is known. */
+        T with(List<T> known) {
+            boolean bare = library != null && known.stream().allMatch(Objects::isNull);
+            return new T(simple, decl, bare ? List.of() : known, library);
+        }
+
+        /** The declaration, in the sources or of the library; null when only the name is known. */
+        FType type() {
+            return decl == null ? library : decl;
         }
     }
 
@@ -55,10 +70,12 @@ public final class ReceiverTyping {
         TypeArguments arguments = new TypeArguments(scope, written);
         fields = new FieldTypes(index, scope, written, arguments);
         beans = new TypedBean.Typing(scope, written, arguments, fields);
-        values = new ExpressionTypes(index, scope, written, fields, arguments, this::resolve);
+        Once.Depth depth = new Once.Depth();
+        values =
+                new ExpressionTypes(index, scope, written, fields, arguments, this::resolve, depth);
         owners = new MemberOwners(scope, values);
-        MethodSearch methods = new MethodSearch(index, scope, fields, values);
-        targets = new CallTargets(index, scope, values, methods);
+        MethodSearch methods = new MethodSearch(index, scope, fields, arguments, values);
+        targets = new CallTargets(index, scope, values, methods, depth);
         dispatch = new Dispatch(index, scope, fields, values, methods);
     }
 

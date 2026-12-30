@@ -15,6 +15,9 @@ public final class FFile {
     /** Under /src/test/: kept for call sites only, never in types or routes. */
     public boolean test;
 
+    /** Holds the signatures of library types, no source of the project. */
+    public boolean library;
+
     /** The file imports from {@code io.restassured}. */
     public boolean restAssured;
 
@@ -23,6 +26,10 @@ public final class FFile {
     public final Set<String> demand = new LinkedHashSet<>();
     public final Set<String> staticOwners = new LinkedHashSet<>();
     public final Map<String, String> staticMembers = new HashMap<>();
+
+    /** The full name of each type a static import names, by its simple name. */
+    public final Map<String, String> staticPaths = new HashMap<>();
+
     public final List<FType> types = new ArrayList<>();
 
     public FFile(String path) {

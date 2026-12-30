@@ -5,158 +5,293 @@ import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr;
+import com.dragonsoftworks.javablaze.model.TExpr.CallOf;
 import com.dragonsoftworks.javablaze.model.TExpr.Function;
 import com.dragonsoftworks.javablaze.model.TExpr.Implicit;
 import com.dragonsoftworks.javablaze.model.TExpr.Taken;
-import com.dragonsoftworks.javablaze.rules.JdkLambdas;
-import com.dragonsoftworks.javablaze.rules.support.Names;
+
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.function.IntPredicate;
+import java.util.Optional;
 
-/** What the type variables of a called method and of its class stand for in one call. */
+/**
+ * What the type variables of a called method and of its class stand for in one call, of a source
+ * method and of a library's alike.
+ */
 final class CallVariables {
 
-    private final TypeScope scope;
-    private final TypeArguments arguments;
-    private final ExpressionTypes values;
+    private static final int NO_ARGUMENT = -1;
 
-    CallVariables(TypeScope scope, TypeArguments arguments, ExpressionTypes values) {
-        this.scope = Objects.requireNonNull(scope);
+    private final WrittenTypes written;
+    private final TypeArguments arguments;
+    private final Functional functional;
+    private final ExpressionTypes values;
+    private final Once<Variable, Optional<T>> told;
+
+    CallVariables(
+            WrittenTypes written,
+            TypeArguments arguments,
+            Functional functional,
+            ExpressionTypes values,
+            Once.Depth depth) {
+        this.written = Objects.requireNonNull(written);
         this.arguments = Objects.requireNonNull(arguments);
+        this.functional = Objects.requireNonNull(functional);
         this.values = Objects.requireNonNull(values);
+        this.told = new Once<>(depth, Optional.empty());
     }
 
-    /** The variables read from the receiver and from every argument. */
+    /** A type variable of a method in one call; {@code asked} is the argument it is read for. */
+    private record Variable(FMethod method, String name, Site site, int asked) {}
+
+    /** What an argument tells of a variable. */
+    private interface Part {
+        @Nullable T of(T pattern, TExpr arg, Site site);
+    }
+
+    /** The variables read from the receiver, from every argument, and from what is expected. */
     Substitution in(FMethod m, Site site) {
-        return known(m, site, name -> variable(m, name, site, i -> true));
+        return known(m, site, NO_ARGUMENT);
     }
 
     /**
      * The variables that decide the type of one argument: read from the others, else from the type
-     * expected of the result. What a lambda gives back does not count, for its parameters are typed
+     * expected of the result. What a lambda gives back comes last, for its parameters are typed
      * first.
      */
     Substitution beside(FMethod m, Taken at) {
-        Site site = at.call();
-        IntPredicate others = i -> i != at.arg() && !(site.args.get(i) instanceof Function);
-        return known(
-                m,
-                site,
-                name -> {
-                    T given = variable(m, name, site, others);
-                    return given == null ? expected(m, name, site) : given;
-                });
+        return known(m, at.call(), at.arg());
     }
 
-    private Substitution known(FMethod m, Site site, Substitution own) {
+    private Substitution known(FMethod m, Site site, int asked) {
         return name -> {
-            if (m.typeParams.containsKey(name)) {
-                return own.of(name);
+            boolean ofClass = m.owner.typeParams.containsKey(name);
+            if (m.typeParams.containsKey(name) || (ofClass && "<init>".equals(m.name))) {
+                return told.of(new Variable(m, name, site, asked), this::read).orElse(null);
             }
-            return m.owner.typeParams.containsKey(name) ? receiver(m.owner, site).of(name) : null;
+            return ofClass ? receiver(m.owner, site).of(name) : null;
         };
     }
 
+    private Optional<T> read(Variable v) {
+        T written = explicit(v);
+        T found = written == null ? inferred(v) : written;
+        T boxed = found == null ? null : Primitives.boxed(found);
+        return Optional.ofNullable(boxed == null ? null : bounded(boxed, v));
+    }
+
+    /** The type argument written before the method's name. */
+    private @Nullable T explicit(Variable v) {
+        int at = new ArrayList<>(v.method.typeParams.keySet()).indexOf(v.name);
+        Site s = v.site;
+        return at < 0 || at >= s.typeArgs.size()
+                ? null
+                : written.argument(
+                        s.typeArgs.get(at),
+                        s.ctx.method,
+                        s.ctx.file,
+                        s.ctx.type,
+                        Substitution.NONE);
+    }
+
+    private @Nullable T inferred(Variable v) {
+        T given = given(v, this::ofValue);
+        if (given == null) {
+            given = given(v, this::ofParameters);
+        }
+        if (given == null && v.asked == NO_ARGUMENT) {
+            given = given(v, this::ofResult);
+        }
+        if (given == null) {
+            given = expected(v);
+        }
+        return given == null && v.asked != NO_ARGUMENT ? given(v, this::ofResult) : given;
+    }
+
+    /** A class without type arguments given for {@code C extends Collection<T>} holds a T. */
+    private T bounded(T found, Variable v) {
+        String bound = v.method.typeParams.get(v.name);
+        if (bound == null || !bound.contains("<") || !TypeArguments.lacksArguments(found)) {
+            return found;
+        }
+        Substitution others = known(v.method, v.site, v.asked);
+        return arguments.filled(
+                found,
+                written.argument(bound, v.method, v.method.ctx.file, v.method.owner, others));
+    }
+
     /** What the type expected of the call's result says the variable is. */
-    private T expected(FMethod m, String name, Site site) {
-        List<T> wanted = site.wanted == null ? List.of() : values.typeOf(site.wanted, site.ctx);
-        if (wanted.size() != 1 || WrittenTypes.allTypeVariables(wanted, site.ctx.file)) {
+    private @Nullable T expected(Variable v) {
+        Site site = v.site;
+        T wanted = site.wanted == null ? null : only(values.typeOf(site.wanted, site.ctx), site);
+        if (wanted == null || "Object".equals(wanted.simple())) {
             return null;
         }
-        T type = wanted.get(0);
-        if (name.equals(m.ret)) {
-            return type;
+        FMethod m = v.method;
+        T made =
+                "<init>".equals(m.name)
+                        ? arguments.self(m.owner, TypeArguments.wanted(v.name))
+                        : pattern(m.ret, m.retArgs, v);
+        if (made == null || wanted.type() == null) {
+            return arguments.read(made, wanted);
         }
-        List<FType> made = scope.named(m.ret, m.ctx.file, m.owner);
-        boolean same =
-                made.isEmpty()
-                        ? type.decl() == null && type.simple().equals(Names.simple(m.ret))
-                        : made.size() == 1 && made.get(0) == type.decl();
-        return same ? WrittenTypes.typeArg(type, m.retArgs.indexOf(name)) : null;
+        T as = arguments.viewed(made, wanted.type());
+        return arguments.read(as == null ? made : as, wanted);
     }
 
     /** What the variables of the class stand for in the one receiver that has the member. */
     private Substitution receiver(FType owner, Site site) {
         if (site.recv instanceof Implicit) {
             for (FType t = site.ctx.type; t != null; t = t.outer) {
-                if (scope.isSubtype(t, owner)) {
-                    return arguments.of(new T(t.simple, t), owner);
+                T as = arguments.viewed(new T(t.simple, t), owner);
+                if (as != null) {
+                    return TypeArguments.bound(as);
                 }
             }
             return Substitution.NONE;
         }
+        // List::stream is called on the first value its lambda gets
+        boolean first =
+                site.methodRef && !site.args.isEmpty() && values.namesType(site.recv, site.ctx);
         List<T> held =
-                values.typeOf(site.recv, site.ctx).stream()
-                        .filter(t -> t.decl() != null && scope.isSubtype(t.decl(), owner))
+                values.typeOf(first ? site.args.get(0) : site.recv, site.ctx).stream()
+                        .map(t -> arguments.viewed(t, owner))
+                        .filter(Objects::nonNull)
                         .toList();
-        return held.size() == 1 ? arguments.of(held.get(0), owner) : Substitution.NONE;
+        return held.size() == 1 ? TypeArguments.bound(held.get(0)) : Substitution.NONE;
     }
 
-    /**
-     * What a method's type variable stands for in one call: the type of the argument declared as
-     * it, the type argument at its place, or what a lambda passed there gives back. Null when none
-     * of the arguments read tells.
-     */
-    private T variable(FMethod m, String name, Site site, IntPredicate read) {
-        for (int i = 0; i < Math.min(m.params.size(), site.args.size()); i++) {
-            if (!read.test(i)) {
+    /** The one type the arguments agree on: the widest given. Null when none or no one is. */
+    private @Nullable T given(Variable v, Part part) {
+        FMethod m = v.method;
+        Site site = v.site;
+        T all = null;
+        boolean onFirst = site.methodRef && !m.isStatic && values.namesType(site.recv, site.ctx);
+        for (int i = 0; i < (onFirst ? 0 : site.args.size()); i++) {
+            T one = i == v.asked ? null : told(v, i, part);
+            if (one == null) {
                 continue;
             }
-            List<T> types = told(m, name, i, site);
-            if (types.size() == 1 && !WrittenTypes.allTypeVariables(types, site.ctx.file)) {
-                return types.get(0);
+            all = all == null ? one : joined(all, one);
+            if (all == null) {
+                return null;
+            }
+        }
+        return all;
+    }
+
+    /** What one argument tells, itself the array of all that varargs takes or a value of it. */
+    private @Nullable T told(Variable v, int at, Part part) {
+        FMethod m = v.method;
+        Site site = v.site;
+        int param = m.paramOf(at);
+        if (param < 0 || !mentions(m, param, v.name)) {
+            return null;
+        }
+        T pattern = pattern(m.pathOf(param), m.argsOf(param), v);
+        if (!TypeArguments.asks(pattern)) {
+            return null;
+        }
+        TExpr arg = site.args.get(at);
+        boolean whole = m.varargs && at == m.params.size() - 1 && site.args.size() == at + 1;
+        T array = whole ? part.of(WrittenTypes.arrayOf(List.of(pattern)), arg, site) : null;
+        return array == null ? part.of(pattern, arg, site) : array;
+    }
+
+    private static boolean mentions(FMethod m, int param, String name) {
+        String type = m.params.get(param);
+        return type != null
+                && (type.startsWith(name)
+                        || m.argsOf(param).stream().anyMatch(a -> a != null && a.contains(name)));
+    }
+
+    /** The wider of two types, or their common one without what they disagree on. */
+    private @Nullable T joined(T a, T b) {
+        if (a.equals(b)) {
+            return a;
+        }
+        if (a.type() == null || b.type() == null) {
+            return null;
+        }
+        if (a.type() == b.type()) {
+            return b.args().isEmpty() ? a : a.args().isEmpty() ? b : common(a, b);
+        }
+        if (arguments.viewed(a, b.type()) != null) {
+            return b;
+        }
+        return arguments.viewed(b, a.type()) != null ? a : null;
+    }
+
+    /** One type with the arguments that two uses of it agree on. */
+    private static T common(T a, T b) {
+        List<T> args = new ArrayList<>();
+        for (int i = 0; i < a.args().size(); i++) {
+            T one = WrittenTypes.typeArg(a, i);
+            T other = WrittenTypes.typeArg(b, i);
+            args.add(one == null ? other : other == null || one.equals(other) ? one : null);
+        }
+        return a.with(args);
+    }
+
+    /** A written type of the method, the variable asked for marked in it. */
+    private @Nullable T pattern(@Nullable String name, List<String> args, Variable v) {
+        if (name == null) {
+            return null;
+        }
+        List<T> types = written.declared(name, args, v.method.ctx, TypeArguments.wanted(v.name));
+        return types.size() == 1 ? types.get(0) : null;
+    }
+
+    private @Nullable T ofValue(T pattern, TExpr arg, Site site) {
+        return arg instanceof Function
+                ? null
+                : arguments.read(pattern, only(values.typeOf(arg, site.ctx), site));
+    }
+
+    private static @Nullable T only(List<T> types, Site site) {
+        return types.size() == 1 && !WrittenTypes.allTypeVariables(types, site.ctx.file)
+                ? types.get(0)
+                : null;
+    }
+
+    /** What the types written on a lambda's parameters say, or the type a reference names. */
+    private @Nullable T ofParameters(T pattern, TExpr arg, Site site) {
+        if (!(arg instanceof Function f)) {
+            return null;
+        }
+        if (f.params() == null) {
+            T on = f.result() instanceof CallOf c ? receiverOf(c.site()) : null;
+            return on == null ? null : arguments.read(functional.parameter(pattern, 0), on);
+        }
+        for (int i = 0; i < f.params().size(); i++) {
+            T typed = only(values.typeOf(f.params().get(i), site.ctx), site);
+            T found = arguments.read(functional.parameter(pattern, i), typed);
+            if (found != null) {
+                return found;
             }
         }
         return null;
     }
 
-    /** What the argument at {@code i} says the type variable is; empty when it says nothing. */
-    private List<T> told(FMethod m, String name, int i, Site site) {
-        String declared = m.params.get(i);
-        List<String> args = m.argsOf(i);
-        int at = args.indexOf(name);
-        TExpr arg = site.args.get(i);
-        if (name.equals(declared)) {
-            return values.typeOf(arg, site.ctx);
+    /** The type whose instance method {@code Type::method} names; null for another reference. */
+    private @Nullable T receiverOf(Site ref) {
+        if (!values.namesType(ref.recv, ref.ctx) || !values.namesInstanceMethod(ref)) {
+            return null;
         }
-        if (at < 0) {
-            return List.of();
-        }
-        List<FType> own = scope.typeInScope(declared, m.ctx.file, m.owner);
-        if (arg instanceof Function f) {
-            return givesBack(declared, own, at) ? values.typeOf(f.result(), site.ctx) : List.of();
-        }
-        List<T> held = values.typeOf(arg, site.ctx);
-        T part = held.size() == 1 ? part(held.get(0), own, at, args.size()) : null;
-        return part == null ? List.of() : List.of(part);
+        T on = only(values.typeOf(ref.recv, ref.ctx), ref);
+        return on == null || TypeArguments.lacksArguments(on) ? null : on;
     }
 
-    /** The type argument {@code at} of the parameter's type, read off the value passed there. */
-    private T part(T held, List<FType> declared, int at, int size) {
-        if (held.decl() != null && declared.size() == 1) {
-            List<String> variables = new ArrayList<>(declared.get(0).typeParams.keySet());
-            return at < variables.size()
-                    ? arguments.of(held, declared.get(0)).of(variables.get(at))
-                    : null;
+    private @Nullable T ofResult(T pattern, TExpr arg, Site site) {
+        if (!(arg instanceof Function f)) {
+            return null;
         }
-        return held.args().size() == size ? WrittenTypes.typeArg(held, at) : null;
-    }
-
-    /** Whether the one method of a functional interface gives back its type argument {@code at}. */
-    private static boolean givesBack(String declared, List<FType> own, int at) {
-        if (own.isEmpty()) {
-            return JdkLambdas.givenBack(declared) == at;
-        }
-        if (own.size() != 1) {
-            return false;
-        }
-        List<String> variables = new ArrayList<>(own.get(0).typeParams.keySet());
-        return own.get(0)
-                .functionalMethod()
-                .filter(x -> variables.indexOf(x.ret) == at)
-                .isPresent();
+        T wanted = functional.result(pattern);
+        return TypeArguments.asks(wanted)
+                ? arguments.read(wanted, only(values.typeOf(f.result(), site.ctx), site))
+                : null;
     }
 }
