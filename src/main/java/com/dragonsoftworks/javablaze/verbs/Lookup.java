@@ -110,25 +110,66 @@ final class Lookup {
         if (dot < 0) {
             return null;
         }
-        String cleaned = Optional.ofNullable(sig).map(s -> s.replace(" ", "")).orElse(null);
+        String cleaned = Optional.ofNullable(sig).map(Lookup::normalizeSig).orElse(null);
         return new Target(head.substring(0, dot), head.substring(dot + 1), cleaned);
+    }
+
+    /** A signature without spaces or type arguments; {@code Collection<String>} reads Collection. */
+    private static String normalizeSig(String sig) {
+        StringBuilder out = new StringBuilder();
+        int depth = 0;
+        for (int i = 0; i < sig.length(); i++) {
+            char c = sig.charAt(i);
+            if (Character.isWhitespace(c)) {
+                continue;
+            }
+            if (c == '<') {
+                depth++;
+            } else if (c == '>' && depth > 0) {
+                depth--;
+            } else if (depth == 0) {
+                out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
+    /** {@code Type(A)} and {@code Outer.Inner(A)} name the constructor as {@code <init>(A)}. */
+    private static Target constructorTarget(String target) {
+        int paren = target.indexOf('(');
+        if (paren <= 0 || !target.endsWith(")")) {
+            return null;
+        }
+        String head = target.substring(0, paren).strip();
+        if (head.isEmpty() || head.contains(" ")) {
+            return null;
+        }
+        String sig = normalizeSig(target.substring(paren + 1, target.length() - 1));
+        return new Target(head, "<init>", sig);
     }
 
     List<FMethod> findMethods(String target) {
         Target t = split(target);
-        if (t == null) {
-            return List.of();
-        }
         List<FMethod> out = new ArrayList<>();
-        for (FType type : findTypes(t.owner())) {
-            addNamed(out, type, t);
-            // anonymous classes answer under the named type that encloses them
-            for (FType anon : type.file.types) {
-                if (anon.simple.startsWith("<anon") && enclosingNamed(anon) == type) {
-                    addNamed(out, anon, t);
+        if (t != null) {
+            for (FType type : findTypes(t.owner())) {
+                addNamed(out, type, t);
+                // anonymous classes answer under the named type that encloses them
+                for (FType anon : type.file.types) {
+                    if (anon.simple.startsWith("<anon") && enclosingNamed(anon) == type) {
+                        addNamed(out, anon, t);
+                    }
+                }
+                addInherited(out, type, t);
+            }
+        }
+        if (out.isEmpty()) {
+            Target c = constructorTarget(target);
+            if (c != null) {
+                for (FType type : findTypes(c.owner())) {
+                    addNamed(out, type, c);
                 }
             }
-            addInherited(out, type, t);
         }
         return out;
     }
