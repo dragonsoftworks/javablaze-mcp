@@ -176,7 +176,9 @@ public final class Join {
 
     private static int agreed(List<String> path, Candidate candidate) {
         int agreed = 0;
-        for (int i = 0; i < path.size(); i++) {
+        int limit =
+                catchAll(candidate) ? candidate.segments().size() - 1 : candidate.segments().size();
+        for (int i = 0; i < path.size() && i < limit; i++) {
             String a = path.get(i);
             String b = candidate.segments().get(i);
             if (wildcard(a) ? wildcard(b) : a.equals(b)) {
@@ -192,25 +194,43 @@ public final class Join {
         if (!"ANY".equals(routeVerb) && !verb.equals(routeVerb)) {
             return false;
         }
-        if (path.size() != candidate.segments().size()) {
+        List<String> route = candidate.segments();
+        boolean catchAll = catchAll(candidate);
+        int fixed = catchAll ? route.size() - 1 : route.size();
+        if (path.size() < fixed || (!catchAll && path.size() != fixed)) {
             return false;
         }
         boolean unknownFacesLiteral = false;
         boolean literalFacesWildcard = false;
-        for (int i = 0; i < path.size(); i++) {
+        for (int i = 0; i < fixed; i++) {
             String a = path.get(i);
-            String b = candidate.segments().get(i);
+            String b = route.get(i);
             if (!wildcard(a) && !wildcard(b) && !a.equals(b)) {
                 return false;
             }
             unknownFacesLiteral |= wildcard(a) && !wildcard(b);
             literalFacesWildcard |= !wildcard(a) && wildcard(b);
         }
+        if (catchAll) {
+            for (int i = fixed; i < path.size(); i++) {
+                literalFacesWildcard |= !wildcard(path.get(i));
+            }
+        }
         if (strict) {
             return !unknownFacesLiteral;
         }
         // each side hides what the other states: the route cannot be told from a coincidence
         return !(unknownFacesLiteral && literalFacesWildcard);
+    }
+
+    /** Whether the route's last segment matches any rest of the path. */
+    private static boolean catchAll(Candidate candidate) {
+        List<String> segments = candidate.segments();
+        if (segments.isEmpty()) {
+            return false;
+        }
+        String last = segments.get(segments.size() - 1);
+        return "**".equals(last) || last.startsWith("{*") && last.endsWith("}");
     }
 
     /**
@@ -252,9 +272,14 @@ public final class Join {
         return p.endsWith("/") ? p.substring(0, p.length() - 1) : p;
     }
 
-    /** A segment that names no literal: {@code {x}}, {@code {}} or {@code :x}. */
+    /**
+     * A segment that names no literal: {@code {x}}, {@code {*x}}, {@code {}}, {@code :x} or {@code
+     * **}.
+     */
     private static boolean wildcard(String segment) {
-        return segment.startsWith(":") || (segment.startsWith("{") && segment.endsWith("}"));
+        return segment.startsWith(":")
+                || "**".equals(segment)
+                || (segment.startsWith("{") && segment.endsWith("}"));
     }
 
     private static int byRequest(Request a, Request b) {

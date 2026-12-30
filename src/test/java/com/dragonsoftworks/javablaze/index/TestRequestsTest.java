@@ -500,4 +500,90 @@ class TestRequestsTest {
                 found.stream().anyMatch(r -> r.startsWith("GET /api/ping/{id} by mvcLocal:")),
                 found.toString());
     }
+
+    @Test
+    void multipartRequestEntityRestAssuredFormsAndCatchAllRoutesAreRead() throws Exception {
+        write(
+                "src/main/java/shop/FormController.java",
+                """
+                package shop;
+                import org.springframework.web.bind.annotation.*;
+                @RestController
+                class FormController {
+                  @PostMapping("/api/items") void add() {}
+                  @PostMapping("/api/items/{id}/photo") void photo() {}
+                  @PutMapping("/api/items/{id}") void put() {}
+                  @PatchMapping("/api/items/{id}") void patch() {}
+                  @GetMapping("/api/items/{id}") void one() {}
+                  @GetMapping("/search/**") void search() {}
+                  @GetMapping("/files/{*path}") void files() {}
+                }
+                """);
+        write(
+                "src/test/java/shop/FormTest.java",
+                """
+                package shop;
+                import io.restassured.RestAssured;
+                import io.restassured.http.Method;
+                import org.junit.jupiter.api.Test;
+                import org.springframework.boot.test.web.client.TestRestTemplate;
+                import org.springframework.http.HttpMethod;
+                import org.springframework.http.RequestEntity;
+                import org.springframework.test.web.servlet.MockMvc;
+                import java.net.URI;
+                import static io.restassured.RestAssured.given;
+                import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+                import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+                import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
+                class FormTest {
+                  MockMvc mvc;
+                  TestRestTemplate rest;
+                  static final String ITEMS = "/api/items";
+                  Object f;
+                  @Test void mockMultipart() {
+                    mvc.perform(multipart(ITEMS + "/{id}/photo", 1).file(f));
+                  }
+                  @Test void mockMultipartPut() {
+                    mvc.perform(multipart(HttpMethod.PUT, "/api/items/1"));
+                  }
+                  @Test void mockRequest() {
+                    mvc.perform(request(HttpMethod.PATCH, "/api/items/1"));
+                  }
+                  @Test void assuredRequestEnum() {
+                    given().when().request(Method.GET, "/api/items/1");
+                  }
+                  @Test void assuredRequestString() {
+                    RestAssured.given().when().request("PUT", "/api/items/1");
+                  }
+                  @Test void exchangeEntity() {
+                    rest.exchange(RequestEntity.post("/api/items", 1).build(), String.class);
+                  }
+                  @Test void exchangeGet() {
+                    rest.exchange(RequestEntity.get(URI.create("/api/items/1")).build(), String.class);
+                  }
+                  @Test void exchangeNew() {
+                    rest.exchange(new RequestEntity<>(HttpMethod.GET, URI.create("/api/items/1")), String.class);
+                  }
+                  @Test void wildcardSearch() {
+                    mvc.perform(get("/search/a/b"));
+                  }
+                  @Test void wildcardFiles() {
+                    mvc.perform(get("/files/a/b"));
+                  }
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "POST /api/items/{id}/photo by mockMultipart:20",
+                        "PUT /api/items/{id} by mockMultipartPut:23",
+                        "PATCH /api/items/{id} by mockRequest:26",
+                        "GET /api/items/{id} by assuredRequestEnum:29",
+                        "PUT /api/items/{id} by assuredRequestString:32",
+                        "POST /api/items by exchangeEntity:35",
+                        "GET /api/items/{id} by exchangeGet:38",
+                        "GET /api/items/{id} by exchangeNew:41",
+                        "GET /search/** by wildcardSearch:44",
+                        "GET /files/{*path} by wildcardFiles:47"),
+                rows(requests(root)));
+    }
 }
