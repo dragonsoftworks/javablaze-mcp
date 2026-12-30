@@ -28,10 +28,7 @@ import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
 import com.dragonsoftworks.javablaze.rules.support.GeneratedSources;
 import com.dragonsoftworks.javablaze.rules.support.InheritedRoutes;
 
-import org.eclipse.jdt.internal.compiler.CompilationResult;
 import org.eclipse.jdt.internal.compiler.DefaultErrorHandlingPolicies;
-import org.eclipse.jdt.internal.compiler.ast.CompilationUnitDeclaration;
-import org.eclipse.jdt.internal.compiler.batch.CompilationUnit;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.compiler.parser.Parser;
 import org.eclipse.jdt.internal.compiler.problem.DefaultProblemFactory;
@@ -415,18 +412,14 @@ public final class SourceIndex implements Corpus {
     private SpringRules.Result reread(
             FFile f, Map<String, SpringRules.TypeFacts> ctx, SpringRules.Result first) {
         try {
-            char[] chars =
-                    RepoFiles.decode(Files.readAllBytes(rootPath.resolve(f.path))).toCharArray();
-            CompilationResult result =
-                    new CompilationResult(new CompilationUnit(chars, f.path, "UTF-8"), 0, 1, 100);
-            CompilationUnitDeclaration cu =
-                    parser().parse(new CompilationUnit(chars, f.path, "UTF-8"), result);
-            int[] ends = Extractor.lineEnds(result);
+            String source = RepoFiles.decode(Files.readAllBytes(rootPath.resolve(f.path)));
+            Extractor.Unit unit = Extractor.parse(parser(), f.path, source);
+            int[] ends = unit.lineEnds();
             return SpringRules.extract(
-                    cu,
+                    unit.tree(),
                     f,
                     f.path.replace('\\', '/'),
-                    chars,
+                    unit.chars(),
                     pos -> Util.getLineNumber(pos, ends, 0, ends.length - 1),
                     ctx,
                     endpoint);

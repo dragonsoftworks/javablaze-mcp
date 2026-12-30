@@ -273,7 +273,7 @@ public final class TestRequests {
             return;
         }
         for (Site call : callers(d.method(), data)) {
-            if (!callsTarget(call, d.method()) || call.ctx.method == null) {
+            if (!callsTarget(call, d.method())) {
                 continue;
             }
             FMethod caller = call.ctx.method;

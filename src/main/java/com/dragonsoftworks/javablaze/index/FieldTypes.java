@@ -45,17 +45,16 @@ final class FieldTypes {
 
     /** Empty when no ancestor declares the field. */
     Optional<List<T>> fieldTypeIn(FType owner, String field) {
-        for (FType a : scope.ancestry(owner)) {
-            if (a.member(field) != null) {
-                String ty = a.member(field).type();
-                if (ty == null) {
-                    return Optional.of(enumConstantType(a));
-                }
-                List<T> held = written.resolveName(ty, new Ctx(a.file, a, null));
-                return Optional.of(written.withArgs(held, a.member(field).args(), a.file, a));
-            }
+        return scope.declarer(owner, field).map(a -> typeDeclared(a, field));
+    }
+
+    private List<T> typeDeclared(FType a, String field) {
+        String ty = a.member(field).type();
+        if (ty == null) {
+            return enumConstantType(a);
         }
-        return Optional.empty();
+        List<T> held = written.resolveName(ty, new Ctx(a.file, a, null));
+        return written.withArgs(held, a.member(field).args(), a.file, a);
     }
 
     /** An enum constant (its member type is null) is of its enum's type. */
@@ -65,22 +64,10 @@ final class FieldTypes {
 
     FType fieldOwner(String id, Ctx ctx) {
         for (FType t = ctx.type; t != null; t = t.outer) {
-            if (fieldTypeIn(t, id).isPresent()) {
+            if (scope.declarer(t, id).isPresent()) {
                 return t;
             }
         }
         return null;
-    }
-
-    /**
-     * The types a static import brings the name from: the single import, else every on-demand one.
-     */
-    List<FType> staticOwnersOf(String id, Ctx ctx) {
-        String owner = ctx.file.staticMembers.get(id);
-        List<String> owners =
-                owner != null ? List.of(owner) : new ArrayList<>(ctx.file.staticOwners);
-        List<FType> out = new ArrayList<>();
-        owners.forEach(o -> out.addAll(scope.typeInScopeStatic(o, ctx)));
-        return out;
     }
 }
