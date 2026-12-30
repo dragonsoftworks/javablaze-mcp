@@ -284,8 +284,11 @@ final class Components {
                 s.pipes.put(PipeCalls.PIPE + u.pipe, u.decl);
             }
         }
-        t.events.forEach(
-                (name, e) -> s.events.put(name, new Source.Event(on(c, e.on()), e.name())));
+        t.events.forEach((name, e) ->
+                s.events.put(
+                        name,
+                        new Source.Event(
+                                on(c, e.on()), e.name(), t.inputs.getOrDefault(e.on(), Map.of()))));
         t.contexts.forEach((name, e) -> s.contexts.put(name, on(c, e)));
         return s;
     }

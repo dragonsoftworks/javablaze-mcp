@@ -390,6 +390,42 @@ class WebAngularTypesTest {
         assertEquals(Set.of(7), lines(g, "Line.id", "code.ts"));
     }
 
+    @Test
+    void theInputsOfAGenericClassTypeItsOutputs(@TempDir Path root) throws Exception {
+        Grammar g =
+                page(
+                        root,
+                        """
+                        import { Component, Directive, EventEmitter, Input, Output, input, output } from '@angular/core';
+                        import { Line } from './line';
+                        export class Rows<R> { @Input() rows: R[] = []; @Output() opened = new EventEmitter<R>(); }
+                        @Component({ selector: 'app-table', template: '' })
+                        export class Table<T> extends Rows<T> {
+                          items = input.required<T[]>();
+                          picked = output<T>();
+                        }
+                        @Directive({ selector: '[appPick]' })
+                        export class Pick<T> {
+                          kept?: T;
+                          @Input('appPick') set value(v: T) { this.kept = v; }
+                          @Output() picked = new EventEmitter<{ was: T }>();
+                        }
+                        """,
+                        "Table, Pick",
+                        """
+                        <app-table [items]="lines" (picked)="show($event.total)" />
+                        @for (l of lines; track l.id) {
+                          <p [appPick]="l" (picked)="show($event.was.total)"></p>
+                        }
+                        <app-table (picked)="show($event.total)" />
+                        <app-table [rows]="lines" (opened)="show($event.total)" />
+                        <app-table [items]="lines" (opened)="show($event.total)" />
+                        <app-table [items]="last" (picked)="show($event.total)" />
+                        """);
+        assertEquals(Set.of(1, 3, 6, 7), lines(g, "Line.total"));
+        assertEquals(Set.of(1, 7, 8), lines(g, "Table.items"));
+    }
+
     /** A project of one file beside the lines. */
     private static Grammar code(Path root, String text) throws Exception {
         Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");

@@ -36,8 +36,11 @@ final class Source {
     /** For a template: the classes that may give a context, by its name in the written text. */
     final Map<String, List<Node>> contexts = new HashMap<>();
 
-    /** The classes on an element whose event is bound, and the name it is bound by. */
-    record Event(List<Node> on, String name) {}
+    /**
+     * The classes on an element whose event is bound, the name it is bound by, and the names the
+     * values of the bound inputs have in the written text.
+     */
+    record Event(List<Node> on, String name, Map<String, String> inputs) {}
 
     final Map<String, List<Node>> declared = new HashMap<>();
     final Map<String, Import> imports = new HashMap<>();
@@ -66,6 +69,12 @@ final class Source {
             leaves = all;
         }
         return leaves.getOrDefault(text, List.of());
+    }
+
+    /** For a template: the value written under a name of its own. */
+    @Nullable Node given(String name) {
+        List<Node> found = leaves(name);
+        return found.isEmpty() ? null : found.get(0).parent.get("value");
     }
 
     int line(Node n) {

@@ -38,6 +38,35 @@ final class Bindings {
         return null;
     }
 
+    /** The types as written that the inputs of a class itself take under an attribute name. */
+    static List<Node> taken(Node type, String attribute) {
+        List<Node> out = new ArrayList<>();
+        for (Node d : Scopes.members(type)) {
+            Node name = Scopes.memberName(d);
+            if (name != null && names(Scopes.nameText(name), Set.of(d)).contains(attribute)) {
+                Node t = taken(d);
+                if (t != null) {
+                    out.add(t);
+                }
+            }
+        }
+        return out;
+    }
+
+    private static @Nullable Node taken(Node d) {
+        if (d.is("method_definition")) {
+            List<Node> ps = Scopes.parameters(d);
+            return ps.isEmpty() ? d.get("return_type") : ps.get(0).get("type");
+        }
+        Node call = d.get("value");
+        if (d.get("type") != null || call == null || call.get("type_arguments") == null) {
+            return d.get("type");
+        }
+        List<Node> given = call.get("type_arguments").parts();
+        // the second of two is what an input with a transform takes
+        return given.get(given.size() - 1);
+    }
+
     /**
      * The attribute names that bind a member: its alias or its name, and the change event of a
      * model.

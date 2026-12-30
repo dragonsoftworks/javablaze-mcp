@@ -4,6 +4,8 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -18,6 +20,9 @@ final class Template {
 
     /** Stands before the number of an event binding in the written text. */
     private static final String EVENT = "$event_";
+
+    /** Stands before the number of a bound input in the written text. */
+    private static final String INPUT = "$input_";
 
     /** Stands before the number of a context in the written text. */
     private static final String CONTEXT = "$context_";
@@ -57,6 +62,13 @@ final class Template {
 
     /** The event bindings by the name their event has in the written text. */
     final Map<String, Event> events = new HashMap<>();
+
+    /**
+     * The inputs bound on an element that binds events too, by the name each value has in there.
+     */
+    final Map<Element, Map<String, String>> inputs = new IdentityHashMap<>();
+
+    private int bound;
 
     /** The elements whose directives give a context to a {@code let}, by its written name. */
     final Map<String, Element> contexts = new HashMap<>();
@@ -590,11 +602,26 @@ final class Template {
             }
         } else if (name.startsWith("[") || name.startsWith("bind-")) {
             if (!value.isBlank()) {
-                expression(value, from);
+                input(on, name, value, from);
             }
         } else {
             interpolations(value, from);
         }
+    }
+
+    /**
+     * A bound input; an event beside it may take its type from the value, which then has a name.
+     */
+    private void input(Element on, String name, String value, int from) {
+        if (on.attributes().stream().noneMatch(a -> a.name().startsWith("("))) {
+            expression(value, from);
+            return;
+        }
+        String given = INPUT + bound;
+        bound++;
+        inputs.computeIfAbsent(on, e -> new LinkedHashMap<>())
+                .put(Selector.plain(name).replaceFirst("^bind-", ""), given);
+        emit("const " + given + " = (" + code(value, from) + ");", from);
     }
 
     /** The {@code {{ }}} parts of a plain attribute. */
