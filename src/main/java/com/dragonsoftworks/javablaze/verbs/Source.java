@@ -32,9 +32,10 @@ record Source(Lookup lookup) {
     /** Code lines one reply may show. */
     static final int CODE_LINES = 400;
 
-    /** A type no longer than this is shown as code, not as an outline. */
+    /** Test classes shown beside the code. */
     private static final int TEST_ROWS = 5;
 
+    /** A type no longer than this is shown as code, not as an outline. */
     private static final int SHORT_TYPE = 60;
 
     String of(String target, int[] budget) {
