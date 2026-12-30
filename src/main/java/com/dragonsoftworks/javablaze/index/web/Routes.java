@@ -36,7 +36,6 @@ final class Routes {
         boolean index;
         @Nullable String component;
         @Nullable String componentFile;
-        boolean object;
         int[] children;
         final List<String> childrenNames = new ArrayList<>();
         @Nullable String linkName;
@@ -378,7 +377,6 @@ final class Routes {
         it.start = o.start();
         it.end = o.end();
         it.line = o.line();
-        it.object = true;
         return it;
     }
 

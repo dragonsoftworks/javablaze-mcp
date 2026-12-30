@@ -118,6 +118,35 @@ class SyntaxTest {
         assertTrue(Syntax.standard().query("A.java", "class A {}", ALL).isEmpty());
     }
 
+    private static final class NoopVisitor implements Syntax.Visitor {
+        @Override
+        public void open(
+                String kind,
+                String field,
+                boolean named,
+                int start,
+                int end,
+                int line,
+                String text) {
+            // no nodes are walked
+        }
+
+        @Override
+        public void close() {
+            // no nodes are walked
+        }
+    }
+
+    @Test
+    void aMissingNativeTurnsAWalkOff() {
+        Syntax syntax =
+                new Syntax(lang -> {
+                    throw new UnsatisfiedLinkError("no native");
+                });
+        assertFalse(syntax.walk("a.ts", "const a = 1;", new NoopVisitor()));
+        assertTrue(syntax.off().startsWith("no native for "));
+    }
+
     @Test
     void aMissingNativeTurnsTheFrontendOffOnce() {
         Syntax syntax =

@@ -11,7 +11,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -96,11 +95,10 @@ final class Requests {
      */
     private void generated(String file, FileInfo info, FileInfo.Generated g) {
         String folded = Fold.foldOpen(g.path(), new UrlScope(file));
-        String verb = Fold.fold(g.verb(), Fold.Scope.NONE);
-        String upper = verb == null ? null : verb.toUpperCase(Locale.ROOT);
+        String verb = HttpRules.method(Fold.fold(g.verb(), Fold.Scope.NONE));
         FileInfo.Fn method = info.classMethod(g.operation());
-        if (folded != null && method != null && HttpRules.METHODS.contains(upper)) {
-            wrapper(file, method, new Wrappers.Sink("", tidy(folded), upper, -1, null, false));
+        if (folded != null && method != null && verb != null) {
+            wrapper(file, method, new Wrappers.Sink("", tidy(folded), verb, -1, null, false));
         }
     }
 
@@ -226,7 +224,7 @@ final class Requests {
             @Nullable WebNode config,
             @Nullable WebNode options) {
         return stated != null
-                ? method(Fold.fold(stated, Fold.Scope.NONE))
+                ? HttpRules.method(Fold.fold(stated, Fold.Scope.NONE))
                 : verb(word == null ? null : word.text(), config, options);
     }
 
@@ -337,13 +335,7 @@ final class Requests {
                                                     && "method".equals(c.text()));
             return elsewhere ? null : "GET";
         }
-        return method(Fold.fold(method, Fold.Scope.NONE));
-    }
-
-    /** The HTTP method a text names (any case), or null. */
-    private static @Nullable String method(@Nullable String text) {
-        String upper = text == null ? null : text.toUpperCase(Locale.ROOT);
-        return upper != null && HttpRules.METHODS.contains(upper) ? upper : null;
+        return HttpRules.method(Fold.fold(method, Fold.Scope.NONE));
     }
 
     /** The verb a call that builds the options states as its first argument ({@code f('POST')}). */
@@ -353,7 +345,7 @@ final class Requests {
                 args == null
                         ? null
                         : args.children().stream().filter(WebNode::named).findFirst().orElse(null);
-        return first == null ? null : method(Fold.fold(first, Fold.Scope.NONE));
+        return first == null ? null : HttpRules.method(Fold.fold(first, Fold.Scope.NONE));
     }
 
     /** A folded string without its stand-ins: a leading base goes, any other becomes a wildcard. */

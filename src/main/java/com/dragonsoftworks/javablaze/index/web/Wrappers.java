@@ -333,20 +333,17 @@ final class Wrappers {
                 return resolve.bind(file, type);
             }
             Resolve.Binding made = resolve.instanceOf(file, receiver);
-            return made != null ? made : inherited(classAt(method.start()), receiver);
-        }
-
-        private @Nullable String classAt(int at) {
-            String in = null;
-            for (FileInfo.Cls c : classes) {
-                in = c.start() <= at && at < c.end() ? c.name() : in;
-            }
-            return in;
+            return made != null
+                    ? made
+                    : inherited(FileInfo.classAt(classes, method.start()), receiver);
         }
 
         /** The class a field holds that a base class declares, some levels up. */
-        private Resolve.@Nullable Binding inherited(@Nullable String cls, String field) {
-            Resolve.Binding at = cls == null ? null : new Resolve.Binding(file, cls);
+        private Resolve.@Nullable Binding inherited(FileInfo.@Nullable Cls cls, String field) {
+            if (cls == null) {
+                return null;
+            }
+            Resolve.Binding at = new Resolve.Binding(file, cls.name());
             for (int up = 0; up < DEPTH && at != null; up++) {
                 String read = requests.text(at.file());
                 // regex: the base class in the head of a class
@@ -416,12 +413,7 @@ final class Wrappers {
 
         /** The one type a name is declared with in the class around an offset, or null. */
         private @Nullable String typeOf(String name, int at) {
-            FileInfo.Cls in = null;
-            for (FileInfo.Cls c : classes) {
-                if (c.start() <= at && at < c.end() && (in == null || c.start() > in.start())) {
-                    in = c;
-                }
-            }
+            FileInfo.Cls in = FileInfo.classAt(classes, at);
             Set<String> found = new HashSet<>();
             for (FileInfo.Decl d : types) {
                 boolean same = in == null || (in.start() <= d.at() && d.at() < in.end());

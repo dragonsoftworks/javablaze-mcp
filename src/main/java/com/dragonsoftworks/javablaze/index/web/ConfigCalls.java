@@ -109,8 +109,9 @@ final class ConfigCalls {
         Set<String> out = new HashSet<>();
         Matcher m = pattern.matcher(text);
         while (m.find()) {
-            if (HttpRules.METHODS.contains(m.group(1))) {
-                out.add(m.group(1));
+            String method = HttpRules.method(m.group(1));
+            if (method != null) {
+                out.add(method);
             }
         }
         return out;

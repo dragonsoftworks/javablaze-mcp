@@ -1,8 +1,11 @@
 package com.dragonsoftworks.javablaze.rules.web;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -28,6 +31,12 @@ public final class HttpRules {
 
     /** The HTTP methods a {@code method} property may state. */
     public static final Set<String> METHODS = Set.copyOf(VERBS.values());
+
+    /** The HTTP method a text names (any case), or null. */
+    public static @Nullable String method(@Nullable String text) {
+        String upper = text == null ? null : text.toUpperCase(Locale.ROOT);
+        return upper != null && METHODS.contains(upper) ? upper : null;
+    }
 
     /** Parameter names that carry a request's options object through a helper call. */
     public static final Set<String> OPTION_PARAMS =

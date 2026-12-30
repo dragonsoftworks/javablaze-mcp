@@ -34,6 +34,7 @@ final class Modules {
     private final Path root;
     private final TsConfigs configs;
     private final Map<String, String> modules = new ConcurrentHashMap<>();
+    private final Map<String, List<String>> entriesByPackage = new ConcurrentHashMap<>();
 
     /** The project's files by the last part of their path without its extension. */
     private final Map<String, List<String>> byName = new HashMap<>();
@@ -124,9 +125,8 @@ final class Modules {
 
     /**
      * The source file of a package entry that exists only as build output: the path is under an
-     * output folder of a package, and exactly one entry the package.json declares (main, module,
-     * types, typesVersions, exports), with that folder and the extension taken off, is a source
-     * file.
+     * output folder of a package, and exactly one string in its package.json names a file under
+     * that folder, without a wildcard, whose build extension taken off is a source file.
      */
     private @Nullable String sourceTwin(@Nullable String path) {
         String pkg = path == null ? null : packageOf(path);
@@ -152,8 +152,12 @@ final class Modules {
 
     /** Every string of a package's package.json, empty when it cannot be read. */
     private List<String> entries(String pkg) {
-        String text = RepoFiles.read(root, RepoFiles.in(pkg, PACKAGE_JSON));
-        return text == null ? List.of() : allStrings(Jsonc.parse(text));
+        return entriesByPackage.computeIfAbsent(
+                pkg,
+                p -> {
+                    String text = RepoFiles.read(root, RepoFiles.in(p, PACKAGE_JSON));
+                    return text == null ? List.of() : allStrings(Jsonc.parse(text));
+                });
     }
 
     /** The nearest folder at or above a path's folder that holds a package.json, or null. */
