@@ -61,7 +61,7 @@ final class SpringConstants {
         if (name.indexOf('.') >= 0) {
             return qualified(name);
         }
-        String value = inHierarchy(td, name, new HashSet<>(), new HashSet<>(), true);
+        String value = inScope(td, name);
         if (value != null) {
             return value;
         }
@@ -86,13 +86,10 @@ final class SpringConstants {
      * The type itself, its supertypes, then the enclosing types, each before the next. Own
      * constants win over inherited ones.
      */
-    private String inHierarchy(
-            TypeDeclaration td,
-            String name,
-            Set<TypeDeclaration> seenTypes,
-            Set<String> seenCtx,
-            boolean enclosing) {
-        for (TypeDeclaration t = td; t != null; t = enclosing ? t.enclosingType : null) {
+    private String inScope(TypeDeclaration td, String name) {
+        Set<TypeDeclaration> seenTypes = new HashSet<>();
+        Set<String> seenCtx = new HashSet<>();
+        for (TypeDeclaration t = td; t != null; t = t.enclosingType) {
             String value = inType(t, name, seenTypes, seenCtx);
             if (value != null) {
                 return value;
