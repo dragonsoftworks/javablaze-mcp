@@ -6,10 +6,12 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 
 /**
- * Folds a web expression (string, {@code +}, template literal, constant name) to its string. Any
- * part it cannot read makes the whole result null: no partial path is ever reported.
+ * Folds a web expression (string, {@code +}, template literal, constant name) to its string, or to
+ * the few strings it can have. {@link #fold} gives null when any part cannot be read or has a
+ * choice: no partial path is ever reported.
  */
 public final class Fold {
 
@@ -26,31 +28,53 @@ public final class Fold {
         }
     }
 
-    /** Where names come from: the constants of a file, its imports included. */
-    public interface Scope {
+    /** Where the names of an open fold come from: each gives the strings it can hold, or none. */
+    public interface Values {
+        /** The strings a name can hold. */
+        List<String> values(String name);
+
+        /**
+         * The strings {@code object.property} can hold (a namespace import, a barrel, a class,
+         * {@code this}, or a chain of names {@code a.b}).
+         */
+        List<String> members(String object, String property);
+
+        /**
+         * The strings a call of {@code callee} ({@code f}, {@code object.f} or {@code this.f}) can
+         * give for these arguments.
+         */
+        List<String> calls(String callee, List<String> args);
+
+        /** What an open fold puts for a part it cannot read. */
+        default String unread(WebNode part) {
+            return ANY;
+        }
+    }
+
+    /** The names that hold one string: the constants of a file, its imports included. */
+    public interface Scope extends Values {
         /** Nothing is known. */
         Scope NONE = new Nothing();
 
         /** The string a constant name holds, or null. */
         @Nullable String value(String name);
 
-        /**
-         * The string held by {@code object.property} (a namespace import, a barrel, a class, {@code
-         * this}, or a chain of names {@code a.b}), or null.
-         */
+        /** The string held by {@code object.property}, or null. */
         @Nullable String member(String object, String property);
 
-        /**
-         * The string a call of {@code callee} ({@code f}, {@code object.f} or {@code this.f}) gives
-         * for these arguments, or null.
-         */
-        default @Nullable String call(String callee, List<String> args) {
-            return null;
+        @Override
+        default List<String> values(String name) {
+            return one(value(name));
         }
 
-        /** What an open fold puts for a part it cannot read. */
-        default String unread(WebNode part) {
-            return ANY;
+        @Override
+        default List<String> members(String object, String property) {
+            return one(member(object, property));
+        }
+
+        @Override
+        default List<String> calls(String callee, List<String> args) {
+            return List.of();
         }
     }
 
@@ -59,53 +83,156 @@ public final class Fold {
     /** What an unknown part of a path stands for in {@link #foldOpen}: any one segment text. */
     public static final String ANY = "{}";
 
+    /** Stands for a value that is not known but may be a base URL (an environment constant). */
+    public static final String BASE = "\u0004";
+
+    /** How many values of one expression are followed. */
+    private static final int LIMIT = 4;
+
     /** The string the node stands for, or null when any part is unknown. */
     public static @Nullable String fold(WebNode node, Scope scope) {
-        return fold(node, scope, false);
+        List<String> all = fold(node, scope, false);
+        return all.size() == 1 ? all.get(0) : null;
     }
 
     /**
-     * As {@link #fold}, but a part that is not known becomes {@link #ANY}, or what the scope puts
-     * for it: for URLs, where the literal parts still tell the path. Null only for a fragment that
-     * cannot be read.
+     * The strings the node can stand for, equal ones once: one, or one for each side of a choice in
+     * it. A part that is not known becomes {@link #ANY}, or what the scope puts for it: for URLs,
+     * where the literal parts still tell the path. Empty only for a fragment that cannot be read.
      */
-    public static @Nullable String foldOpen(WebNode node, Scope scope) {
+    public static List<String> foldOpen(WebNode node, Values scope) {
         return fold(node, scope, true);
     }
 
-    private static @Nullable String fold(WebNode node, Scope scope, boolean open) {
-        String known = known(node, scope, open);
-        return known == null && open && !"string".equals(node.kind()) ? scope.unread(node) : known;
+    private static List<String> fold(WebNode node, Values scope, boolean open) {
+        List<String> known = known(node, scope, open);
+        return known.isEmpty() && open && !"string".equals(node.kind())
+                ? List.of(scope.unread(node))
+                : known;
     }
 
-    private static @Nullable String known(WebNode node, Scope scope, boolean open) {
+    private static List<String> one(@Nullable String text) {
+        return text == null ? List.of() : List.of(text);
+    }
+
+    private static List<String> known(WebNode node, Values scope, boolean open) {
         switch (node.kind()) {
             case "string":
-                return text(node.children());
+                return one(text(node.children()));
             case "template_string":
                 return template(node, scope, open);
             case "binary_expression":
-                return plus(node, scope, open);
-            case "identifier":
-                return node.text() == null ? null : scope.value(node.text());
+                return fallback(node)
+                        ? choice(node, "left", "right", scope, open)
+                        : plus(node, scope, open);
+            case "ternary_expression":
+                return choice(node, "consequence", "alternative", scope, open);
+            case "identifier", "shorthand_property_identifier":
+                return node.text() == null ? List.of() : scope.values(node.text());
             case "member_expression":
                 return member(node, scope);
             case "call_expression":
                 return call(node, scope, open);
             default:
                 WebNode in = unwrap(node);
-                return in == node ? null : fold(in, scope, open);
+                return in == node ? List.of() : fold(in, scope, open);
         }
     }
 
+    // ---- choices
+
+    /** What both sides of a choice can be; only an open fold follows one. */
+    private static List<String> choice(
+            WebNode node, String one, String other, Values scope, boolean open) {
+        WebNode left = node.child(one);
+        WebNode right = node.child(other);
+        if (!open || left == null || right == null) {
+            return List.of();
+        }
+        List<String> all = new ArrayList<>(fold(left, scope, true));
+        all.addAll(fold(right, scope, true));
+        return either(all);
+    }
+
+    /**
+     * The values of a choice. An unknown base counts for nothing beside a value of this origin, and
+     * an unknown part for nothing beside an unknown base alone.
+     */
+    public static List<String> either(List<String> all) {
+        boolean stays = all.stream().anyMatch(Fold::stays);
+        String left = stays || !all.contains(BASE) ? BASE : ANY;
+        // what is known goes first: the limit cuts the rest
+        return limited(
+                Stream.concat(
+                        all.stream().filter(v -> !unknown(v)),
+                        all.stream().filter(v -> unknown(v) && !v.equals(left))));
+    }
+
+    /** The values that count where a URL starts: an unknown one only when no other is known. */
+    public static List<String> certain(List<String> all) {
+        return all.size() > 1 && all.stream().anyMatch(Fold::stays)
+                ? all.stream().filter(v -> !unknown(v)).toList()
+                : all;
+    }
+
+    /** The values that count as a whole URL: as {@link #certain}, and a blank one only alone. */
+    public static List<String> urls(List<String> all) {
+        List<String> stated = all.stream().filter(v -> !v.isEmpty()).toList();
+        return certain(stated.isEmpty() ? all : stated);
+    }
+
+    private static boolean unknown(String value) {
+        return ANY.equals(value) || BASE.equals(value);
+    }
+
+    private static boolean stays(String value) {
+        return !unknown(value) && HttpRules.sameOrigin(value) != null;
+    }
+
+    private static List<String> limited(Stream<String> values) {
+        return values.distinct().limit(LIMIT).toList();
+    }
+
+    /** Each head with each tail. */
+    private static List<String> joined(List<String> heads, List<String> tails) {
+        if (heads.size() == 1 && tails.size() == 1) {
+            return List.of(heads.get(0) + tails.get(0));
+        }
+        return limited(
+                heads.stream()
+                        .flatMap(h ->
+                                (h.isEmpty() || BASE.equals(h) ? certain(tails) : tails)
+                                        .stream().map(t -> h + t)));
+    }
+
+    /** Each way to take one value from every list, in order: none when a list is empty. */
+    public static List<List<String>> ways(List<List<String>> lists) {
+        List<List<String>> out = List.of(List.of());
+        for (List<String> next : lists) {
+            out =
+                    out.stream()
+                            .flatMap(w ->
+                                    next.stream()
+                                            .map(v -> {
+                                                List<String> more = new ArrayList<>(w);
+                                                more.add(v);
+                                                return more;
+                                            }))
+                            .limit(LIMIT)
+                            .map(List::copyOf)
+                            .toList();
+        }
+        return out;
+    }
+
     /** The first expression inside a template substitution. */
-    private static @Nullable String inner(WebNode node, Scope scope, boolean open) {
+    private static List<String> inner(WebNode node, Values scope, boolean open) {
         for (WebNode c : node.children()) {
             if (c.named()) {
                 return fold(c, scope, open);
             }
         }
-        return null;
+        return List.of();
     }
 
     /** What a chain of members, calls and fallbacks starts from ({@code a} in {@code a.b().c}). */
@@ -147,25 +274,24 @@ public final class Fold {
         }
     }
 
-    private static @Nullable String plus(WebNode node, Scope scope, boolean open) {
+    private static List<String> plus(WebNode node, Values scope, boolean open) {
         WebNode op = node.child("operator");
         WebNode left = node.child("left");
         WebNode right = node.child("right");
         if (op == null || !"+".equals(op.text()) || left == null || right == null) {
-            return null;
+            return List.of();
         }
-        String l = fold(left, scope, open);
-        String r = l == null ? null : fold(right, scope, open);
-        return r == null ? null : l + r;
+        List<String> l = fold(left, scope, open);
+        return l.isEmpty() ? l : joined(l, fold(right, scope, open));
     }
 
-    private static @Nullable String member(WebNode node, Scope scope) {
+    private static List<String> member(WebNode node, Values scope) {
         WebNode object = node.child("object");
         WebNode property = node.child("property");
         String holder = object == null ? null : chain(object);
         return holder == null || property == null || !named(object, property)
-                ? null
-                : scope.member(holder, property.text());
+                ? List.of()
+                : scope.members(holder, property.text());
     }
 
     /** The names of a chain {@code a.b.c} as written, or null when a part is no plain name. */
@@ -192,7 +318,7 @@ public final class Fold {
                         && "private_property_identifier".equals(property.kind());
     }
 
-    private static @Nullable String call(WebNode node, Scope scope, boolean open) {
+    private static List<String> call(WebNode node, Values scope, boolean open) {
         WebNode callee = node.child("function");
         WebNode arguments = node.child("arguments");
         WebNode kept =
@@ -204,20 +330,20 @@ public final class Fold {
         }
         String name = callee == null ? null : calleeName(callee);
         if (name == null || arguments == null) {
-            return null;
+            return List.of();
         }
-        List<String> values = new ArrayList<>();
-        for (WebNode a : arguments.children()) {
-            if (!a.named() || "comment".equals(a.kind())) {
-                continue;
-            }
-            String v = "spread_element".equals(a.kind()) ? null : fold(a, scope, open);
-            if (v == null) {
-                return null;
-            }
-            values.add(v);
-        }
-        return scope.call(name, values);
+        List<List<String>> ways =
+                ways(
+                        arguments.children().stream()
+                                .filter(a -> a.named() && !"comment".equals(a.kind()))
+                                .map(a ->
+                                        "spread_element".equals(a.kind())
+                                                ? List.<String>of()
+                                                : fold(a, scope, open))
+                                .toList());
+        return ways.size() == 1
+                ? scope.calls(name, ways.get(0))
+                : either(ways.stream().flatMap(w -> scope.calls(name, w).stream()).toList());
     }
 
     /**
@@ -225,12 +351,13 @@ public final class Fold {
      * {name}} placeholder keeps it; the value is a runtime part. Null for any other call.
      */
     private static @Nullable WebNode keepsPlaceholder(
-            WebNode callee, WebNode arguments, Scope scope) {
+            WebNode callee, WebNode arguments, Values scope) {
         WebNode property = callee.child("property");
         WebNode object = callee.child("object");
         WebNode first =
                 arguments.children().stream().filter(WebNode::named).findFirst().orElse(null);
-        String token = first == null ? null : fold(first, scope, false);
+        List<String> read = first == null ? List.of() : fold(first, scope, false);
+        String token = read.size() == 1 ? read.get(0) : null;
         boolean placeholder =
                 token != null
                         && token.length() > 2
@@ -248,24 +375,15 @@ public final class Fold {
         return "this".equals(callee.kind()) ? null : chain(callee);
     }
 
-    private static @Nullable String template(WebNode node, Scope scope, boolean open) {
-        StringBuilder out = new StringBuilder();
+    private static List<String> template(WebNode node, Values scope, boolean open) {
+        List<String> out = List.of("");
         for (WebNode c : node.children()) {
-            if ("template_substitution".equals(c.kind())) {
-                String part = inner(c, scope, open);
-                if (part == null) {
-                    return null;
-                }
-                out.append(part);
-            } else if (c.named()) {
-                String part = text(List.of(c));
-                if (part == null) {
-                    return null;
-                }
-                out.append(part);
+            boolean value = "template_substitution".equals(c.kind());
+            if (value || c.named()) {
+                out = joined(out, value ? inner(c, scope, open) : one(text(List.of(c))));
             }
         }
-        return out.toString();
+        return out;
     }
 
     /** The characters of the fragments and escapes among {@code parts}. */

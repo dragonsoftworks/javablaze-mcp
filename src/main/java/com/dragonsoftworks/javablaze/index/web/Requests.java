@@ -9,6 +9,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -16,6 +17,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * The requests a web file sends: {@code fetch}, axios and angular client calls with a path that
@@ -24,7 +26,10 @@ import java.util.regex.Pattern;
 final class Requests {
 
     /** Stands for a value that is not known but may be a base URL (an environment constant). */
-    static final String BASE = "\u0004";
+    static final String BASE = Fold.BASE;
+
+    /** What a name is as the value of a property: written out, or the shorthand. */
+    private static final Set<String> NAMES = Set.of("identifier", "shorthand_property_identifier");
 
     private final Syntax syntax;
     private final Resolve resolve;
@@ -77,15 +82,24 @@ final class Requests {
     List<Request> of(String file) {
         String text = text(file);
         Syntax.Lang lang = Syntax.langOf(file);
-        if (text == null || lang == null || lang == Syntax.Lang.HTML || !maySend(file, text)) {
+        if (text == null || lang == null || lang == Syntax.Lang.HTML) {
+            return List.of();
+        }
+        Set<String> called = calledInstances(file, text);
+        if (called.isEmpty() && !maySend(file, text)) {
             return List.of();
         }
         FileInfo.Scan scan = FileInfo.read(syntax, file, text);
         infos.put(file, scan.info());
         List<Request> out = new ArrayList<>();
-        Map<Integer, String> typed =
-                scan.calls().isEmpty() ? Map.of() : CallTypes.of(syntax, file, text);
-        for (Map<String, WebNode> call : scan.calls()) {
+        List<Map<String, WebNode>> calls = new ArrayList<>(scan.calls());
+        if (!called.isEmpty()) {
+            syntax.query(file, text, HttpRules.instanceCalls()).stream()
+                    .filter(c -> called.contains(c.get("fn").text()))
+                    .forEach(calls::add);
+        }
+        Map<Integer, String> typed = calls.isEmpty() ? Map.of() : CallTypes.of(syntax, file, text);
+        for (Map<String, WebNode> call : calls) {
             out.addAll(request(file, scan.info(), call, typed));
         }
         for (FileInfo.Generated g : scan.info().generated()) {
@@ -94,16 +108,39 @@ final class Requests {
         return out;
     }
 
+    /** The names by which a file calls an axios instance itself: {@code api('/x')}. */
+    private Set<String> calledInstances(String file, String text) {
+        if (instanceFiles.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> own = instanceFiles.contains(file) ? info(file).instanceNames() : Set.of();
+        Set<String> out = wrappers.called(file, text, own);
+        out.removeIf(n -> !own.contains(n) && !isInstance(resolve.bind(file, n)));
+        return out;
+    }
+
+    /** Whether a name bound at the top of a file is an axios instance. */
+    boolean isInstance(Resolve.@Nullable Binding b) {
+        return b != null
+                && instanceFiles.contains(b.file())
+                && info(b.file()).topInstance(b.name()) != null;
+    }
+
     /**
      * A generated client method defines its path and verb but sends nothing there: the class method
      * of the same name is the wrapper, and its calls are the requests.
      */
     private void generated(String file, FileInfo info, FileInfo.Generated g) {
-        String folded = Fold.foldOpen(g.path(), at(file, g.path(), null));
         String verb = HttpRules.method(Fold.fold(g.verb(), Fold.Scope.NONE));
         FileInfo.Fn method = info.classMethod(g.operation());
-        if (folded != null && method != null && verb != null) {
-            wrapper(file, method, null, new Wrappers.Sink("", tidy(folded), verb, -1, null, false));
+        if (method != null && verb != null) {
+            for (String url : Fold.certain(Fold.foldOpen(g.path(), at(file, g.path(), null)))) {
+                wrapper(
+                        file,
+                        method,
+                        null,
+                        new Wrappers.Sink("", tidy(url), verb, -1, null, false, false));
+            }
         }
     }
 
@@ -129,7 +166,7 @@ final class Requests {
         WebNode word = call.get("verb");
         WebNode arg = call.get("url");
         WebNode stated = call.get("rm");
-        Receiver recv = word == null ? global(fn) : receiver(file, info, call);
+        Receiver recv = word == null ? called(file, info, fn) : receiver(file, info, call);
         boolean config = "object".equals(arg.kind());
         String verb = verb(stated, word, config ? arg : null, call.get("opts"));
         WebNode urlNode = config ? configUrl(arg) : arg;
@@ -144,27 +181,45 @@ final class Requests {
         String type = typed.get(fn.start());
         List<Classes.Sent> out = new ArrayList<>();
         for (ClassFacts.Type self : running) {
-            String rel = Fold.foldOpen(urlNode, at(file, urlNode, around, self));
-            String url = rel == null ? null : sent(file, around, self, call, tidy(rel), recv, verb);
-            if (url != null && verb != null) {
+            for (String url : sent(file, around, self, call, urlNode, recv, verb)) {
                 out.add(new Classes.Sent(self, new Request(verb, url, file, line, function, type)));
             }
         }
         return Classes.kept(running, out);
     }
 
-    /** The path a call sends, or null: none, or the function around it is a wrapper. */
-    private @Nullable String sent(
+    /** The paths among these, each once: two that differ in their query are one request. */
+    static List<String> paths(Stream<@Nullable String> urls) {
+        Map<List<String>, String> out = new LinkedHashMap<>();
+        urls.filter(Objects::nonNull).forEach(u -> out.putIfAbsent(Join.segments(u), u));
+        return List.copyOf(out.values());
+    }
+
+    /** The paths a call sends itself; where it passes on a parameter, its function is a wrapper. */
+    private List<String> sent(
             String file,
             FileInfo.@Nullable Fn around,
             ClassFacts.@Nullable Type self,
             Map<String, WebNode> call,
-            String rel,
+            WebNode urlNode,
             Receiver recv,
             @Nullable String verb) {
-        return passedOn(file, around, self, call, rel, recv.base(), verb)
-                ? null
-                : full(recv.base(), Slots.open(rel));
+        List<String> urls = new ArrayList<>();
+        List<String> all = Fold.urls(Fold.foldOpen(urlNode, at(file, urlNode, around, self)));
+        boolean choice = all.size() > 1;
+        for (String url : all) {
+            String rel = tidy(url);
+            // one side of a choice that says nothing of the path is no request
+            boolean stated = !choice || !Slots.blank(rel);
+            boolean through = call.containsKey("self");
+            for (String base : recv.bases()) {
+                Wrappers.Sink sink = new Wrappers.Sink(base, rel, verb, -1, null, through, choice);
+                if (!passedOn(file, around, self, call, sink) && verb != null && stated) {
+                    urls.add(full(base, Slots.open(rel)));
+                }
+            }
+        }
+        return paths(urls.stream());
     }
 
     /** Whether a call only passes on what its function is given: then that one is a wrapper. */
@@ -173,34 +228,31 @@ final class Requests {
             FileInfo.@Nullable Fn around,
             ClassFacts.@Nullable Type self,
             Map<String, WebNode> call,
-            String rel,
-            String base,
-            @Nullable String verb) {
-        if (call.containsKey("self")) {
+            Wrappers.Sink sink) {
+        if (sink.through()) {
             // a client method sends only when called: its callers are the requests
-            wrapper(file, around, self, new Wrappers.Sink(base, rel, verb, -1, null, true));
+            wrapper(file, around, self, sink);
             return true;
         }
-        int lead = Slots.leading(rel);
-        int slot = lead >= 0 ? lead : Slots.glued(rel);
+        int lead = Slots.leading(sink.template());
+        int slot = lead >= 0 ? lead : Slots.glued(sink.template());
         if (slot < 0) {
             return false;
         }
         List<String> params = around == null ? List.of() : around.params();
         boolean config = "object".equals(call.get("url").kind());
-        int opts = verbParam(options(call, config), params, slot, verb);
-        String omitted = omittedVerb(around, opts);
-        wrapper(file, around, self, new Wrappers.Sink(base, rel, verb, opts, omitted, false));
+        int opts = verbParam(options(call, config), params, slot, sink.verb());
+        wrapper(file, around, self, sink.with(opts, omittedVerb(around, opts)));
         return true;
     }
 
     /** The names visible where a node stands. */
-    Fold.Scope at(String file, WebNode node, FileInfo.@Nullable Fn around) {
+    Fold.Values at(String file, WebNode node, FileInfo.@Nullable Fn around) {
         return at(file, node, around, null);
     }
 
     /** The same where the code runs in an instance of {@code self}. */
-    Fold.Scope at(
+    Fold.Values at(
             String file,
             WebNode node,
             FileInfo.@Nullable Fn around,
@@ -249,16 +301,9 @@ final class Requests {
         if (options == null || !"object".equals(options.kind())) {
             return -1;
         }
-        WebNode method = pair(options, "method");
-        if (method != null) {
-            return "identifier".equals(method.kind()) ? params.indexOf(method.text()) : -1;
-        }
-        boolean shorthand =
-                options.children().stream()
-                        .anyMatch(c ->
-                                "shorthand_property_identifier".equals(c.kind())
-                                        && "method".equals(c.text()));
-        return shorthand ? params.indexOf("method") : -1;
+        WebNode method = stated(options, "method");
+        boolean named = method != null && NAMES.contains(method.kind());
+        return named ? params.indexOf(method.text()) : -1;
     }
 
     /**
@@ -292,10 +337,10 @@ final class Requests {
         return passed ? inner.omitted() : omittedVerb(around, opts);
     }
 
-    /** {@code fetch} and {@code axios} called by name. */
-    private static @Nullable Receiver global(WebNode fn) {
+    /** {@code fetch}, {@code axios} or an axios instance called by name. */
+    private @Nullable Receiver called(String file, FileInfo info, WebNode fn) {
         boolean named = HttpRules.FETCH.equals(fn.text()) || HttpRules.AXIOS.equals(fn.text());
-        return named ? new Receiver("") : null;
+        return named ? Receiver.HERE : instance(file, info, fn.text(), fn.start());
     }
 
     /** The verb a call states: its method string ({@code request('GET', url)}), or as below. */
@@ -324,22 +369,25 @@ final class Requests {
     }
 
     /** What a call's receiver is: an axios default or instance, or an angular client. */
-    private record Receiver(String base) {}
+    private record Receiver(List<String> bases) {
+        /** One without a base URL. */
+        static final Receiver HERE = new Receiver(List.of(""));
+    }
 
     private @Nullable Receiver receiver(String file, FileInfo info, Map<String, WebNode> call) {
         if (call.containsKey("self")) {
-            return new Receiver("");
+            return Receiver.HERE;
         }
         WebNode field = call.get("field");
         if (field != null) {
             boolean client =
                     info.isClientField(field.text(), field.start())
                             || inheritsClient(file, field.text(), field.start());
-            return client ? new Receiver("") : null;
+            return client ? Receiver.HERE : null;
         }
         WebNode recv = call.get("recv");
         if (HttpRules.AXIOS.equals(recv.text()) || info.isClient(recv.text(), recv.start())) {
-            return new Receiver("");
+            return Receiver.HERE;
         }
         return instance(file, info, recv.text(), recv.start());
     }
@@ -352,7 +400,7 @@ final class Requests {
                         .anyMatch(t -> info(t.file()).isClientField(field, t.cls().start()));
     }
 
-    /** An axios instance by name, here or imported; its base URL is the string it folds to. */
+    /** An axios instance by name, here or imported; its base URL is what it folds to. */
     private @Nullable Receiver instance(String file, FileInfo info, String name, int at) {
         String where = file;
         FileInfo owner = info;
@@ -372,17 +420,33 @@ final class Requests {
         }
         WebNode config = made.config();
         WebNode value = config == null ? null : pair(config, "baseURL");
-        String folded = value == null ? "" : Fold.foldOpen(value, at(where, value, null));
-        String base = folded == null ? "" : tidy(folded);
-        return new Receiver(base);
+        List<String> bases =
+                value == null
+                        ? List.of()
+                        : Fold.certain(Fold.foldOpen(value, at(where, value, null)));
+        return bases.isEmpty()
+                ? Receiver.HERE
+                : new Receiver(bases.stream().map(Requests::tidy).distinct().toList());
     }
 
     /**
      * The URL of a request config: its {@code url}, or its {@code path} when it states a method.
      */
     private static @Nullable WebNode configUrl(WebNode config) {
-        WebNode url = pair(config, "url");
-        return url == null && pair(config, "method") != null ? pair(config, "path") : url;
+        WebNode url = stated(config, "url");
+        return url == null && stated(config, "method") != null ? stated(config, "path") : url;
+    }
+
+    /** What a request config gives for {@code key}: its value, or the shorthand {@code {key}}. */
+    private static @Nullable WebNode stated(WebNode config, String key) {
+        WebNode value = pair(config, key);
+        return value != null
+                ? value
+                : config.children().stream()
+                        .filter(c -> "shorthand_property_identifier".equals(c.kind()))
+                        .filter(c -> key.equals(c.text()))
+                        .findFirst()
+                        .orElse(null);
     }
 
     /** The value node of the property {@code key} of an object literal, or null. */
@@ -458,19 +522,15 @@ final class Requests {
         String rel = folded.substring(i).replace(BASE, Fold.ANY);
         // a name right after a base: the base ends in the slash
         boolean named = i > 0 && !rel.isEmpty() && Character.isLetterOrDigit(rel.charAt(0));
-        return named && !isAbsolute(rel) ? "/" + rel : rel;
+        return named && !HttpRules.isAbsolute(rel) ? "/" + rel : rel;
     }
 
     /** The same-origin path of a base and a url, or null when it leaves the origin. */
     static @Nullable String full(String base, String folded) {
         String rel = tidy(folded);
-        String joined = base.isEmpty() || isAbsolute(rel) ? rel : join(base, rel);
-        String path = sameOrigin(joined);
+        String joined = base.isEmpty() || HttpRules.isAbsolute(rel) ? rel : join(base, rel);
+        String path = HttpRules.sameOrigin(joined);
         return path != null && path.startsWith("/") ? path : null;
-    }
-
-    private static boolean isAbsolute(String url) {
-        return url.startsWith("http://") || url.startsWith("https://");
     }
 
     private static String join(String base, String rel) {
@@ -478,24 +538,9 @@ final class Requests {
         return head + (rel.startsWith("/") ? rel : "/" + rel);
     }
 
-    /** The path of an absolute URL on this machine, the string itself when not absolute. */
-    private static @Nullable String sameOrigin(String url) {
-        if (!isAbsolute(url)) {
-            return url;
-        }
-        int hostStart = url.indexOf("//") + 2;
-        int slash = url.indexOf('/', hostStart);
-        String host = slash < 0 ? url.substring(hostStart) : url.substring(hostStart, slash);
-        int colon = host.indexOf(':');
-        String name = colon < 0 ? host : host.substring(0, colon);
-        return HttpRules.LOCAL_HOSTS.contains(name)
-                ? (slash < 0 ? "/" : url.substring(slash))
-                : null;
-    }
-
     /** A URL whose host is not known in full: its path behind a base. */
     static String withoutUnknownHost(String url) {
-        int hostStart = isAbsolute(url) ? url.indexOf("//") + 2 : -1;
+        int hostStart = HttpRules.isAbsolute(url) ? url.indexOf("//") + 2 : -1;
         int slash = hostStart < 0 ? -1 : url.indexOf('/', hostStart);
         String host =
                 hostStart < 0 ? "" : url.substring(hostStart, slash < 0 ? url.length() : slash);

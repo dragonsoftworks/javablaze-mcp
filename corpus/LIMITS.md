@@ -41,7 +41,7 @@ Truth: halo `corpus/tools/requests-axios.mjs` (368 rows), thingsboard `corpus/to
 | halo | request | `coreApiClient` imported by a workspace package whose folder has no tsconfig `paths` entry for it | 1 | A bare specifier naming a workspace package is not resolved without a `paths` entry. |
 | halo | request | client held in a variable (`const c = coreApiClient.x; c.op()`) | not counted | The extractor follows only the chain written at the call. |
 | thingsboard | request | call through an app wrapper (`this.streamEvents(url)`, `resourcesService.downloadResource(url)`, `this.http.get(` built by a helper, a `query` variable) | 13 extra | The truth reads only direct `this.http.<verb>` sites with a path it can evaluate; the index follows the wrapper and the helper's path. |
-| thingsboard | request | url variable that is reassigned (`url = c ? a : b`, `url += segment`) | about 40 sites | No single value: the site is dropped. |
+| thingsboard | request | url variable that is reassigned (`url = c ? a : b`, `url += segment`) | about 40 sites, not counted again | Each value the URL may hold at the call is a request of its own, four at most; a value that cannot be read gives none. |
 | thingsboard | request | request segment `{x}` meeting a literal route segment | not counted | Never joined; a literal request segment may join a route variable (`/api/tenant/edgeInfos` joins `/api/tenant/{tenantId}`, as Spring would). |
 | thingsboard | request | `/api/components/${t}&ruleChainType=${r}` (`&` for `?` in the app), `/api/tenant/edgeInfos${q}&type=` | 2 missed | The truth reads the first as one path variable and joins the second to the variable route `/api/tenant/{tenantId}`; arguable. The index drops a segment glued to `&`. |
 

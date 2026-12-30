@@ -183,7 +183,9 @@ A field's users include the call sites of its Lombok getter, setter and builder 
 `index/web/Join` joins `Request`s to Java `Route`s.
 
 - A request is a verb and a path folded from the code. A part that does not fold is a wildcard; a request whose verb
-  or path cannot be read gives no row. String constants in scope or imported fold to their literal; so do
+  or path cannot be read gives no row. A choice (`a ? b : c`, `??`, `||`, a local assigned again) gives each value the
+  code may have there, a few at most (`Fold`), and each is a request; an unknown base beside a known one of this origin
+  counts for nothing. String constants in scope or imported fold to their literal; so do
   enum members, and calls of a function that returns one expression.
 - A class member folds to what gives it its value (`Classes`, `PlaceScope`): its initializer, the one assignment in the
   constructor, a getter with one returned expression, a static, a base class member, or an injected token (`Tokens`:

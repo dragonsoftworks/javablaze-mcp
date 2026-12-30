@@ -7,6 +7,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -191,6 +192,8 @@ final class FileInfo {
     private final List<Cls> classes = new ArrayList<>();
     private final List<Decl> decls = new ArrayList<>();
     private final List<Assign> assigns = new ArrayList<>();
+    private final Map<Integer, WebNode> steps = new HashMap<>();
+    private final Map<Integer, String> unset = new HashMap<>();
     private final List<Decl> objects = new ArrayList<>();
     private final List<Named> functions = new ArrayList<>();
     private final List<WebNode> generatedPaths = new ArrayList<>();
@@ -282,6 +285,10 @@ final class FileInfo {
                 boolean plus = row.containsKey("pv");
                 assigns.add(
                         new Assign(name.text(), name.start(), plus, row.get(plus ? "pv" : "av")));
+            } else if (row.containsKey("dn")) {
+                steps.put(row.get("dn").start(), row.get("span_d"));
+            } else if (row.containsKey("un")) {
+                unset.put(row.get("un").start(), row.get("un").text());
             } else if (row.containsKey("on")) {
                 WebNode name = row.get("on");
                 objects.add(new Decl(name.text(), name.start(), row.get("ov")));
@@ -393,11 +400,30 @@ final class FileInfo {
         return hits.size() == 1 ? hits.get(0) : null;
     }
 
-    /** The assignments to the name declared at an offset. */
+    /** Where the one declaration without a value a name means at a use stands, or -1. */
+    int unset(String name, int use) {
+        readBody();
+        List<Integer> hits =
+                unset.entrySet().stream()
+                        .filter(u -> u.getValue().equals(name))
+                        .map(Map.Entry::getKey)
+                        .filter(at -> scopes().sees(name, at, use))
+                        .toList();
+        return hits.size() == 1 ? hits.get(0) : -1;
+    }
+
+    /** Whether an assignment always runs before a use after it: a step of a block around both. */
+    boolean always(Assign assign, int use) {
+        WebNode block = steps.get(assign.at());
+        return block != null && block.start() <= use && use < block.end();
+    }
+
+    /** The assignments to the name declared at an offset, in order. */
     List<Assign> assigned(String name, int declared) {
         readBody();
         return assigns.stream()
                 .filter(a -> a.name().equals(name) && scopes().sees(name, declared, a.at()))
+                .sorted(Comparator.comparingInt(Assign::at))
                 .toList();
     }
 

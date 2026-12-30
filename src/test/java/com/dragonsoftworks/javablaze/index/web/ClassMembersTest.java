@@ -433,4 +433,175 @@ class ClassMembersTest {
                 List.of("GET /api/admin/comments/{} src/a.ts:2 a", "GET /api/b src/a.ts:3 b"),
                 rows("src/a.ts"));
     }
+
+    @Test
+    void aChoiceInAClassMemberIsARequestForEachValue() throws Exception {
+        write(
+                "src/crud.ts",
+                """
+                import { inject } from '@angular/core';
+                import { HttpClient } from '@angular/common/http';
+                export abstract class Crud {
+                  protected abstract path: string;
+                  protected http = inject(HttpClient);
+                  private root = environment.api ?? '/api';
+                  one(id: number) { return this.http.get(this.url(id)); }
+                  all() { return this.http.get(this.list); }
+                  protected get list() { return this.old ? `/old/${this.path}` : `/new/${this.path}`; }
+                  protected url(id?: number) {
+                    return id ? `${this.root}/${this.path}/${id}` : `${this.root}/${this.path}`;
+                  }
+                }
+                """);
+        write(
+                "src/items.ts",
+                """
+                import { Crud } from './crud';
+                export class ItemApi extends Crud { protected path = 'items'; }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/items src/crud.ts:7 one",
+                        "GET /api/items/{} src/crud.ts:7 one",
+                        "GET /new/items src/crud.ts:8 all",
+                        "GET /old/items src/crud.ts:8 all"),
+                rows("src/crud.ts", "src/items.ts"));
+    }
+
+    @Test
+    void aChoiceOfTheWholeUrlIsARequestForEachValue() throws Exception {
+        write("src/http.ts", "export function apiFetch(url: string) { return fetch(url); }\n");
+        write(
+                "src/paths.ts",
+                """
+                export const ONE = isAdmin ? '/api/admin' : '/api/user';
+                export function item(id?: number) { return id ? `/api/items/${id}` : '/api/items'; }
+                """);
+        write(
+                "src/use.ts",
+                """
+                import { apiFetch } from './http';
+                import { ONE, item } from './paths';
+                export const a = (on: boolean) => fetch(on ? '/api/a1' : '/api/a2');
+                export const b = () => fetch(ONE);
+                export const c = () => fetch(item(1));
+                export function d(id?: number) {
+                  const url = id ? `/api/d/${id}` : '/api/d';
+                  return fetch(url);
+                }
+                export const e = (on: boolean) => apiFetch(on ? '/api/e1' : '/api/e2');
+                export const f = (q?: string) => fetch(`/api/f${q ? `?q=${q}` : ''}`);
+                export const g = (on: boolean) => fetch(on ? later() : '/api/g');
+                export const h = (id?: string) => fetch(`/api/h/${id ?? 'me'}`);
+                export const i = (n: number) =>
+                  fetch(n > 3 ? '/i/4' : n > 2 ? '/i/3' : n > 1 ? '/i/2' : n ? '/i/1' : '/i/0');
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/a1 src/use.ts:3 a",
+                        "GET /api/a2 src/use.ts:3 a",
+                        "GET /api/admin src/use.ts:4 b",
+                        "GET /api/d src/use.ts:8 d",
+                        "GET /api/d/{} src/use.ts:8 d",
+                        "GET /api/e1 src/use.ts:10 e",
+                        "GET /api/e2 src/use.ts:10 e",
+                        "GET /api/f?q={} src/use.ts:11 f",
+                        "GET /api/g src/use.ts:12 g",
+                        "GET /api/h/me src/use.ts:13 h",
+                        "GET /api/h/{} src/use.ts:13 h",
+                        "GET /api/items src/use.ts:5 c",
+                        "GET /api/items/{} src/use.ts:5 c",
+                        "GET /api/user src/use.ts:4 b",
+                        "GET /i/1 src/use.ts:15 i",
+                        "GET /i/2 src/use.ts:15 i",
+                        "GET /i/3 src/use.ts:15 i",
+                        "GET /i/4 src/use.ts:15 i"),
+                rows("src/http.ts", "src/paths.ts", "src/use.ts"));
+    }
+
+    @Test
+    void aNameAssignedAgainIsEachValueItMayHoldWhereItIsUsed() throws Exception {
+        write(
+                "src/use.ts",
+                """
+                export function a(id?: number) {
+                  let url = '/api/a';
+                  if (id) url = `/api/a/${id}`;
+                  return fetch(url);
+                }
+                export function b(id?: number) {
+                  let url;
+                  if (id) { url = '/api/b1'; } else { url = '/api/b2'; }
+                  return fetch(url);
+                }
+                export function c(id?: number) {
+                  let url = '/api/c';
+                  if (id) url += `/${id}`;
+                  url += '?x=1';
+                  return fetch(url);
+                }
+                export function d() {
+                  let url = '/api/d1';
+                  fetch(url);
+                  url = '/api/d2';
+                  return fetch(url);
+                }
+                export async function e() {
+                  let url = '/api/e';
+                  while (url) { const page = await fetch(url); url = page.next; }
+                }
+                export function f(query: string) {
+                  let url = '/api/f';
+                  url = sign(url, query);
+                  return fetch(url);
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/a src/use.ts:4 a",
+                        "GET /api/a/{} src/use.ts:4 a",
+                        "GET /api/b1 src/use.ts:9 b",
+                        "GET /api/b2 src/use.ts:9 b",
+                        "GET /api/c src/use.ts:15 c",
+                        "GET /api/c/{} src/use.ts:15 c",
+                        "GET /api/d1 src/use.ts:19 d",
+                        "GET /api/d2 src/use.ts:21 d",
+                        "GET /api/e src/use.ts:25 e"),
+                rows("src/use.ts"));
+    }
+
+    @Test
+    void aWrapperThatPutsABaseBeforeARelativePathSendsOneRequest() throws Exception {
+        write(
+                "src/http.ts",
+                """
+                export function send(path: string) {
+                  const url = path.startsWith('http') ? path : `/v1${path}`;
+                  return fetch(url);
+                }
+                export function slash(path: string) {
+                  let url = path;
+                  if (!path.startsWith('/')) url = `/${path}`;
+                  return fetch(url);
+                }
+                export function outer(path: string) { return send(path); }
+                """);
+        write(
+                "src/use.ts",
+                """
+                import { send, slash, outer } from './http';
+                export const a = () => send('/a');
+                export const b = () => send('/v1/b');
+                export const c = () => send('https://example.com/c');
+                export const d = () => slash('/d');
+                export const e = () => outer('/e');
+                """);
+        assertEquals(
+                List.of(
+                        "GET /d src/use.ts:5 d",
+                        "GET /v1/a src/use.ts:2 a",
+                        "GET /v1/b src/use.ts:3 b",
+                        "GET /v1/e src/use.ts:6 e"),
+                rows("src/http.ts", "src/use.ts"));
+    }
 }

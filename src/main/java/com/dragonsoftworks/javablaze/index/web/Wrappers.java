@@ -45,7 +45,8 @@ final class Wrappers {
      * A wrapper's request: the URL it sends with its parameters as slots, and where the verb is. A
      * {@code through} sink sends only when called: a method of its class that calls it becomes a
      * wrapper too and sends nothing itself. {@code omitted} is the verb of a call that leaves the
-     * options parameter out, null when its default cannot be read.
+     * options parameter out, null when its default cannot be read. {@code choice} marks one of
+     * several URLs the same call can send.
      */
     record Sink(
             String base,
@@ -53,20 +54,53 @@ final class Wrappers {
             @Nullable String verb,
             int opts,
             @Nullable String omitted,
-            boolean through) {}
+            boolean through,
+            boolean choice) {
+
+        /** The same with the verb taken from the parameter {@code opts}. */
+        Sink with(int from, @Nullable String without) {
+            return new Sink(base, template, verb, from, without, through, choice);
+        }
+
+        /** What the URL puts before the parameter {@code slot} it ends with, or null. */
+        @Nullable String before(int slot) {
+            return Slots.before(base + template, slot);
+        }
+
+        /**
+         * Whether the request takes an argument. Of a choice between a parameter as it is and one
+         * with something put before it, an argument that has all of its URL takes the first.
+         */
+        boolean takes(Set<Sink> all, List<List<String>> values) {
+            int slot = Slots.last(base + template);
+            String given = slot < 0 || slot >= values.size() ? "" : values.get(slot).get(0);
+            if (!choice || given.isEmpty() || Slots.leading(given) >= 0) {
+                return true;
+            }
+            List<String> put =
+                    all.stream()
+                            .filter(Sink::choice)
+                            .map(s -> s.before(slot))
+                            .filter(Objects::nonNull)
+                            .toList();
+            boolean whole =
+                    HttpRules.isAbsolute(given)
+                            || put.stream().anyMatch(p -> !p.isEmpty() && given.startsWith(p));
+            boolean asIs = put.stream().anyMatch(String::isEmpty);
+            boolean other = put.stream().anyMatch(p -> !p.isEmpty());
+            return !asIs || !other || whole == "".equals(before(slot));
+        }
+    }
 
     /** A verb read at a call: stated, or taken from the caller's own parameter {@code opts}. */
     private record Verb(@Nullable String fixed, int opts) {}
 
     /**
-     * A call of a wrapper by an instance of {@code self}: its arguments and what they fold to;
-     * {@code own} when it calls a method of {@code this}.
+     * A call of a wrapper by an instance of {@code self}: its arguments; {@code own} when it calls
+     * a method of {@code this}.
      */
     private record Call(
-            int line,
-            int at,
             List<WebNode> args,
-            List<@Nullable String> values,
             FileInfo.@Nullable Fn around,
             ClassFacts.@Nullable Type self,
             boolean own) {}
@@ -156,27 +190,6 @@ final class Wrappers {
             return HttpRules.wrapperCalls(names, withMembers ? methods : Set.of());
         }
 
-        /** The names a file imports from a file of the project. */
-        private Set<String> imported(String file, String text) {
-            Set<String> out = new HashSet<>();
-            Matcher m = IMPORT.matcher(text);
-            while (m.find()) {
-                if (resolve.module(file, m.group(2)) != null) {
-                    out.addAll(matches(WORD, m.group(1), 0));
-                }
-            }
-            return out;
-        }
-
-        private Set<String> matches(Pattern pattern, String text, int group) {
-            Set<String> out = new HashSet<>();
-            Matcher m = pattern.matcher(text);
-            while (m.find()) {
-                out.add(m.group(group));
-            }
-            return out;
-        }
-
         Found read(String file) {
             Syntax.Lang lang = Syntax.langOf(file);
             String text = lang == null || lang == Syntax.Lang.HTML ? null : requests.text(file);
@@ -185,9 +198,7 @@ final class Wrappers {
             }
             boolean members = !methods.isEmpty() && member.matcher(text).find();
             // the text test only skips a file that has no call; the names are bound below
-            Set<String> mentioned = imported(file, text);
-            mentioned.addAll(plain);
-            mentioned.retainAll(matches(CALLED, text, 1));
+            Set<String> mentioned = called(file, text, plain);
             Map<String, Resolve.Binding> wanted = new TreeMap<>();
             for (String name : mentioned) {
                 Resolve.Binding b = resolve.bind(file, name);
@@ -199,6 +210,28 @@ final class Wrappers {
                     ? Found.NONE
                     : new Site(file, text, wanted, this, members).read();
         }
+    }
+
+    /** The names a file may call: {@code known} ones, and those it imports from the project. */
+    Set<String> called(String file, String text, Set<String> known) {
+        Set<String> out = new HashSet<>(known);
+        Matcher m = IMPORT.matcher(text);
+        while (m.find()) {
+            if (resolve.module(file, m.group(2)) != null) {
+                out.addAll(matches(WORD, m.group(1), 0));
+            }
+        }
+        out.retainAll(matches(CALLED, text, 1));
+        return out;
+    }
+
+    private static Set<String> matches(Pattern pattern, String text, int group) {
+        Set<String> out = new HashSet<>();
+        Matcher m = pattern.matcher(text);
+        while (m.find()) {
+            out.add(m.group(group));
+        }
+        return out;
     }
 
     private static Set<String> plainNames(Map<Resolve.Binding, Set<Sink>> frontier) {
@@ -464,33 +497,37 @@ final class Wrappers {
                 if (reached == null) {
                     continue;
                 }
-                List<@Nullable String> values = new ArrayList<>();
-                for (WebNode a : args) {
-                    values.add(Fold.foldOpen(a, requests.at(file, a, around, self)));
-                }
-                Call call =
-                        new Call(
-                                name.line(),
-                                name.start(),
-                                args,
-                                values,
-                                around,
-                                self,
-                                wrapper == null);
-                for (Sink s : reached) {
-                    Request row = send(s, call);
-                    if (row != null) {
-                        sent.add(new Classes.Sent(self, row));
-                    }
-                }
+                String function = requests.functionAt(file, name.start());
+                sent(reached, new Call(args, around, self, wrapper == null))
+                        .forEach((verb, urls) ->
+                                Requests.paths(urls.stream().sorted()).stream()
+                                        .map(u -> new Request(verb, u, file, name.line(), function))
+                                        .forEach(r -> sent.add(new Classes.Sent(self, r))));
             }
             rows.addAll(Classes.kept(running, sent));
         }
 
-        /** The request a call sends, or null: none, or the function around is a wrapper too. */
-        private @Nullable Request send(Sink sink, Call call) {
+        /** The paths one call sends through the wrapper's requests, by verb. */
+        private Map<String, List<String>> sent(Set<Sink> reached, Call call) {
+            List<List<String>> values = new ArrayList<>();
+            for (WebNode a : call.args()) {
+                values.add(Fold.foldOpen(a, requests.at(file, a, call.around(), call.self())));
+            }
+            Map<String, List<String>> paths = new TreeMap<>();
+            for (Sink s : reached) {
+                for (String url :
+                        s.takes(reached, values)
+                                ? Slots.fills(s.template(), values)
+                                : List.<String>of()) {
+                    send(s, call, Requests.tidy(url), paths);
+                }
+            }
+            return paths;
+        }
+
+        /** Adds the path a call sends by its verb, or makes the function around a wrapper too. */
+        private void send(Sink sink, Call call, String rel, Map<String, List<String>> paths) {
             FileInfo.Fn around = call.around();
-            String rel = Requests.tidy(Slots.fill(sink.template(), call.values()));
             int lead = Slots.leading(rel);
             // a glued wrapper passed its caller's own parameter makes that caller one too
             int slot = lead < 0 && Slots.glued(sink.template()) >= 0 ? Slots.glued(rel) : lead;
@@ -511,15 +548,15 @@ final class Wrappers {
                                             verb.fixed(),
                                             verb.opts(),
                                             omitted,
-                                            sink.through()));
+                                            sink.through(),
+                                            sink.choice()));
                 }
-                return null;
+                return;
             }
             String path = verb.fixed() == null ? null : Requests.full(sink.base(), Slots.open(rel));
-            String function = requests.functionAt(file, call.at());
-            return path == null
-                    ? null
-                    : new Request(verb.fixed(), path, file, call.line(), function);
+            if (path != null) {
+                paths.computeIfAbsent(verb.fixed(), k -> new ArrayList<>()).add(path);
+            }
         }
 
         /** The verb of a call: the wrapper's own, the one the options state, or the caller's. */

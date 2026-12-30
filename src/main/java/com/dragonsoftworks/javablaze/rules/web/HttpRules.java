@@ -57,9 +57,28 @@ public final class HttpRules {
     /** The hosts that mean the same machine as the page: their scheme and host are dropped. */
     public static final Set<String> LOCAL_HOSTS = Set.of("localhost");
 
+    /** Whether a URL states its host. */
+    public static boolean isAbsolute(String url) {
+        return url.startsWith("http://") || url.startsWith("https://");
+    }
+
+    /** The path of an absolute URL on this machine, the string itself when not absolute. */
+    public static @Nullable String sameOrigin(String url) {
+        if (!isAbsolute(url)) {
+            return url;
+        }
+        int hostStart = url.indexOf("//") + 2;
+        int slash = url.indexOf('/', hostStart);
+        String host = slash < 0 ? url.substring(hostStart) : url.substring(hostStart, slash);
+        int colon = host.indexOf(':');
+        String name = colon < 0 ? host : host.substring(0, colon);
+        return LOCAL_HOSTS.contains(name) ? (slash < 0 ? "/" : url.substring(slash)) : null;
+    }
+
     private static final String ARGUMENT =
             "[(string) (template_string) (binary_expression) (identifier) (member_expression)"
-                    + " (parenthesized_expression) (call_expression) (object)%s]";
+                    + " (parenthesized_expression) (call_expression) (object)"
+                    + " (ternary_expression)%s]";
 
     private static final String CLIENT_CALLS = FETCH + "|" + AXIOS;
 
@@ -123,7 +142,7 @@ public final class HttpRules {
     private static final String VALUES =
             "[(string) (template_string) (binary_expression) (call_expression) (identifier)"
                     + " (member_expression) (parenthesized_expression) (as_expression)"
-                    + " (non_null_expression)]";
+                    + " (non_null_expression) (ternary_expression)]";
 
     /** What a function value is: an arrow or function expression, with its parameters. */
     private static final String FN_VALUE =
@@ -151,12 +170,16 @@ public final class HttpRules {
 
     /**
      * What names a value inside a body: its constants, its functions with a body and assignments to
-     * a name. Rows with {@code ln}, {@code on}, {@code tn} or {@code an}.
+     * a name. Rows with {@code ln}, {@code on}, {@code tn} or {@code an}; {@code un} is a name
+     * declared without a value, {@code dn} one assigned in a statement of the block {@code span_d}
+     * itself.
      */
     private static final String BODY =
             "(variable_declarator name: (identifier) @ln value: "
                     + VALUES
                     + " @lv)"
+                    + " (variable_declarator name: (identifier) @un !value)"
+                    + " (variable_declarator name: (identifier) @un value: [(null) (undefined)])"
                     + " (variable_declarator name: (identifier) @on value: (object) @ov)"
                     + " (function_declaration name: (identifier) @tn parameters:"
                     + " (formal_parameters) @tp body: (statement_block) @tb)"
@@ -166,7 +189,10 @@ public final class HttpRules {
                     + " parameter: (identifier) @tp body: (_) @tb))"
                     + " (assignment_expression left: (identifier) @an right: (_) @av)"
                     + " (augmented_assignment_expression left: (identifier) @an operator: \"+=\""
-                    + " right: (_) @pv)";
+                    + " right: (_) @pv)"
+                    + " (statement_block (expression_statement [(assignment_expression left:"
+                    + " (identifier) @dn) (augmented_assignment_expression left: (identifier)"
+                    + " @dn)])) @span_d";
 
     private static final String PROPERTY = "[(property_identifier) (private_property_identifier)]";
 
@@ -301,6 +327,15 @@ public final class HttpRules {
                 CALLS.replace(
                         "%1$s", ARGUMENT.replace("%s", " (as_expression) (non_null_expression)"));
         return calls + " " + FUNCTIONS + " " + INSTANCES + " " + HTTP_CLIENTS + " " + GENERATED;
+    }
+
+    /** The calls of a plain name, as {@link #scan} has them: an axios instance called itself. */
+    public static String instanceCalls() {
+        return "(call_expression "
+                + called("(identifier) @fn (#not-match? @fn \"^(" + CLIENT_CALLS + ")$\")")
+                + " arguments: (arguments . "
+                + ARGUMENT.replace("%s", " (as_expression) (non_null_expression)")
+                + " @url . (_)? @opts))";
     }
 
     /** The classes of a file and what gives their members a value. */

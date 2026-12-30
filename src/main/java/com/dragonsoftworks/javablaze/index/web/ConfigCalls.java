@@ -55,6 +55,10 @@ final class ConfigCalls {
             if (callee == null) {
                 continue;
             }
+            if ("object".equals(row.get("cfg").kind()) && requests.isInstance(callee)) {
+                // read with its base URL where the other calls of a client are
+                continue;
+            }
             for (WebNode config : branches(row.get("cfg"))) {
                 read(file, fn, callee, config, out);
             }
@@ -71,12 +75,11 @@ final class ConfigCalls {
             return;
         }
         for (WebNode one : branches(url)) {
-            String folded = Fold.foldOpen(one, requests.at(file, one, null));
-            String path = folded == null ? null : Requests.full("", folded);
-            if (path != null) {
-                String caller = requests.functionAt(file, fn.start());
-                out.add(new Request(verb, path, file, one.line(), caller));
-            }
+            String caller = requests.functionAt(file, fn.start());
+            Requests.paths(
+                            Fold.urls(Fold.foldOpen(one, requests.at(file, one, null))).stream()
+                                    .map(u -> Requests.full("", u)))
+                    .forEach(p -> out.add(new Request(verb, p, file, one.line(), caller)));
         }
     }
 
