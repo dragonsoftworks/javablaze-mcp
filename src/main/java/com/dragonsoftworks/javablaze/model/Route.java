@@ -24,4 +24,9 @@ public record Route(
     public boolean functional() {
         return enclosing != null;
     }
+
+    /** Whether the method stands at the route's line, or the route is functional. */
+    public boolean at(FMethod m) {
+        return functional() || m.line == line || m.annotationLines.containsValue(line);
+    }
 }

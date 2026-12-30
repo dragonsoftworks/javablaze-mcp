@@ -49,12 +49,13 @@ class GeneratedTest {
     }
 
     @Test
-    void sameInterfaceUnderSrcMainIsOrdinarySource(@TempDir Path root) throws Exception {
+    void interfaceUnderSrcMainAlsoServesAtItsController(@TempDir Path root) throws Exception {
         Fixtures.write(root, "src/main/java/p/OrderApi.java", API);
         controller(root);
         String routes = ask(root, "entry_points");
-        assertTrue(routes.contains("OrderApi.java:5"), routes);
-        assertFalse(routes.contains("OrderController.java"), routes);
+        assertTrue(routes.contains("GET /orders -> OrderController.list"), routes);
+        assertTrue(routes.contains("OrderController.java:5"), routes);
+        assertFalse(routes.contains("OrderApi.java"), routes);
     }
 
     @Test

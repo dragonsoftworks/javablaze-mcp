@@ -114,8 +114,8 @@ public final class Endpoint {
     }
 
     /**
-     * The class-level path of a type. A Spring prefix is read only from a plain class (parity with
-     * the reference tool); JAX-RS has no such limit.
+     * The class-level path of a type. A Spring prefix is read only from a plain class or an
+     * interface (parity with the reference tool); JAX-RS has no such limit.
      */
     public Optional<Prefix> prefix(TypeDeclaration td, Source s) {
         Annotation base = null;
@@ -127,7 +127,10 @@ public final class Endpoint {
         if (rule == null || base instanceof MarkerAnnotation) {
             return Optional.empty();
         }
-        boolean limited = referenceLimits.test(rule) && !classLike(td);
+        boolean limited =
+                referenceLimits.test(rule)
+                        && !classLike(td)
+                        && TypeDeclaration.kind(td.modifiers) != TypeDeclaration.INTERFACE_DECL;
         return limited
                 ? Optional.empty()
                 : Optional.of(new Prefix(base.sourceStart, paths(base, rule.pathArgs(), s)));
