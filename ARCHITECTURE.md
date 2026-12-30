@@ -192,6 +192,9 @@ A field's users include the call sites of its Lombok getter, setter and builder 
   constructor, a getter with one returned expression, a static, a base class member, or an injected token (`Tokens`:
   its factory, else the one value provided). A member assigned more than once is unknown. A request in a base class
   is read once for each concrete subclass. An unknown leading part from outside the function counts as a base URL.
+- `Nodes` says which node, in which file, an expression stands for: through names, aliases, destructuring with defaults,
+  members, fields and injected tokens. `PlaceScope` folds what it finds. A generated client method is a wrapper
+  definition, so its callers send.
 - A function that returns others which send a path it is given (`createApi(path)`) is a wrapper as well (`Factories`): its
   call is the request, one for each function it makes. A call whose path is not known at all gives none.
 - `Clients` tells what a call goes to: axios or an instance of it by name, or a field. A field is a client by its type
@@ -201,8 +204,9 @@ A field's users include the call sites of its Lombok getter, setter and builder 
   does a function parameter typed `AxiosInstance`, whose base is not known.
 - `Interceptors`: where an Angular app registers an interceptor that sends every request on as
   `req.clone({ url: prefix + req.url })`, also through clones, aliases, destructuring, branches and helpers of its file
-  or class, the URLs of its `HttpClient` and `httpResource` calls get each prefix it may put. An interceptor that may
-  skip a URL without a host, a prefix that cannot be read or is another host, or a URL that starts with a host or an
+  or class, the URLs of its `HttpClient` and `httpResource` calls get each prefix it may put. `InterceptorBody` walks
+  the body for a URL that is a path; `UrlTest` works a condition out on sample URLs, and one that tells paths from
+  hosts takes the side a path takes. An interceptor that may skip a URL without a host, a prefix that cannot be read or is another host, or a URL that starts with a host or an
   unknown base changes nothing. With several apps in a project it acts below its own app's folder only.
 - A route matches when the verb and segment count agree and no literal segment faces a different literal. The route
   with the most agreeing literal segments wins. Routes of one verb and path that tie are all joined; a tie between
