@@ -25,7 +25,7 @@ class UnusedTest {
         Fixtures.write(root, "p/A.java", "package p; class A { void idle() {} }");
         Fixtures.write(root, "p/Use.java", "package p; @Entity class Use { A ref; }");
         Grammar g = project(root);
-        assertTrue(g.brief("source A").isEmpty());
+        assertTrue(g.askOnly("source A").isEmpty());
         assertTrue(Tool.named("unused").isEmpty());
         assertTrue(g.answer("unused").startsWith("unused (1)"), g.answer("unused"));
         Session.Answer a = new Session().ask(root, "unused");

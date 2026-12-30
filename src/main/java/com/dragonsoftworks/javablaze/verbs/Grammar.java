@@ -127,16 +127,16 @@ public final class Grammar {
     }
 
     /** The reply to a question of ask alone; failed when the text only says what is wrong. */
-    public record Briefed(String text, boolean failed) {}
+    public record AskReply(String text, boolean failed) {}
 
     /** The answer to a {@code changed} or {@code unused} question; empty for any other. */
-    public Optional<Briefed> brief(String question) {
+    public Optional<AskReply> askOnly(String question) {
         String q = question.strip();
         Optional<Rest> change = Rest.of(q, CHANGED);
         if (change.isPresent()) {
             return change.map(r -> changed.of(r.text(), r.page()));
         }
-        return Rest.of(q, UNUSED).map(r -> new Briefed(unused.of(r.text(), r.page()), false));
+        return Rest.of(q, UNUSED).map(r -> new AskReply(unused.of(r.text(), r.page()), false));
     }
 
     /** What follows the word of a question, and the page it asks for. */
@@ -159,8 +159,8 @@ public final class Grammar {
 
     /** The reply to a question written as a call. */
     public String answer(String question) {
-        return brief(question)
-                .map(Briefed::text)
+        return askOnly(question)
+                .map(AskReply::text)
                 .or(() -> Call.parse(question).map(c -> c.misread().orElseGet(() -> answer(c))))
                 .orElse("Unknown question: " + question.strip());
     }

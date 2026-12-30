@@ -78,20 +78,6 @@ record Tests(Lookup lookup) {
         }
     }
 
-    /**
-     * One row per test class that uses any of the targets itself, up to a limit; classes that reach
-     * them through other code only fill up a short list. The rest are counted.
-     */
-    void nearest(StringBuilder out, List<Target> targets, int limit) {
-        List<List<Found>> all = classes(targets);
-        long direct = all.stream().filter(r -> r.get(0).via() == null).count();
-        long shown = Math.min(all.size(), Math.max(CLASSES, Math.min(direct, limit)));
-        all.stream().limit(shown).forEach(r -> out.append(row(r)));
-        if (all.size() > shown) {
-            out.append(more(all.size() - (int) shown)).append('\n');
-        }
-    }
-
     /** The tests to run for several targets, those that changed themselves first. */
     void toRun(StringBuilder out, List<Found> changed, List<Target> targets, int page) {
         List<List<Found>> all = classes(changed, targets);

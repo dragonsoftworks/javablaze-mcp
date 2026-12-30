@@ -138,23 +138,18 @@ record UsedBy(Lookup lookup) {
         return w;
     }
 
-    Brief.Uses uses(String name) {
-        Resolved r = new UsedTargets(lookup).resolve(name);
-        return uses(name, r, webTypes(name, r), webSymbols(name, r));
-    }
+    /** The direct users of a target in main code and what tests are sought for it. */
+    record Uses(List<Reach> rows, List<Tests.Target> tests) {}
 
-    Brief.Uses uses(String name, Source.Named d) {
+    Uses uses(String name, Source.Named d) {
         Resolved r = new Resolved(List.of(), d.methods(), d.types(), List.of(), d.members(), false);
-        return uses(name, r, List.of(), d.web());
-    }
-
-    private Brief.Uses uses(String name, Resolved r, List<WebDecl> types, List<WebSymbol> web) {
-        if (r.none() && types.isEmpty() && web.isEmpty()) {
-            return Brief.Uses.NONE;
+        if (r.none() && d.web().isEmpty()) {
+            return new Uses(List.of(), List.of());
         }
         List<FMethod> generated = generatedFor(r.members());
-        Walk w = walk(name, r, generated, types, web, 1);
-        return new Brief.Uses(sorted(w.rows), List.of(testsTarget(r, generated, w, web, types)));
+        Walk w = walk(name, r, generated, List.of(), d.web(), 1);
+        List<Tests.Target> tests = List.of(testsTarget(r, generated, w, d.web(), List.of()));
+        return new Uses(sorted(w.rows), tests);
     }
 
     /** Several web declarations, or one the name only selects: says which answer. */
