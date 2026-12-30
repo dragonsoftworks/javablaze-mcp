@@ -484,6 +484,51 @@ class OverloadTest {
     }
 
     @Test
+    void lambdasOfDifferentShapesPickTheirFunctionalOverload(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Submit.java",
+                """
+                package p;
+                import java.util.concurrent.Callable;
+                import java.util.function.Consumer;
+                class Submit {
+                  String workVal() { return "ok"; }
+                  void work() {}
+                  void consume(String s) {}
+                  void submit(Runnable r) {}
+                  void submit(Callable<String> c) {}
+                  void submit(Consumer<String> c) {}
+                  void run() {
+                    submit(() -> work());
+                    submit(() -> { work(); return "ok"; });
+                    submit(() -> workVal());
+                    submit(x -> consume(x));
+                  }
+                }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertEquals(
+                List.of(
+                        "p/Submit.java:12  Submit.submit(Runnable)",
+                        "p/Submit.java:12  Submit.work() x2  [also :13]",
+                        "p/Submit.java:13  Submit.submit(Callable) x2  [also :14]",
+                        "p/Submit.java:14  Submit.workVal()",
+                        "p/Submit.java:15  Submit.consume(String)",
+                        "p/Submit.java:15  Submit.submit(Consumer)"),
+                rows(g, "calls Submit.run"));
+        assertEquals(
+                List.of("p/Submit.java:12  Submit.run()"),
+                rows(g, "used_by Submit.submit(Runnable)"));
+        assertEquals(
+                List.of("p/Submit.java:13  Submit.run() x2  [also :14]"),
+                rows(g, "used_by Submit.submit(Callable)"));
+        assertEquals(
+                List.of("p/Submit.java:15  Submit.run()"),
+                rows(g, "used_by Submit.submit(Consumer)"));
+    }
+
+    @Test
     void anExceptionGoesToTheNearestHandler(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,

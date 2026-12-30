@@ -120,6 +120,31 @@ final class ExpressionTypes {
         return Optional.of(out);
     }
 
+    /** The one abstract method of the functional interface a parameter names, else null. */
+    FMethod functionalMethod(String param, Ctx ctx) {
+        T type = arguments.paramType(param, ctx);
+        return type == null || type.type() == null ? null : functional.method(type.type());
+    }
+
+    /** Whether a lambda's result gives back a value; null when its type is not known. */
+    Boolean givesValue(TExpr result, Ctx ctx) {
+        if (result == null || (result instanceof Named n && "void".equals(n.simple()))) {
+            return false;
+        }
+        if (result instanceof Unknown) {
+            return null;
+        }
+        List<T> types = typeOf(result, ctx);
+        if (types.size() != 1) {
+            return null;
+        }
+        String simple = types.get(0).simple();
+        if ("void".equals(simple)) {
+            return false;
+        }
+        return simple.isEmpty() || "?".equals(simple) ? null : true;
+    }
+
     private static boolean numeric(String type) {
         return Primitives.is(type) && !"boolean".equals(type);
     }

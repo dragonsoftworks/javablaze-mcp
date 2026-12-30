@@ -86,8 +86,11 @@ final class MethodSearch {
         return left(fitting, s).get(0);
     }
 
-    /** One argument's types; empty types means an unknown argument, nil the null literal. */
-    private record Arg(List<T> types, boolean unknown, boolean nil) {}
+    /**
+     * One argument's types; empty types means an unknown argument, nil the null literal, lambda the
+     * functional shape of a lambda written there.
+     */
+    private record Arg(List<T> types, boolean unknown, boolean nil, TExpr.Function lambda) {}
 
     /** Whether a reference has no expected functional type to tell the arguments it hands. */
     private boolean noReferenceArgs(Site s) {
@@ -114,7 +117,7 @@ final class MethodSearch {
                     types.add(t);
                 }
             }
-            out.add(new Arg(types, types.isEmpty(), false));
+            out.add(new Arg(types, types.isEmpty(), false, null));
         }
         return out;
     }
@@ -135,7 +138,11 @@ final class MethodSearch {
         List<Arg> out = new ArrayList<>();
         for (TExpr a : s.args) {
             if (a instanceof TExpr.Null) {
-                out.add(new Arg(List.of(), false, true));
+                out.add(new Arg(List.of(), false, true, null));
+                continue;
+            }
+            if (a instanceof TExpr.Function f) {
+                out.add(new Arg(List.of(), false, false, f));
                 continue;
             }
             List<T> types = new ArrayList<>();
@@ -144,7 +151,7 @@ final class MethodSearch {
                     types.add(t);
                 }
             }
-            out.add(new Arg(types, types.isEmpty(), false));
+            out.add(new Arg(types, types.isEmpty(), false, null));
         }
         return out;
     }
@@ -192,11 +199,14 @@ final class MethodSearch {
         int as = spread ? VARARGS - 1 : phase;
         return fits
                 && IntStream.range(0, argc)
-                        .allMatch(i -> accepts(args.get(i), paramAt(m, i, phase), as));
+                        .allMatch(i -> accepts(m, args.get(i), paramAt(m, i, phase), as));
     }
 
     /** One argument can be passed as that parameter type in this phase. */
-    private boolean accepts(Arg arg, String param, int phase) {
+    private boolean accepts(FMethod m, Arg arg, String param, int phase) {
+        if (arg.lambda() != null) {
+            return lambdaFits(m, arg.lambda(), param);
+        }
         if (arg.unknown() || param == null || param.length() == 1) {
             return true;
         }
@@ -209,6 +219,25 @@ final class MethodSearch {
             }
         }
         return false;
+    }
+
+    /** Whether a lambda has the arity and gives back a value or not as the parameter's SAM. */
+    private boolean lambdaFits(FMethod m, TExpr.Function f, String param) {
+        if (f.params() == null) {
+            return true;
+        }
+        FMethod sam = values.functionalMethod(param, m.ctx);
+        if (sam == null) {
+            return param == null || param.length() == 1;
+        }
+        if (sam.params.size() != f.params().size()) {
+            return false;
+        }
+        Boolean value = values.givesValue(f.result(), m.ctx);
+        if (value == null) {
+            return true;
+        }
+        return "void".equals(sam.ret) ? !value : value;
     }
 
     private boolean accepts(T t, String param, int phase) {
