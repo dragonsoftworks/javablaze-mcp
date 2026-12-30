@@ -11,6 +11,7 @@ import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.MemberUse;
 import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.model.Site;
+import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TypeUse;
 import com.dragonsoftworks.javablaze.model.web.WebSymbol;
 import com.dragonsoftworks.javablaze.rules.spring.SpringListeners;
@@ -20,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
@@ -46,6 +48,7 @@ final class Lookup {
     }
 
     private List<Join.Edge> edges;
+    private Map<FMethod, List<Site>> sitesByMethod;
 
     /** The web requests that reach a Java route, joined once on the first ask. */
     synchronized List<Join.Edge> webEdges() {
@@ -53,6 +56,16 @@ final class Lookup {
             edges = Join.join(index.web().requests(), index.routes());
         }
         return edges;
+    }
+
+    synchronized List<Site> sitesOf(FMethod method) {
+        if (sitesByMethod == null) {
+            sitesByMethod =
+                    index.allSites()
+                            .filter(s -> s.ctx.method != null)
+                            .collect(Collectors.groupingBy(s -> s.ctx.method));
+        }
+        return sitesByMethod.getOrDefault(method, List.of());
     }
 
     /** The routes the request named by {@code VERB url} or {@code file:line} reaches. */
@@ -561,16 +574,68 @@ final class Lookup {
         return null;
     }
 
+    private static boolean routeOwner(Route r, FType t) {
+        return rel(t.file.path).equals(rel(r.file()))
+                && (t.display().equals(r.owner()) || t.fqn.equals(r.owner()));
+    }
+
+    /** The handler methods of a route, in the route's own file on its owner. */
+    List<FMethod> handlerMethods(Route r) {
+        if (r.handler() == null) {
+            return List.of();
+        }
+        return r.functional() && r.recv() != null
+                ? receiverMethods(r)
+                : index.types(Names.simple(r.owner())).stream()
+                        .filter(t -> routeOwner(r, t))
+                        .flatMap(t -> t.methods.stream())
+                        .filter(m -> m.name.equals(r.handler()))
+                        .toList();
+    }
+
+    private List<FMethod> receiverMethods(Route r) {
+        List<Site> sites =
+                index.sites(r.handler()).stream()
+                        .filter(s ->
+                                s.methodRef
+                                        && rel(s.ctx.file.path).equals(rel(r.file()))
+                                        && ("(initializer)".equals(r.enclosing())
+                                                ? s.ctx.method == null
+                                                : s.ctx.method != null
+                                                        && r.enclosing().equals(s.ctx.method.name))
+                                        && matchesReceiver(r.recv(), s.recv))
+                        .toList();
+        List<FMethod> found = new ArrayList<>();
+        for (Site s : sites) {
+            ReceiverTyping.Res res = typing.resolve(s);
+            if (typing.receiverTypes(s).isEmpty() || !sure(res)) {
+                return List.of();
+            }
+            found.add(res.candidates().get(0));
+        }
+        found = found.stream().distinct().toList();
+        return found.size() == 1 ? found : List.of();
+    }
+
+    private static boolean matchesReceiver(String wanted, TExpr recv) {
+        return wanted.equals(
+                switch (recv) {
+                    case TExpr.Name n -> n.id();
+                    case TExpr.QName q -> q.ids().get(q.ids().size() - 1);
+                    case TExpr.Named n -> Names.simple(n.simple());
+                    default -> null;
+                });
+    }
+
     /** Whether the route's handler is the method, or its lambda holds the line in the method. */
-    static boolean handles(Route r, FMethod by, int line) {
-        if (!r.owner().equals(by.owner.display()) && !r.owner().endsWith("." + by.owner.simple)) {
-            return false;
-        }
+    boolean handles(Route r, FMethod by, int line) {
         if (r.handler() != null) {
-            return r.handler().equals(by.name)
-                    && (r.recv() == null || r.recv().equals(by.owner.simple));
+            return handlerMethods(r).contains(by);
         }
-        return r.enclosing().equals(by.name) && line >= r.line() && line <= r.endLine();
+        return routeOwner(r, by.owner)
+                && r.enclosing().equals(by.name)
+                && line >= r.line()
+                && line <= r.endLine();
     }
 
     /** The route rows a {@code VERB /path} target names. */
@@ -588,8 +653,7 @@ final class Lookup {
     String routeTargets(List<Route> routes) {
         StringBuilder out = new StringBuilder();
         for (Route r : routes) {
-            List<FMethod> ms =
-                    r.handler() == null ? List.of() : findMethods(r.owner() + "." + r.handler());
+            List<FMethod> ms = handlerMethods(r);
             if (ms.isEmpty()) {
                 String handler = handlerText(r);
                 out.append(

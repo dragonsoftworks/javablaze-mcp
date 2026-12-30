@@ -104,4 +104,39 @@ class CallsDepthPagingTest {
         assertTrue(out.contains("page 3 is past the end (" + MANY + " rows)"), out);
         assertFalse(out.contains("Sink.m"), out);
     }
+
+    @Test
+    void aGuessedCallIsShownButNotWalkedOn(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root, "src/main/java/p/A.java", "package p; class A { void a() { mystery.b(); } }");
+        Fixtures.write(
+                root, "src/main/java/p/B.java", "package p; class B { C c; void b() { c.c(); } }");
+        Fixtures.write(root, "src/main/java/p/C.java", "package p; class C { void c() {} }");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("calls A.a");
+        assertTrue(out.contains("B.b()"), out);
+        assertFalse(out.contains("C.c"), out);
+        assertTrue(out.contains("calls (1)"), out);
+    }
+
+    @Test
+    void callsAtDifferentDepthsAreNotFoldedTogether(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/A.java",
+                "package p;\n"
+                        + "class A {\n"
+                        + "  B b;\n"
+                        + "  T t;\n"
+                        + "  void a() {\n"
+                        + "    b.b();\n"
+                        + "    t.t();\n"
+                        + "  }\n"
+                        + "}\n"
+                        + "class B { T t; void b() { t.t(); } }\n"
+                        + "class T { void t() {} }");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("calls A.a");
+        assertFalse(out.contains("T.t() x2"), out);
+        assertTrue(out.contains("depth 2"), out);
+        assertTrue(out.contains("calls (3)"), out);
+    }
 }

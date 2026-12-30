@@ -458,7 +458,7 @@ record UsedBy(Lookup lookup) {
         }
         for (Join.Edge e : lookup.webEdges()) {
             Route r = e.route();
-            if (r.handler() != null && Lookup.handles(r, m, 0)) {
+            if (r.handler() != null && lookup.handles(r, m, 0)) {
                 Request q = e.request();
                 Reach row =
                         new Reach(q.file(), q.line(), q.verb() + " " + q.url(), depth, typeTag(q));
@@ -473,10 +473,7 @@ record UsedBy(Lookup lookup) {
         if (routes.isEmpty()) {
             return lookup.findMethods(target);
         }
-        return routes.stream()
-                .filter(r -> r.handler() != null)
-                .flatMap(r -> lookup.findMethods(r.owner() + "." + r.handler()).stream())
-                .toList();
+        return routes.stream().flatMap(r -> lookup.handlerMethods(r).stream()).toList();
     }
 
     /** One row per using method: its first line, with {@code xN} when it uses it on N lines. */
@@ -567,7 +564,7 @@ record UsedBy(Lookup lookup) {
     /** Functional routes whose handler is by, or whose lambda holds the call at that line. */
     private void routeRows(FMethod by, int line, int depth, Walk w) {
         for (Route r : lookup.index.routes()) {
-            if (!r.functional() || !Lookup.handles(r, by, line)) {
+            if (!r.functional() || !lookup.handles(r, by, line)) {
                 continue;
             }
             Reach row =

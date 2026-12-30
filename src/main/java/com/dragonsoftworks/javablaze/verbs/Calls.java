@@ -118,10 +118,7 @@ record Calls(Lookup lookup) {
         if (routes.isEmpty()) {
             return lookup.findMethods(target);
         }
-        return routes.stream()
-                .filter(r -> r.handler() != null)
-                .flatMap(r -> lookup.findMethods(r.owner() + "." + r.handler()).stream())
-                .toList();
+        return routes.stream().flatMap(r -> lookup.handlerMethods(r).stream()).toList();
     }
 
     private static String typeRows(List<FType> types) {
@@ -153,7 +150,9 @@ record Calls(Lookup lookup) {
                 // a called outside the sources has nothing to say
                 if (!c.res().candidates().isEmpty()) {
                     rows.merge(
-                            c.what(), new Row(c, depth, List.of(c.site().line)), Calls::mergeRows);
+                            rowKey(depth, c.what()),
+                            new Row(c, depth, List.of(c.site().line)),
+                            Calls::mergeRows);
                     walkOn(c, seen, next);
                 }
             }
@@ -197,6 +196,10 @@ record Calls(Lookup lookup) {
         return r.verb() + " " + r.path() + handler;
     }
 
+    private static String rowKey(int depth, String what) {
+        return depth + "|" + what;
+    }
+
     /** One row per callee: its first call, and the other lines of that file that call it. */
     private static List<String> webRows(List<WebCall> found) {
         found.sort(
@@ -207,19 +210,20 @@ record Calls(Lookup lookup) {
         Map<String, WebCall> first = new LinkedHashMap<>();
         Map<String, SortedSet<Integer>> lines = new HashMap<>();
         for (WebCall c : found) {
-            WebCall one = first.computeIfAbsent(c.callee(), k -> c);
+            String key = rowKey(c.depth(), c.callee());
+            WebCall one = first.computeIfAbsent(key, k -> c);
             if (one.file().equals(c.file())) {
-                lines.computeIfAbsent(c.callee(), k -> new TreeSet<>()).add(c.line());
+                lines.computeIfAbsent(key, k -> new TreeSet<>()).add(c.line());
             }
         }
         List<String> rows = new ArrayList<>();
-        first.forEach((callee, c) -> {
-            List<Integer> also = lines.get(callee).stream().filter(l -> l != c.line()).toList();
+        first.forEach((key, c) -> {
+            List<Integer> also = lines.get(key).stream().filter(l -> l != c.line()).toList();
             rows.add(
                     Lookup.row(
                             c.file(),
                             c.line(),
-                            callee + (also.isEmpty() ? "" : " x" + (also.size() + 1)),
+                            c.callee() + (also.isEmpty() ? "" : " x" + (also.size() + 1)),
                             c.depth() > 1 ? "depth " + c.depth() : null,
                             Lookup.also(also)));
         });
@@ -227,7 +231,8 @@ record Calls(Lookup lookup) {
     }
 
     private static Row mergeRows(Row old, Row one) {
-        if (!old.first().site().ctx.file.path.equals(one.first().site().ctx.file.path)) {
+        if (old.depth() != one.depth()
+                || !old.first().site().ctx.file.path.equals(one.first().site().ctx.file.path)) {
             return old;
         }
         SortedSet<Integer> lines = new TreeSet<>(old.lines());
@@ -236,22 +241,19 @@ record Calls(Lookup lookup) {
     }
 
     private static void walkOn(Called c, Set<FMethod> seen, List<FMethod> next) {
-        if (c.res().candidates().size() == 1 && seen.add(c.res().candidates().get(0))) {
+        if (Lookup.sure(c.res()) && seen.add(c.res().candidates().get(0))) {
             next.add(c.res().candidates().get(0));
         }
     }
 
     private List<Called> calls(List<FMethod> methods) {
-        Set<FMethod> wanted = new HashSet<>(methods);
         List<Called> rows = new ArrayList<>();
-        // a site outside any method (field initialiser) has a null method: not a row
-        lookup.index
-                .allSites()
-                .filter(s -> wanted.contains(s.ctx.method))
-                .forEach(s -> {
-                    ReceiverTyping.Res r = lookup.typing.resolve(s);
-                    rows.add(new Called(s, r, what(r)));
-                });
+        for (FMethod m : new LinkedHashSet<>(methods)) {
+            for (Site s : lookup.sitesOf(m)) {
+                ReceiverTyping.Res r = lookup.typing.resolve(s);
+                rows.add(new Called(s, r, what(r)));
+            }
+        }
         rows.sort(
                 Comparator.comparing((Called c) -> c.site().ctx.file.path)
                         .thenComparingInt(c -> c.site().line)
