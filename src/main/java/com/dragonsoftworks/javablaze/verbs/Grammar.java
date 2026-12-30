@@ -7,6 +7,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * The call grammar: {@code <tool> <target> [depth N] [page N]}, and the dispatch of a call to its
@@ -21,6 +23,10 @@ public final class Grammar {
     private static final String DEPTH = " depth ";
     private static final Set<String> HTTP_VERBS =
             Set.of("ANY", "GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS");
+
+    // regex: a depth or page word after a name; a comma starts the next name instead
+    private static final Pattern LEFT_IN_TARGET =
+            Pattern.compile("[^,\\s]\\s+(depth|page)(?=\\s|,|$)");
 
     /** One call: the tool, its target (empty for none), the depth (0 for the default), the page. */
     public record Call(Tool tool, String target, int depth, int page) {
@@ -61,6 +67,31 @@ public final class Grammar {
             int depthNumber = depth;
             return tool.filter(t -> !given.isEmpty() || !t.required())
                     .map(t -> new Call(t, given, depthNumber, pageNumber));
+        }
+
+        /**
+         * What is wrong when a depth or page stayed in the parsed target: it could not be read, and
+         * no name holds a space followed by either word.
+         */
+        private Optional<String> misread() {
+            Matcher left = LEFT_IN_TARGET.matcher(target);
+            if (!left.find()) {
+                return Optional.empty();
+            }
+            String key = left.group(1);
+            if (!("page".equals(key) ? tool.takesPage() : tool.takesDepth())) {
+                return Optional.of(tool.word() + " takes no `" + key + "`.");
+            }
+            return Optional.of(
+                    "`"
+                            + key
+                            + "` takes a whole number from 1: "
+                            + tool.word()
+                            + (tool.required()
+                                    ? " <" + tool.argument() + ">"
+                                    : " [" + tool.argument() + "]")
+                            + (tool.takesDepth() ? " [depth N]" : "")
+                            + (tool.takesPage() ? " [page N]" : ""));
         }
 
         private static boolean isNumber(String s) {
@@ -143,7 +174,7 @@ public final class Grammar {
     public String answer(String question) {
         return brief(question)
                 .map(Briefed::text)
-                .or(() -> Call.parse(question).map(this::answer))
+                .or(() -> Call.parse(question).map(c -> c.misread().orElseGet(() -> answer(c))))
                 .orElse("Unknown question: " + question.strip());
     }
 
