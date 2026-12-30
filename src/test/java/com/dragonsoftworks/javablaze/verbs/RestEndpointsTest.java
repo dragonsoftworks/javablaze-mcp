@@ -137,14 +137,58 @@ class RestEndpointsTest {
                         + "}\n");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
         String entries = g.answer("entry_points");
-        assertTrue(
-                entries.contains("GET /api/v1/orders/{id} -> OrderApiController.getOne"), entries);
-        assertTrue(
-                entries.contains("GET /api/v1/purchases/{id} -> OrderApiController.getOne"),
-                entries);
-        assertFalse(entries.contains("GET /orders/{id}"), entries);
-        String used = g.answer("used_by GET /api/v1/orders/{id}");
+        assertTrue(entries.contains("GET /orders/{id} -> OrderApiController.getOne"), entries);
+        assertTrue(entries.contains("GET /purchases/{id} -> OrderApiController.getOne"), entries);
+        assertFalse(entries.contains("/api/v1"), entries);
+        String used = g.answer("used_by GET /orders/{id}");
         assertTrue(used.contains("OrderApiController.getOne"), used);
+    }
+
+    @Test
+    void anOwnMappingWinsOverTheOneAMetaAnnotationCarries(@TempDir Path root) throws Exception {
+        Path p = root.resolve("src/main/java/p");
+        Files.createDirectories(p);
+        Files.writeString(
+                p.resolve("ApiController.java"),
+                "package p;\n"
+                        + "import org.springframework.web.bind.annotation.RequestMapping;\n"
+                        + "@RequestMapping(\"/api\")\n"
+                        + "@interface ApiController {}\n");
+        Files.writeString(
+                p.resolve("Listing.java"),
+                "package p;\n"
+                        + "import org.springframework.web.bind.annotation.RequestMapping;\n"
+                        + "@RequestMapping(path = \"/carried\")\n"
+                        + "@interface Listing {}\n");
+        Files.writeString(
+                p.resolve("Plain.java"),
+                "package p;\n"
+                        + "import org.springframework.web.bind.annotation.GetMapping;\n"
+                        + "@ApiController\n"
+                        + "class Plain {\n"
+                        + "  @Listing\n"
+                        + "  String carried() { return \"\"; }\n"
+                        + "  @Listing\n"
+                        + "  @GetMapping(\"/own\")\n"
+                        + "  String own() { return \"\"; }\n"
+                        + "}\n");
+        Files.writeString(
+                p.resolve("Bare.java"),
+                "package p;\n"
+                        + "import org.springframework.web.bind.annotation.GetMapping;\n"
+                        + "import org.springframework.web.bind.annotation.RequestMapping;\n"
+                        + "@ApiController\n"
+                        + "@RequestMapping\n"
+                        + "class Bare {\n"
+                        + "  @GetMapping(\"/bare\")\n"
+                        + "  String bare() { return \"\"; }\n"
+                        + "}\n");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("entry_points");
+        assertTrue(out.contains("ANY /api/carried -> Plain.carried"), out);
+        assertTrue(out.contains("GET /api/own -> Plain.own"), out);
+        assertFalse(out.contains("/api/carried -> Plain.own"), out);
+        assertTrue(out.contains("GET /bare -> Bare.bare"), out);
+        assertFalse(out.contains("/api/bare"), out);
     }
 
     @Test
