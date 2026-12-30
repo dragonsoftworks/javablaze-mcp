@@ -200,5 +200,6 @@ recorded in `corpus/LIMITS.md`. Plain `mvn verify` never runs it.
 - Web: `fetch`, `axios` and Angular client calls, React Router and Angular route tables; no dynamic URLs; no Vue.
 - Test files give callers and type users, tagged `[test]`. Their declarations are no targets of `used_by` or `calls`;
   `source` answers for Java test code when main code has no such name, or the path names the test file, and tags its
-  rows `[test]`.
+  rows `[test]`. `search` lists test types, and for a dotted pattern their members, in a last section `tests`, tagged
+  `[test]`.
 - One index per process, one root at a time.

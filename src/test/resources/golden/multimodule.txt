@@ -16,6 +16,8 @@ routes (1)
 config (2)
   core/src/main/java/core/Settings.java:5  greeter.prefix -> Settings.prefix
   core/src/main/resources/application.properties:1  greeter.prefix
+tests (1)
+  web/src/test/java/web/GreetControllerTest.java:2  GreetControllerTest (1 member)  [test]
 
 ### used_by Greeter.greet(String)
 used_by (1)

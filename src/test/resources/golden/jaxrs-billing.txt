@@ -24,6 +24,8 @@ routes (2)
   src/main/java/billing/InvoiceResource.java
     :5  POST /invoices -> InvoiceResource.create
     :4  GET /invoices/{number} -> InvoiceResource.get
+tests (1)
+  src/test/java/billing/InvoiceResourceTest.java:2  InvoiceResourceTest (1 member)  [test]
 
 ### used_by InvoiceStore.load(String)
 used_by (1)

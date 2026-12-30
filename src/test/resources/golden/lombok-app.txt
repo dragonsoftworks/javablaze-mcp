@@ -23,6 +23,8 @@ members (13)
   src/main/java/app/CustomerService.java
     :5  CustomerService.describe(Customer)
     :9  CustomerService.rename(Customer,String)
+tests (1)
+  src/test/java/app/CustomerServiceTest.java:2  CustomerServiceTest (1 member)  [test]
 
 ### used_by Customer.getName()
 used_by (1)

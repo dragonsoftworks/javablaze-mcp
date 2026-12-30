@@ -43,6 +43,8 @@ routes (2)
 config (2)
   src/main/java/shop/OrderService.java:7  order.retention-days -> OrderService.days
   src/main/resources/application.yml:4  order.retention-days
+tests (1)
+  src/test/java/shop/OrderServiceTest.java:2  OrderServiceTest (1 member)  [test]
 
 ### used_by OrderService.place(Order)
 used_by (3)

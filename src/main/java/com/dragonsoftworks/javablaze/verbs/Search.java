@@ -48,14 +48,16 @@ record Search(Lookup lookup) {
         members.addAll(webMembers(exact, pattern.contains(".")));
         List<Reply.Row> routes = routes(glob, exact, needle);
         List<Reply.Row> config = glob ? configRows(exact) : List.of();
+        List<Reply.Row> tests = tests(pattern, glob ? null : needle);
         boolean nothing =
                 types.isEmpty() && members.isEmpty() && routes.isEmpty() && config.isEmpty();
         StringBuilder out = new StringBuilder();
         if (nothing && !glob && lookup.config.known(pattern)) {
             Reply.section(out, "config", lookup.configRows(pattern), page);
+            Reply.section(out, "tests", tests, page);
             return out.toString();
         }
-        if (nothing) {
+        if (nothing && tests.isEmpty()) {
             return glob ? "Not found: " + pattern : lookup.notFound(pattern);
         }
         Reply.section(out, "declarations", types, page);
@@ -65,6 +67,7 @@ record Search(Lookup lookup) {
         Reply.section(out, "members", sortedUnique(members), page);
         Reply.section(out, "routes", routes, page);
         Reply.section(out, "config", config, page);
+        Reply.section(out, "tests", tests, page);
         return out.toString();
     }
 
@@ -79,14 +82,51 @@ record Search(Lookup lookup) {
     /** Types the pattern names, and apart from them those whose name only contains the needle. */
     private void matchTypes(Pattern exact, String needle, List<FType> named, List<FType> near) {
         for (FFile f : lookup.index.files()) {
-            for (FType t : f.types) {
-                if (matches(exact, t.simple) || matches(exact, t.display())) {
-                    named.add(t);
-                } else if (needle != null && t.simple.toLowerCase(Locale.ROOT).contains(needle)) {
-                    near.add(t);
-                }
-            }
+            f.types.forEach(t -> match(t, exact, needle, named, near));
         }
+    }
+
+    private static void match(
+            FType t, Pattern exact, String needle, List<FType> named, List<FType> near) {
+        if (matches(exact, t.simple) || matches(exact, t.display())) {
+            named.add(t);
+        } else if (needle != null && t.simple.toLowerCase(Locale.ROOT).contains(needle)) {
+            near.add(t);
+        }
+    }
+
+    /**
+     * Test types the pattern names or nearly names, then, for a dotted pattern, their members; all
+     * tagged.
+     */
+    private List<Reply.Row> tests(String pattern, String needle) {
+        List<FType> named = new ArrayList<>();
+        List<FType> near = new ArrayList<>();
+        Pattern exact = glob(pattern);
+        List<FType> all =
+                lookup.index
+                        .testTypes()
+                        .sorted(
+                                Comparator.comparing((FType t) -> t.file.path)
+                                        .thenComparingInt(t -> t.line))
+                        .toList();
+        all.forEach(t -> match(t, exact, needle, named, near));
+        near.sort(
+                Comparator.comparingInt((FType t) -> t.simple.length()).thenComparing(t -> t.fqn));
+        List<Reply.Row> rows =
+                declarations(Stream.concat(named.stream(), near.stream()).toList(), named);
+        if (pattern.contains(".")) {
+            BiPredicate<FType, String> nested = nested(pattern);
+            List<Reply.Row> members = new ArrayList<>();
+            for (FType t : all) {
+                members.addAll(methodRows(t.file, t, exact, nested));
+                members.addAll(fieldRows(t.file, t, exact, true, nested));
+            }
+            rows.addAll(sortedUnique(members));
+        }
+        return rows.stream()
+                .map(r -> new Reply.Row(r.file(), r.line(), r.text() + Lookup.tags("test")))
+                .toList();
     }
 
     /** The first type that shows a member count tells where its members are. */
