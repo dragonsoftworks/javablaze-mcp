@@ -1,0 +1,86 @@
+package com.dragonsoftworks.javablaze.verbs;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.dragonsoftworks.javablaze.FlatRows;
+import com.dragonsoftworks.javablaze.index.SourceIndex;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+
+/** Names a reader understands: a nested member, {@code Type#member}, parameters with names. */
+class LooseNamesTest {
+
+    private static final String[] VERBS = {"source ", "used_by ", "calls "};
+
+    private static Grammar project(Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/Url.java",
+                "package p;\n"
+                        + "class Url {\n"
+                        + "  static class Truth {\n"
+                        + "    int depth;\n"
+                        + "    void not() {}\n"
+                        + "    class Deep { void deeper() {} void both() {} }\n"
+                        + "  }\n"
+                        + "  static class Lie { void both() {} void kept() {} void same() {} }\n"
+                        + "  void same() {}\n"
+                        + "  int kept;\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "src/main/java/p/Caller.java",
+                "package p; class Caller { void run(Url.Truth t) { t.not(); } }");
+        return new Grammar(SourceIndex.build(root, 2));
+    }
+
+    private static String answer(Grammar g, String question) {
+        return FlatRows.of(g.answer(question));
+    }
+
+    @Test
+    void aMemberOfANestedTypeIsFoundThroughTheOuterType(@TempDir Path root) throws Exception {
+        Grammar g = project(root);
+        for (String verb : VERBS) {
+            for (String name : new String[] {"not", "not()", "deeper", "depth"}) {
+                String out = answer(g, verb + "Url." + name);
+                assertFalse(out.startsWith("Not found"), verb + name + "\n" + out);
+                assertTrue(out.contains("Truth"), verb + name + "\n" + out);
+            }
+            String both = answer(g, verb + "Url.both");
+            assertTrue(both.contains("Lie.both") && both.contains("Deep.both"), both);
+        }
+    }
+
+    @Test
+    void theSameHoldsForATestType(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/test/java/p/UrlTest.java",
+                "package p; class UrlTest { static class Truth { void not() {} int depth; } }");
+        Grammar g = project(root);
+        for (String verb : VERBS) {
+            for (String name : new String[] {"not", "depth"}) {
+                String out = answer(g, verb + "UrlTest." + name);
+                assertFalse(out.startsWith("Not found"), verb + name + "\n" + out);
+                assertTrue(out.contains("Truth"), verb + name + "\n" + out);
+            }
+        }
+    }
+
+    @Test
+    void aMemberOfTheTypeItselfWins(@TempDir Path root) throws Exception {
+        Grammar g = project(root);
+        for (String verb : VERBS) {
+            for (String name : new String[] {"same", "kept"}) {
+                String out = answer(g, verb + "Url." + name);
+                assertFalse(out.startsWith("Not found"), out);
+                assertFalse(out.contains("Lie."), out);
+            }
+        }
+    }
+}
