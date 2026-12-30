@@ -189,7 +189,7 @@ final class Template {
     }
 
     private void interpolation() {
-        int end = closing(at + 2, "}}");
+        int end = TemplateText.closing(text, at + 2, "}}");
         expression(text.substring(at + 2, end), line);
         to(end + 2);
     }
@@ -221,55 +221,6 @@ final class Template {
         to(at + 1);
     }
 
-    /** Where a piece of code ends, strings and brackets inside it skipped. */
-    private int closing(int from, String end) {
-        int depth = 0;
-        for (int i = from; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (depth == 0 && text.startsWith(end, i)) {
-                return i;
-            }
-            if (isQuote(c)) {
-                i = stringEnd(text, i);
-            } else {
-                depth += nesting(c);
-            }
-        }
-        return text.length();
-    }
-
-    /** The quote that closes the string opened at a place, or the end of the text. */
-    static int stringEnd(String text, int open) {
-        for (int i = open + 1; i < text.length(); i++) {
-            if (text.charAt(i) == '\\') {
-                i++;
-            } else if (text.charAt(i) == text.charAt(open)) {
-                return i;
-            }
-        }
-        return text.length();
-    }
-
-    static boolean isQuote(char c) {
-        return c == '\'' || c == '"' || c == '`';
-    }
-
-    /** What a character adds to the depth of brackets. */
-    static int nesting(char c) {
-        if ("([{".indexOf(c) >= 0) {
-            return 1;
-        }
-        return ")]}".indexOf(c) >= 0 ? -1 : 0;
-    }
-
-    private int skipSpace(int from) {
-        int i = from;
-        while (i < text.length() && Character.isWhitespace(text.charAt(i))) {
-            i++;
-        }
-        return i;
-    }
-
     private boolean block() {
         Matcher let = LET.matcher(text).region(at, text.length());
         if (let.lookingAt()) {
@@ -284,11 +235,11 @@ final class Template {
         String head = "";
         int from = line;
         if (next < text.length() && text.charAt(next) == '(') {
-            int end = closing(next + 1, ")");
+            int end = TemplateText.closing(text, next + 1, ")");
             head = text.substring(next + 1, end);
             next = end + 1;
         }
-        next = skipSpace(next);
+        next = TemplateText.skipSpace(text, next);
         if (next >= text.length() || text.charAt(next) != '{') {
             return false;
         }
@@ -301,7 +252,7 @@ final class Template {
 
     /** {@code @let name = value;} */
     private void declaration(Matcher let) {
-        int end = closing(let.end(), ";");
+        int end = TemplateText.closing(text, let.end(), ";");
         int from = line;
         String value = code(text.substring(let.end(), end), from);
         emit("const " + let.group(1) + " = (" + value + ");", from);
@@ -309,7 +260,7 @@ final class Template {
     }
 
     private void open(String kind, String head, int from) {
-        List<String> parts = split(head, ';');
+        List<String> parts = TemplateText.split(head, ';');
         if ("for".equals(kind) && loop(parts, from)) {
             return;
         }
@@ -364,32 +315,13 @@ final class Template {
         }
     }
 
-    private static List<String> split(String s, char by) {
-        List<String> out = new ArrayList<>();
-        int depth = 0;
-        int from = 0;
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (isQuote(c)) {
-                i = stringEnd(s, i);
-            } else if (c == by && depth == 0) {
-                out.add(s.substring(from, i));
-                from = i + 1;
-            } else {
-                depth += nesting(c);
-            }
-        }
-        out.add(s.substring(from));
-        return out;
-    }
-
     // ---- tags
 
     private void tag() {
         int from = line;
         boolean close = text.charAt(at + 1) == '/';
         int start = at + (close ? 2 : 1);
-        int i = nameEnd(start);
+        int i = TemplateText.nameEnd(text, start);
         String name = text.substring(start, i);
         if (close) {
             int end = text.indexOf('>', i);
@@ -412,17 +344,6 @@ final class Template {
             int end = text.indexOf("</" + name, at);
             to(end < 0 ? text.length() : end);
         }
-    }
-
-    private int nameEnd(int from) {
-        int i = from;
-        while (i < text.length()
-                && !Character.isWhitespace(text.charAt(i))
-                && text.charAt(i) != '>'
-                && text.charAt(i) != '/') {
-            i++;
-        }
-        return i;
     }
 
     /** Reads the attributes up to the end of a tag; true when it closes itself. */
@@ -452,12 +373,12 @@ final class Template {
         }
         i = Math.max(i, s + 1);
         String name = text.substring(s, i);
-        int j = skipSpace(i);
+        int j = TemplateText.skipSpace(text, i);
         if (j >= text.length() || text.charAt(j) != '=') {
             to(i);
             return new Attribute(name, "", from);
         }
-        return value(name, skipSpace(j + 1));
+        return value(name, TemplateText.skipSpace(text, j + 1));
     }
 
     /** The value of an attribute, quoted or bare, from where it starts. */
@@ -465,23 +386,13 @@ final class Template {
         char quote = from < text.length() ? text.charAt(from) : ' ';
         boolean quoted = quote == '"' || quote == '\'';
         int j = quoted ? from + 1 : from;
-        int end = quoted ? text.indexOf(quote, j) : bareEnd(j);
+        int end = quoted ? text.indexOf(quote, j) : TemplateText.bareEnd(text, j);
         end = end < 0 ? text.length() : end;
         to(j);
         int start = line;
         String value = text.substring(j, end);
         to(quoted ? end + 1 : end);
         return new Attribute(name, value, start);
-    }
-
-    private int bareEnd(int from) {
-        int i = from;
-        while (i < text.length()
-                && !Character.isWhitespace(text.charAt(i))
-                && text.charAt(i) != '>') {
-            i++;
-        }
-        return i;
     }
 
     private void opened(Element e, boolean empty) {
@@ -554,14 +465,14 @@ final class Template {
         // Angular reads *own="..." as an ng-template with the attribute own, and ownOf for "of"
         String name = Selector.plain(a.name());
         List<Attribute> on = new ArrayList<>(List.of(new Attribute(name, a.value(), a.line())));
-        List<String> parts = split(a.value(), ';');
+        List<String> parts = TemplateText.split(a.value(), ';');
         if (EACH.matcher(parts.get(0)).matches()) {
             on.add(new Attribute(name + "Of", "", a.line()));
         }
         Element template = new Element("ng-template", on, a.line());
         Matcher outlet = OUTLET.matcher(a.value());
         if ("ngTemplateOutlet".equals(name) && outlet.matches()) {
-            parts = split(outlet.group(2), ';');
+            parts = TemplateText.split(outlet.group(2), ';');
             expression(outlet.group(1), a.line());
             outlets.put(named(parts.get(0), a.line()), outlet.group(1));
             parts = parts.subList(1, parts.size());
@@ -669,19 +580,9 @@ final class Template {
             if (end < 0) {
                 return;
             }
-            expression(value.substring(i + 2, end), from + newlines(value, i));
+            expression(value.substring(i + 2, end), from + TemplateText.newlines(value, i));
             i = value.indexOf("{{", end);
         }
-    }
-
-    static int newlines(String s, int until) {
-        int n = 0;
-        for (int i = 0; i < until; i++) {
-            if (s.charAt(i) == '\n') {
-                n++;
-            }
-        }
-        return n;
     }
 
     private String code(String e, int from) {
