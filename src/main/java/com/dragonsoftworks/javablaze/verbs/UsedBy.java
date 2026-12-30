@@ -319,7 +319,7 @@ record UsedBy(Lookup lookup) {
     /** The web declarations a plain name stands for, when it is no route or method. */
     private List<WebDecl> webTypes(String target, Resolved r) {
         boolean plain = r.routes().isEmpty() && r.methods().isEmpty() && !r.key();
-        if (!plain || !target.matches("[A-Za-z0-9_$]+")) {
+        if (!plain || !target.matches(WebSymbol.IDENTIFIER)) {
             return List.of();
         }
         return lookup.index.webDecls().stream().filter(d -> d.name().equals(target)).toList();

@@ -78,7 +78,15 @@ final class Uses {
     private Set<String> exportedAs(String name) {
         Set<String> out = new TreeSet<>(Set.of(name));
         // regex: a text test; every name found is resolved after
-        Pattern as = Pattern.compile("\\b" + Pattern.quote(name) + "\\s+as\\s+(\\w+)");
+        Pattern as =
+                Pattern.compile(
+                        "(?<!"
+                                + WebSymbol.IDENTIFIER_PART
+                                + ")"
+                                + Pattern.quote(name)
+                                + "\\s+as\\s+("
+                                + WebSymbol.IDENTIFIER
+                                + ")");
         project.texts.forEach((file, text) -> {
             if (Project.code(file) && text.contains(name)) {
                 as.matcher(text)

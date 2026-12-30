@@ -18,6 +18,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /** The TypeScript declarations of a project by name, and the places that use one. */
@@ -199,9 +200,13 @@ public final class Symbols {
 
     // ---- targets
 
+    // regex: a name, or an owner and its member, which may be private
+    private static final Pattern TARGET =
+            Pattern.compile(WebSymbol.IDENTIFIER + "(\\.#?" + WebSymbol.IDENTIFIER + ")?");
+
     /** What a name or {@code Type.member} stands for, or nothing. */
     public synchronized List<WebSymbol> find(String target) {
-        if (!target.matches("[\\w$]+(\\.#?[\\w$]+)?")) {
+        if (!TARGET.matcher(target).matches()) {
             return List.of();
         }
         List<WebSymbol> hits = declared().stream().filter(d -> d.name().equals(target)).toList();

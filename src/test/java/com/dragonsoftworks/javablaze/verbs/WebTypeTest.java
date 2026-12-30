@@ -332,6 +332,31 @@ class WebTypeTest {
         assertTrue(got.contains("web/src/use.ts:2  x"), got);
     }
 
+    @Test
+    void aNameBeyondAsciiIsATargetLikeAnyOther(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"react\": \"18.0.0\" } }");
+        Fixtures.write(
+                root,
+                "web/src/a.ts",
+                "export function gr\u00fc\u00dfe() {}\n"
+                        + "export interface Gr\u00f6\u00dfe { b: number }\n"
+                        + "export { gr\u00fc\u00dfe as \u00fcber };\n");
+        Fixtures.write(
+                root,
+                "web/src/use.ts",
+                "import { \u00fcber, Gr\u00f6\u00dfe } from './a';\n"
+                        + "export const x = \u00fcber();\n"
+                        + "export let y: Gr\u00f6\u00dfe;\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String function = g.answer("used_by gr\u00fc\u00dfe");
+        assertTrue(function.contains("web/src/use.ts:2  x"), function);
+        String type = g.answer("used_by Gr\u00f6\u00dfe");
+        assertTrue(type.contains("web/src/use.ts:3  y"), type);
+    }
+
     private static String component(String name, String selector, String uses, String template) {
         String imported =
                 uses.isEmpty()
