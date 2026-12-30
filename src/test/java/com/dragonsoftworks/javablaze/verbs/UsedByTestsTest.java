@@ -96,4 +96,49 @@ class UsedByTestsTest {
         Grammar g = new Grammar(SourceIndex.build(root, 2));
         assertEquals(g.answer("used_by OrderDto"), g.answer("used_by shop.OrderDto"));
     }
+
+    @Test
+    void aDerivedQueryUsesTheEntityFieldByName(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/Person.java",
+                "package p; class Person { Long id; String email; String nick; Address address; }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/Address.java",
+                "package p; class Address { String city; String country; }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/BaseRepo.java",
+                "package p; import org.springframework.data.jpa.repository.*;\n"
+                        + "interface BaseRepo<T, ID> extends JpaRepository<T, ID> {}");
+        Fixtures.write(
+                root,
+                "src/main/java/p/PersonRepo.java",
+                "package p; import org.springframework.data.jpa.repository.*;\n"
+                    + "interface PersonRepo extends BaseRepo<Person, Long> {\n"
+                    + "  java.util.Optional<Person> findByEmail(String e);\n"
+                    + "  java.util.List<Person> findByAddressCity(String c);\n"
+                    + "  long deleteByEmailAndAddressCountryOrderByEmailDesc(String e, String c);\n"
+                    + "  @Query(\"select p from Person p where p.nick = :n\")"
+                    + " java.util.List<Person> findByNick(String n);\n"
+                    + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String email = g.answer("used_by Person.email");
+        assertTrue(email.contains("PersonRepo.findByEmail(String)"), email);
+        assertTrue(email.contains("[by name]"), email);
+        assertTrue(
+                email.contains("PersonRepo.deleteByEmailAndAddressCountryOrderByEmailDesc"), email);
+        assertFalse(email.contains("findByNick"), email);
+        String nick = g.answer("used_by Person.nick");
+        assertFalse(nick.contains("findByNick"), nick);
+        String address = g.answer("used_by Person.address");
+        assertTrue(address.contains("PersonRepo.findByAddressCity(String)"), address);
+        String city = g.answer("used_by Address.city");
+        assertTrue(city.contains("PersonRepo.findByAddressCity(String)"), city);
+        String country = g.answer("used_by Address.country");
+        assertTrue(
+                country.contains("PersonRepo.deleteByEmailAndAddressCountryOrderByEmailDesc"),
+                country);
+    }
 }

@@ -33,6 +33,9 @@ public final class FType {
     /** The supertypes as written, dotted when qualified, parallel to {@link #supers}. */
     public final List<String> superPaths = new ArrayList<>();
 
+    /** The type arguments written on each supertype, parallel to {@link #supers}. */
+    public final List<List<String>> superArgs = new ArrayList<>();
+
     /** The type parameters by name, each with its first bound's simple name or null. */
     public final Map<String, String> typeParams = new LinkedHashMap<>();
 
