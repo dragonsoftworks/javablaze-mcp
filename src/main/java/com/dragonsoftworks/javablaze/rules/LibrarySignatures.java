@@ -490,7 +490,12 @@ public final class LibrarySignatures {
 
     /** Each type's text by its full name. */
     private static final Map<String, String> TYPES =
-            Stream.of(REACTOR, SPRING, CLIENTS, DataSignatures.REPOSITORIES)
+            Stream.of(
+                            REACTOR,
+                            SPRING,
+                            CLIENTS,
+                            DataSignatures.REPOSITORIES,
+                            AssertSignatures.ASSERTJ)
                     .flatMap(text -> Arrays.stream(text.split("\n\n")))
                     .map(String::strip)
                     .collect(

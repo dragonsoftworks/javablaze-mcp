@@ -525,6 +525,49 @@ class LambdaTypingTest {
         assertTrue(calls.contains("Line.t") && !calls.contains("Noise.t"), calls);
     }
 
+    private static final String ASSERTJ_CALLS =
+            """
+            assertThat(o.line()).satisfies(l -> l.t());
+            assertThat(o.line()).isNotNull().extracting(l -> l.t());
+            assertThat(o.ls()).singleElement().satisfies(l -> assertThat(l.t()).isEqualTo(1));
+            assertThat(o.ls()).hasSize(1).first().satisfies(l -> l.t());
+            assertThat(o.ls()).as("x").last().matches(l -> l.t() > 0);
+            assertThat(o.ls()).element(0).satisfies(l -> l.t());
+            assertThat(o.ls()).allSatisfy(l -> l.t()).anySatisfy(l -> l.t());
+            assertThat(o.ls()).allMatch(l -> l.t() > 0);
+            assertThat(o.ls()).filteredOn(l -> l.t() > 0).isNotEmpty();
+            assertThat(o.ls()).extracting(l -> l.t());
+            assertThat(o.ls()).satisfiesExactly(l -> l.t(), m -> m.t());
+            assertThat(many).singleElement().satisfies(l -> l.t());
+            assertThat(many.stream()).first().satisfies(l -> l.t());
+            assertThat(one).isPresent().get().satisfies(l -> l.t());
+            assertThat(one).hasValueSatisfying(l -> l.t());
+            assertThat(map).isNotNull().allSatisfy((k, v) -> v.t());
+            assertThat(map).hasEntrySatisfying("a", v -> v.t());
+            assertThat(o).extracting(Ord::line).satisfies(l -> l.t());
+            assertThat(o.ls()).extracting(x -> x).first().satisfies(l -> l.t());
+            Assertions.assertThat(o.ls()).first().satisfies(l -> l.t());
+            assertThat(raw).asInstanceOf(type(Line.class)).satisfies(l -> l.t());
+            assertThat(raw).asInstanceOf(InstanceOfAssertFactories.list(Line.class)).first().satisfies(l -> l.t());
+            """;
+
+    @Test
+    void assertionsOfAssertJKeepTheTypeOfWhatTheyAreHanded(@TempDir Path root) throws Exception {
+        String members =
+                """
+                import static org.assertj.core.api.Assertions.assertThat;
+                import static org.assertj.core.api.InstanceOfAssertFactories.type;
+                import org.assertj.core.api.*; import java.util.*;
+                class Line { int t() { return 1; } } class Noise { int t() { return 2; } }
+                class Ord { List<Line> ls() { return null; } Line line() { return null; } }
+                class Use {
+                  Ord o; Set<Line> many; Optional<Line> one; Map<String, Line> map; Object raw;
+                """;
+        assertEquals(List.of(), untyped(root, members, ASSERTJ_CALLS));
+        String calls = new Grammar(SourceIndex.build(root, 2)).answer("calls Use.c2");
+        assertTrue(calls.contains("Line.t") && !calls.contains("Noise.t"), calls);
+    }
+
     @Test
     void aTypeVariableInATypeArgumentIsItsBound(@TempDir Path root) throws Exception {
         String members =
