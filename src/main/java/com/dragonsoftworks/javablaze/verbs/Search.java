@@ -208,10 +208,25 @@ record Search(Lookup lookup) {
     }
 
     private static Pattern glob(String pattern) {
-        // regex: turns the user's name glob into a name matcher, not code text
-        String regex = pattern.replace(".", "\\.").replace("*", ".*").replace("?", ".");
-        // regex: compiles the glob built above
-        return Pattern.compile(regex, Pattern.CASE_INSENSITIVE);
+        StringBuilder regex = new StringBuilder();
+        StringBuilder literal = new StringBuilder();
+        for (int i = 0; i < pattern.length(); i++) {
+            char c = pattern.charAt(i);
+            if (c == '*' || c == '?') {
+                if (literal.length() > 0) {
+                    regex.append(Pattern.quote(literal.toString()));
+                    literal.setLength(0);
+                }
+                regex.append(c == '*' ? ".*" : ".");
+            } else {
+                literal.append(c);
+            }
+        }
+        if (literal.length() > 0) {
+            regex.append(Pattern.quote(literal.toString()));
+        }
+        // regex: compiles the glob built above, with its literal text quoted
+        return Pattern.compile(regex.toString(), Pattern.CASE_INSENSITIVE);
     }
 
     private static boolean matches(Pattern glob, String name) {
