@@ -11,11 +11,26 @@ final class Reply {
     private Reply() {}
 
     /** A row: a place and what stands there, printed only when the reply is put together. */
-    record Row(String file, int line, String text) {
+    record Row(String file, int line, int last, String text) {
+
+        /** A row that names one line. */
+        Row(String file, int line, String text) {
+            this(file, line, line, text);
+        }
+
+        /** The row of a declaration that ends on that line; one that ends where it starts stays. */
+        Row until(int end) {
+            return new Row(file, line, Math.max(line, end), text);
+        }
+
+        /** The line, or the lines {@code first-last} of a longer declaration. */
+        String lines() {
+            return last > line ? line + "-" + last : String.valueOf(line);
+        }
 
         /** The row alone on its line: {@code file:line text}. */
         String flat() {
-            return "  " + file + ":" + line + "  " + text;
+            return "  " + file + ":" + lines() + "  " + text;
         }
     }
 
@@ -61,7 +76,7 @@ final class Reply {
                 rows.subList(from, to)
                         .forEach(r ->
                                 out.append("    :")
-                                        .append(r.line())
+                                        .append(r.lines())
                                         .append("  ")
                                         .append(r.text())
                                         .append('\n'));

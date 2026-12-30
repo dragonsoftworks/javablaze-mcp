@@ -111,14 +111,24 @@ record Source(Lookup lookup) {
                                 m.file().equals(d.file()) && m.name().startsWith(d.name() + "."))
                         .toList();
         List<Reply.Row> rows = new ArrayList<>();
-        rows.add(Lookup.row(d.file(), d.line(), heading(d)));
+        rows.add(Lookup.row(d.file(), d.line(), heading(d)).until(end(d)));
         Map<String, Signature> signatures = members.isEmpty() ? Map.of() : symbols.signatures(d);
         for (WebSymbol m : members) {
             String name = m.name().substring(d.name().length() + 1);
             Signature s = signatures.get(m.line() + ":" + name);
-            rows.add(Lookup.row(m.file(), m.line(), s == null ? name : text(s)));
+            rows.add(Lookup.row(m.file(), m.line(), s == null ? name : text(s)).until(end(m)));
         }
         return rows;
+    }
+
+    /** The last line of a web declaration; its own line when that is not known. */
+    private int end(WebSymbol d) {
+        return lookup.index.symbols().spans(d).stream()
+                .filter(s -> s.file().equals(d.file()))
+                .filter(s -> s.first() <= d.line() && d.line() <= s.last())
+                .mapToInt(WebSpan::last)
+                .min()
+                .orElseGet(d::line);
     }
 
     private String heading(WebSymbol d) {
@@ -321,24 +331,30 @@ record Source(Lookup lookup) {
      * and no bodies.
      */
     private List<Reply.Row> typeRows(FType t) {
-        record MemberRow(int line, String name, String subject) {}
+        record MemberRow(int line, int last, String name, String subject) {}
         List<String> lines = readLines(t.file.path);
         List<MemberRow> rows = new ArrayList<>();
         for (FMember f : t.members) {
             rows.add(
                     new MemberRow(
                             f.line(),
+                            f.lastLine(),
                             f.name(),
                             Outline.line(Outline.field(t, f), Outline.doc(lines, f.firstLine()))));
         }
         for (FMethod m : t.methods) {
             String doc = m.implicit ? "" : Outline.doc(lines, m.firstLine);
-            rows.add(new MemberRow(m.line, m.display(), Outline.line(Outline.method(m), doc)));
+            rows.add(
+                    new MemberRow(
+                            m.line, m.lastLine, m.display(), Outline.line(Outline.method(m), doc)));
         }
         rows.sort(Comparator.comparingInt(MemberRow::line).thenComparing(MemberRow::name));
         List<Reply.Row> printed = new ArrayList<>();
-        printed.add(Lookup.row(t.file.path, t.line, t.display()));
-        rows.forEach(r -> printed.add(Lookup.row(t.file.path, r.line(), r.subject())));
+        printed.add(
+                Lookup.row(t.file.path, t.line, t.display())
+                        .until(t.synthetic ? t.line : t.lastLine));
+        rows.forEach(
+                r -> printed.add(Lookup.row(t.file.path, r.line(), r.subject()).until(r.last())));
         return printed;
     }
 

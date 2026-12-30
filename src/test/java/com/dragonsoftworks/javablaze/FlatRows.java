@@ -9,7 +9,7 @@ public final class FlatRows {
     // regex: the line that names the file of the rows under it
     private static final Pattern FILE = Pattern.compile("^ {2}(\\S+)$");
     // regex: a row under a file line
-    private static final Pattern UNDER = Pattern.compile("^ {4}:(\\d+) {2}(.*)$");
+    private static final Pattern UNDER = Pattern.compile("^ {4}:(\\d+(?:-\\d+)?) {2}(.*)$");
 
     private FlatRows() {}
 

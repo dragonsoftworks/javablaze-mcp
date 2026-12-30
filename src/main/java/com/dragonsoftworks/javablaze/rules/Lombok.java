@@ -222,6 +222,7 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         }
         FType b = new FType();
         b.simple = bn;
+        b.synthetic = true;
         b.outer = t;
         b.file = file;
         b.fqn = t.fqn + "." + bn;

@@ -117,9 +117,9 @@ class SourceTest {
     @Test
     void typeShowsDeclarationAndMemberRowsWithoutBodies(@TempDir Path root) throws Exception {
         String out = FlatRows.of(project(root).answer("source Order"));
-        assertTrue(out.contains("p/Order.java:4  Order"), out);
+        assertTrue(out.contains("p/Order.java:4-21  Order"), out);
         assertTrue(out.contains("p/Order.java:6  status: String"), out);
-        assertTrue(out.contains("p/Order.java:14  place(Order): void"), out);
+        assertTrue(out.contains("p/Order.java:14-18  place(Order): void"), out);
         assertTrue(out.contains("p/Order.java:20  place(int): void"), out);
         assertFalse(out.contains("this.status = \"x\""), out);
     }

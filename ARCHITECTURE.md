@@ -142,7 +142,8 @@ section.
 | `entry_points` | optional word or group | routes, listeners, scheduled methods, UI routes |
 
 A path (whole, or an ending that names one indexed file) gives `source` the outline of the file's top-level types and
-functions; an `.html` template gives its component's.
+functions; an `.html` template gives its component's. In the outline of a type or file a declaration longer than one
+line reads `:first-last`, from the line it is shown at.
 
 `search`, `used_by` and `source` also take an Angular element or attribute selector, or a pipe's name, and answer for
 the class; a declaration of exactly that name wins.
