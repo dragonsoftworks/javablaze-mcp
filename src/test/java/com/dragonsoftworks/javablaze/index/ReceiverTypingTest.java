@@ -279,4 +279,28 @@ class ReceiverTypingTest {
                                 + " box.ship(1); } }");
         assertEquals(List.of("-"), got);
     }
+
+    @Test
+    void aTypeVariableNamedLikeItsQualifiedBoundTakesTheBound() throws Exception {
+        assertEquals(
+                List.of("Other.Builder.build()"),
+                targets(
+                        "build",
+                        "class Other { static class Builder { void build() {} } }",
+                        "class Holder<Builder extends Other.Builder> {\n"
+                                + " void f(Builder b) { b.build(); }\n}"));
+    }
+
+    @Test
+    void boundsThatLeadBackToTheirVariableNameNoType() throws Exception {
+        assertEquals(
+                List.of("-"),
+                targets(
+                        "build",
+                        "class Other { void build() {} }",
+                        "class Another { void build() {} }",
+                        "class Holder<A extends B, B extends A> {\n"
+                                + " void f(A a) { a.build(); }\n"
+                                + "}"));
+    }
 }

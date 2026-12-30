@@ -9,8 +9,10 @@ import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /** Turns a type as written, type arguments and type variables included, into a {@link T}. */
 final class WrittenTypes {
@@ -31,17 +33,24 @@ final class WrittenTypes {
         if (simple == null) {
             return List.of();
         }
-        String bound = boundOf(simple, ctx.method, ctx.type);
-        if (bound != null) {
-            return resolveName(bound, ctx);
+        String name = simple;
+        Set<String> variables = new HashSet<>();
+        for (String bound = boundOf(name, ctx.method, ctx.type);
+                bound != null;
+                bound = boundOf(name, ctx.method, ctx.type)) {
+            // bounds that lead back to a variable name no type
+            if (!variables.add(name)) {
+                return List.of();
+            }
+            name = bound;
         }
-        if (simple.endsWith("[]")) {
-            List<T> elem = resolveName(simple.substring(0, simple.length() - 2), ctx);
+        if (name.endsWith("[]")) {
+            List<T> elem = resolveName(name.substring(0, name.length() - 2), ctx);
             return List.of(arrayOf(elem));
         }
-        List<FType> decls = scope.named(simple, ctx.file, ctx.type);
+        List<FType> decls = scope.named(name, ctx.file, ctx.type);
         return decls.isEmpty()
-                ? List.of(new T(Names.simple(simple), null))
+                ? List.of(new T(Names.simple(name), null))
                 : decls.stream().map(d -> new T(d.simple, d)).toList();
     }
 
