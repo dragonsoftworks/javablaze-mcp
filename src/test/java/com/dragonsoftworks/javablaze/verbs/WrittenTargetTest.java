@@ -56,4 +56,32 @@ class WrittenTargetTest {
         String outside = root.resolveSibling("elsewhere") + "/src/main/java/p/Order.java";
         assertTrue(answer(g, "source " + outside).startsWith("Not found: " + outside));
     }
+
+    @Test
+    void aMemberBehindItsFileIsTheMemberOfTheTypeOfThatFile(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/q/Order.java",
+                "package q;\nclass Order {\n  void place() {}\n}\n");
+        Grammar g = project(root);
+        String[][] written = {
+            {"src/main/java/p/Order.java#place", "p.Order.place"},
+            {"src/main/java/p/Order.java:place", "p.Order.place"},
+            {"p/Order.java#place(String)", "p.Order.place(String)"},
+            {"./src/main/java/q/Order.java:place()", "q.Order.place()"},
+            {root.resolve("src/main/java/q/Order.java") + "#place", "q.Order.place"},
+            {"web/cart.ts#save", "Cart.save"},
+            {"cart.ts:save", "Cart.save"},
+            {"web/cart.html#save", "Cart.save"}
+        };
+        for (String verb : VERBS) {
+            for (String[] pair : written) {
+                String out = answer(g, verb + pair[0]);
+                assertFalse(out.startsWith("Not found"), verb + pair[0] + "\n" + out);
+                assertEquals(answer(g, verb + pair[1]), out, verb + pair[0]);
+            }
+            String several = answer(g, verb + "Order.java#place");
+            assertTrue(several.startsWith("Several files match Order.java:"), several);
+        }
+    }
 }
