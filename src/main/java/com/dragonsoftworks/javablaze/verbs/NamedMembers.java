@@ -55,12 +55,14 @@ final class NamedMembers {
 
     /**
      * For a name no owner type has, inherited or not: the types nested in the owners, at any depth,
-     * that declare it; a generated type is in no source and stays out. None when the name stands
-     * for a type or a library call.
+     * that declare it; a generated type is in no source and stays out. None for a constructor,
+     * which is its own type's alone, and when the name stands for a type or a library call.
      */
     private List<FType> nestedOwners(TargetText t, Function<String, List<FType>> types) {
         List<FType> owners = types.apply(t.owner());
-        if (owners.isEmpty() || !types.apply(t.owner() + "." + t.member()).isEmpty()) {
+        if (t.member().equals("<init>")
+                || owners.isEmpty()
+                || !types.apply(t.owner() + "." + t.member()).isEmpty()) {
             return List.of();
         }
         if (owners.stream().anyMatch(o -> has(o, t.member())) || onLibrary.test(owners, t)) {

@@ -156,4 +156,20 @@ class LooseNamesTest {
         Grammar g = new Grammar(SourceIndex.build(root, 2));
         assertTrue(answer(g, "source Order.build").startsWith("Not found"));
     }
+
+    @Test
+    void aConstructorOfANestedTypeIsNotItsOuterTypes(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/Body.java",
+                "package p; interface Body { record Drawn(String html) {}"
+                        + " class Blank { Blank() {} } }");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        for (String verb : VERBS) {
+            for (String name : new String[] {"Body.<init>", "Body::new", "Body()"}) {
+                String out = answer(g, verb + name);
+                assertTrue(out.startsWith("Not found"), verb + name + "\n" + out);
+            }
+        }
+    }
 }
