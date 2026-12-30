@@ -96,6 +96,10 @@ final class Callees {
     }
 
     private List<Target> targets(Node n) {
+        Target handed = handed(n);
+        if (handed != null) {
+            return List.of(handed);
+        }
         Node f = callee(n);
         if (f == null) {
             return List.of();
@@ -111,6 +115,10 @@ final class Callees {
         if (!f.is("member_expression") || f.get("property") == null) {
             return List.of();
         }
+        return memberTargets(n, f);
+    }
+
+    private List<Target> memberTargets(Node n, Node f) {
         String name = f.get("property").text;
         Ty on = types.of(f.get("object"));
         if (on instanceof Ty.Module m) {
@@ -127,6 +135,41 @@ final class Callees {
             }
         }
         return out;
+    }
+
+    /** A function handed over by name as an argument, or as a value in an object argument. */
+    private @Nullable Target handed(Node n) {
+        if (!n.is("identifier", "shorthand_property_identifier") || !passed(n)) {
+            return null;
+        }
+        String name = n.text;
+        if (Scopes.local(n, name) != null || !(types.of(n) instanceof Ty.Fn)) {
+            return null;
+        }
+        List<Target> top = top(project.top(n.source, name), false);
+        return top.isEmpty() ? null : top.get(0);
+    }
+
+    /** Whether a name stands directly in a call's arguments or in an object argument. */
+    private static boolean passed(Node n) {
+        Node p = n.parent;
+        if (p == null) {
+            return false;
+        }
+        if (p.is("arguments")) {
+            return p.parent != null && p.parent.is("call_expression", "new_expression");
+        }
+        Node object = null;
+        if (n.is("shorthand_property_identifier") && p.is("object")) {
+            object = p;
+        } else if ("value".equals(n.field) && p.is("pair") && p.parent != null) {
+            object = p.parent.is("object") ? p.parent : null;
+        }
+        if (object == null || object.parent == null || !object.parent.is("arguments")) {
+            return false;
+        }
+        return object.parent.parent != null
+                && object.parent.parent.is("call_expression", "new_expression");
     }
 
     /** The declaration a declared name or value stands in: {@code x = ...} for a constant. */

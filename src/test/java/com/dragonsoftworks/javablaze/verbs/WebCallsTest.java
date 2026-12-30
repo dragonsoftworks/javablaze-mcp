@@ -106,4 +106,30 @@ class WebCallsTest {
         // the await takes the whole chain, not only its first call
         assertTrue(total.contains("web/src/order.ts:11  send"), total);
     }
+
+    @Test
+    void callsListsAFunctionHandedOverByName(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(
+                root,
+                "web/src/api.ts",
+                "export function viaBase() { return 1; }\n"
+                        + "export const viaArrow = () => 2;\n"
+                        + "export const plain = 3;\n");
+        Fixtures.write(
+                root,
+                "web/src/use.ts",
+                "import { useQuery } from '@tanstack/react-query';\n"
+                        + "import { viaBase, viaArrow, plain } from './api';\n"
+                        + "export function useUsers() { return useQuery({ queryKey: ['u'], queryFn:"
+                        + " viaBase }); }\n"
+                        + "export function direct() { return run(viaBase, viaArrow, plain); }\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String users = FlatRows.of(g.answer("calls useUsers"));
+        assertTrue(users.contains("viaBase"), users);
+        String direct = FlatRows.of(g.answer("calls direct"));
+        assertTrue(direct.contains("viaBase"), direct);
+        assertTrue(direct.contains("viaArrow"), direct);
+        assertFalse(direct.contains("plain"), direct);
+    }
 }
