@@ -122,6 +122,10 @@ final class WrittenTypes {
             return null;
         }
         Symbol m = project.top(t.source, module.text);
+        Symbol react = project.reactMember(m, name.text);
+        if (react != null) {
+            return Library.named(react.name(), args);
+        }
         if (m != null && "*".equals(m.name()) && !m.library()) {
             return symbol(project.export(m.file(), name.text), args, depth);
         }

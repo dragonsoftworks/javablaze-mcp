@@ -97,7 +97,7 @@ final class Types {
             }
             case "member_expression" -> {
                 Node p = e.get("property");
-                yield p == null ? null : member(of(e.get("object")), p.text);
+                yield p == null ? null : property(e.get("object"), p.text);
             }
             case "subscript_expression" -> {
                 Ty o = of(e.get("object"));
@@ -205,6 +205,14 @@ final class Types {
             }
         }
         return all.size() > 12 ? null : new Ty.Union(List.copyOf(all));
+    }
+
+    private @Nullable Ty property(Node object, String name) {
+        Symbol named =
+                object.is("identifier") && Scopes.local(object, object.text) == null
+                        ? project.reactMember(project.top(object.source, object.text), name)
+                        : null;
+        return named != null ? value(named) : member(of(object), name);
     }
 
     /** The declaration nodes a value name reaches, local first. */

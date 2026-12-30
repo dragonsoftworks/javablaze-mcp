@@ -580,6 +580,51 @@ class WebTypeTest {
         assertTrue(got.contains("web/src/list.ts:6  first"), got);
     }
 
+    @Test
+    void reactNamesReadOffTheWholeImportAreTheNamedOnes(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(root, "web/src/user.ts", "export interface User { email: string }\n");
+        Fixtures.write(root, "web/src/Page.ts", "export default function Page() {}\n");
+        Fixtures.write(
+                root,
+                "web/src/Home.tsx",
+                "import React from 'react';\n"
+                        + "import { User } from './user';\n"
+                        + "export function state() { const [all] = React.useState<User[]>([]);\n"
+                        + "  return all.map(u => u.email); }\n"
+                        + "export function memo(x: User) { const m = React.useMemo(() => x, []);\n"
+                        + "  return m.email; }\n"
+                        + "const Ctx = React.createContext<User | null>(null);\n"
+                        + "export function context() { return React.useContext(Ctx)?.email; }\n"
+                        + "export const List: React.FC<{ items: User[] }> = ({ items }) =>\n"
+                        + "  items.map(i => i.email);\n"
+                        + "export const LazyPage = React.lazy(() => import('./Page'));\n");
+        Fixtures.write(
+                root,
+                "web/src/Other.tsx",
+                "import * as R from 'react';\n"
+                        + "import { useState as useS } from 'react';\n"
+                        + "import { User } from './user';\n"
+                        + "export const One: R.FunctionComponent<{ user: User }> = (props) =>\n"
+                        + "  props.user.email;\n"
+                        + "export function aliased() { const [u] = useS<User>();\n"
+                        + "  return u.email; }\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String got = FlatRows.of(g.answer("used_by User.email"));
+        for (String row :
+                List.of(
+                        "Home.tsx:4  state",
+                        "Home.tsx:6  memo",
+                        "Home.tsx:8  context",
+                        "Home.tsx:10  List",
+                        "Other.tsx:5  One",
+                        "Other.tsx:7  aliased")) {
+            assertTrue(got.contains(row), row + " in " + got);
+        }
+        String page = FlatRows.of(g.answer("used_by Page"));
+        assertTrue(page.contains("Home.tsx:11  LazyPage"), page);
+    }
+
     private static String component(String name, String selector, String uses, String template) {
         String imported =
                 uses.isEmpty()
