@@ -86,8 +86,9 @@ final class Dispatch {
     }
 
     /**
-     * Which overload a site binds to, by the argument types known by name: one fitting overload is
-     * decided, anything else gets no tag. Null tag: the target has no overloads at this arity.
+     * Which overload a site binds to, by the argument types known by name: one fitting overload, or
+     * the only one of the arguments' own types, is decided; anything else gets no tag. Null tag:
+     * the target has no overloads at this arity.
      */
     Bound bindOverload(Site s, FMethod target, List<FMethod> targets) {
         List<FMethod> siblings = rivals(s, target);
@@ -114,6 +115,7 @@ final class Dispatch {
         }
         List<FMethod> fitting = kept;
         kept = kept.stream().filter(m -> !overridden(m, fitting)).toList();
+        kept = MethodSearch.exact(kept, names);
         // a method that calls its own name with several overloads calls a sibling, not itself
         boolean self = s.ctx.method == target;
         if (kept.size() != 1) {

@@ -174,6 +174,18 @@ class ReceiverTypingTest {
     }
 
     @Test
+    void theOverloadOfTheArgumentsOwnTypeWins() throws Exception {
+        String object = " void save(Object o) {}\n";
+        String string = " void save(String s) {}\n";
+        String lit = " void lit() {\n save(\"s\");\n }\n}";
+        assertEquals(List.of(), boundTo("Ov", "save", "class Ov {\n" + object + string + lit));
+        assertEquals(List.of(6), boundTo("Ov", "save", "class Ov {\n" + string + object + lit));
+        assertEquals(
+                List.of("Ov.save(String)"),
+                targets("save", "class Ov {\n" + object + string + lit));
+    }
+
+    @Test
     void anElementOfAnArrayIsTypedAsItsElementType() throws Exception {
         List<String> got =
                 targets(

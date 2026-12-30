@@ -12,6 +12,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 /** Finds the method of a name on a type, its supertypes and its overloads. */
 final class MethodSearch {
@@ -37,7 +38,7 @@ final class MethodSearch {
 
     /**
      * The method of the site's name among these: a fitting arity first; among several, the one the
-     * known argument types fit when exactly one does, else the first.
+     * known argument types pick when they pick exactly one, else the first.
      */
     private FMethod nearest(List<FMethod> methods, Site s) {
         FMethod first = null;
@@ -58,7 +59,8 @@ final class MethodSearch {
         }
         if (fitting.size() > 1 && !s.methodRef && !s.args.isEmpty()) {
             List<List<String>> names = argNames(s);
-            List<FMethod> kept = fitting.stream().filter(m -> fits(m, names)).toList();
+            List<FMethod> kept =
+                    exact(fitting.stream().filter(m -> fits(m, names)).toList(), names);
             if (kept.size() == 1) {
                 return kept.get(0);
             }
@@ -131,6 +133,24 @@ final class MethodSearch {
             }
         }
         return out;
+    }
+
+    /**
+     * Among several fitting overloads, the only one declaring each argument's own type, else all.
+     */
+    static List<FMethod> exact(List<FMethod> fitting, List<List<String>> args) {
+        List<FMethod> own =
+                fitting.stream()
+                        .filter(m -> m.params.size() == args.size())
+                        .filter(m ->
+                                IntStream.range(0, args.size())
+                                        .allMatch(i ->
+                                                !args.get(i).isEmpty()
+                                                        && args.get(i)
+                                                                .get(0)
+                                                                .equals(m.params.get(i))))
+                        .toList();
+        return own.size() == 1 ? own : fitting;
     }
 
     static boolean fits(FMethod m, List<List<String>> args) {
