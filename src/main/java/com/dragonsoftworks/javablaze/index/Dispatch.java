@@ -249,8 +249,7 @@ final class Dispatch {
         return !target.isStatic
                 && !target.isFinal
                 && target.access != Access.PRIVATE
-                && !"<init>".equals(target.name)
-                && (target.isAbstract || target.owner.isInterface);
+                && !"<init>".equals(target.name);
     }
 
     /** Whether this call site lets dispatch reach an override. */

@@ -360,8 +360,7 @@ class CallsTargetsTest {
     }
 
     @Test
-    void anOverriddenMethodWithABodyStaysTheRowAndIsNotWalkedInto(@TempDir Path root)
-            throws Exception {
+    void anOverriddenMethodWithABodyIsListedAndWalkedInto(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,
                 "p/Base.java",
@@ -374,7 +373,61 @@ class CallsTargetsTest {
                         + " subOnly() {} }");
         String out = new Grammar(SourceIndex.build(root, 2)).answer("calls Base.run");
         assertTrue(out.contains("Base.step()") && out.contains("Base.baseOnly()"), out);
-        assertFalse(out.contains("Sub.step") || out.contains("Sub.subOnly"), out);
+        assertTrue(out.contains("Sub.step()") && out.contains("Sub.subOnly()"), out);
+    }
+
+    @Test
+    void anExactReceiverDoesNotWalkIntoFurtherOverrides(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Base.java",
+                "package p; class Base { void step() { baseOnly(); } void baseOnly() {} }");
+        Fixtures.write(
+                root,
+                "p/Sub.java",
+                "package p; class Sub extends Base { void step() { subOnly(); } void subOnly() {}"
+                        + " }");
+        Fixtures.write(
+                root,
+                "p/Leaf.java",
+                "package p; class Leaf extends Sub { void step() { leafOnly(); } void leafOnly()"
+                        + " {} }");
+        Fixtures.write(
+                root,
+                "p/Caller.java",
+                "package p; class Caller { void go() { new Sub().step(); } }");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("calls Caller.go depth 3");
+        assertTrue(out.contains("Sub.step()") && out.contains("subOnly()"), out);
+        assertFalse(out.contains("Leaf.step") || out.contains("leafOnly"), out);
+    }
+
+    @Test
+    void aConcreteMethodCallWalksIntoSubclassOverrides(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/BaseService.java",
+                "package p; abstract class BaseService {\n"
+                        + "  public String run() { return step(); }\n"
+                        + "  protected String step() { return \"base\"; }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "src/main/java/p/CustomService.java",
+                "package p; class CustomService extends BaseService {\n"
+                        + "  @Override protected String step() { return customHelper(); }\n"
+                        + "  String customHelper() { return \"custom\"; }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "src/main/java/p/AbsCaller.java",
+                "package p; class AbsCaller {\n"
+                        + "  BaseService service;\n"
+                        + "  void go() { service.run(); }\n"
+                        + "}");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("calls AbsCaller.go depth 3");
+        assertTrue(out.contains("BaseService.step()"), out);
+        assertTrue(out.contains("CustomService.step()"), out);
+        assertTrue(out.contains("customHelper()"), out);
     }
 
     @Test

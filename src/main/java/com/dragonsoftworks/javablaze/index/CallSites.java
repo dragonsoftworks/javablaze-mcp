@@ -93,10 +93,7 @@ final class CallSites {
         site.line = cursor.line(Math.toIntExact(ms.nameSourcePosition >>> 32));
         site.name = new String(ms.selector);
         site.recv = expressions.read(ms.receiver);
-        site.exactReceiver =
-                ms.receiver instanceof AllocationExpression a
-                        && a.type != null
-                        && !ExpressionReader.diamond(a);
+        site.exactReceiver = ms.receiver instanceof AllocationExpression a && a.type != null;
         if (ms.typeArguments != null) {
             site.typeArgs = Arrays.stream(ms.typeArguments).map(Names::writtenInFull).toList();
         }
@@ -116,6 +113,7 @@ final class CallSites {
             site.recv = new Named(Names.typePath(tr));
         } else {
             site.recv = expressions.read(lhs);
+            site.exactReceiver = lhs instanceof AllocationExpression a && a.type != null;
         }
         TExpr expected = references.get(re);
         if (expected != null) {
