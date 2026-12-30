@@ -259,6 +259,19 @@ final class Project {
         return "*".equals(i.name()) ? new Symbol(file, "*", false) : export(file, i.name(), way);
     }
 
+    /**
+     * {@code React.x} of a default or namespace import stands for what {@code import {x}} gives;
+     * null for any other whole import.
+     */
+    @Nullable Symbol reactMember(@Nullable Symbol whole, String name) {
+        boolean react =
+                whole != null
+                        && whole.library()
+                        && "react".equals(whole.file())
+                        && ("default".equals(whole.name()) || "*".equals(whole.name()));
+        return react ? new Symbol(whole.file(), name, true) : null;
+    }
+
     /** The whole file a specifier names, or null. */
     @Nullable Symbol module(String from, String spec) {
         String file = resolve.module(from, spec);

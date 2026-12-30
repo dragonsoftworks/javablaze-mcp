@@ -185,8 +185,29 @@ final class Library {
                     Types.ext("Observable", Types.unwrap(types.returnedBy(args, 0), "Observable"));
             case "merge", "concat", "race" -> observable(first);
             case "untracked", "runInInjectionContext" -> ran(types, args, first);
+            default -> react(types, name, args, typed, first);
+        };
+    }
+
+    private static @Nullable Ty react(
+            Types types, String name, List<Node> args, @Nullable Ty typed, @Nullable Ty first) {
+        return switch (name) {
+            case "useState" -> Types.tuple(state(types, args, typed, first), null);
+            case "useMemo" -> typed != null ? typed : types.returnedBy(args, 0);
+            case "createContext" -> Types.ext("Context", typed != null ? typed : first);
+            case "useContext" ->
+                    first instanceof Ty.Ext e && "Context".equals(e.name()) ? e.arg(0) : null;
             default -> null;
         };
+    }
+
+    /** What useState holds: as written, else the initial value or what its initializer gives. */
+    private static @Nullable Ty state(
+            Types types, List<Node> args, @Nullable Ty typed, @Nullable Ty first) {
+        if (typed != null) {
+            return typed;
+        }
+        return first instanceof Ty.Fn ? types.returnedBy(args, 0) : first;
     }
 
     /** What {@code inject} and the queries give: the instance, in a signal for a query. */

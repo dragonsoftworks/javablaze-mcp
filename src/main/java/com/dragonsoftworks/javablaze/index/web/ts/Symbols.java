@@ -224,18 +224,22 @@ public final class Symbols {
         String owner = target.substring(0, target.indexOf('.'));
         String member = target.substring(target.indexOf('.') + 1);
         List<WebSymbol> out = new ArrayList<>();
-        for (WebSymbol o : declared()) {
-            if (o.name().equals(owner)) {
-                for (Types.Member m : membersOf(o, member)) {
-                    Node d = m.decls().get(0);
-                    out.add(new WebSymbol(target, d.source.path, d.line, "member"));
-                }
-            }
+        for (Types.Member m : membersNamed(owner, member)) {
+            Node d = m.decls().get(0);
+            out.add(new WebSymbol(target, d.source.path, d.line, "member"));
         }
         return out.stream().distinct().toList();
     }
 
-    List<Types.Member> membersOf(WebSymbol owner, String member) {
+    /** The members of that name in every owner of that name. */
+    List<Types.Member> membersNamed(String owner, String member) {
+        return declared().stream()
+                .filter(o -> o.name().equals(owner))
+                .flatMap(o -> membersOf(o, member).stream())
+                .toList();
+    }
+
+    private List<Types.Member> membersOf(WebSymbol owner, String member) {
         List<Types.Member> out = new ArrayList<>();
         for (Node d : project.decls(new Symbol(owner.file(), owner.name(), false))) {
             Ty t =
@@ -332,14 +336,10 @@ public final class Symbols {
                 continue;
             }
             String member = t.name().substring(dot + 1);
-            for (WebSymbol o : declared()) {
-                if (o.name().equals(t.name().substring(0, dot))) {
-                    for (Types.Member m : membersOf(o, member)) {
-                        m.decls().stream()
-                                .filter(d -> d.source.path.equals(t.file()) && !out.contains(d))
-                                .forEach(out::add);
-                    }
-                }
+            for (Types.Member m : membersNamed(t.name().substring(0, dot), member)) {
+                m.decls().stream()
+                        .filter(d -> d.source.path.equals(t.file()) && !out.contains(d))
+                        .forEach(out::add);
             }
         }
         return out;

@@ -16,20 +16,7 @@ final class Places {
 
     /** The type of a pattern or of a name inside one. */
     @Nullable Ty pattern(Node p) {
-        if (p.typed) {
-            return p.type;
-        }
-        if (p.busy) {
-            return null;
-        }
-        p.busy = true;
-        try {
-            p.type = readPattern(p);
-            p.typed = true;
-            return p.type;
-        } finally {
-            p.busy = false;
-        }
+        return types.once(p, this::readPattern);
     }
 
     private @Nullable Ty readPattern(Node p) {
@@ -108,19 +95,38 @@ final class Places {
             }
             return out;
         }
+        if (f instanceof Ty.Ext e
+                && ("FC".equals(e.name()) || "FunctionComponent".equals(e.name()))) {
+            return at == 0 ? e.arg(0) : null;
+        }
         if (f instanceof Ty.Callback c) {
             return at >= 0 && at < c.params().size() ? c.params().get(at) : null;
         }
-        if (f instanceof Ty.Fn g) {
-            List<Node> ps = Scopes.parameters(g.node());
-            if (at >= 0 && at < ps.size() && ps.get(at).get("type") != null) {
-                return types.type(ps.get(at).get("type"), g.env());
-            }
-        }
-        return null;
+        return f instanceof Ty.Fn g ? writtenParameter(g, at) : null;
+    }
+
+    private @Nullable Ty writtenParameter(Ty.Fn g, int at) {
+        List<Node> ps = Scopes.parameters(g.node());
+        return at >= 0 && at < ps.size() && ps.get(at).get("type") != null
+                ? types.type(ps.get(at).get("type"), g.env())
+                : null;
     }
 
     // ---- what a place wants
+
+    /** The props of the component whose JSX element an attribute name stands on, or null. */
+    @Nullable Ty props(Node name) {
+        Node attribute = name.parent;
+        if (attribute == null || !attribute.is("jsx_attribute") || attribute.first() != name) {
+            return null;
+        }
+        Node tag = attribute.parent.get("name");
+        // a lower-case tag is an element of the page, not a component
+        if (tag == null || Character.isLowerCase(tag.text.charAt(0)) && tag.is("identifier")) {
+            return null;
+        }
+        return parameterOf(types.of(tag), 0);
+    }
 
     /** The type the place of an expression asks for, or null. */
     @Nullable Ty expected(Node e) {

@@ -481,6 +481,150 @@ class WebTypeTest {
         assertTrue(type.contains("web/src/use.ts:3  y"), type);
     }
 
+    @Test
+    void aLazyImportUsesTheDefaultExport(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(root, "web/src/Page.ts", "export default function Page() {}\n");
+        Fixtures.write(
+                root,
+                "web/src/routes.ts",
+                "import { lazy } from 'react';\n"
+                        + "export const LazyPage = lazy(() => import('./Page'));\n"
+                        + "export const named = () => import('./Page').then((m) => m.other);\n");
+        String got = FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("used_by Page"));
+        assertTrue(got.contains("web/src/routes.ts:2  LazyPage"), got);
+        assertFalse(got.contains("routes.ts:3"), got);
+    }
+
+    @Test
+    void aJsxAttributeUsesThePropOfItsComponent(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(
+                root,
+                "web/src/Form.tsx",
+                "export interface Props { onSave(): void }\n"
+                        + "export function Form({ onSave }: Props) { return null; }\n");
+        Fixtures.write(
+                root,
+                "web/src/Home.tsx",
+                "import { Form } from './Form';\n"
+                        + "export function Home() { return <Form onSave={() => 1}/>; }\n");
+        String got =
+                FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("used_by Props.onSave"));
+        assertTrue(got.contains("web/src/Home.tsx:2  Home"), got);
+    }
+
+    @Test
+    void reactHooksAndFcPropsAreTyped(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(root, "web/src/user.ts", "export interface User { email: string }\n");
+        Fixtures.write(
+                root,
+                "web/src/Home.tsx",
+                "import { useState, useMemo, useContext, createContext, FC, FunctionComponent }"
+                        + " from 'react';\n"
+                        + "import { User } from './user';\n"
+                        + "export function state() { const [all] = useState<User[]>([]);\n"
+                        + "  return all.map(u => u.email); }\n"
+                        + "export function lazyState(x: User) { const [one] = useState(() => x);\n"
+                        + "  return one.email; }\n"
+                        + "export function memo(x: User) { const m = useMemo(() => x, []);\n"
+                        + "  return m.email; }\n"
+                        + "const Ctx = createContext<User | null>(null);\n"
+                        + "export function context() { return useContext(Ctx)?.email; }\n"
+                        + "export const List: FC<{ items: User[] }> = ({ items }) =>\n"
+                        + "  items.map(i => i.email);\n"
+                        + "export const One: FunctionComponent<{ user: User }> = (props) =>\n"
+                        + "  props.user.email;\n");
+        String got =
+                FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("used_by User.email"));
+        for (String row :
+                List.of(
+                        "Home.tsx:4  state",
+                        "Home.tsx:6  lazyState",
+                        "Home.tsx:8  memo",
+                        "Home.tsx:10  context",
+                        "Home.tsx:12  List",
+                        "Home.tsx:14  One")) {
+            assertTrue(got.contains(row), row + " in " + got);
+        }
+    }
+
+    @Test
+    void anInheritedInferredReturnKeepsTheTypeArgument(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"@angular/core\": \"19.0.0\" } }");
+        Fixtures.write(
+                root,
+                "web/src/repo.ts",
+                "export interface Item { name: string }\n"
+                        + "export class Repo<T> { http: HttpClient; items: T[] = [];\n"
+                        + "  all() { return this.http.get<T[]>('/items'); }\n"
+                        + "  held() { return this.items; } }\n"
+                        + "export class ItemRepo extends Repo<Item> {}\n");
+        Fixtures.write(
+                root,
+                "web/src/list.ts",
+                "import { Component, inject } from '@angular/core';\n"
+                        + "import { ItemRepo } from './repo';\n"
+                        + "@Component({ template: `<p *ngFor=\"let it of x$ | async\">"
+                        + "{{ it.name }}</p>` })\n"
+                        + "export class List { repo = inject(ItemRepo); x$ = this.repo.all(); }\n"
+                        + "export function first(r: ItemRepo) {\n"
+                        + "  return r.held()[0].name; }\n");
+        String got =
+                FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("used_by Item.name"));
+        assertTrue(got.contains("web/src/list.ts:3  List"), got);
+        assertTrue(got.contains("web/src/list.ts:6  first"), got);
+    }
+
+    @Test
+    void reactNamesReadOffTheWholeImportAreTheNamedOnes(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(root, "web/src/user.ts", "export interface User { email: string }\n");
+        Fixtures.write(root, "web/src/Page.ts", "export default function Page() {}\n");
+        Fixtures.write(
+                root,
+                "web/src/Home.tsx",
+                "import React from 'react';\n"
+                        + "import { User } from './user';\n"
+                        + "export function state() { const [all] = React.useState<User[]>([]);\n"
+                        + "  return all.map(u => u.email); }\n"
+                        + "export function memo(x: User) { const m = React.useMemo(() => x, []);\n"
+                        + "  return m.email; }\n"
+                        + "const Ctx = React.createContext<User | null>(null);\n"
+                        + "export function context() { return React.useContext(Ctx)?.email; }\n"
+                        + "export const List: React.FC<{ items: User[] }> = ({ items }) =>\n"
+                        + "  items.map(i => i.email);\n"
+                        + "export const LazyPage = React.lazy(() => import('./Page'));\n");
+        Fixtures.write(
+                root,
+                "web/src/Other.tsx",
+                "import * as R from 'react';\n"
+                        + "import { useState as useS } from 'react';\n"
+                        + "import { User } from './user';\n"
+                        + "export const One: R.FunctionComponent<{ user: User }> = (props) =>\n"
+                        + "  props.user.email;\n"
+                        + "export function aliased() { const [u] = useS<User>();\n"
+                        + "  return u.email; }\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String got = FlatRows.of(g.answer("used_by User.email"));
+        for (String row :
+                List.of(
+                        "Home.tsx:4  state",
+                        "Home.tsx:6  memo",
+                        "Home.tsx:8  context",
+                        "Home.tsx:10  List",
+                        "Other.tsx:5  One",
+                        "Other.tsx:7  aliased")) {
+            assertTrue(got.contains(row), row + " in " + got);
+        }
+        String page = FlatRows.of(g.answer("used_by Page"));
+        assertTrue(page.contains("Home.tsx:11  LazyPage"), page);
+    }
+
     private static String component(String name, String selector, String uses, String template) {
         String imported =
                 uses.isEmpty()

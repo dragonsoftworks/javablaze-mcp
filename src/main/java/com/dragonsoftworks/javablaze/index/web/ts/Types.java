@@ -5,11 +5,13 @@ import com.dragonsoftworks.javablaze.index.web.ts.Project.Symbol;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * What an expression is, read from declarations: annotations, initializers, returns, and the few
@@ -33,6 +35,8 @@ final class Types {
     private final Generics generics;
     private final WrittenTypes written;
     private final Members memberTable;
+    private Map<Node, Ty> bound = Map.of();
+    private @Nullable Map<Node, Ty> memo;
 
     Types(Project project) {
         this.project = Objects.requireNonNull(project);
@@ -45,23 +49,41 @@ final class Types {
     // ---- expressions
 
     @Nullable Ty of(@Nullable Node e) {
-        if (e == null) {
+        return e == null ? null : once(e, this::read);
+    }
+
+    /**
+     * Reads a node's type once; a node that is being read gives null. While type arguments are
+     * bound, what is read holds for them only and is kept apart from the node.
+     */
+    @Nullable Ty once(Node n, Function<Node, @Nullable Ty> reader) {
+        if (memo == null && n.typed) {
+            return n.type;
+        }
+        if (memo != null && memo.containsKey(n)) {
+            return memo.get(n);
+        }
+        if (n.busy) {
             return null;
         }
-        if (e.typed) {
-            return e.type;
-        }
-        if (e.busy) {
-            return null;
-        }
-        e.busy = true;
+        n.busy = true;
         try {
-            e.type = read(e);
-            e.typed = true;
-            return e.type;
+            Ty t = reader.apply(n);
+            if (memo == null) {
+                n.type = t;
+                n.typed = true;
+            } else {
+                memo.put(n, t);
+            }
+            return t;
         } finally {
-            e.busy = false;
+            n.busy = false;
         }
+    }
+
+    /** What a type parameter of a class stands for in the method being read, or null. */
+    @Nullable Ty boundTo(Node typeParameter) {
+        return bound.get(typeParameter);
     }
 
     private @Nullable Ty read(Node e) {
@@ -75,7 +97,7 @@ final class Types {
             }
             case "member_expression" -> {
                 Node p = e.get("property");
-                yield p == null ? null : member(of(e.get("object")), p.text);
+                yield p == null ? null : property(e.get("object"), p.text);
             }
             case "subscript_expression" -> {
                 Ty o = of(e.get("object"));
@@ -183,6 +205,14 @@ final class Types {
             }
         }
         return all.size() > 12 ? null : new Ty.Union(List.copyOf(all));
+    }
+
+    private @Nullable Ty property(Node object, String name) {
+        Symbol named =
+                object.is("identifier") && Scopes.local(object, object.text) == null
+                        ? project.reactMember(project.top(object.source, object.text), name)
+                        : null;
+        return named != null ? value(named) : member(of(object), name);
     }
 
     /** The declaration nodes a value name reaches, local first. */
@@ -318,6 +348,40 @@ final class Types {
         if (body == null || n.busy) {
             return null;
         }
+        Map<Node, Ty> own = classArguments(f);
+        if (bound.entrySet().containsAll(own.entrySet())) {
+            return inferred(n, body);
+        }
+        Map<Node, Ty> outer = bound;
+        Map<Node, Ty> outerMemo = memo;
+        bound = new HashMap<>(outer);
+        bound.putAll(own);
+        memo = new HashMap<>();
+        try {
+            return inferred(n, body);
+        } finally {
+            bound = outer;
+            memo = outerMemo;
+        }
+    }
+
+    /** The type arguments a method's environment holds for the parameters of its class. */
+    private static Map<Node, Ty> classArguments(Ty.Fn f) {
+        Node c = Scopes.self(f.node());
+        if (c == null || c.get("type_parameters") == null) {
+            return Map.of();
+        }
+        Map<Node, Ty> out = new HashMap<>();
+        for (Node p : c.get("type_parameters").parts()) {
+            Ty given = f.env().get(p.get("name").text);
+            if (given != null) {
+                out.put(p, given);
+            }
+        }
+        return out;
+    }
+
+    private @Nullable Ty inferred(Node n, Node body) {
         boolean async = n.of("async") != null;
         Ty out = null;
         if (body.is("statement_block")) {
@@ -354,6 +418,11 @@ final class Types {
     /** The type of a pattern or of a name inside one. */
     @Nullable Ty pattern(Node p) {
         return places.pattern(p);
+    }
+
+    /** The props a JSX attribute name belongs to, or null. */
+    @Nullable Ty props(Node attributeName) {
+        return places.props(attributeName);
     }
 
     /** The type the place of an expression asks for, or null. */
