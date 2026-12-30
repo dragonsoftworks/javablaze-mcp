@@ -179,14 +179,22 @@ Use the `javablaze` MCP tools before `grep` or reading files for Java questions:
 - `calls` to see what a method or route handler calls, down to repositories.
 - `source` to read a method, constructor, field or type declaration without opening the file.
 - `entry_points` to list routes, listeners and scheduled jobs.
-Rows are `file:line`: read only those lines. A missing row means "not found by name", not "does not exist". Use
+Rows are `file:line` (`:line` under a line with the path, when neighbours share a file): read only those lines. A missing row means "not found by name", not "does not exist". Use
 `grep` for string literals, config values and non-Java files.
 ```
 
 ## MCP tools
 
 Five tools, one row shape: `file:line  Subject  [tag]`, 100 rows per page (`source` returns code lines instead and
-caps a reply at 400 code lines).
+caps a reply at 400 code lines). Neighbouring rows of one file name it once:
+
+```
+used_by (3)
+  frontend/a/inbox.page.html:97  InboxPage  [template]
+  frontend/a/connections.page.ts
+    :33  connections.page.ts
+    :58  ConnectionsPage  [template]
+```
 
 | Tool | When to use it | Example |
 |---|---|---|

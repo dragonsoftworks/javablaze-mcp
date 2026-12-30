@@ -477,7 +477,7 @@ record UsedBy(Lookup lookup) {
     }
 
     /** One row per using method: its first line, with {@code xN} when it uses it on N lines. */
-    private static String text(Reach r) {
+    private static Reply.Row text(Reach r) {
         return Lookup.row(
                 r.file(),
                 r.line(),

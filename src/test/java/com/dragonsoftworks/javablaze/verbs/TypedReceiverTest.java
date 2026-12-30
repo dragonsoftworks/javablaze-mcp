@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.verbs;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
@@ -70,25 +71,26 @@ class TypedReceiverTest {
     @Test
     void theQualifierOfANestedTypeIsKept(@TempDir Path root) throws Exception {
         Grammar g = project(root);
-        assertTrue(g.answer("calls Basket.state").contains("TrapdoorLife.Next.state()"));
-        assertFalse(g.answer("used_by DoorLife.Next.state").contains("Basket"));
-        assertFalse(g.answer("used_by DoorLife.Answer").contains("Trapdoor"));
+        assertTrue(
+                FlatRows.of(g.answer("calls Basket.state")).contains("TrapdoorLife.Next.state()"));
+        assertFalse(FlatRows.of(g.answer("used_by DoorLife.Next.state")).contains("Basket"));
+        assertFalse(FlatRows.of(g.answer("used_by DoorLife.Answer")).contains("Trapdoor"));
     }
 
     @Test
     void typeArgumentsReachLoopsAndLambdas(@TempDir Path root) throws Exception {
         Grammar g = project(root);
-        assertTrue(g.answer("calls Basket.total").contains("Item.price()"));
-        assertTrue(g.answer("calls Basket.each").contains("Item.tag()"));
-        assertTrue(g.answer("calls Basket.shelves").contains("Item.price()"));
-        assertTrue(g.answer("calls Basket.tags").contains("Tag.size()"));
+        assertTrue(FlatRows.of(g.answer("calls Basket.total")).contains("Item.price()"));
+        assertTrue(FlatRows.of(g.answer("calls Basket.each")).contains("Item.tag()"));
+        assertTrue(FlatRows.of(g.answer("calls Basket.shelves")).contains("Item.price()"));
+        assertTrue(FlatRows.of(g.answer("calls Basket.tags")).contains("Tag.size()"));
     }
 
     @Test
     void aKnownReceiverWithoutTheMethodIsNoGuess(@TempDir Path root) throws Exception {
         Grammar g = project(root);
-        assertFalse(g.answer("calls Basket.size").contains("Tag.name()"));
-        assertFalse(g.answer("used_by Link.getScheme").contains("Link.of"));
+        assertFalse(FlatRows.of(g.answer("calls Basket.size")).contains("Tag.name()"));
+        assertFalse(FlatRows.of(g.answer("used_by Link.getScheme")).contains("Link.of"));
     }
 
     @Test
@@ -105,7 +107,7 @@ class TypedReceiverTest {
                         + "  static Order of(String id) { return new Order(id); }\n"
                         + "}\n");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
-        String calls = g.answer("calls Order.of");
+        String calls = FlatRows.of(g.answer("calls Order.of"));
         assertTrue(calls.contains("Order.<init>(String)"), calls);
     }
 
@@ -121,11 +123,11 @@ class TypedReceiverTest {
                         + "  int both() { return drafts(2); }\n"
                         + "}\n");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
-        String all = g.answer("used_by Notes.drafts");
+        String all = FlatRows.of(g.answer("used_by Notes.drafts"));
         assertTrue(all.contains("Notes.java:4  Notes.drafts(int)"), all);
         assertTrue(all.contains("Notes.java:5  Notes.both()"), all);
         assertFalse(
-                g.answer("used_by Notes.drafts(int)")
+                FlatRows.of(g.answer("used_by Notes.drafts(int)"))
                         .contains("Notes.java:4  Notes.drafts(int)\n  "),
                 all);
     }

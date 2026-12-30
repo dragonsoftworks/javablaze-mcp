@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -34,15 +35,15 @@ record Search(Lookup lookup) {
         near.sort(
                 Comparator.comparingInt((FType t) -> t.simple.length()).thenComparing(t -> t.fqn));
         List<FType> found = Stream.concat(named.stream(), near.stream()).toList();
-        List<String> types = declarations(found, named);
+        List<Reply.Row> types = declarations(found, named);
         types.addAll(webDecls(glob, exact, needle));
         webNames(glob, exact, needle).stream()
                 .filter(row -> !types.contains(row))
                 .forEach(types::add);
-        List<String> members = members(exact, pattern.contains("."));
+        List<Reply.Row> members = members(exact, pattern.contains("."));
         members.addAll(webMembers(exact, pattern.contains(".")));
-        List<String> routes = routes(glob, exact, needle);
-        List<String> config = glob ? configRows(exact) : List.of();
+        List<Reply.Row> routes = routes(glob, exact, needle);
+        List<Reply.Row> config = glob ? configRows(exact) : List.of();
         boolean nothing =
                 types.isEmpty() && members.isEmpty() && routes.isEmpty() && config.isEmpty();
         StringBuilder out = new StringBuilder();
@@ -88,10 +89,10 @@ record Search(Lookup lookup) {
     }
 
     /** Types by simple name; the full name only where two of them share the simple one. */
-    private static List<String> declarations(List<FType> found, List<FType> named) {
+    private static List<Reply.Row> declarations(List<FType> found, List<FType> named) {
         Map<String, Set<String>> fqns = new HashMap<>();
         found.forEach(t -> fqns.computeIfAbsent(t.simple, k -> new HashSet<>()).add(t.fqn));
-        List<String> rows = new ArrayList<>();
+        List<Reply.Row> rows = new ArrayList<>();
         for (FType t : found) {
             String name = fqns.get(t.simple).size() > 1 ? t.fqn : t.simple;
             int count = memberCount(t);
@@ -107,11 +108,11 @@ record Search(Lookup lookup) {
     /**
      * Web types and schema consts whose name matches: named ones first, then those that contain it.
      */
-    private List<String> webDecls(boolean glob, Pattern exact, String needle) {
-        List<String> named = new ArrayList<>();
-        List<String> near = new ArrayList<>();
+    private List<Reply.Row> webDecls(boolean glob, Pattern exact, String needle) {
+        List<Reply.Row> named = new ArrayList<>();
+        List<Reply.Row> near = new ArrayList<>();
         for (WebDecl d : lookup.index.webDecls()) {
-            String row = Lookup.row(d.file(), d.line(), d.name(), "type");
+            Reply.Row row = Lookup.row(d.file(), d.line(), d.name(), "type");
             if (matches(exact, d.name())) {
                 named.add(row);
                 for (WebDecl l : lookup.index.webLinks(d.name())) {
@@ -126,9 +127,9 @@ record Search(Lookup lookup) {
     }
 
     /** Web classes, functions, constants, enums and types: named ones first, then near ones. */
-    private List<String> webNames(boolean glob, Pattern exact, String needle) {
-        List<String> named = new ArrayList<>();
-        List<String> near = new ArrayList<>();
+    private List<Reply.Row> webNames(boolean glob, Pattern exact, String needle) {
+        List<Reply.Row> named = new ArrayList<>();
+        List<Reply.Row> near = new ArrayList<>();
         for (WebSymbol d : lookup.index.symbols().declared()) {
             if ("member".equals(d.kind())) {
                 continue;
@@ -150,8 +151,8 @@ record Search(Lookup lookup) {
     /**
      * Members of web classes and interfaces: {@code Type.member} only when the pattern has a dot.
      */
-    private List<String> webMembers(Pattern exact, boolean dotted) {
-        List<String> rows = new ArrayList<>();
+    private List<Reply.Row> webMembers(Pattern exact, boolean dotted) {
+        List<Reply.Row> rows = new ArrayList<>();
         for (WebSymbol d : lookup.index.symbols().declared()) {
             if ("member".equals(d.kind())
                     && (matches(exact, d.name().substring(d.name().indexOf('.') + 1))
@@ -163,8 +164,8 @@ record Search(Lookup lookup) {
     }
 
     /** Routes whose path or handler matches: a glob whole, any other text as a part. */
-    private List<String> routes(boolean glob, Pattern exact, String needle) {
-        List<String> rows = new ArrayList<>();
+    private List<Reply.Row> routes(boolean glob, Pattern exact, String needle) {
+        List<Reply.Row> rows = new ArrayList<>();
         for (Route r : lookup.routesMatching("")) {
             String handler = Lookup.handlerText(r);
             String full = r.verb() + " " + r.path();
@@ -187,8 +188,8 @@ record Search(Lookup lookup) {
     }
 
     /** The config keys a glob matches: where Java binds them, then the lines that set them. */
-    private List<String> configRows(Pattern exact) {
-        List<String> rows = new ArrayList<>();
+    private List<Reply.Row> configRows(Pattern exact) {
+        List<Reply.Row> rows = new ArrayList<>();
         for (String key : lookup.config.keys()) {
             if (matches(exact, key)) {
                 lookup.config
@@ -234,8 +235,8 @@ record Search(Lookup lookup) {
         return glob.matcher(name).matches();
     }
 
-    private List<String> members(Pattern exact, boolean dotted) {
-        List<String> members = new ArrayList<>();
+    private List<Reply.Row> members(Pattern exact, boolean dotted) {
+        List<Reply.Row> members = new ArrayList<>();
         for (FFile f : lookup.index.files()) {
             for (FType t : f.types) {
                 members.addAll(methodRows(f, t, exact));
@@ -245,7 +246,7 @@ record Search(Lookup lookup) {
         return members;
     }
 
-    private static List<String> methodRows(FFile f, FType t, Pattern exact) {
+    private static List<Reply.Row> methodRows(FFile f, FType t, Pattern exact) {
         return t.methods.stream()
                 .filter(m -> !m.implicit)
                 .filter(m -> matches(exact, m.name) || matches(exact, t.simple + "." + m.name))
@@ -257,8 +258,8 @@ record Search(Lookup lookup) {
      * Fields, constants and components whose name matches; Type.NAME only when the pattern has a
      * dot.
      */
-    private static List<String> fieldRows(FFile f, FType t, Pattern exact, boolean dotted) {
-        List<String> rows = new ArrayList<>();
+    private static List<Reply.Row> fieldRows(FFile f, FType t, Pattern exact, boolean dotted) {
+        List<Reply.Row> rows = new ArrayList<>();
         for (FMember m : t.members) {
             if (matches(exact, m.name()) || (dotted && matches(exact, t.simple + "." + m.name()))) {
                 rows.add(Lookup.row(f.path, m.line(), t.display() + "." + m.name()));
@@ -267,7 +268,9 @@ record Search(Lookup lookup) {
         return rows;
     }
 
-    private static List<String> sortedUnique(List<String> rows) {
-        return new ArrayList<>(new TreeSet<>(rows));
+    private static List<Reply.Row> sortedUnique(List<Reply.Row> rows) {
+        SortedSet<Reply.Row> sorted = new TreeSet<>(Comparator.comparing(Reply.Row::flat));
+        sorted.addAll(rows);
+        return new ArrayList<>(sorted);
     }
 }

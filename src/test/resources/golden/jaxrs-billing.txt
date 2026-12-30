@@ -1,7 +1,8 @@
 ### entry_points
 routes (2)
-  src/main/java/billing/InvoiceResource.java:5  POST /invoices -> InvoiceResource.create
-  src/main/java/billing/InvoiceResource.java:4  GET /invoices/{number} -> InvoiceResource.get
+  src/main/java/billing/InvoiceResource.java
+    :5  POST /invoices -> InvoiceResource.create
+    :4  GET /invoices/{number} -> InvoiceResource.get
 
 ### search Invoice*
 declarations (4)
@@ -11,15 +12,19 @@ declarations (4)
   src/main/java/billing/InvoiceStore.java:2  InvoiceStore (2 members)
 members: search Invoice.*
 members (6)
-  src/main/java/billing/InvoiceApi.java:11  InvoiceApi.get(String)
-  src/main/java/billing/InvoiceApi.java:13  InvoiceApi.create(Invoice)
-  src/main/java/billing/InvoiceResource.java:4  InvoiceResource.get(String)
-  src/main/java/billing/InvoiceResource.java:5  InvoiceResource.create(Invoice)
-  src/main/java/billing/InvoiceStore.java:3  InvoiceStore.load(String)
-  src/main/java/billing/InvoiceStore.java:4  InvoiceStore.save(Invoice)
+  src/main/java/billing/InvoiceApi.java
+    :11  InvoiceApi.get(String)
+    :13  InvoiceApi.create(Invoice)
+  src/main/java/billing/InvoiceResource.java
+    :4  InvoiceResource.get(String)
+    :5  InvoiceResource.create(Invoice)
+  src/main/java/billing/InvoiceStore.java
+    :3  InvoiceStore.load(String)
+    :4  InvoiceStore.save(Invoice)
 routes (2)
-  src/main/java/billing/InvoiceResource.java:5  POST /invoices -> InvoiceResource.create
-  src/main/java/billing/InvoiceResource.java:4  GET /invoices/{number} -> InvoiceResource.get
+  src/main/java/billing/InvoiceResource.java
+    :5  POST /invoices -> InvoiceResource.create
+    :4  GET /invoices/{number} -> InvoiceResource.get
 
 ### used_by InvoiceStore.load(String)
 used_by (1)
@@ -35,8 +40,9 @@ calls (1)
 
 ### calls Dunning.remind(String)
 calls (2)
-  src/main/java/billing/Dunning.java:6  CustomerClient.find(String)
-  src/main/java/billing/Dunning.java:6  FeignOrders.list()
+  src/main/java/billing/Dunning.java
+    :6  CustomerClient.find(String)
+    :6  FeignOrders.list()
 
 ### used_by InvoiceStore.save(Invoice) depth 5
 used_by (1)

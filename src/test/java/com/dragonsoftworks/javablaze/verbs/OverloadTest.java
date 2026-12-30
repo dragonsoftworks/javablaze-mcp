@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.verbs;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
@@ -36,7 +37,7 @@ class OverloadTest {
 
     @Test
     void usedByPicksTheOverloadByArgumentType(@TempDir Path root) throws Exception {
-        String out = project(root).answer("used_by Svc.read(Post)");
+        String out = FlatRows.of(project(root).answer("used_by Svc.read(Post)"));
         assertTrue(out.contains("Use.java:3"), out);
         assertFalse(out.contains("Use.java:4"), out);
         assertFalse(out.contains("overload"), out);
@@ -64,7 +65,9 @@ class OverloadTest {
                         + "  }\n"
                         + "}");
         String out =
-                new Grammar(SourceIndex.build(root, 2)).answer("calls Calc.run(Box, Money, Calc)");
+                FlatRows.of(
+                        new Grammar(SourceIndex.build(root, 2))
+                                .answer("calls Calc.run(Box, Money, Calc)"));
         assertTrue(out.contains("Calc.r(Money,Integer)"), out);
         assertFalse(out.contains("Calc.r(double"), out);
         assertTrue(out.contains("Calc.plus(Money)"), out);

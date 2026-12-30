@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.verbs;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
@@ -31,7 +32,7 @@ class OverrideCallersTest {
                         + "  void b(B b) { b.id(); }\n"
                         + "  void c(Base x) { x.id(); }\n"
                         + "}");
-        String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by A.id");
+        String out = FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("used_by A.id"));
         assertTrue(out.contains("Use.java:2"), out);
         assertFalse(out.contains("Use.java:3"), out);
         assertTrue(out.contains("Use.java:4"), out);
@@ -51,7 +52,7 @@ class OverrideCallersTest {
                 "package p; public class B extends Base {\n"
                         + "  @Override int id() { return super.id(); }\n"
                         + "}");
-        String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by A.id");
+        String out = FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("used_by A.id"));
         assertFalse(out.contains("B.java"), out);
     }
 
@@ -70,7 +71,7 @@ class OverrideCallersTest {
                         + "  void a(lib.Thing t) { t.next().id(); }\n"
                         + "  void b(Base x) { x.id(); }\n"
                         + "}");
-        String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by A.id");
+        String out = FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("used_by A.id"));
         assertFalse(out.contains("Use.java:2"), out);
         assertTrue(out.contains("Use.java:3"), out);
     }

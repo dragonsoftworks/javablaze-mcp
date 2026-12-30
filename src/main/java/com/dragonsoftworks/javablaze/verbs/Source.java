@@ -72,11 +72,12 @@ record Source(Lookup lookup) {
     /** A web declaration: its code; a class by its members' rows, as a Java type. */
     private void appendWeb(StringBuilder out, WebSymbol d, int[] budget) {
         if ("class".equals(d.kind())) {
-            out.append(Lookup.row(d.file(), d.line(), d.name())).append('\n');
+            List<Reply.Row> rows = new ArrayList<>();
+            rows.add(Lookup.row(d.file(), d.line(), d.name()));
             lookup.index.symbols().declared().stream()
                     .filter(m -> m.file().equals(d.file()) && m.name().startsWith(d.name() + "."))
-                    .forEach(
-                            m -> out.append(Lookup.row(m.file(), m.line(), m.name())).append('\n'));
+                    .forEach(m -> rows.add(Lookup.row(m.file(), m.line(), m.name())));
+            Reply.rows(out, rows);
             return;
         }
         for (WebSpan s : lookup.index.symbols().spans(d)) {
@@ -125,7 +126,7 @@ record Source(Lookup lookup) {
      */
     private void appendMethod(StringBuilder out, FMethod m, int[] budget) {
         if (m.implicit) {
-            out.append(Lookup.row(m.owner.file.path, m.line, m.display())).append('\n');
+            Reply.rows(out, List.of(Lookup.row(m.owner.file.path, m.line, m.display())));
             return;
         }
         String fieldName = m.recordAccessor ? m.name : m.lombokField;
@@ -137,7 +138,7 @@ record Source(Lookup lookup) {
             }
         }
         if (m.firstLine <= 0 || m.lastLine < m.firstLine) {
-            out.append(Lookup.row(m.owner.file.path, m.line, m.display())).append('\n');
+            Reply.rows(out, List.of(Lookup.row(m.owner.file.path, m.line, m.display())));
             return;
         }
         int first = codeStart(m.owner.file.path, m.firstLine, m.lastLine);
@@ -172,7 +173,7 @@ record Source(Lookup lookup) {
 
     /** Fields of the method's own type that its body reads or writes, once. */
     private void appendUses(StringBuilder out, FMethod m) {
-        List<String> rows = new ArrayList<>();
+        List<Reply.Row> rows = new ArrayList<>();
         m.owner.members.stream()
                 .filter(f -> referenced(m, f))
                 .sorted(Comparator.comparingInt(FMember::line).thenComparing(FMember::name))
@@ -210,14 +211,15 @@ record Source(Lookup lookup) {
                 Comparator.comparing((FMethod m) -> m.owner.file.path)
                         .thenComparingInt(m -> m.line)
                         .thenComparing(FMethod::display));
-        for (FMethod m : impls) {
-            out.append(Lookup.row(m.owner.file.path, m.line, m.display())).append('\n');
-        }
+        Reply.rows(
+                out,
+                impls.stream()
+                        .map(m -> Lookup.row(m.owner.file.path, m.line, m.display()))
+                        .toList());
     }
 
     /** A type: its declaration row, then one row per field and method, with lines and no bodies. */
     private static void appendType(StringBuilder out, FType t) {
-        out.append(Lookup.row(t.file.path, t.line, t.display())).append('\n');
         record MemberRow(int line, String subject) {}
         List<MemberRow> rows = new ArrayList<>();
         for (FMember f : t.members) {
@@ -227,9 +229,10 @@ record Source(Lookup lookup) {
             rows.add(new MemberRow(m.line, m.display()));
         }
         rows.sort(Comparator.comparingInt(MemberRow::line).thenComparing(MemberRow::subject));
-        for (MemberRow r : rows) {
-            out.append(Lookup.row(t.file.path, r.line(), r.subject())).append('\n');
-        }
+        List<Reply.Row> printed = new ArrayList<>();
+        printed.add(Lookup.row(t.file.path, t.line, t.display()));
+        rows.forEach(r -> printed.add(Lookup.row(t.file.path, r.line(), r.subject())));
+        Reply.rows(out, printed);
     }
 
     /** A field: its declaration lines. */

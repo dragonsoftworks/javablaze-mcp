@@ -1,5 +1,6 @@
 package com.dragonsoftworks.javablaze.score;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 import com.dragonsoftworks.javablaze.index.web.Join;
 import com.dragonsoftworks.javablaze.model.web.Request;
@@ -294,7 +295,7 @@ final class Score {
             long start = System.nanoTime();
             String text = session.call(source, tool, target, depth, page).text();
             askTimes.add((System.nanoTime() - start) / 1_000_000);
-            rows.addAll(text.lines().toList());
+            rows.addAll(FlatRows.of(text).lines().toList());
             if (text.lines().noneMatch(l -> l.matches(" {2}\\+\\d+ more \\(page \\d+\\)"))) {
                 break;
             }

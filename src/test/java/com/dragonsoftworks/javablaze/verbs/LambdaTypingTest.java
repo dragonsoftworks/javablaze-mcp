@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.verbs;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
@@ -31,8 +32,8 @@ class LambdaTypingTest {
                                 + "  List<Spec> specs;\n"
                                 + "  void a() { specs.forEach(s -> s.publish()); }\n"
                                 + "}");
-        assertTrue(g.answer("used_by Spec.publish").contains("Use.java:4"));
-        assertFalse(g.answer("used_by Other.publish").contains("Use.java:4"));
+        assertTrue(FlatRows.of(g.answer("used_by Spec.publish")).contains("Use.java:4"));
+        assertFalse(FlatRows.of(g.answer("used_by Other.publish")).contains("Use.java:4"));
     }
 
     @Test
@@ -45,8 +46,8 @@ class LambdaTypingTest {
                                 + "    m.forEach((k, v) -> { k.publish(); v.publish(); });\n"
                                 + "  }\n"
                                 + "}");
-        assertTrue(g.answer("used_by Spec.publish").contains("Use.java:4"));
-        assertTrue(g.answer("used_by Other.publish").contains("Use.java:4"));
+        assertTrue(FlatRows.of(g.answer("used_by Spec.publish")).contains("Use.java:4"));
+        assertTrue(FlatRows.of(g.answer("used_by Other.publish")).contains("Use.java:4"));
     }
 
     @Test
@@ -58,8 +59,8 @@ class LambdaTypingTest {
                                 + "  void a(Optional<Spec> o) { o.ifPresent(s -> s.publish()); }\n"
                                 + "  void b(Stream<Other> t) { t.forEach(x -> x.publish()); }\n"
                                 + "}");
-        String spec = g.answer("used_by Spec.publish");
-        String other = g.answer("used_by Other.publish");
+        String spec = FlatRows.of(g.answer("used_by Spec.publish"));
+        String other = FlatRows.of(g.answer("used_by Other.publish"));
         assertTrue(spec.contains("Use.java:3") && !spec.contains("Use.java:4"));
         assertTrue(other.contains("Use.java:4") && !other.contains("Use.java:3"));
     }
@@ -75,8 +76,8 @@ class LambdaTypingTest {
                                 + "    ss.forEach(s -> s.publish());\n"
                                 + "  }\n"
                                 + "}");
-        assertFalse(g.answer("used_by Spec.publish").contains("Use.java:4"));
-        assertFalse(g.answer("used_by Spec.publish").contains("Use.java:5"));
+        assertFalse(FlatRows.of(g.answer("used_by Spec.publish")).contains("Use.java:4"));
+        assertFalse(FlatRows.of(g.answer("used_by Spec.publish")).contains("Use.java:5"));
     }
 
     @Test
@@ -87,8 +88,8 @@ class LambdaTypingTest {
                         "class Use {\n"
                                 + "  void a(List<Spec> l) { l.forEach(Spec::publish); }\n"
                                 + "}");
-        assertTrue(g.answer("used_by Spec.publish").contains("Use.java:3"));
-        assertFalse(g.answer("used_by Other.publish").contains("Use.java:3"));
+        assertTrue(FlatRows.of(g.answer("used_by Spec.publish")).contains("Use.java:3"));
+        assertFalse(FlatRows.of(g.answer("used_by Other.publish")).contains("Use.java:3"));
     }
 
     @Test
@@ -106,8 +107,8 @@ class LambdaTypingTest {
                             + "  void c() { find(\"c\").flatMapMany(s -> all()).next()\n"
                             + "      .subscribe(o -> o.publish(), e -> e.publish()); }\n"
                             + "}");
-        String spec = g.answer("used_by Spec.publish");
-        String other = g.answer("used_by Other.publish");
+        String spec = FlatRows.of(g.answer("used_by Spec.publish"));
+        String other = FlatRows.of(g.answer("used_by Other.publish"));
         assertTrue(spec.contains("Use.java:5") && spec.contains("Use.java:7"), spec);
         assertFalse(spec.contains("Use.java:9"), spec);
         assertTrue(other.contains("Use.java:9"), other);

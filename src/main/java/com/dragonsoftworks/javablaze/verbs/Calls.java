@@ -34,9 +34,9 @@ record Calls(Lookup lookup) {
     private record Called(Site site, ReceiverTyping.Res res, String what) {}
 
     /** A distinct called: its first cite, its depth and the lines that call it. */
-    private record Row(Called first, int depth, List<Integer> lines) {
+    private record Callee(Called first, int depth, List<Integer> lines) {
 
-        String text() {
+        Reply.Row text() {
             int count = lines.size();
             List<Integer> also = lines.stream().filter(l -> l != first.site().line).toList();
             return Lookup.row(
@@ -83,9 +83,9 @@ record Calls(Lookup lookup) {
         } else {
             types.forEach(t -> out.append(Lookup.targetRow(t.fqn, t.file.path, t.line)));
         }
-        Map<String, Row> rows = new LinkedHashMap<>();
+        Map<String, Callee> rows = new LinkedHashMap<>();
         walk(targets, max, rows);
-        List<String> texts = new ArrayList<>(rows.values().stream().map(Row::text).toList());
+        List<Reply.Row> texts = new ArrayList<>(rows.values().stream().map(Callee::text).toList());
         texts.addAll(implementations(targets));
         Reply.sectionOrZero(out, "calls", texts, page);
         return out.toString();
@@ -141,7 +141,7 @@ record Calls(Lookup lookup) {
     }
 
     /** Level by level: a called is listed once; only a sure single target is walked on. */
-    private void walk(List<FMethod> targets, int max, Map<String, Row> rows) {
+    private void walk(List<FMethod> targets, int max, Map<String, Callee> rows) {
         Set<FMethod> seen = new LinkedHashSet<>(targets);
         List<FMethod> level = targets;
         for (int depth = 1; depth <= max && !level.isEmpty(); depth++) {
@@ -151,7 +151,7 @@ record Calls(Lookup lookup) {
                 if (!c.res().candidates().isEmpty()) {
                     rows.merge(
                             rowKey(depth, c.what()),
-                            new Row(c, depth, List.of(c.site().line)),
+                            new Callee(c, depth, List.of(c.site().line)),
                             Calls::mergeRows);
                     walkOn(c, seen, next);
                 }
@@ -201,7 +201,7 @@ record Calls(Lookup lookup) {
     }
 
     /** One row per callee: its first call, and the other lines of that file that call it. */
-    private static List<String> webRows(List<WebCall> found) {
+    private static List<Reply.Row> webRows(List<WebCall> found) {
         found.sort(
                 Comparator.comparingInt(WebCall::depth)
                         .thenComparing(WebCall::file)
@@ -216,7 +216,7 @@ record Calls(Lookup lookup) {
                 lines.computeIfAbsent(key, k -> new TreeSet<>()).add(c.line());
             }
         }
-        List<String> rows = new ArrayList<>();
+        List<Reply.Row> rows = new ArrayList<>();
         first.forEach((key, c) -> {
             List<Integer> also = lines.get(key).stream().filter(l -> l != c.line()).toList();
             rows.add(
@@ -230,14 +230,14 @@ record Calls(Lookup lookup) {
         return rows;
     }
 
-    private static Row mergeRows(Row old, Row one) {
+    private static Callee mergeRows(Callee old, Callee one) {
         if (old.depth() != one.depth()
                 || !old.first().site().ctx.file.path.equals(one.first().site().ctx.file.path)) {
             return old;
         }
         SortedSet<Integer> lines = new TreeSet<>(old.lines());
         lines.addAll(one.lines());
-        return new Row(old.first(), old.depth(), List.copyOf(lines));
+        return new Callee(old.first(), old.depth(), List.copyOf(lines));
     }
 
     private static void walkOn(Called c, Set<FMethod> seen, List<FMethod> next) {
@@ -266,7 +266,7 @@ record Calls(Lookup lookup) {
     }
 
     /** An interface method has no body: its implementations are what runs, listed as rows. */
-    private List<String> implementations(List<FMethod> targets) {
+    private List<Reply.Row> implementations(List<FMethod> targets) {
         List<FMethod> impls = new ArrayList<>();
         for (FMethod t : targets) {
             if (!t.owner.isInterface) {

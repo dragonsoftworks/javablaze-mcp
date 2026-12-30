@@ -9,8 +9,9 @@ declarations (2)
 members: search Greeter.*
 members (3)
   core/src/main/java/core/Greeter.java:3  Greeter.greet(String)
-  web/src/main/java/web/GreetController.java:7  GreetController.greeter
-  web/src/main/java/web/GreetController.java:9  GreetController.greet()
+  web/src/main/java/web/GreetController.java
+    :7  GreetController.greeter
+    :9  GreetController.greet()
 routes (1)
   web/src/main/java/web/GreetController.java:8  GET /greet -> GreetController.greet
 config (2)

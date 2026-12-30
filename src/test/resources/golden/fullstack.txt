@@ -1,8 +1,9 @@
 ### entry_points
 routes (3)
-  src/main/java/shop/OrderController.java:10  POST /api/orders -> OrderController.create
-  src/main/java/shop/OrderController.java:12  DELETE /api/orders/{id} -> OrderController.remove
-  src/main/java/shop/OrderController.java:8  GET /api/orders/{id} -> OrderController.get
+  src/main/java/shop/OrderController.java
+    :10  POST /api/orders -> OrderController.create
+    :12  DELETE /api/orders/{id} -> OrderController.remove
+    :8  GET /api/orders/{id} -> OrderController.get
 ui routes (1)
   web/src/App.tsx:18  /orders -> Orders
 
@@ -40,6 +41,7 @@ calls (2)
 used_by (4)
   src/main/java/shop/OrderService.java:7  OrderService.find(Long)
   src/main/java/shop/OrderController.java:9  OrderController.get(Long)  [depth 2]
-  web/src/App.tsx:5  GET /api/orders/{}  [depth 3]
-  web/src/App.tsx:18  App  [depth 4]
+  web/src/App.tsx
+    :5  GET /api/orders/{}  [depth 3]
+    :18  App  [depth 4]
 

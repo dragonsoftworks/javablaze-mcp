@@ -28,8 +28,8 @@ record EntryPoints(Lookup lookup) {
         String filter = named ? "" : substring;
         List<Route> routes = lookup.routesMatching(filter);
         StringBuilder out = new StringBuilder();
-        SortedMap<String, String> listeners = new TreeMap<>();
-        SortedMap<String, String> scheduled = new TreeMap<>();
+        SortedMap<String, Reply.Row> listeners = new TreeMap<>();
+        SortedMap<String, Reply.Row> scheduled = new TreeMap<>();
         scan(listeners, scheduled, filter);
         if (shows(named, substring, "routes")) {
             group(out, "routes", routes.stream().map(EntryPoints::routeRow).toList(), page);
@@ -51,8 +51,8 @@ record EntryPoints(Lookup lookup) {
 
     /** Collects the listener and scheduled rows whose annotation or method matches. */
     private void scan(
-            SortedMap<String, String> listeners,
-            SortedMap<String, String> scheduled,
+            SortedMap<String, Reply.Row> listeners,
+            SortedMap<String, Reply.Row> scheduled,
             String filter) {
         for (FFile f : lookup.index.files()) {
             for (FType t : f.types) {
@@ -84,7 +84,7 @@ record EntryPoints(Lookup lookup) {
         return !named || label.equals(filter);
     }
 
-    private List<String> uiRows(String substring) {
+    private List<Reply.Row> uiRows(String substring) {
         if (lookup.index.webFiles().isEmpty()) {
             return List.of();
         }
@@ -93,16 +93,16 @@ record EntryPoints(Lookup lookup) {
                         lookup.index.symbols().screens().stream())
                 .sorted(Comparator.comparing(UiRoute::file).thenComparingInt(UiRoute::line))
                 .map(u -> Lookup.row(u.file(), u.line(), u.path() + " -> " + u.component()))
-                .filter(row -> row.contains(substring))
+                .filter(row -> row.flat().contains(substring))
                 .toList();
     }
 
-    private static void group(StringBuilder out, String label, List<String> rows, int page) {
+    private static void group(StringBuilder out, String label, List<Reply.Row> rows, int page) {
         Reply.section(out, label, rows, page);
     }
 
     /** The route as a row: its cite, the verb and path, the handler. */
-    static String routeRow(Route r) {
+    static Reply.Row routeRow(Route r) {
         String handler = Lookup.handlerText(r);
         return Lookup.row(
                 r.file(),
@@ -112,7 +112,7 @@ record EntryPoints(Lookup lookup) {
                         + (handler == null ? "" : " -> " + handler));
     }
 
-    private record Entry(String key, String row, boolean scheduled) {}
+    private record Entry(String key, Reply.Row row, boolean scheduled) {}
 
     private Optional<Entry> listener(FType t, FMethod m, String substring) {
         return kinds(t, m).stream()

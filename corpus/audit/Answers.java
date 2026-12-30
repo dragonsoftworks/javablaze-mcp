@@ -14,6 +14,9 @@ import java.util.stream.Collectors;
 /** Asks javablaze and reads its rows. */
 final class Answers {
 
+    // regex: the line that names the file of the rows under it, and a row under it
+    private static final Pattern FILE = Pattern.compile("^  (\\S+)$");
+    private static final Pattern UNDER = Pattern.compile("^    :(\\d+)  (.*)$");
     // regex: a row "  file:line  text", and a method "Owner.name(params)" in a row
     private static final Pattern ROW = Pattern.compile("^  (\\S+):(\\d+)  (.*)$");
     private static final Pattern CALLED =
@@ -52,10 +55,17 @@ final class Answers {
         boolean more = true;
         for (int page = 1; more && page < MAX_PAGES; page++) {
             String reply = grammar.answer(question + (page > 1 ? " page " + page : ""));
+            String file = "";
             for (String l : reply.split("\n")) {
                 Matcher m = ROW.matcher(l);
+                Matcher named = FILE.matcher(l);
+                Matcher under = UNDER.matcher(l);
                 if (m.matches()) {
                     rows.add(new Row(m.group(1), Integer.parseInt(m.group(2)), m.group(3)));
+                } else if (named.matches()) {
+                    file = named.group(1);
+                } else if (under.matches()) {
+                    rows.add(new Row(file, Integer.parseInt(under.group(1)), under.group(2)));
                 }
             }
             more = reply.contains("more (page");

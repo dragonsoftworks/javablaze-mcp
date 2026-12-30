@@ -121,7 +121,9 @@ that shares a camel-case word with the asked type or is a small edit away, close
 member ignoring case; then a small edit distance; then a type whose simple name contains the asked type name.
 When the asked type exists, its own similar members come before types and the type itself is not suggested; a
 suggestion never answers for the name asked, and no suggestion leaves the reply as before. Replies are text rows
-`file:line  subject  [tags]` in sections of 100 rows (`Reply`). A folded `xN` row names its other lines in its tag
+`file:line  subject  [tags]` in sections of 100 rows (`Reply`). Neighbouring rows of one section that stand in
+one file are printed under one line with the path, each as `:line  subject  [tags]`; a verb hands `Reply` rows as
+data. A folded `xN` row names its other lines in its tag
 bracket as `also :a, :b`, at most five then `+N`; `xN` counts lines.
 
 | tool | argument | answers |
