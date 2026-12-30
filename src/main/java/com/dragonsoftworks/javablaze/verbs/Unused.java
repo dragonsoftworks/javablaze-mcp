@@ -369,7 +369,7 @@ final class Unused {
                 owner = t.display();
                 pkg = t.file.pkg;
             }
-            out.add(new RouteRow(r, owner, pkg, EntryPoints.routeRow(r)));
+            out.add(new RouteRow(r, owner, pkg, EntryPoints.routeRow(lookup, r)));
         }
         out.sort(
                 Comparator.comparing((RouteRow r) -> r.row().file())

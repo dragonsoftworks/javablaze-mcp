@@ -213,4 +213,79 @@ class FunctionalTest {
         assertTrue(!calls.contains("Helper.load"), calls);
         assertTrue(!g.answer("used_by GET /u").contains("p/Routes.java"), calls);
     }
+
+    private static Grammar handlerRoutes(Path root, String body) throws Exception {
+        Fixtures.write(root, "pom.xml", "<project><artifactId>spring-boot</artifactId></project>");
+        Fixtures.write(
+                root,
+                "p/UserHandler.java",
+                "package p; public class UserHandler {\n"
+                        + "  public Mono<ServerResponse> one(ServerRequest r) { return null; }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/Routes.java",
+                "package p;\n"
+                        + "class Routes {\n"
+                        + "  RouterFunction<ServerResponse> r(UserHandler h) {\n"
+                        + body
+                        + "  }\n"
+                        + "}");
+        return new Grammar(SourceIndex.build(root, 2));
+    }
+
+    @Test
+    void builderPathOpensAScopeThatNests(@TempDir Path root) throws Exception {
+        String out =
+                handlerRoutes(
+                                root,
+                                "    return route()\n"
+                                        + "        .path(\"/a\", b -> b.GET(\"/{id}\","
+                                        + " h::one).POST(h::one)\n"
+                                        + "            .path(\"/b\", c -> c.PUT(\"/c\","
+                                        + " h::one))).build();\n")
+                        .answer("entry_points");
+        assertTrue(out.contains("GET /a/{id} -> "), out);
+        assertTrue(out.contains("POST /a -> "), out);
+        assertTrue(out.contains("PUT /a/b/c -> "), out);
+    }
+
+    @Test
+    void aPredicateGivesVerbPathOrNeither(@TempDir Path root) throws Exception {
+        String out =
+                handlerRoutes(
+                                root,
+                                "    route(GET(\"/g\").and(accept(JSON)), h::one);\n"
+                                        + "    route(path(\"/x\").and(method(HttpMethod.POST)),"
+                                        + " h::one);\n"
+                                        + "    route().GET(\"/d\", accept(JSON), h::one)\n"
+                                        + "        .nest(accept(JSON), c -> c.GET(\"/y\","
+                                        + " h::one))\n"
+                                        + "        .PUT(contentType(JSON), h::one)\n"
+                                        + "        .nest(path(\"/n\").and(accept(JSON)),"
+                                        + " c -> c.GET(\"/z\", h::one)).build();\n"
+                                        + "    return null;\n")
+                        .answer("entry_points");
+        assertTrue(out.contains("GET /g -> "), out);
+        assertTrue(out.contains("POST /x -> "), out);
+        assertTrue(out.contains("GET /d -> "), out);
+        assertTrue(out.contains("GET /y -> "), out);
+        assertTrue(out.contains("PUT / -> "), out);
+        assertTrue(out.contains("GET /n/z -> "), out);
+    }
+
+    @Test
+    void aRouteNamesTheMethodItsReferenceResolvesTo(@TempDir Path root) throws Exception {
+        Grammar g =
+                handlerRoutes(
+                        root,
+                        "    route(GET(\"/users\"), h::one);\n"
+                                + "    route(GET(\"/lost\"), mystery::list);\n"
+                                + "    return null;\n");
+        String out = g.answer("entry_points");
+        assertTrue(out.contains("GET /users -> UserHandler.one"), out);
+        assertTrue(out.contains("GET /lost -> mystery::list"), out);
+        String found = g.answer("search UserHandler.one");
+        assertTrue(found.contains("GET /users -> UserHandler.one"), found);
+    }
 }

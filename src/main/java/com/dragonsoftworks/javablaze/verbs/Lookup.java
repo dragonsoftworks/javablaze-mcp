@@ -12,10 +12,8 @@ import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.MemberUse;
 import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.model.Site;
-import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TypeUse;
 import com.dragonsoftworks.javablaze.model.web.WebSymbol;
-import com.dragonsoftworks.javablaze.rules.spring.SpringFunctional;
 import com.dragonsoftworks.javablaze.rules.spring.SpringListeners;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
@@ -563,14 +561,20 @@ final class Lookup {
                 .toList();
     }
 
-    static String handlerText(Route r) {
-        if (r.handler() != null) {
+    /** The handler a row names: a reference by the method it resolves to, else as written. */
+    String handlerText(Route r) {
+        if (r.handler() == null) {
+            return r.functional() && r.endLine() > 0
+                    ? "(lambda in " + r.owner() + "." + r.enclosing() + ")"
+                    : null;
+        }
+        if (r.recv() == null) {
             return r.owner() + "." + r.handler();
         }
-        if (r.functional() && r.endLine() > 0) {
-            return "(lambda in " + r.owner() + "." + r.enclosing() + ")";
-        }
-        return null;
+        List<FMethod> ms = handlerMethods(r);
+        return ms.isEmpty()
+                ? r.recv() + "::" + r.handler()
+                : ms.get(0).owner.display() + "." + r.handler();
     }
 
     private static boolean routeOwner(Route r, FType t) {
@@ -584,46 +588,12 @@ final class Lookup {
             return List.of();
         }
         return r.functional() && r.recv() != null
-                ? receiverMethods(r)
+                ? RouteReference.methods(index, typing, r)
                 : index.types(Names.simple(r.owner())).stream()
                         .filter(t -> routeOwner(r, t))
                         .flatMap(t -> t.methods.stream())
                         .filter(m -> m.name.equals(r.handler()) && r.at(m))
                         .toList();
-    }
-
-    private List<FMethod> receiverMethods(Route r) {
-        List<Site> sites =
-                index.sites(r.handler()).stream()
-                        .filter(s ->
-                                s.methodRef
-                                        && rel(s.ctx.file.path).equals(rel(r.file()))
-                                        && (SpringFunctional.OUTSIDE.equals(r.enclosing())
-                                                ? s.ctx.method == null
-                                                : s.ctx.method != null
-                                                        && r.enclosing().equals(s.ctx.method.name))
-                                        && matchesReceiver(r.recv(), s.recv))
-                        .toList();
-        List<FMethod> found = new ArrayList<>();
-        for (Site s : sites) {
-            ReceiverTyping.Res res = typing.resolve(s);
-            if (typing.receiverTypes(s).isEmpty() || !sure(res)) {
-                return List.of();
-            }
-            found.add(res.candidates().get(0));
-        }
-        found = found.stream().distinct().toList();
-        return found.size() == 1 ? found : List.of();
-    }
-
-    private static boolean matchesReceiver(String wanted, TExpr recv) {
-        return wanted.equals(
-                switch (recv) {
-                    case TExpr.Name n -> n.id();
-                    case TExpr.QName q -> q.ids().get(q.ids().size() - 1);
-                    case TExpr.Named n -> Names.simple(n.simple());
-                    default -> null;
-                });
     }
 
     /** Whether the route's handler is the method or its override, or its lambda holds the line. */

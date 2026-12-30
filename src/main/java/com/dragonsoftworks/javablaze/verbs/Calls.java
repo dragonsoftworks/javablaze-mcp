@@ -205,9 +205,12 @@ record Calls(Lookup lookup) {
         return out.toString();
     }
 
-    private static String routeText(Route r) {
-        String handler =
-                r.handler() == null ? "" : " -> " + Names.simple(r.owner()) + "." + r.handler();
+    private String routeText(Route r) {
+        String handler = "";
+        if (r.handler() != null) {
+            String written = Names.simple(r.owner()) + "." + r.handler();
+            handler = " -> " + (r.recv() == null ? written : lookup.handlerText(r));
+        }
         return r.verb() + " " + r.path() + handler;
     }
 

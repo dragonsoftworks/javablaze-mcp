@@ -32,7 +32,7 @@ record EntryPoints(Lookup lookup) {
         SortedMap<String, Reply.Row> scheduled = new TreeMap<>();
         scan(listeners, scheduled, filter);
         if (shows(named, substring, "routes")) {
-            group(out, "routes", routes.stream().map(EntryPoints::routeRow).toList(), page);
+            group(out, "routes", routes.stream().map(r -> routeRow(lookup, r)).toList(), page);
         }
         if (shows(named, substring, "listeners")) {
             group(out, "listeners", List.copyOf(listeners.values()), page);
@@ -123,8 +123,8 @@ record EntryPoints(Lookup lookup) {
     }
 
     /** The route as a row: its cite, the verb and path, the handler. */
-    static Reply.Row routeRow(Route r) {
-        String handler = Lookup.handlerText(r);
+    static Reply.Row routeRow(Lookup lookup, Route r) {
+        String handler = lookup.handlerText(r);
         return Lookup.row(
                 r.file(),
                 r.line(),
