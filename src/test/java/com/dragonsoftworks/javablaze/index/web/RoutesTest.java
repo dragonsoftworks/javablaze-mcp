@@ -95,4 +95,20 @@ class RoutesTest {
                         .toList();
         assertEquals(List.of("/a/*", "/b/*"), paths);
     }
+
+    @Test
+    void aPathFromAConstantObjectAssertedAsConstIsRead(@TempDir Path root) throws Exception {
+        Files.writeString(
+                root.resolve("App.tsx"),
+                """
+                import { createBrowserRouter } from 'react-router-dom';
+                const E = { HOME: '/home' } as const;
+                export const router = createBrowserRouter([{ path: E.HOME, Component: Home }]);
+                """);
+        List<String> paths =
+                WebIndex.build(Syntax.standard(), root, List.of("App.tsx")).uiRoutes().stream()
+                        .map(r -> r.path() + " " + r.component())
+                        .toList();
+        assertEquals(List.of("/home Home"), paths);
+    }
 }

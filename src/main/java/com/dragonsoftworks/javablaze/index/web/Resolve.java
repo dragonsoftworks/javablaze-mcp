@@ -130,10 +130,11 @@ public final class Resolve {
     private static @Nullable WebNode descend(@Nullable WebNode start, List<String> props) {
         WebNode value = start;
         for (String p : props) {
+            WebNode object = value == null ? null : Fold.unwrap(value);
             value =
-                    value == null || !"object".equals(value.kind())
+                    object == null || !"object".equals(object.kind())
                             ? null
-                            : Requests.pair(value, p);
+                            : Requests.pair(object, p);
         }
         return value;
     }
@@ -146,7 +147,9 @@ public final class Resolve {
             return null;
         }
         return returns.get(0).children().stream()
-                .filter(c -> c.named() && "object".equals(c.kind()))
+                .filter(WebNode::named)
+                .map(Fold::unwrap)
+                .filter(c -> "object".equals(c.kind()))
                 .findFirst()
                 .orElse(null);
     }
@@ -258,10 +261,11 @@ public final class Resolve {
         /** A property of a constant object literal, folded in the file that declares it. */
         private @Nullable String objectMember(Binding object, String property) {
             WebNode value = values(object.file()).consts().get(object.name());
+            WebNode literal = value == null ? null : Fold.unwrap(value);
             WebNode member =
-                    value == null || !"object".equals(value.kind())
+                    literal == null || !"object".equals(literal.kind())
                             ? null
-                            : Requests.pair(value, property);
+                            : Requests.pair(literal, property);
             if (member == null || !active.add(object)) {
                 return null;
             }

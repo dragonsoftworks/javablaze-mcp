@@ -224,4 +224,46 @@ class ResolveTest {
         Files.writeString(dir.resolve("lib.ts"), "");
         assertEquals("lib.ts", new Resolve(Syntax.standard(), dir).module("a.ts", "@lib"));
     }
+
+    @Test
+    void aConstantObjectIsReadThroughItsAssertions(@TempDir Path dir) throws Exception {
+        Files.writeString(
+                dir.resolve("api.ts"),
+                """
+                export const API = { users: '/api/users' } as const;
+                export const MORE = ({ orders: '/api/orders' }) satisfies Record<string, string>;
+                """);
+        Files.writeString(
+                dir.resolve("use.ts"),
+                """
+                import { API, MORE } from './api';
+                export function load() {
+                  fetch(API.users);
+                  fetch(MORE.orders);
+                }
+                """);
+        List<String> rows =
+                WebIndex.build(Syntax.standard(), dir, List.of("api.ts", "use.ts"))
+                        .requests()
+                        .stream()
+                        .map(q -> q.verb() + " " + q.url() + " " + q.file() + ":" + q.line())
+                        .toList();
+        assertEquals(List.of("GET /api/users use.ts:3", "GET /api/orders use.ts:4"), rows);
+    }
+
+    @Test
+    void anObjectReturnedWithAnAssertionHoldsItsClasses(@TempDir Path dir) throws Exception {
+        Files.writeString(
+                dir.resolve("api.ts"),
+                """
+                export class Api {}
+                export function make() { return { api: new Api() } as const; }
+                const made = make();
+                export const held = { in: { api: new Api() } as const } as const;
+                """);
+        Resolve r = new Resolve(Syntax.standard(), dir);
+        Resolve.Binding api = new Resolve.Binding("api.ts", "Api");
+        assertEquals(api, r.classAt("api.ts", "made", List.of("api")));
+        assertEquals(api, r.classAt("api.ts", "held", List.of("in", "api")));
+    }
 }
