@@ -1,5 +1,6 @@
 package com.dragonsoftworks.javablaze.verbs;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.dragonsoftworks.javablaze.index.SourceIndex;
@@ -34,6 +35,37 @@ class ScopedLocalsTest {
         // one row per method: the first line and the count of lines
         assertTrue(a.contains("U.java:4  U.m(List) x2"), a);
         assertTrue(b.contains("U.java:5  U.m(List) x2"), b);
+    }
+
+    @Test
+    void anonymousAndLocalClassesSeeCapturedLocalsBeforeOuterFields(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(root, "p/Other.java", "package p; public class Other { void persist() {} }");
+        Fixtures.write(root, "p/Repo.java", "package p; public class Repo { void persist() {} }");
+        Fixtures.write(
+                root,
+                "p/Use.java",
+                "package p; class Use {\n"
+                        + "  Other store;\n"
+                        + "  void captured(Repo store) {\n"
+                        + "    new Thread() {\n"
+                        + "      public void run() { store.persist(); }\n"
+                        + "    }.start();\n"
+                        + "  }\n"
+                        + "  void own(Repo store) {\n"
+                        + "    class Local {\n"
+                        + "      Other store;\n"
+                        + "      void go() { store.persist(); }\n"
+                        + "    }\n"
+                        + "  }\n"
+                        + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String repo = g.answer("used_by Repo.persist");
+        assertTrue(repo.contains("Use.java:5"), repo);
+        String other = g.answer("used_by Other.persist");
+        assertTrue(other.contains("Use.java:11"), other);
+        assertFalse(other.contains("Use.java:5"), other);
+        assertFalse(g.answer("used_by Other.store").contains("Use.java:5"), "captured local");
     }
 
     @Test

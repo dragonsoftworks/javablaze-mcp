@@ -51,7 +51,8 @@ final class DeclarationReader {
         addFields(t, td);
         cursor.types.add(t);
         cursor.file.types.add(t);
-        cursor.contexts.add(new Ctx(cursor.file, t, null));
+        Ctx enclosing = cursor.contexts.isEmpty() ? null : cursor.ctx();
+        cursor.contexts.add(new Ctx(cursor.file, t, null, enclosing));
         addMethods(t, td);
         Lombok.synthesize(td, t, cursor.file, cursor::line);
     }
@@ -62,7 +63,11 @@ final class DeclarationReader {
         Ctx c =
                 m != null
                         ? m.ctx
-                        : new Ctx(cursor.file, cursor.types.get(cursor.types.size() - 1), null);
+                        : new Ctx(
+                                cursor.file,
+                                cursor.types.get(cursor.types.size() - 1),
+                                null,
+                                cursor.ctx());
         if (md.arguments != null) {
             for (Argument a : md.arguments) {
                 c.declare(
@@ -209,7 +214,7 @@ final class DeclarationReader {
         m.firstLine = t.line;
         m.lastLine = t.line;
         m.implicit = true;
-        m.ctx = new Ctx(cursor.file, t, m);
+        m.ctx = new Ctx(cursor.file, t, m, cursor.ctx());
         t.methods.add(m);
     }
 
@@ -250,7 +255,7 @@ final class DeclarationReader {
             m.schedule = SpringRules.schedule(md.annotations, binder.src(), binder.consts());
         }
         m.mount = m.params.isEmpty() ? SpringFunctional.returnedLiteralCall(md) : null;
-        m.ctx = new Ctx(cursor.file, t, m);
+        m.ctx = new Ctx(cursor.file, t, m, cursor.ctx());
         t.methods.add(m);
         methodOf.put(md, m);
     }

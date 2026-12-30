@@ -114,16 +114,15 @@ final class ExpressionTypes {
     }
 
     private List<T> nameType(String id, int pos, Ctx ctx) {
-        TExpr local = ctx.localAt(id, pos);
-        if (local != null) {
-            // a local is typed from its written type or, for `var`, from what its initializer is
-            return local instanceof Unknown ? List.of() : typeOf(local, ctx);
-        }
-        for (FType t = ctx.type; t != null; t = t.outer) {
-            Optional<List<T>> f = fields.fieldTypeIn(t, id);
-            if (f.isPresent()) {
-                return f.orElseThrow();
+        for (Ctx c = ctx; c != null; c = c.enclosing) {
+            Optional<List<T>> found = inContext(c, id, pos);
+            if (found.isPresent()) {
+                return found.orElseThrow();
             }
+        }
+        Optional<List<T>> outer = outerField(id, ctx.type);
+        if (outer.isPresent()) {
+            return outer.orElseThrow();
         }
         for (FType o : fields.staticOwnersOf(id, ctx)) {
             Optional<List<T>> f = fields.fieldTypeIn(o, id);
@@ -135,6 +134,25 @@ final class ExpressionTypes {
             return written.resolveName(id, ctx);
         }
         return List.of();
+    }
+
+    private Optional<List<T>> inContext(Ctx c, String id, int pos) {
+        TExpr local = c.localAt(id, pos);
+        if (local != null) {
+            // a local is typed from its written type or, for `var`, from its initializer
+            return Optional.of(local instanceof Unknown ? List.of() : typeOf(local, c));
+        }
+        return c.type == null ? Optional.empty() : fields.fieldTypeIn(c.type, id);
+    }
+
+    private Optional<List<T>> outerField(String id, FType type) {
+        for (FType t = type; t != null; t = t.outer) {
+            Optional<List<T>> f = fields.fieldTypeIn(t, id);
+            if (f.isPresent()) {
+                return f;
+            }
+        }
+        return Optional.empty();
     }
 
     /** The source types a site's receiver is statically typed as (exact declared types only). */

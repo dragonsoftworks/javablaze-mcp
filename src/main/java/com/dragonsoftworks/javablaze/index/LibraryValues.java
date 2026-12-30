@@ -43,7 +43,7 @@ final class LibraryValues {
             return s.argc == 0 && !s.methodRef && libraryValue(s.recv, s.ctx, depth + 1);
         }
         return e instanceof Name n
-                && ctx.localAt(n.id(), n.pos()) instanceof LambdaParam p
+                && LocalScopes.at(ctx, n.id(), n.pos()) instanceof LambdaParam p
                 && JdkLambdas.handsElements(p.call().name)
                 && p.call().argc == 1
                 && libraryValue(p.call().recv, p.call().ctx, depth + 1);
@@ -73,7 +73,7 @@ final class LibraryValues {
      * ({@code Consumer<Map.Entry<K, V>>}): it names no source type, so no by-name guess.
      */
     boolean untypedLocal(Name n, Ctx ctx) {
-        if (!(ctx.localAt(n.id(), n.pos()) instanceof LambdaParam p)) {
+        if (!(LocalScopes.at(ctx, n.id(), n.pos()) instanceof LambdaParam p)) {
             return false;
         }
         List<FMethod> called = resolver.resolve(p.call()).candidates();

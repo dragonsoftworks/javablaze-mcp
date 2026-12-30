@@ -66,7 +66,7 @@ final class NameUses {
 
     /** The segments of a name in value position that may be types; a local never starts one. */
     private void namedUse(char[][] tokens, int pos) {
-        if (!cursor.inside() || cursor.ctx().localAt(new String(tokens[0]), pos) != null) {
+        if (!cursor.inside() || LocalScopes.is(cursor.ctx(), new String(tokens[0]), pos)) {
             return;
         }
         StringBuilder path = new StringBuilder();
@@ -77,7 +77,7 @@ final class NameUses {
 
     /** A name that may be a member; a local or parameter is never one. */
     private void memberUse(String name, int pos, TExpr owner, int nameAt) {
-        if (!cursor.inside() || (owner == null && cursor.ctx().localAt(name, pos) != null)) {
+        if (!cursor.inside() || (owner == null && LocalScopes.is(cursor.ctx(), name, pos))) {
             return;
         }
         members.add(new MemberUse(cursor.ctx(), cursor.line(nameAt), name, owner));

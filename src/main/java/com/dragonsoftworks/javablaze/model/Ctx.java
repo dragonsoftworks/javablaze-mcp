@@ -11,15 +11,21 @@ public final class Ctx {
     public final FFile file;
     public final FType type;
     public final FMethod method;
+    public final Ctx enclosing;
     private final Map<String, List<Decl>> locals = new HashMap<>();
 
     /** A local or parameter and the source range where its name is in scope. */
     private record Decl(TExpr type, int from, int to) {}
 
     public Ctx(FFile file, FType type, FMethod method) {
+        this(file, type, method, null);
+    }
+
+    public Ctx(FFile file, FType type, FMethod method, Ctx enclosing) {
         this.file = Objects.requireNonNull(file);
         this.type = type;
         this.method = method;
+        this.enclosing = enclosing;
     }
 
     public void declare(String name, TExpr type, int from, int to) {
