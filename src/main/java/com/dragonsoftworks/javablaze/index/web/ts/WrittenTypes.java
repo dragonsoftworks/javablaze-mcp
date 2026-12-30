@@ -186,6 +186,9 @@ final class WrittenTypes {
         if (module == null || name == null) {
             return null;
         }
+        if (Library.transparent(name.text) && !args.isEmpty()) {
+            return args.get(0);
+        }
         Symbol m = module.is("identifier") ? project.top(t.source, module.text) : null;
         Symbol library = project.libraryMember(m, name.text);
         if (library != null) {

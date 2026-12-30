@@ -439,11 +439,18 @@ final class Types {
             return all == null ? null : ext("Promise", new Ty.Module(all.file()));
         }
         if (fn.is("member_expression")) {
-            Ty o = of(fn.get("object"));
+            Node object = fn.get("object");
+            Ty o = of(object);
             String name = fn.get("property").text;
             Ty known = Library.call(this, o, name, e, args);
             if (known != null) {
                 return known;
+            }
+            if (object.is("identifier")) {
+                Ty global = Library.namespace(this, object.text, name, e, args);
+                if (global != null) {
+                    return global;
+                }
             }
         }
         return result(of(fn), e, args);
