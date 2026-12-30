@@ -268,4 +268,43 @@ class ResolveTest {
         assertEquals(api, r.classAt("api.ts", "made", List.of("api")));
         assertEquals(api, r.classAt("api.ts", "held", List.of("in", "api")));
     }
+
+    @Test
+    void anNxWorkspaceStatesItsPathsInTheBaseConfig(@TempDir Path dir) throws Exception {
+        Files.createDirectories(dir.resolve("apps/shop/src"));
+        Files.createDirectories(dir.resolve("apps/own/src"));
+        Files.createDirectories(dir.resolve("apps/bare/src"));
+        Files.createDirectories(dir.resolve("libs"));
+        Files.writeString(dir.resolve("libs/orders.ts"), "");
+        Files.writeString(dir.resolve("libs/mine.ts"), "");
+        Files.writeString(
+                dir.resolve("tsconfig.base.json"),
+                "{\"compilerOptions\": {\"baseUrl\": \".\","
+                        + " \"paths\": {\"@shop/orders\": [\"libs/orders.ts\"]}}}");
+        Files.writeString(
+                dir.resolve("apps/shop/tsconfig.app.json"),
+                "{\"extends\": \"../../tsconfig.base.json\"}");
+        Files.writeString(
+                dir.resolve("apps/own/tsconfig.json"), "{\"compilerOptions\": {\"strict\": true}}");
+        Files.writeString(dir.resolve("apps/own/tsconfig.a.json"), "{}");
+        Files.writeString(
+                dir.resolve("apps/own/tsconfig.app.json"),
+                "{\"compilerOptions\": {"
+                        + " \"paths\": {\"@shop/orders\": [\"../../libs/mine.ts\"]}}}");
+        Resolve r = new Resolve(Syntax.standard(), dir);
+        assertEquals("libs/orders.ts", r.module("apps/shop/src/a.ts", "@shop/orders"));
+        assertEquals("libs/mine.ts", r.module("apps/own/src/a.ts", "@shop/orders"));
+        assertEquals("libs/orders.ts", r.module("apps/bare/src/a.ts", "@shop/orders"));
+    }
+
+    @Test
+    void aConfigWithoutPathsKeepsTheOnesFurtherUpOut(@TempDir Path dir) throws Exception {
+        Files.createDirectories(dir.resolve("app"));
+        Files.writeString(dir.resolve("lib.ts"), "");
+        Files.writeString(
+                dir.resolve("tsconfig.base.json"),
+                "{\"compilerOptions\": {\"paths\": {\"@lib\": [\"lib.ts\"]}}}");
+        Files.writeString(dir.resolve("app/tsconfig.json"), "{}");
+        assertNull(new Resolve(Syntax.standard(), dir).module("app/a.ts", "@lib"));
+    }
 }

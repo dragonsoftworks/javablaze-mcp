@@ -2,6 +2,9 @@ package com.dragonsoftworks.javablaze.index.web;
 
 import org.jspecify.annotations.Nullable;
 
+import java.io.IOException;
+import java.nio.file.DirectoryIteratorException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -28,8 +31,12 @@ final class TsConfigs {
     /** What a config says about import paths; {@code pathsDir} is where its paths table stands. */
     record Config(@Nullable String baseUrl, Map<String, List<String>> paths, String pathsDir) {}
 
+    /** Stands for a folder without a config; told apart by identity. */
+    private static final Config NONE = new Config(null, Map.of(), "");
+
     private final Path root;
     private final Map<String, Config> configs = new ConcurrentHashMap<>();
+    private final Map<String, Config> folders = new ConcurrentHashMap<>();
 
     /**
      * One read from a config down: the files being read, what was read of those a cycle or the
@@ -45,21 +52,62 @@ final class TsConfigs {
         this.root = Objects.requireNonNull(root);
     }
 
-    /** The effective config of the nearest tsconfig/jsconfig at or above a folder, or null. */
+    /**
+     * The effective config of the nearest folder with one, from a folder up, or null. Where its
+     * tsconfig/jsconfig states no paths, a project config beside it ({@code tsconfig.base.json},
+     * {@code tsconfig.app.json}) gives them.
+     */
     @Nullable Config configFor(String dir) {
         String d = dir;
         while (true) {
-            for (String name : NAMES) {
-                String candidate = RepoFiles.in(d, name);
-                if (Files.isRegularFile(root.resolve(candidate))) {
-                    return load(candidate, new Walk(), 0);
-                }
+            Config here = folders.computeIfAbsent(d, this::inFolder);
+            if (here != NONE) {
+                return here;
             }
             if (d.isEmpty()) {
                 return null;
             }
             d = RepoFiles.dir(d);
         }
+    }
+
+    private Config inFolder(String dir) {
+        Config main = main(dir);
+        if (!main.paths().isEmpty()) {
+            return main;
+        }
+        for (String name : projects(dir)) {
+            Config project = load(RepoFiles.in(dir, name), new Walk(), 0);
+            if (project != null && !project.paths().isEmpty()) {
+                return overlay(main, project);
+            }
+        }
+        return main;
+    }
+
+    /** What the tsconfig or jsconfig of a folder says, {@link #NONE} without one. */
+    private Config main(String dir) {
+        for (String name : NAMES) {
+            String candidate = RepoFiles.in(dir, name);
+            if (Files.isRegularFile(root.resolve(candidate))) {
+                Config read = load(candidate, new Walk(), 0);
+                return read == null ? new Config(null, Map.of(), dir) : read;
+            }
+        }
+        return NONE;
+    }
+
+    /** The names of the {@code tsconfig.*.json} files of a folder, sorted. */
+    private List<String> projects(String dir) {
+        List<String> out = new ArrayList<>();
+        try (DirectoryStream<Path> files =
+                Files.newDirectoryStream(root.resolve(dir), "tsconfig.*.json")) {
+            files.forEach(f -> out.add(f.getFileName().toString()));
+        } catch (IOException | DirectoryIteratorException e) {
+            return List.of();
+        }
+        out.sort(null);
+        return out;
     }
 
     private @Nullable Config load(String path, Walk walk, int depth) {

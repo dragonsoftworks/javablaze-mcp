@@ -70,8 +70,8 @@ TypeScript with its templates outside such folders) are listed at build and pars
 runs tree-sitter queries; only captures become `WebNode`s and the native tree is closed before return. A query's result
 depends only on the file text, language and pattern, so `Syntax` keeps it, immutable, per file while that text stands.
 `Requests`, `Routes`, `Wrappers`, `Resolve` and `FileInfo` turn nodes into `Request` and `UiRoute` rows. `Resolve`
-follows imports by path and name (tsconfig `paths`, `baseUrl`, barrels to a fixed depth) without types; a relative path
-to no file means the one file that ends in most of it. Inside a file a name means what the innermost block or function
+follows imports by path and name (`paths` and `baseUrl` of the nearest `tsconfig.json`, or `paths` of a
+`tsconfig.*.json` in its place or beside it; barrels to a fixed depth) without types; a relative path to no file means the one file that ends in most of it. Inside a file a name means what the innermost block or function
 around it binds (`Scopes`), else the top level. What a library declares is TypeScript too: one resource per library
 beside `Declarations`, read by the same `Types` as project code, with `Generics` and `Unifier` finding the type
 arguments of a call. `Library` holds what a declaration cannot say, such as `inject` and signal queries. Where tree-
