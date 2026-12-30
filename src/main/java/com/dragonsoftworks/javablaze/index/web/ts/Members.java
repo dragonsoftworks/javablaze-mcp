@@ -301,7 +301,13 @@ final class Members {
 
     private static @Nullable Ty libraryElement(Ty.Ext e, @Nullable Node index) {
         return switch (e.name()) {
-            case "Array", "Set", "Generator", "AsyncGenerator", "Iterable", "IterableIterator" ->
+            case "Array",
+                    "QueryList",
+                    "Set",
+                    "Generator",
+                    "AsyncGenerator",
+                    "Iterable",
+                    "IterableIterator" ->
                     e.arg(0);
             case "Record" -> e.arg(1);
             case "Map" -> index == null ? Types.tuple(e.arg(0), e.arg(1)) : null;

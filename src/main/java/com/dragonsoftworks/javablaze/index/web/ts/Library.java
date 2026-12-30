@@ -25,7 +25,6 @@ final class Library {
                     Map.entry("InputSignalWithTransform", "Signal"),
                     Map.entry("ModelSignal", "Signal"),
                     Map.entry("ReadonlyArray", "Array"),
-                    Map.entry("QueryList", "Array"),
                     Map.entry("ReadonlyMap", "Map"),
                     Map.entry("WeakMap", "Map"),
                     Map.entry("ReadonlySet", "Set"),
@@ -372,8 +371,19 @@ final class Library {
             case "ElementRef" -> when("nativeElement", name, a);
             case "ComponentFixture" -> fixtureMember(a, name);
             case "ComponentRef" -> when("instance", name, a);
+            case "QueryList" -> queryListMember(types, e, name);
             case "library:input", "library:model", "library:viewChild", "library:contentChild" ->
                     when("required", name, e);
+            default -> null;
+        };
+    }
+
+    /** What a QueryList holds besides the array methods: its ends, size, changes and copies. */
+    private static @Nullable Ty queryListMember(Types types, Ty.Ext e, String name) {
+        return switch (name) {
+            case "first", "last" -> e.arg(0);
+            case "length" -> Types.ext("number");
+            case "changes" -> types.library("rxjs", "Observable", List.of(e));
             default -> null;
         };
     }
@@ -406,6 +416,7 @@ final class Library {
         Ty a = e.arg(0);
         return switch (e.name()) {
             case "Array" -> list(types, e, name, call, args);
+            case "QueryList" -> queryListCall(types, e, name, call, args);
             case "Map" -> mapCall(e, name);
             case "Set" -> setCall(a, name);
             case "Signal" -> SAME_SIGNAL.contains(name) ? e : null;
@@ -414,6 +425,18 @@ final class Library {
                     injectorCall(types, e, name, args);
             default -> null;
         };
+    }
+
+    /** What a QueryList method gives: a copy or item of its own, else an array's answer. */
+    private static @Nullable Ty queryListCall(
+            Types types, Ty.Ext e, String name, Node call, List<Node> args) {
+        if ("toArray".equals(name)) {
+            return Types.ext("Array", e.arg(0));
+        }
+        if ("get".equals(name)) {
+            return e.arg(0);
+        }
+        return list(types, new Ty.Ext("Array", e.args()), name, call, args);
     }
 
     private static @Nullable Ty setCall(@Nullable Ty a, String name) {
@@ -505,6 +528,8 @@ final class Library {
         Ty a = e.arg(0);
         return switch (e.name()) {
             case "Array" -> listArgument(types, e, name, call, args, at);
+            case "QueryList" ->
+                    listArgument(types, new Ty.Ext("Array", e.args()), name, call, args, at);
             case "Set" -> "forEach".equals(name) ? callback(a, a) : when("add", name, a);
             case "Map" -> mapArgument(e, name, at);
             case "Signal" -> signalArgument(a, name);

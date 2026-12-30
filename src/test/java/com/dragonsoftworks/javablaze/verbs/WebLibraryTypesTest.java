@@ -246,6 +246,47 @@ class WebLibraryTypesTest {
     }
 
     @Test
+    void aQueryListGivesAngularsMembersAndArrayMethods(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(
+                root,
+                "web/src/code.ts",
+                """
+                import { Component, ContentChildren, QueryList, ViewChildren } from '@angular/core';
+                export interface Line { id: number; total: number }
+                export interface Other { total: number }
+                @Component({ selector: 'app-row', template: '' })
+                export class RowComponent { entry!: Line; }
+                @Component({ selector: 'app-page', template: `
+                  @for (row of rows; track row) { {{ row.entry.total }} }
+                  <p *ngFor="let row of content">{{ row.entry.total }}</p>
+                ` })
+                export class Page {
+                  @ViewChildren(RowComponent) rows!: QueryList<RowComponent>;
+                  @ContentChildren(RowComponent) content!: QueryList<RowComponent>;
+                  @ViewChildren(RowComponent) others!: QueryList<Other>;
+                  a() { this.rows.first?.entry.total; }
+                  b() { this.rows.toArray().map(r => r.entry.total); }
+                  c() { this.rows.changes.subscribe(l => l.first?.entry.total); }
+                  d() { this.rows.get(0)?.entry.total; }
+                  e() { this.rows.map(r => r.entry.total).filter(Boolean); }
+                  f() { return this.rows.length; }
+                  g() { this.content.last?.entry.total; }
+                  h() { this.rows[0]?.entry.total; }
+                  bad() { this.others.first?.total; }
+                }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String line = FlatRows.of(g.answer("used_by Line.total"));
+        for (int at : List.of(7, 14, 15, 16, 17, 18, 20, 21)) {
+            assertTrue(line.contains("code.ts:" + at), at + "\n" + line);
+        }
+        assertTrue(line.contains("[template; also :8]"), line);
+        assertTrue(!line.contains("code.ts:22"), line);
+        assertTrue(FlatRows.of(g.answer("used_by Other.total")).contains("code.ts:22"));
+    }
+
+    @Test
     void everyCaseUsesTheMemberOfTheTypeThatFlows(@TempDir Path root) throws Exception {
         Grammar g = cases(root, HEAD, CASES);
         assertEquals("", missed(g, CASES, "Line.t"));

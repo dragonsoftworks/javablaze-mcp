@@ -646,6 +646,11 @@ final class Types {
         return written.declaration(name);
     }
 
+    /** A type a library declares, by the module and name it is imported from. */
+    @Nullable Ty library(String module, String name, List<Ty> args) {
+        return written.library(module, name, args);
+    }
+
     /** A value as the class or interface it is or extends, with its arguments, or null. */
     Ty.@Nullable Inst as(@Nullable Ty t, Node declaration) {
         return memberTable.as(t, declaration, 0);
