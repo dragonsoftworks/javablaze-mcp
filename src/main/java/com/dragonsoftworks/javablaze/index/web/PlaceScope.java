@@ -6,24 +6,35 @@ import com.dragonsoftworks.javablaze.rules.web.HttpRules;
 
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * The names at a place in a file: the parameters of the function around it as stand-ins, the one
- * local that declares what a name means there (kept only when its later assignments add a query),
- * the members of the class around it as an instance of {@code self} holds them, else the top of the
- * file. What is not known but comes from outside the function (a constant, a field, the
- * environment) is a base.
+ * local that declares what a name means there with the assignments before that place, the members
+ * of the class around it as an instance of {@code self} holds them, else the top of the file. What
+ * is not known but comes from outside the function (a constant, a field, the environment) is a
+ * base.
  */
 final class PlaceScope implements Fold.Values {
 
     private static final String THIS = "this";
     private static final String CONSTRUCTOR = "constructor";
+
+    /** Marks an assignment among what is being read. */
+    private static final String ASSIGN = "=";
+
+    /** How many assignments to a name are followed, and how many deep one leads to another. */
+    private static final int ASSIGNED = 12;
+
+    private static final int DEPTH = 2;
+
     private static final List<String> UNKNOWN = List.of(Fold.ANY);
     private static final List<String> BASE = List.of(Requests.BASE);
 
@@ -116,28 +127,65 @@ final class PlaceScope implements Fold.Values {
             return CONSTRUCTOR.equals(around.name()) ? parameter(slot) : List.of(Slots.of(slot));
         }
         List<FileInfo.Decl> hits = info.declared(name, at);
-        if (hits.size() != 1) {
+        if (hits.size() > 1) {
             return List.of();
+        }
+        if (hits.isEmpty()) {
+            int unset = info.unset(name, at);
+            return unset < 0 ? List.of() : assigned(name, unset, List.of());
         }
         FileInfo.Decl hit = hits.get(0);
         List<String> held = fold(key(hit.value()), hit.value(), moved(hit.at()));
-        return held.stream().allMatch(base -> addsQueryOnly(name, hit.at(), base))
-                ? held
-                : List.of();
+        return assigned(name, hit.at(), held.isEmpty() ? UNKNOWN : held);
     }
 
-    /** Whether every later assignment to a name only appends a query to what it held. */
-    private boolean addsQueryOnly(String name, int declared, String base) {
-        for (FileInfo.Assign a : info().assigned(name, declared)) {
-            PlaceScope here = moved(a.at());
-            List<String> texts =
-                    Fold.foldOpen(a.value(), a.plus() ? here : here.holding(name, base));
-            String before = a.plus() ? "" : base;
-            if (texts.isEmpty() || !texts.stream().allMatch(t -> addsQuery(before, t))) {
-                return false;
-            }
+    /**
+     * What a name can hold here when it was declared with {@code first}: an assignment before this
+     * place replaces that when it always runs, else it adds to it. One that only appends a query
+     * leaves the path as it is.
+     */
+    private List<String> assigned(String name, int declared, List<String> first) {
+        List<FileInfo.Assign> before =
+                info().assigned(name, declared).stream()
+                        .filter(a -> a.value().end() <= at)
+                        .toList();
+        if (before.stream().filter(a -> !a.plus()).count() > ASSIGNED) {
+            return List.of();
         }
-        return true;
+        List<String> held = first;
+        for (FileInfo.Assign a : before) {
+            List<String> next = after(a, held.isEmpty() ? UNKNOWN : held);
+            held = Fold.either(info().always(a, at) ? next : concat(held, next));
+        }
+        return UNKNOWN.equals(held) ? List.of() : held;
+    }
+
+    /** What a name can hold after an assignment, for each value it had. */
+    private List<String> after(FileInfo.Assign a, List<String> held) {
+        String key = ASSIGN + file + ":" + a.at();
+        long deep = active.stream().filter(k -> k.startsWith(ASSIGN)).count();
+        if (deep >= DEPTH || !active.add(key)) {
+            return UNKNOWN;
+        }
+        try {
+            List<String> out = new ArrayList<>();
+            PlaceScope here = moved(a.at());
+            List<String> added = a.plus() ? Fold.foldOpen(a.value(), here) : List.of();
+            for (String h : held) {
+                List<String> texts =
+                        a.plus()
+                                ? added.stream().map(t -> h + t).toList()
+                                : Fold.foldOpen(a.value(), here.holding(a.name(), h));
+                texts.forEach(t -> out.add(addsQuery(h, t) ? h : t));
+            }
+            return out;
+        } finally {
+            active.remove(key);
+        }
+    }
+
+    private static List<String> concat(List<String> some, List<String> more) {
+        return Stream.concat(some.stream(), more.stream()).toList();
     }
 
     private static boolean addsQuery(String before, String text) {

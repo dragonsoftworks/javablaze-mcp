@@ -73,7 +73,7 @@ final class ConfigCalls {
         for (WebNode one : branches(url)) {
             String caller = requests.functionAt(file, fn.start());
             Requests.paths(
-                            Fold.certain(Fold.foldOpen(one, requests.at(file, one, null))).stream()
+                            Fold.urls(Fold.foldOpen(one, requests.at(file, one, null))).stream()
                                     .map(u -> Requests.full("", u)))
                     .forEach(p -> out.add(new Request(verb, p, file, one.line(), caller)));
         }

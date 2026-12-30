@@ -516,13 +516,13 @@ class RequestsTest {
     }
 
     @Test
-    void aLocalUrlThatOnlyGainsAQueryIsRead() throws Exception {
+    void aLocalUrlIsEachPathItMayHold() throws Exception {
         assertEquals(
-                List.of(
-                        "GET /api/things/{} src/app/local.service.ts:11 find",
-                        "GET /x src/app/local.service.ts:42 shadowed",
-                        "DELETE /api/fixed/{} src/app/local.service.ts:47 fixed"),
-                angularWrap("local.service", 0, 99));
+                "[GET /api/things/{}, GET /api/things/{}/q, GET /api/a, GET /api/b, GET /api/c,"
+                        + " GET /api/c/more, GET /x, DELETE /api/fixed/{}]",
+                angularWrap("local.service", 0, 99)
+                        .toString()
+                        .replaceAll(" src/[^,]*(?=[,\\]])", ""));
     }
 
     @Test

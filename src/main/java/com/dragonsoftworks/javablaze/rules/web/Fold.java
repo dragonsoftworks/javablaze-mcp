@@ -175,6 +175,12 @@ public final class Fold {
                 : all;
     }
 
+    /** The values that count as a whole URL: as {@link #certain}, and a blank one only alone. */
+    public static List<String> urls(List<String> all) {
+        List<String> stated = all.stream().filter(v -> !v.isEmpty()).toList();
+        return certain(stated.isEmpty() ? all : stated);
+    }
+
     private static boolean unknown(String value) {
         return ANY.equals(value) || BASE.equals(value);
     }

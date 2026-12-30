@@ -2,6 +2,8 @@ package com.dragonsoftworks.javablaze.index.web;
 
 import com.dragonsoftworks.javablaze.rules.web.Fold;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -61,6 +63,28 @@ final class Slots {
         return out.toString();
     }
 
+    /** What stands before the parameter {@code slot} a template ends with, or null. */
+    static @Nullable String before(String template, int slot) {
+        String end = of(slot);
+        return template.endsWith(end)
+                ? template.substring(0, template.length() - end.length())
+                : null;
+    }
+
+    /** Whether a path has a part that is not known and no other. */
+    static boolean blank(String template) {
+        List<String> parts = Join.segments(open(template));
+        return !parts.isEmpty() && parts.stream().allMatch(Fold.ANY::equals);
+    }
+
+    /** The parameter a template ends with, or -1. */
+    static int last(String template) {
+        int open = template.lastIndexOf(OPEN);
+        return open >= 0 && template.indexOf(CLOSE, open) == template.length() - 1
+                ? Integer.parseInt(template.substring(open + 1, template.length() - 1))
+                : -1;
+    }
+
     /**
      * The template for each way to take one of the values each parameter can have; a value the
      * template does not use makes no other.
@@ -74,7 +98,7 @@ final class Slots {
             used.add(
                     all.isEmpty() || !stands
                             ? List.of(Fold.ANY)
-                            : i == lead ? Fold.certain(all) : all);
+                            : i == lead ? Fold.urls(all) : all);
         }
         return Fold.ways(used).stream().map(w -> fill(template, w)).distinct().toList();
     }

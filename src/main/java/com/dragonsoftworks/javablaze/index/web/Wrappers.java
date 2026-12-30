@@ -45,7 +45,8 @@ final class Wrappers {
      * A wrapper's request: the URL it sends with its parameters as slots, and where the verb is. A
      * {@code through} sink sends only when called: a method of its class that calls it becomes a
      * wrapper too and sends nothing itself. {@code omitted} is the verb of a call that leaves the
-     * options parameter out, null when its default cannot be read.
+     * options parameter out, null when its default cannot be read. {@code choice} marks one of
+     * several URLs the same call can send.
      */
     record Sink(
             String base,
@@ -53,7 +54,43 @@ final class Wrappers {
             @Nullable String verb,
             int opts,
             @Nullable String omitted,
-            boolean through) {}
+            boolean through,
+            boolean choice) {
+
+        /** The same with the verb taken from the parameter {@code opts}. */
+        Sink with(int from, @Nullable String without) {
+            return new Sink(base, template, verb, from, without, through, choice);
+        }
+
+        /** What the URL puts before the parameter {@code slot} it ends with, or null. */
+        @Nullable String before(int slot) {
+            return Slots.before(base + template, slot);
+        }
+
+        /**
+         * Whether the request takes an argument. Of a choice between a parameter as it is and one
+         * with something put before it, an argument that has all of its URL takes the first.
+         */
+        boolean takes(Set<Sink> all, List<List<String>> values) {
+            int slot = Slots.last(base + template);
+            String given = slot < 0 || slot >= values.size() ? "" : values.get(slot).get(0);
+            if (!choice || given.isEmpty() || Slots.leading(given) >= 0) {
+                return true;
+            }
+            List<String> put =
+                    all.stream()
+                            .filter(Sink::choice)
+                            .map(s -> s.before(slot))
+                            .filter(Objects::nonNull)
+                            .toList();
+            boolean whole =
+                    HttpRules.isAbsolute(given)
+                            || put.stream().anyMatch(p -> !p.isEmpty() && given.startsWith(p));
+            boolean asIs = put.stream().anyMatch(String::isEmpty);
+            boolean other = put.stream().anyMatch(p -> !p.isEmpty());
+            return !asIs || !other || whole == "".equals(before(slot));
+        }
+    }
 
     /** A verb read at a call: stated, or taken from the caller's own parameter {@code opts}. */
     private record Verb(@Nullable String fixed, int opts) {}
@@ -479,7 +516,10 @@ final class Wrappers {
             }
             Map<String, List<String>> paths = new TreeMap<>();
             for (Sink s : reached) {
-                for (String url : Slots.fills(s.template(), values)) {
+                for (String url :
+                        s.takes(reached, values)
+                                ? Slots.fills(s.template(), values)
+                                : List.<String>of()) {
                     send(s, call, Requests.tidy(url), paths);
                 }
             }
@@ -509,7 +549,8 @@ final class Wrappers {
                                             verb.fixed(),
                                             verb.opts(),
                                             omitted,
-                                            sink.through()));
+                                            sink.through(),
+                                            sink.choice()));
                 }
                 return;
             }

@@ -109,7 +109,7 @@ final class Requests {
                         file,
                         method,
                         null,
-                        new Wrappers.Sink("", tidy(url), verb, -1, null, false));
+                        new Wrappers.Sink("", tidy(url), verb, -1, null, false, false));
             }
         }
     }
@@ -175,10 +175,16 @@ final class Requests {
             Receiver recv,
             @Nullable String verb) {
         List<String> urls = new ArrayList<>();
-        for (String url : Fold.certain(Fold.foldOpen(urlNode, at(file, urlNode, around, self)))) {
+        List<String> all = Fold.urls(Fold.foldOpen(urlNode, at(file, urlNode, around, self)));
+        boolean choice = all.size() > 1;
+        for (String url : all) {
             String rel = tidy(url);
+            // one side of a choice that says nothing of the path is no request
+            boolean stated = !choice || !Slots.blank(rel);
+            boolean through = call.containsKey("self");
             for (String base : recv.bases()) {
-                if (!passedOn(file, around, self, call, rel, base, verb) && verb != null) {
+                Wrappers.Sink sink = new Wrappers.Sink(base, rel, verb, -1, null, through, choice);
+                if (!passedOn(file, around, self, call, sink) && verb != null && stated) {
                     urls.add(full(base, Slots.open(rel)));
                 }
             }
@@ -192,24 +198,21 @@ final class Requests {
             FileInfo.@Nullable Fn around,
             ClassFacts.@Nullable Type self,
             Map<String, WebNode> call,
-            String rel,
-            String base,
-            @Nullable String verb) {
-        if (call.containsKey("self")) {
+            Wrappers.Sink sink) {
+        if (sink.through()) {
             // a client method sends only when called: its callers are the requests
-            wrapper(file, around, self, new Wrappers.Sink(base, rel, verb, -1, null, true));
+            wrapper(file, around, self, sink);
             return true;
         }
-        int lead = Slots.leading(rel);
-        int slot = lead >= 0 ? lead : Slots.glued(rel);
+        int lead = Slots.leading(sink.template());
+        int slot = lead >= 0 ? lead : Slots.glued(sink.template());
         if (slot < 0) {
             return false;
         }
         List<String> params = around == null ? List.of() : around.params();
         boolean config = "object".equals(call.get("url").kind());
-        int opts = verbParam(options(call, config), params, slot, verb);
-        String omitted = omittedVerb(around, opts);
-        wrapper(file, around, self, new Wrappers.Sink(base, rel, verb, opts, omitted, false));
+        int opts = verbParam(options(call, config), params, slot, sink.verb());
+        wrapper(file, around, self, sink.with(opts, omittedVerb(around, opts)));
         return true;
     }
 

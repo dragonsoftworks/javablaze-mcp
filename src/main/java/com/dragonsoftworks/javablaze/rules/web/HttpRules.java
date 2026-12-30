@@ -77,7 +77,8 @@ public final class HttpRules {
 
     private static final String ARGUMENT =
             "[(string) (template_string) (binary_expression) (identifier) (member_expression)"
-                    + " (parenthesized_expression) (call_expression) (object)%s]";
+                    + " (parenthesized_expression) (call_expression) (object)"
+                    + " (ternary_expression)%s]";
 
     private static final String CLIENT_CALLS = FETCH + "|" + AXIOS;
 
@@ -141,7 +142,7 @@ public final class HttpRules {
     private static final String VALUES =
             "[(string) (template_string) (binary_expression) (call_expression) (identifier)"
                     + " (member_expression) (parenthesized_expression) (as_expression)"
-                    + " (non_null_expression)]";
+                    + " (non_null_expression) (ternary_expression)]";
 
     /** What a function value is: an arrow or function expression, with its parameters. */
     private static final String FN_VALUE =
@@ -169,12 +170,16 @@ public final class HttpRules {
 
     /**
      * What names a value inside a body: its constants, its functions with a body and assignments to
-     * a name. Rows with {@code ln}, {@code on}, {@code tn} or {@code an}.
+     * a name. Rows with {@code ln}, {@code on}, {@code tn} or {@code an}; {@code un} is a name
+     * declared without a value, {@code dn} one assigned in a statement of the block {@code span_d}
+     * itself.
      */
     private static final String BODY =
             "(variable_declarator name: (identifier) @ln value: "
                     + VALUES
                     + " @lv)"
+                    + " (variable_declarator name: (identifier) @un !value)"
+                    + " (variable_declarator name: (identifier) @un value: [(null) (undefined)])"
                     + " (variable_declarator name: (identifier) @on value: (object) @ov)"
                     + " (function_declaration name: (identifier) @tn parameters:"
                     + " (formal_parameters) @tp body: (statement_block) @tb)"
@@ -184,7 +189,10 @@ public final class HttpRules {
                     + " parameter: (identifier) @tp body: (_) @tb))"
                     + " (assignment_expression left: (identifier) @an right: (_) @av)"
                     + " (augmented_assignment_expression left: (identifier) @an operator: \"+=\""
-                    + " right: (_) @pv)";
+                    + " right: (_) @pv)"
+                    + " (statement_block (expression_statement [(assignment_expression left:"
+                    + " (identifier) @dn) (augmented_assignment_expression left: (identifier)"
+                    + " @dn)])) @span_d";
 
     private static final String PROPERTY = "[(property_identifier) (private_property_identifier)]";
 
