@@ -2,6 +2,7 @@ package com.dragonsoftworks.javablaze.verbs;
 
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
+import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.model.web.WebSymbol;
 
 import java.util.ArrayList;
@@ -9,6 +10,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The section that ends a reply with the tests reaching what it names: one row per test class or
@@ -16,12 +18,13 @@ import java.util.Map;
  */
 record Tests(Lookup lookup) {
 
-    /** Methods one row names. */
-    private static final int METHODS = 3;
+    /** Test classes one reply names. */
+    private static final int CLASSES = 5;
 
     /**
      * What tests are looked for.
      *
+     * @param routes the routes named
      * @param methods the Java methods named
      * @param types the Java types named
      * @param members the Java fields and constants named
@@ -31,6 +34,7 @@ record Tests(Lookup lookup) {
      * @param web the TypeScript declarations named
      */
     record Target(
+            List<Route> routes,
             List<FMethod> methods,
             List<FType> types,
             List<Lookup.Member> members,
@@ -47,8 +51,12 @@ record Tests(Lookup lookup) {
      */
     record Found(String file, String name, String method, int line, int steps, String via) {}
 
-    /** Appends the section, at most that many classes. */
-    void section(StringBuilder out, Target target, int classes) {
+    /**
+     * Appends the section.
+     *
+     * @param shown the files whose test rows the reply already has: counted, not named again
+     */
+    void section(StringBuilder out, Target target, Set<String> shown) {
         List<Found> found = new ArrayList<>(new JavaTests(lookup).of(target));
         found.addAll(new WebTests(lookup).of(target.web()));
         Comparator<Found> nearest =
@@ -59,23 +67,37 @@ record Tests(Lookup lookup) {
         Map<String, List<Found>> rows = new LinkedHashMap<>();
         found.forEach(f ->
                 rows.computeIfAbsent(f.file() + " " + f.name(), k -> new ArrayList<>()).add(f));
+        List<List<Found>> unseen =
+                rows.values().stream()
+                        .filter(r -> !shown.contains(Lookup.rel(r.get(0).file())))
+                        .toList();
         out.append("tests (").append(rows.size()).append(")\n");
-        rows.values().stream().limit(classes).forEach(r -> out.append(row(r)));
-        if (rows.size() > classes) {
-            out.append("  +").append(rows.size() - classes).append(" more\n");
+        int above = rows.size() - unseen.size();
+        if (above > 0) {
+            out.append("  ").append(above).append(" in the [test] rows\n");
+        }
+        unseen.stream().limit(CLASSES).forEach(r -> out.append(row(r)));
+        if (unseen.size() > CLASSES) {
+            out.append("  +").append(unseen.size() - CLASSES).append(" more\n");
         }
     }
 
+    /** One test class: its nearest test method, the count of the others and the way there. */
     private static String row(List<Found> ways) {
         Found first = ways.get(0);
+        String path = Lookup.rel(first.file());
         StringBuilder row = new StringBuilder("  ");
-        row.append(Lookup.rel(first.file())).append(':').append(first.line());
+        row.append(path).append(':').append(first.line());
         if (first.method() != null) {
-            List<String> methods = ways.stream().map(Found::method).distinct().toList();
-            row.append("  ").append(first.name()).append("  ");
-            row.append(String.join(", ", methods.subList(0, Math.min(METHODS, methods.size()))));
-            if (methods.size() > METHODS) {
-                row.append(", +").append(methods.size() - METHODS);
+            row.append("  ");
+            // the file names its own class
+            if (!path.endsWith("/" + first.name() + ".java")) {
+                row.append(first.name()).append('.');
+            }
+            row.append(first.method());
+            long others = ways.stream().map(Found::method).distinct().count() - 1;
+            if (others > 0) {
+                row.append(", +").append(others);
             }
         }
         if (first.via() != null) {

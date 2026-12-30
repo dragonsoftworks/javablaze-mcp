@@ -18,7 +18,7 @@ class UsedByTestsTest {
     void usersEndWithTheTests(@TempDir Path root) throws Exception {
         String r = answer(root, "used_by Ship.ship");
         assertTrue(r.contains("used_by (") && r.indexOf("tests (2)") > r.indexOf("used_by ("), r);
-        assertTrue(r.endsWith("SubTest  a  [through setUp]\n"), r);
+        assertTrue(r.endsWith("SubTest.java:3  a  [through setUp]\n"), r);
     }
 
     @Test

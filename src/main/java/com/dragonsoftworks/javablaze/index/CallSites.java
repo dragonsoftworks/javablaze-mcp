@@ -30,6 +30,7 @@ final class CallSites {
     private static final Expression[] NO_ARGS = {};
 
     final List<Site> sites = new ArrayList<>();
+    final Map<Site, List<ArgExpr>> argValues = new IdentityHashMap<>();
     private final Cursor cursor;
     private final ExpressionReader expressions;
     private final Map<LambdaExpression, Passed> lambdas = new IdentityHashMap<>();
@@ -114,6 +115,13 @@ final class CallSites {
             } else if (given[i] instanceof ReferenceExpression r) {
                 references.put(r, new Passed(site, i));
             }
+        }
+        if (cursor.file.test) {
+            List<ArgExpr> values = new ArrayList<>();
+            for (Expression e : given) {
+                values.add(ArgExpr.of(e, cursor.src));
+            }
+            argValues.put(site, values);
         }
     }
 }

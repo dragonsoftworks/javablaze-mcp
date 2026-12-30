@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.verbs;
 import com.dragonsoftworks.javablaze.index.ConfigKeys;
 import com.dragonsoftworks.javablaze.index.ReceiverTyping;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
+import com.dragonsoftworks.javablaze.index.TestRequests;
 import com.dragonsoftworks.javablaze.index.web.Join;
 import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FMember;
@@ -21,6 +22,7 @@ import com.dragonsoftworks.javablaze.rules.support.Names;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -51,6 +53,7 @@ final class Lookup {
 
     private List<Join.Edge> edges;
     private Map<FMethod, List<Site>> sitesByMethod;
+    private Map<Route, List<TestRequests.TestRequest>> testRequests;
 
     /** The web requests that reach a Java route, joined once on the first ask. */
     synchronized List<Join.Edge> webEdges() {
@@ -58,6 +61,21 @@ final class Lookup {
             edges = Join.join(index.web().requests(), index.routes());
         }
         return edges;
+    }
+
+    /** The requests Java tests make, by the route they reach, read once on the first ask. */
+    synchronized Map<Route, List<TestRequests.TestRequest>> testRequests() {
+        if (testRequests == null) {
+            testRequests =
+                    new TestRequests(index)
+                            .all().stream()
+                                    .collect(
+                                            Collectors.groupingBy(
+                                                    TestRequests.TestRequest::route,
+                                                    LinkedHashMap::new,
+                                                    Collectors.toList()));
+        }
+        return testRequests;
     }
 
     synchronized List<Site> sitesOf(FMethod method) {

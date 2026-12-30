@@ -69,7 +69,9 @@ public final class SourceIndex implements Corpus {
             List<Site> sites,
             List<TypeUse> uses,
             List<MemberUse> memberUses,
-            SpringRules.Result spring) {}
+            SpringRules.Result spring,
+            Map<Site, List<ArgExpr>> args,
+            Map<FType, Map<String, ArgExpr>> consts) {}
 
     final List<Route> routes = new ArrayList<>();
     boolean spring;
