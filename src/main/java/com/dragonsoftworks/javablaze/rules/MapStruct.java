@@ -16,7 +16,9 @@ import org.eclipse.jdt.internal.compiler.ast.SingleMemberAnnotation;
 import org.eclipse.jdt.internal.compiler.ast.TrueLiteral;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
@@ -130,19 +132,59 @@ public final class MapStruct {
             return List.of();
         }
         List<PropertyUse> out = new ArrayList<>();
+        Set<String> overridden = new HashSet<>();
         for (FieldMapping mapping : method.mappings) {
-            if (mapping.target() == null || mapping.target().isBlank()) {
-                continue;
-            }
-            if (mapping.ignore()) {
-                continue;
-            }
-            if (mapping.source() != null && !mapping.source().isBlank()) {
-                out.addAll(path(source, mapping.source(), types));
-            }
-            out.addAll(path(target, mapping.target(), types));
+            addMapping(source, target, mapping, types, out, overridden);
         }
+        addEqualNames(source, target, overridden, out);
         return out;
+    }
+
+    private static void addMapping(
+            FType source,
+            FType target,
+            FieldMapping mapping,
+            Function<String, List<FType>> types,
+            List<PropertyUse> out,
+            Set<String> overridden) {
+        if (mapping.target() == null || mapping.target().isBlank()) {
+            return;
+        }
+        overridden.add(mapping.target());
+        int dot = mapping.target().indexOf('.');
+        if (dot > 0) {
+            overridden.add(mapping.target().substring(0, dot));
+        }
+        if (mapping.ignore()) {
+            return;
+        }
+        if (mapping.source() != null && !mapping.source().isBlank()) {
+            out.addAll(path(source, mapping.source(), types));
+        }
+        out.addAll(path(target, mapping.target(), types));
+    }
+
+    private static void addEqualNames(
+            FType source, FType target, Set<String> overridden, List<PropertyUse> out) {
+        for (FMember sm : source.members) {
+            if (source.statics.contains(sm.name()) || overridden.contains(sm.name())) {
+                continue;
+            }
+            FMember tm = member(target, sm.name());
+            if (tm != null && !target.statics.contains(tm.name())) {
+                out.add(new PropertyUse(source, sm));
+                out.add(new PropertyUse(target, tm));
+            }
+        }
+    }
+
+    private static FMember member(FType type, String name) {
+        for (FMember m : type.members) {
+            if (m.name().equals(name)) {
+                return m;
+            }
+        }
+        return null;
     }
 
     private static List<PropertyUse> path(

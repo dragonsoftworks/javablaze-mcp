@@ -177,4 +177,40 @@ class UsedByTestsTest {
         assertTrue(g.answer("used_by Address.city").contains("PersonMapper.toDto(Person)"));
         assertTrue(g.answer("used_by PersonDto.city").contains("PersonMapper.toDto(Person)"));
     }
+
+    @Test
+    void equalPropertyNamesMapWithoutAnAnnotation(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/Person.java",
+                "package p; class Person { String email; String login; String secret; }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/PersonDto.java",
+                "package p; class PersonDto { String email; String secret; }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/PersonMapper.java",
+                "package p; import org.mapstruct.*;\n"
+                        + "@Mapper interface PersonMapper {\n"
+                        + "  @Mapping(source = \"login\", target = \"email\")\n"
+                        + "  @Mapping(target = \"secret\", ignore = true)\n"
+                        + "  PersonDto toDto(Person p);\n"
+                        + "  PersonDto plain(Person p);\n"
+                        + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String plainEmail = g.answer("used_by Person.email");
+        assertTrue(plainEmail.contains("PersonMapper.plain(Person)"), plainEmail);
+        assertFalse(plainEmail.contains("PersonMapper.toDto(Person)"), plainEmail);
+        String plainDto = g.answer("used_by PersonDto.email");
+        assertTrue(plainDto.contains("PersonMapper.plain(Person)"), plainDto);
+        assertTrue(plainDto.contains("PersonMapper.toDto(Person)"), plainDto);
+        assertTrue(g.answer("used_by Person.login").contains("PersonMapper.toDto(Person)"));
+        String secret = g.answer("used_by Person.secret");
+        assertTrue(secret.contains("PersonMapper.plain(Person)"), secret);
+        assertFalse(secret.contains("PersonMapper.toDto(Person)"), secret);
+        String dtoSecret = g.answer("used_by PersonDto.secret");
+        assertTrue(dtoSecret.contains("PersonMapper.plain(Person)"), dtoSecret);
+        assertFalse(dtoSecret.contains("PersonMapper.toDto(Person)"), dtoSecret);
+    }
 }
