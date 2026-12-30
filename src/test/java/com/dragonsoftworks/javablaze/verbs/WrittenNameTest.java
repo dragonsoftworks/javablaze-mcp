@@ -1,5 +1,6 @@
 package com.dragonsoftworks.javablaze.verbs;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.dragonsoftworks.javablaze.FlatRows;
@@ -74,5 +75,33 @@ class WrittenNameTest {
                 "src/main/resources/application.yaml",
                 "acme:\n  mail:\n    from-address: a@b\n");
         assertTrue(ask(root, "used_by acme.mail.from-address").contains("Mail.from"));
+    }
+
+    @Test
+    void aBeanCallInAnExpressionStringUsesTheMethod(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/ItemGuard.java",
+                "package p;\n"
+                        + "@Component\n"
+                        + "class ItemGuard {\n"
+                        + "  boolean canRead(String sku) { return true; }\n"
+                        + "  boolean canRead(String sku, int n) { return true; }\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "p/Items.java",
+                "package p;\n"
+                        + "class Items {\n"
+                        + "  @PreAuthorize(\"hasRole('x') and @itemGuard.canRead(#sku)\")\n"
+                        + "  void read(String sku) {}\n"
+                        + "  @PreAuthorize(\"@other.canRead(#sku)\")\n"
+                        + "  void other(String sku) {}\n"
+                        + "}\n");
+        String out = ask(root, "used_by ItemGuard.canRead(String)");
+        assertTrue(out.contains("Items.read"), out);
+        assertFalse(out.contains("Items.other"), out);
+        String two = ask(root, "used_by ItemGuard.canRead(String,int)");
+        assertFalse(two.contains("Items.read"), two);
     }
 }

@@ -69,7 +69,8 @@ public final class SourceIndex implements Corpus {
             SpringRules.Result spring,
             Map<Site, List<ArgExpr>> args,
             Map<FType, Map<String, ArgExpr>> consts,
-            Map<FMethod, Map<String, ArgExpr>> locals) {}
+            Map<FMethod, Map<String, ArgExpr>> locals,
+            List<WrittenUses.Written> written) {}
 
     final List<Route> routes = new ArrayList<>();
     private final Map<FMethod, List<FMethod.Run>> resolvedRuns = new IdentityHashMap<>();
@@ -335,6 +336,7 @@ public final class SourceIndex implements Corpus {
             add(p, memberNames);
             keepTypeUses(p, typeNames, p.file().test ? testTypeUses : typeUses);
         }
+        new WrittenUses(this, memberNames).add(parsed);
         inheritLombokBuilders(parsed);
         readRoutes(parsed, generated, pool);
     }

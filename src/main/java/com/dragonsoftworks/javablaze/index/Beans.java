@@ -233,14 +233,14 @@ final class Beans {
         return out;
     }
 
-    private static BeanNames names(FType t) {
+    static BeanNames names(FType t) {
         BeanNames given = names(t.markers, SpringRules.BEAN_NAMERS);
         return given.open() || !given.known().isEmpty()
                 ? given
                 : new BeanNames(Set.of(Marker.quoted(t.beanName)), false);
     }
 
-    private static BeanNames names(FMethod m) {
+    static BeanNames names(FMethod m) {
         BeanNames given = names(m.markers, Set.of(SpringRules.BEAN));
         return given.open() || !given.known().isEmpty()
                 ? given

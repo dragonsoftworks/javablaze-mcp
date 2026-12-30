@@ -73,8 +73,17 @@ final class DeclarationReader {
         Ctx enclosing = cursor.contexts.isEmpty() ? null : cursor.ctx();
         cursor.contexts.add(new Ctx(cursor.file, t, null, enclosing));
         addMethods(t, td);
+        keepStrings(cursor.ctx(), td.annotations);
+        for (FieldDeclaration f : td.fields == null ? new FieldDeclaration[0] : td.fields) {
+            keepStrings(cursor.ctx(), f.annotations);
+        }
         Lombok.synthesize(td, t, cursor.file, cursor.src, cursor::line);
         addRecordComponentAnnotations(t, td);
+    }
+
+    /** Keeps what the annotation strings of a declaration name, for when every type is known. */
+    private void keepStrings(Ctx ctx, Annotation[] anns) {
+        WrittenUses.keep(cursor.written, ctx, anns, cursor.consts::get, cursor::line);
     }
 
     /** Adds the written annotations of a declaration, by simple and qualified written name. */
@@ -451,6 +460,10 @@ final class DeclarationReader {
         m.ctx = new Ctx(cursor.file, t, m, cursor.ctx());
         t.methods.add(m);
         methodOf.put(md, m);
+        keepStrings(m.ctx, md.annotations);
+        for (Argument a : md.arguments == null ? new Argument[0] : md.arguments) {
+            keepStrings(m.ctx, a.annotations);
+        }
     }
 
     private static String returnType(MethodDeclaration mdd) {
