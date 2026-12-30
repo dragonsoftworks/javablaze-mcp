@@ -54,6 +54,7 @@ class CallsTypeTest {
         Grammar g = project(root);
         assertTrue(g.answer("calls Nope").startsWith("Not found: Nope"));
         assertTrue(g.answer("calls Ordr.x").startsWith("Not found"));
-        assertTrue(g.answer("calls rde").contains("close: p.Order"), g.answer("calls rde"));
+        String typo = g.answer("calls Ordr");
+        assertTrue(typo.contains("did you mean") && typo.contains("p.Order"), typo);
     }
 }

@@ -5,15 +5,12 @@ import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.model.Site;
-import com.dragonsoftworks.javablaze.rules.support.Names;
-
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -107,31 +104,13 @@ record Calls(Lookup lookup) {
     private String membersOf(String target, List<Route> routes, int page) {
         List<Lookup.Member> members = routes.isEmpty() ? lookup.findMembers(target) : List.of();
         if (members.isEmpty()) {
-            return notFound(target);
+            return lookup.notFound(target);
         }
         StringBuilder row = new StringBuilder();
         members.forEach(m ->
                 row.append(Lookup.targetRow(m.display(), m.owner().file.path, m.member().line())));
         Reply.sectionOrZero(row, "calls", List.of(), page);
         return row.toString();
-    }
-
-    /** Not found, with up to three type names that differ only in case or contain the name. */
-    private String notFound(String target) {
-        String low = Names.simple(target).toLowerCase(Locale.ROOT);
-        List<String> close =
-                low.length() < 3
-                        ? List.of()
-                        : lookup.index.allTypes().stream()
-                                .map(t -> t.fqn)
-                                .filter(n -> n.toLowerCase(Locale.ROOT).contains(low))
-                                .distinct()
-                                .sorted()
-                                .limit(3)
-                                .toList();
-        return "Not found: "
-                + target
-                + (close.isEmpty() ? "" : " (close: " + String.join(", ", close) + ")");
     }
 
     /** Level by level: a called is listed once; only a sure single target is walked on. */

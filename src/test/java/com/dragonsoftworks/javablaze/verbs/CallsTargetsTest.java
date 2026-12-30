@@ -231,14 +231,23 @@ class CallsTargetsTest {
     }
 
     @Test
-    void notFoundWithOneCloseName(@TempDir Path root) throws Exception {
-        assertEquals("Not found: adget (close: w.Gadget)", project(root).answer("calls adget"));
+    void notFoundSuggestsNamesWithSmallEditDistance(@TempDir Path root) throws Exception {
+        assertEquals(
+                "Not found: adget\n"
+                        + "did you mean  src/main/java/w/Gadget.java:1  w.Gadget\n"
+                        + "did you mean  src/main/java/w/Widget.java:1  w.Widget",
+                project(root).answer("calls adget"));
     }
 
     @Test
-    void notFoundWithManyCloseNamesKeepsThreeSorted(@TempDir Path root) throws Exception {
+    void notFoundSuggestsAtMostFiveNames(@TempDir Path root) throws Exception {
         assertEquals(
-                "Not found: idget (close: w.Widget, w.WidgetA, w.WidgetB)",
+                "Not found: idget\n"
+                        + "did you mean  src/main/java/w/Widget.java:1  w.Widget\n"
+                        + "did you mean  src/main/java/w/Gadget.java:1  w.Gadget\n"
+                        + "did you mean  src/main/java/w/WidgetA.java:1  w.WidgetA\n"
+                        + "did you mean  src/main/java/w/WidgetB.java:1  w.WidgetB\n"
+                        + "did you mean  src/main/java/w/WidgetC.java:1  w.WidgetC",
                 project(root).answer("calls idget"));
     }
 

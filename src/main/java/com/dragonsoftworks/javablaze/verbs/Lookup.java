@@ -18,7 +18,9 @@ import com.dragonsoftworks.javablaze.rules.support.Names;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
@@ -347,6 +349,198 @@ final class Lookup {
             }
         }
         return byPosition(hits, h -> h.site().ctx.file.path, h -> h.site().line);
+    }
+
+    // ---- not found
+
+    /** One real name from the index that a misspelling could mean. */
+    private record Suggestion(
+            String name, String file, int line, boolean type, String simple,
+            String member, String owner, String ownerFqn) {}
+
+    private record Pick(Suggestion s, int tier, int rank, int distance) {}
+
+    /**
+     * Not found, followed by up to five real names from the index: same member name with other
+     * parameters or on another type, then same type or member ignoring case, then a small edit.
+     */
+    String notFound(String target) {
+        List<Pick> picks = suggestions(target);
+        if (picks.isEmpty()) {
+            return "Not found: " + target;
+        }
+        StringBuilder out = new StringBuilder("Not found: ").append(target);
+        for (Pick p : picks) {
+            Suggestion s = p.s();
+            out.append('\n')
+                    .append("did you mean  ")
+                    .append(rel(s.file()))
+                    .append(':')
+                    .append(s.line())
+                    .append("  ")
+                    .append(s.name());
+        }
+        return out.toString();
+    }
+
+    private List<Pick> suggestions(String target) {
+        String asked = target.strip();
+        int paren = asked.indexOf('(');
+        String head = paren >= 0 ? asked.substring(0, paren) : asked;
+        int dot = head.lastIndexOf('.');
+        boolean constructor = paren >= 0 && dot < 0;
+        String askedOwner = dot > 0 ? head.substring(0, dot) : (constructor ? head : null);
+        String askedMember =
+                constructor ? "<init>" : (dot > 0 ? head.substring(dot + 1) : null);
+        String askedType = Names.simple(head);
+        String askedOwnerSimple =
+                dot > 0 ? Names.simple(head.substring(0, dot)) : null;
+        String askedTypeLow = askedType.toLowerCase(Locale.ROOT);
+        String askedOwnerLow =
+                askedOwnerSimple == null ? null : askedOwnerSimple.toLowerCase(Locale.ROOT);
+        String askedMemberLow =
+                askedMember == null ? null : askedMember.toLowerCase(Locale.ROOT);
+        List<Suggestion> all = new ArrayList<>();
+        for (FType t : index.allTypes()) {
+            if (t.simple.startsWith("<anon")) {
+                continue;
+            }
+            all.add(
+                    new Suggestion(
+                            t.fqn, t.file.path, t.line, true, t.simple, null, null, null));
+            for (FMethod m : t.methods) {
+                all.add(
+                        new Suggestion(
+                                m.display(),
+                                m.owner.file.path,
+                                m.line,
+                                false,
+                                m.owner.simple,
+                                m.name,
+                                m.owner.display(),
+                                m.owner.fqn));
+            }
+            for (FMember m : t.members) {
+                all.add(
+                        new Suggestion(
+                                t.display() + "." + m.name(),
+                                t.file.path,
+                                m.line(),
+                                false,
+                                t.simple,
+                                m.name(),
+                                t.display(),
+                                t.fqn));
+            }
+        }
+        List<Pick> picks = new ArrayList<>();
+        for (Suggestion s : all) {
+            if (s.name().equals(asked)) {
+                continue;
+            }
+            boolean ctor = !s.type() && s.member().equals("<init>");
+            boolean ownerSame = ownerMatches(s, askedOwner);
+            int tier = 0;
+            int rank = 0;
+            int dist = 0;
+            if (!s.type() && askedMember != null && s.member().equals(askedMember)) {
+                if (ctor && !ownerSame) {
+                    continue;
+                }
+                tier = 1;
+                rank = ownerSame ? 0 : 1;
+            } else if (!s.type() && ctor && paren >= 0 && ownerMatches(s, head)) {
+                tier = 1;
+                rank = 0;
+            } else if (s.type()
+                    && (s.simple().equalsIgnoreCase(askedType)
+                            || s.simple().equalsIgnoreCase(askedOwnerSimple)
+                            || s.name().equalsIgnoreCase(head))) {
+                tier = 2;
+            } else if (!s.type()
+                    && !ctor
+                    && askedMemberLow != null
+                    && s.member().equalsIgnoreCase(askedMemberLow)) {
+                tier = 2;
+            } else if (s.type()
+                    && (smallDistance(askedTypeLow, s.simple())
+                            || smallDistance(askedOwnerLow, s.simple()))) {
+                tier = 3;
+                String simpleLow = s.simple().toLowerCase(Locale.ROOT);
+                dist =
+                        askedOwnerLow == null
+                                ? distance(askedTypeLow, simpleLow)
+                                : Math.min(
+                                        distance(askedTypeLow, simpleLow),
+                                        distance(askedOwnerLow, simpleLow));
+            } else if (!s.type()
+                    && !ctor
+                    && askedMemberLow != null
+                    && smallDistance(askedMemberLow, s.member())) {
+                tier = 3;
+                dist = distance(askedMemberLow, s.member().toLowerCase(Locale.ROOT));
+            }
+            if (tier > 0) {
+                picks.add(new Pick(s, tier, rank, dist));
+            }
+        }
+        picks.sort(
+                Comparator.comparingInt(Pick::tier)
+                        .thenComparingInt(Pick::rank)
+                        .thenComparingInt(Pick::distance)
+                        .thenComparing(p -> p.s().name())
+                        .thenComparing(p -> p.s().file())
+                        .thenComparingInt(p -> p.s().line()));
+        List<Pick> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (Pick p : picks) {
+            String key = p.s().name() + "|" + p.s().file() + "|" + p.s().line();
+            if (seen.add(key)) {
+                out.add(p);
+                if (out.size() == 5) {
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
+    private static boolean ownerMatches(Suggestion s, String owner) {
+        if (owner == null || s.ownerFqn() == null) {
+            return false;
+        }
+        return s.ownerFqn().equals(owner)
+                || s.ownerFqn().endsWith("." + owner)
+                || s.owner().equals(owner)
+                || s.owner().endsWith("." + owner);
+    }
+
+    private static boolean smallDistance(String askedLow, String name) {
+        if (askedLow == null) {
+            return false;
+        }
+        String low = name.toLowerCase(Locale.ROOT);
+        int limit = Math.min(askedLow.length(), low.length()) <= 3 ? 1 : 2;
+        return distance(askedLow, low) <= limit;
+    }
+
+    private static int distance(String a, String b) {
+        int[] prev = new int[b.length() + 1];
+        int[] cur = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) {
+            prev[j] = j;
+        }
+        for (int i = 1; i <= a.length(); i++) {
+            cur[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                cur[j] = Math.min(Math.min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
+            }
+            int[] swap = prev;
+            prev = cur;
+            cur = swap;
+        }
+        return prev[b.length()];
     }
 
     // ---- callers

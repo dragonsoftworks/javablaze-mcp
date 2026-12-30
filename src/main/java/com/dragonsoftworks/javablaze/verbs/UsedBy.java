@@ -108,7 +108,7 @@ record UsedBy(Lookup lookup) {
         Resolved r = resolve(target);
         List<WebDecl> webTypes = webTypes(target, r);
         if (r.none() && webTypes.isEmpty()) {
-            return "Not found: " + target;
+            return lookup.notFound(target);
         }
         StringBuilder out = new StringBuilder();
         if (!r.routes().isEmpty()) {
