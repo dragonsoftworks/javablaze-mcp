@@ -119,6 +119,63 @@ class GeneratedTest {
     }
 
     @Test
+    void packagesNamedBuildOrTargetAreIndexed(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/pat/build/HttpOptions.java",
+                "package pat.build; public class HttpOptions { public void apply() {} }");
+        Fixtures.write(
+                root,
+                "src/main/java/ng/target/Widget.java",
+                "package ng.target; public class Widget { public void frob() {} }");
+        Fixtures.write(
+                root,
+                "pat/use/PatternApp.java",
+                """
+                package pat.use;
+                import pat.build.HttpOptions;
+                import ng.target.Widget;
+                public class PatternApp {
+                  void run(HttpOptions h, Widget w) { h.apply(); w.frob(); }
+                }
+                """);
+        String search = ask(root, "search HttpOptions");
+        assertTrue(search.contains("HttpOptions.java"), search);
+        assertTrue(ask(root, "search Widget").contains("Widget.java"));
+        String used = ask(root, "used_by HttpOptions.apply");
+        assertTrue(used.contains("PatternApp"), used);
+        assertTrue(used.contains("used_by (1)"), used);
+        assertTrue(ask(root, "used_by Widget.frob").contains("PatternApp"));
+    }
+
+    @Test
+    void packageClauseMakesBuildAndTargetFoldersPackages(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "pat/build/HttpOptions.java",
+                "package pat.build; public class HttpOptions { public void apply() {} }");
+        Fixtures.write(
+                root,
+                "ng/target/Widget.java",
+                "package ng.target; public class Widget { public void frob() {} }");
+        Fixtures.write(
+                root,
+                "pat/use/PatternApp.java",
+                """
+                package pat.use;
+                import pat.build.HttpOptions;
+                import ng.target.Widget;
+                public class PatternApp {
+                  void run(HttpOptions h, Widget w) { h.apply(); w.frob(); }
+                }
+                """);
+        assertTrue(ask(root, "search HttpOptions").contains("HttpOptions.java"));
+        assertTrue(ask(root, "search Widget").contains("Widget.java"));
+        assertTrue(ask(root, "used_by HttpOptions.apply").contains("PatternApp"));
+        assertTrue(ask(root, "used_by Widget.frob").contains("PatternApp"));
+    }
+
+    @Test
     void ignoredBuildGeneratedIsReadAndWatched(@TempDir Path root) throws Exception {
         Fixtures.write(root, ".gitignore", "build/\n");
         Fixtures.write(root, "build.gradle", "\n");

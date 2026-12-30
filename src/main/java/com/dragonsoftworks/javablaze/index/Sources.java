@@ -53,8 +53,6 @@ public final class Sources {
         }
     }
 
-    private static final Set<String> OUTPUT_FOLDERS = Set.of("target", "build");
-
     private static final List<String> BUILD_FILES =
             List.of("pom.xml", "build.gradle", "build.gradle.kts");
 
@@ -86,7 +84,7 @@ public final class Sources {
                         .walk(
                                 real,
                                 f -> ConfigFiles.isConfigName(lastName(f)),
-                                d -> hidden(d) || OUTPUT_FOLDERS.contains(lastName(d)),
+                                d -> hidden(d) || SourcePaths.isOutputFolder(d),
                                 false,
                                 d -> false)
                         .stream()
@@ -94,9 +92,7 @@ public final class Sources {
                         .toList();
         // a build folder with no build file beside it is listed whole: only generated/ stays
         List<String> java =
-                sources.javaSources().stream()
-                        .filter(r -> isGenerated(r) || !inOutputFolder(r))
-                        .toList();
+                sources.javaSources().stream().filter(r -> SourcePaths.keepJava(real, r)).toList();
         Map<Boolean, List<String>> web =
                 sources.webSources().stream()
                         .collect(Collectors.partitioningBy(Sources::isWebTest));
@@ -133,7 +129,18 @@ public final class Sources {
     }
 
     private static boolean webPruned(String folder) {
-        return hidden(folder) || WEB_SKIPPED.contains(lastName(folder));
+        return hidden(folder) || (!underSrc(folder) && WEB_SKIPPED.contains(lastName(folder)));
+    }
+
+    /** Whether a folder path has a {@code src} folder above it. */
+    private static boolean underSrc(String folder) {
+        String[] parts = folder.replace('\\', '/').split("/");
+        for (int i = 0; i < parts.length - 1; i++) {
+            if ("src".equals(parts[i])) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private List<String> webRoots(List<String> manifests) {
@@ -208,30 +215,16 @@ public final class Sources {
         return rel.contains("/") ? rel.substring(0, rel.lastIndexOf('/')) : "";
     }
 
-    /** Whether a folder of the path (not its file name) is a generated-source folder. */
-    private static boolean underGenerated(String r, int from) {
-        int end = r.lastIndexOf('/');
-        for (int at = from; at < end; ) {
-            int next = r.indexOf('/', at + 1);
-            if (next > at + 1 && GeneratedFolders.isName(r.substring(at + 1, next))) {
-                return true;
-            }
-            at = next;
-        }
-        return false;
+    /**
+     * A generated-source folder under an output build/ or target/ holds generated sources: read for
+     * routes and supertypes only, never listed as project code.
+     */
+    public static boolean isGenerated(String rel, String pkg) {
+        return SourcePaths.isGenerated(rel, pkg);
     }
 
-    /**
-     * A generated-source folder under build/ or target/ holds generated sources: read for routes
-     * and supertypes only, never listed as project code.
-     */
     public static boolean isGenerated(String rel) {
-        String r = "/" + rel.replace('\\', '/');
-        int b = Math.max(r.indexOf("/build/"), r.indexOf("/target/"));
-        return b >= 0
-                && underGenerated(r, b)
-                && !r.contains("/node_modules/")
-                && !r.contains("/.git/");
+        return SourcePaths.isGenerated(rel, "");
     }
 
     /** Whether the path is test code. */
@@ -289,10 +282,6 @@ public final class Sources {
                 || UNIT_DIR.matcher(lower).find();
     }
 
-    private static boolean inOutputFolder(String rel) {
-        return ("/" + rel).contains("/build/") || ("/" + rel).contains("/target/");
-    }
-
     /**
      * The checkout's sources, plus the files under the output folder of a build unit: all of them
      * when git does not ignore the folder, else only those under a generated folder.
@@ -305,7 +294,7 @@ public final class Sources {
                                 f -> f.endsWith(".java") || isSetting(f),
                                 Sources::hidden,
                                 false,
-                                d -> unitOutput(d, outputs))
+                                d -> unitOutput(root, d, outputs))
                         .stream()
                         .collect(Collectors.partitioningBy(Sources::isSetting));
         settings.addAll(found.get(true));
@@ -320,7 +309,7 @@ public final class Sources {
                             Sources::generatedPrune,
                             true,
                             d -> false)) {
-                if (!isIgnored || underGenerated("/" + rel, 0)) {
+                if (!isIgnored || SourcePaths.hasGeneratedFolder(rel)) {
                     out.add(prefix + rel);
                 }
             }
@@ -329,10 +318,11 @@ public final class Sources {
     }
 
     /** Whether {@code dir} is a build unit's output folder; one outside buildSrc joins outputs. */
-    private static boolean unitOutput(Path dir, List<Path> outputs) {
+    private static boolean unitOutput(Path root, Path dir, List<Path> outputs) {
         Path unit = dir.getParent();
         if (unit == null
-                || !OUTPUT_FOLDERS.contains(dir.getFileName().toString())
+                || !SourcePaths.OUTPUT_FOLDERS.contains(dir.getFileName().toString())
+                || SourcePaths.insideSourceRoot(relative(root, dir))
                 || BUILD_FILES.stream().noneMatch(f -> Files.isRegularFile(unit.resolve(f)))) {
             return false;
         }

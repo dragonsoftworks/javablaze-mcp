@@ -322,7 +322,7 @@ public final class SourceIndex implements Corpus {
         List<Parsed> parsed = new ArrayList<>();
         List<Parsed> generated = new ArrayList<>();
         for (Parsed p : read) {
-            (Sources.isGenerated(p.file().path) ? generated : parsed).add(p);
+            (Sources.isGenerated(p.file().path, p.file().pkg) ? generated : parsed).add(p);
         }
         Set<String> memberNames = new HashSet<>();
         for (Parsed p : parsed) {
