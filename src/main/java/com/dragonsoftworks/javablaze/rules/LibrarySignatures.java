@@ -23,7 +23,7 @@ public final class LibrarySignatures {
                             "java.lang.Class java.lang.Iterable java.lang.Object java.lang.String",
                             "java.lang.Throwable java.util.Collection java.util.Comparator",
                             "java.util.Iterator java.util.List java.util.Map java.util.Optional"
-                                + " java.util.Set",
+                                    + " java.util.Set",
                             "java.util.concurrent.Callable java.util.concurrent.CompletableFuture",
                             "java.util.concurrent.CompletionStage java.util.function.BiConsumer",
                             "java.util.function.BiFunction java.util.function.BiPredicate",
@@ -484,15 +484,25 @@ public final class LibrarySignatures {
               <E> E find(Class<E>, Object, Object...)
               <E> E getReference(Class<E>, Object)
               <E> E merge(E)
+              jakarta.persistence.Query createQuery(String)
               <E> jakarta.persistence.TypedQuery<E> createQuery(String, Class<E>)
+              <E> jakarta.persistence.TypedQuery<E> createQuery(jakarta.persistence.criteria.CriteriaQuery<E>)
+              jakarta.persistence.Query createQuery(jakarta.persistence.criteria.CriteriaUpdate)
+              jakarta.persistence.Query createQuery(jakarta.persistence.criteria.CriteriaDelete)
               <E> jakarta.persistence.TypedQuery<E> createNamedQuery(String, Class<E>)
+              jakarta.persistence.criteria.CriteriaBuilder getCriteriaBuilder()
 
             javax.persistence.EntityManager
               <E> E find(Class<E>, Object, Object...)
               <E> E getReference(Class<E>, Object)
               <E> E merge(E)
+              javax.persistence.Query createQuery(String)
               <E> javax.persistence.TypedQuery<E> createQuery(String, Class<E>)
+              <E> javax.persistence.TypedQuery<E> createQuery(javax.persistence.criteria.CriteriaQuery<E>)
+              javax.persistence.Query createQuery(javax.persistence.criteria.CriteriaUpdate)
+              javax.persistence.Query createQuery(javax.persistence.criteria.CriteriaDelete)
               <E> javax.persistence.TypedQuery<E> createNamedQuery(String, Class<E>)
+              javax.persistence.criteria.CriteriaBuilder getCriteriaBuilder()
             """;
 
     /** Each type's text by its full name. */

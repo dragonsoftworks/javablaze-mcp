@@ -86,5 +86,44 @@ final class PersistenceSignatures {
               javax.persistence.TypedQuery<X> setParameter(Object, Object)
               javax.persistence.TypedQuery<X> setMaxResults(int)
               javax.persistence.TypedQuery<X> setFirstResult(int)
+
+            jakarta.persistence.criteria.CriteriaBuilder
+              <T> jakarta.persistence.criteria.CriteriaQuery<T> createQuery(Class<T>)
+              <T> jakarta.persistence.criteria.CriteriaUpdate<T> createCriteriaUpdate(Class<T>)
+              <T> jakarta.persistence.criteria.CriteriaDelete<T> createCriteriaDelete(Class<T>)
+
+            jakarta.persistence.criteria.CriteriaQuery<T>
+              jakarta.persistence.criteria.CriteriaQuery<T> select(jakarta.persistence.criteria.Selection<? extends T>)
+              <X> jakarta.persistence.criteria.Root<X> from(Class<X>)
+
+            jakarta.persistence.criteria.CriteriaUpdate<T>
+              <X> jakarta.persistence.criteria.Root<X> from(Class<X>)
+
+            jakarta.persistence.criteria.CriteriaDelete<T>
+              <X> jakarta.persistence.criteria.Root<X> from(Class<X>)
+
+            javax.persistence.criteria.CriteriaBuilder
+              <T> javax.persistence.criteria.CriteriaQuery<T> createQuery(Class<T>)
+              <T> javax.persistence.criteria.CriteriaUpdate<T> createCriteriaUpdate(Class<T>)
+              <T> javax.persistence.criteria.CriteriaDelete<T> createCriteriaDelete(Class<T>)
+
+            javax.persistence.criteria.CriteriaQuery<T>
+              javax.persistence.criteria.CriteriaQuery<T> select(javax.persistence.criteria.Selection<? extends T>)
+              <X> javax.persistence.criteria.Root<X> from(Class<X>)
+
+            javax.persistence.criteria.CriteriaUpdate<T>
+              <X> javax.persistence.criteria.Root<X> from(Class<X>)
+
+            javax.persistence.criteria.CriteriaDelete<T>
+              <X> javax.persistence.criteria.Root<X> from(Class<X>)
+
+            org.hibernate.query.Query<E>
+              java.util.List<E> getResultList()
+              java.util.stream.Stream<E> getResultStream()
+              E getSingleResult()
+
+            org.hibernate.Session
+              <E> org.hibernate.query.Query<E> createQuery(jakarta.persistence.criteria.CriteriaQuery<E>)
+              <E> org.hibernate.query.Query<E> createQuery(javax.persistence.criteria.CriteriaQuery<E>)
             """;
 }
