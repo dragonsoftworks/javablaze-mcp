@@ -49,6 +49,7 @@ import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
 import org.eclipse.jdt.internal.compiler.ast.SingleTypeReference;
 import org.eclipse.jdt.internal.compiler.ast.SwitchExpression;
 import org.eclipse.jdt.internal.compiler.ast.SwitchStatement;
+import org.eclipse.jdt.internal.compiler.ast.ThisReference;
 import org.eclipse.jdt.internal.compiler.ast.TryStatement;
 import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.TypePattern;
@@ -199,6 +200,10 @@ final class Extractor extends TypeVisitor {
     public boolean visit(ReturnStatement r, BlockScope s) {
         if (!returned.isEmpty()) {
             calls.want(r.expression, returned.peek());
+        }
+        FMethod m = cursor.ctx().method;
+        if (m != null && r.expression instanceof AllocationExpression a && a.type != null) {
+            m.returnsNew.add(Names.typePath(a.type));
         }
         return true;
     }
@@ -513,6 +518,7 @@ final class Extractor extends TypeVisitor {
     @Override
     public boolean visit(Assignment a, BlockScope s) {
         calls.want(a.expression, expressions.read(a.lhs));
+        recordAssignment(a);
         if (cursor.file.test
                 && a.lhs instanceof QualifiedNameReference q
                 && RequestRules.BASE_PATH.equals(join(q.tokens))
@@ -524,6 +530,59 @@ final class Extractor extends TypeVisitor {
         }
         RequestBases.captureAssignment(cursor, a);
         return true;
+    }
+
+    /** A parameter's qualifier follows the bean to the field the method assigns it to. */
+    private void recordAssignment(Assignment a) {
+        FMethod m = cursor.ctx().method;
+        if (m == null || !(a.expression instanceof SingleNameReference r)) {
+            return;
+        }
+        String field = assignedField(a.lhs);
+        if (field == null) {
+            return;
+        }
+        String param = new String(r.token);
+        if (!m.paramNames.contains(param)) {
+            return;
+        }
+        String wire = m.paramWires.get(param);
+        if (wire != null) {
+            m.owner.wires.putIfAbsent(field, wire);
+        }
+        if (injectedParam(m, param)) {
+            m.owner.injectedFields.add(field);
+        }
+    }
+
+    private static String assignedField(Expression lhs) {
+        if (lhs instanceof FieldReference f) {
+            return f.receiver == null || f.receiver instanceof ThisReference
+                    ? new String(f.token)
+                    : null;
+        }
+        if (lhs instanceof QualifiedNameReference q
+                && q.tokens.length == 2
+                && "this".equals(new String(q.tokens[0]))) {
+            return new String(q.tokens[1]);
+        }
+        return lhs instanceof SingleNameReference s ? new String(s.token) : null;
+    }
+
+    private static boolean injectedParam(FMethod m, String param) {
+        if ("<init>".equals(m.name)) {
+            return true;
+        }
+        if (m.annotations.stream().anyMatch(SpringRules.INJECTORS::contains)) {
+            return true;
+        }
+        int at = m.paramNames.indexOf(param);
+        if (at < 0 || at >= m.paramAnnotations.size()) {
+            return false;
+        }
+        return m.paramAnnotations.get(at).keySet().stream()
+                .anyMatch(a ->
+                        SpringRules.INJECTORS.contains(a) || SpringRules.WIRE_NAMERS.contains(a));
     }
 
     @Override

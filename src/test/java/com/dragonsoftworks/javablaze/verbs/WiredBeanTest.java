@@ -225,6 +225,254 @@ class WiredBeanTest {
         assertTrue(out.contains("SmsJob.remind"), out);
     }
 
+    /** Renamed constructor parameters, setters and class qualifiers pick their bean. */
+    private static Grammar qualifiers(Path root) throws Exception {
+        renderers(root);
+        alerts(root);
+        codecs(root);
+        return new Grammar(SourceIndex.build(root, 2));
+    }
+
+    private static void renderers(Path root) throws Exception {
+        Fixtures.write(
+                root, "p/Renderer.java", "package p; public interface Renderer { void render(); }");
+        Fixtures.write(
+                root,
+                "p/TextRenderer.java",
+                "package p; @Component public class TextRenderer implements Renderer {"
+                        + " public void render() {} }");
+        Fixtures.write(
+                root,
+                "p/HtmlRenderer.java",
+                "package p; import org.springframework.context.annotation.*;\n"
+                        + "@Primary @Component public class HtmlRenderer implements Renderer {"
+                        + " public void render() {} }");
+        Fixtures.write(
+                root,
+                "p/CliService.java",
+                "package p; import org.springframework.beans.factory.annotation.Qualifier;\n"
+                        + "@Service public class CliService {\n"
+                        + "  private final Renderer r;\n"
+                        + "  CliService(@Qualifier(\"textRenderer\") Renderer param) { this.r ="
+                        + " param; }\n"
+                        + "  void format() { r.render(); }\n"
+                        + "}");
+    }
+
+    private static void alerts(Path root) throws Exception {
+        Fixtures.write(root, "p/Alert.java", "package p; public interface Alert { void fire(); }");
+        Fixtures.write(
+                root,
+                "p/PagerAlert.java",
+                "package p; @Component(\"pager\") public class PagerAlert implements Alert {"
+                        + " public void fire() {} }");
+        Fixtures.write(
+                root,
+                "p/SlackAlert.java",
+                "package p; import org.springframework.context.annotation.*;\n"
+                        + "@Primary @Component public class SlackAlert implements Alert {"
+                        + " public void fire() {} }");
+        Fixtures.write(
+                root,
+                "p/OpsService.java",
+                "package p; import org.springframework.beans.factory.annotation.*;\n"
+                        + "@Service public class OpsService {\n"
+                        + "  private Alert alert;\n"
+                        + "  @Autowired void setAlert(@Qualifier(\"pager\") Alert alert) {"
+                        + " this.alert = alert; }\n"
+                        + "  void notifyOps() { alert.fire(); }\n"
+                        + "}");
+    }
+
+    private static void codecs(Path root) throws Exception {
+        Fixtures.write(
+                root, "p/Codec.java", "package p; public interface Codec { void encode(); }");
+        Fixtures.write(
+                root,
+                "p/JsonCodec.java",
+                "package p; import org.springframework.beans.factory.annotation.Qualifier;\n"
+                    + "@Component @Qualifier(\"json\") public class JsonCodec implements Codec {"
+                    + " public void encode() {} }");
+        Fixtures.write(
+                root,
+                "p/XmlCodec.java",
+                "package p; import org.springframework.context.annotation.*;\n"
+                        + "@Primary @Component public class XmlCodec implements Codec {"
+                        + " public void encode() {} }");
+        Fixtures.write(
+                root,
+                "p/SameNameClient.java",
+                "package p; import org.springframework.beans.factory.annotation.Qualifier;\n"
+                        + "@Service public class SameNameClient {\n"
+                        + "  @Qualifier(\"json\") Codec codec;\n"
+                        + "  void run() { codec.encode(); }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/PrimaryClient.java",
+                "package p; import org.springframework.beans.factory.annotation.Autowired;\n"
+                        + "@Service public class PrimaryClient {\n"
+                        + "  @Autowired Codec codec;\n"
+                        + "  void run() { codec.encode(); }\n"
+                        + "}");
+    }
+
+    @Test
+    void aRenamedConstructorParameterTakesTheQualifierOfTheFieldItFills(@TempDir Path root)
+            throws Exception {
+        String out = qualifiers(root).answer("used_by TextRenderer.render");
+        assertTrue(out.contains("CliService.format"), out);
+    }
+
+    @Test
+    void aSetterQualifierTakesTheBeanItNames(@TempDir Path root) throws Exception {
+        String out = qualifiers(root).answer("used_by PagerAlert.fire");
+        assertTrue(out.contains("OpsService.notifyOps"), out);
+    }
+
+    @Test
+    void aClassQualifierTakesTheBeanItNames(@TempDir Path root) throws Exception {
+        Grammar g = qualifiers(root);
+        String out = g.answer("used_by XmlCodec.encode");
+        assertTrue(out.contains("PrimaryClient.run"), out);
+        assertFalse(out.contains("SameNameClient.run"), out);
+    }
+
+    private static Grammar gateways(Path root) throws Exception {
+        Fixtures.write(
+                root, "p/Gateway.java", "package p; public interface Gateway { void send(); }");
+        Fixtures.write(
+                root,
+                "p/PrimaryGateway.java",
+                "package p; public class PrimaryGateway implements Gateway {"
+                        + " public void send() {} }");
+        Fixtures.write(
+                root,
+                "p/AltGateway.java",
+                "package p; public class AltGateway implements Gateway { public void send() {} }");
+        Fixtures.write(
+                root,
+                "p/GwConfig.java",
+                "package p; import org.springframework.context.annotation.*;\n"
+                        + "@Configuration public class GwConfig {\n"
+                        + "  @Bean(\"primaryGw\") @Primary Gateway primaryGateway() { return new"
+                        + " PrimaryGateway(); }\n"
+                        + "  @Bean(name={\"altGw\",\"backupGw\"}) Gateway altGateway() {"
+                        + " return new AltGateway(); }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/DefaultSender.java",
+                "package p; import org.springframework.beans.factory.annotation.Autowired;\n"
+                        + "@Service public class DefaultSender {\n"
+                        + "  @Autowired Gateway gw;\n"
+                        + "  void sendDefault() { gw.send(); }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/PrimarySender.java",
+                "package p; import org.springframework.beans.factory.annotation.Qualifier;\n"
+                        + "@Service public class PrimarySender {\n"
+                        + "  @Qualifier(\"primaryGw\") Gateway gw;\n"
+                        + "  void sendPrimary() { gw.send(); }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/AltSender.java",
+                "package p; import org.springframework.beans.factory.annotation.Qualifier;\n"
+                        + "@Service public class AltSender {\n"
+                        + "  @Qualifier(\"altGw\") Gateway gw;\n"
+                        + "  void sendAlt() { gw.send(); }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/BackupSender.java",
+                "package p; import org.springframework.beans.factory.annotation.Qualifier;\n"
+                        + "@Service public class BackupSender {\n"
+                        + "  @Qualifier(\"backupGw\") Gateway gw;\n"
+                        + "  void sendBackup() { gw.send(); }\n"
+                        + "}");
+        return new Grammar(SourceIndex.build(root, 2));
+    }
+
+    @Test
+    void aBeanFactoryReturningNewKeepsItsConcreteTypeAndAllNames(@TempDir Path root)
+            throws Exception {
+        Grammar g = gateways(root);
+        String primary = g.answer("used_by PrimaryGateway.send");
+        assertTrue(primary.contains("DefaultSender.sendDefault"), primary);
+        assertTrue(primary.contains("PrimarySender.sendPrimary"), primary);
+        assertFalse(primary.contains("AltSender.sendAlt"), primary);
+        assertFalse(primary.contains("BackupSender.sendBackup"), primary);
+        String alt = g.answer("used_by AltGateway.send");
+        assertTrue(alt.contains("AltSender.sendAlt"), alt);
+        assertTrue(alt.contains("BackupSender.sendBackup"), alt);
+        assertFalse(alt.contains("DefaultSender.sendDefault"), alt);
+        assertFalse(alt.contains("PrimarySender.sendPrimary"), alt);
+    }
+
+    private static Grammar stores(Path root) throws Exception {
+        Fixtures.write(root, "p/Store.java", "package p; public interface Store { void get(); }");
+        Fixtures.write(
+                root,
+                "p/MemStore.java",
+                "package p; public class MemStore implements Store { public void get() {} }");
+        Fixtures.write(
+                root,
+                "p/RedisStore.java",
+                "package p; public class RedisStore implements Store { public void get() {} }");
+        Fixtures.write(
+                root,
+                "p/StoreConfig.java",
+                "package p; import org.springframework.context.annotation.*;\n"
+                        + "@Configuration public class StoreConfig {\n"
+                        + "  @Bean @Primary Store memStore() { return new MemStore(); }\n"
+                        + "  @Bean Store redisStore() { return new RedisStore(); }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/CacheReader.java",
+                "package p; import org.springframework.beans.factory.annotation.Autowired;\n"
+                        + "@Service public class CacheReader {\n"
+                        + "  @Autowired Store store;\n"
+                        + "  void read() { store.get(); }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/RedisReader.java",
+                "package p; import org.springframework.beans.factory.annotation.Qualifier;\n"
+                        + "@Service public class RedisReader {\n"
+                        + "  @Qualifier(\"redisStore\") Store store;\n"
+                        + "  void readRedis() { store.get(); }\n"
+                        + "}");
+        return new Grammar(SourceIndex.build(root, 2));
+    }
+
+    @Test
+    void aBeanFactoryReturningNewSeparatesThePrimaryAndQualifiedStores(@TempDir Path root)
+            throws Exception {
+        Grammar g = stores(root);
+        String mem = g.answer("used_by MemStore.get");
+        assertTrue(mem.contains("CacheReader.read"), mem);
+        assertFalse(mem.contains("RedisReader.readRedis"), mem);
+        String redis = g.answer("used_by RedisStore.get");
+        assertTrue(redis.contains("RedisReader.readRedis"), redis);
+        assertFalse(redis.contains("CacheReader.read"), redis);
+    }
+
+    @Test
+    void callsThroughWiredFieldsReachOnlyTheirBean(@TempDir Path root) throws Exception {
+        Grammar qual = qualifiers(root);
+        String same = qual.answer("calls SameNameClient.run");
+        assertTrue(same.contains("JsonCodec.encode()"), same);
+        assertFalse(same.contains("XmlCodec.encode"), same);
+        Path gatewaysRoot = root.resolve("gateways");
+        Grammar gate = gateways(gatewaysRoot);
+        String direct = gate.answer("calls DefaultSender.sendDefault");
+        assertTrue(direct.contains("PrimaryGateway.send()"), direct);
+        assertFalse(direct.contains("AltGateway.send"), direct);
+    }
+
     @Test
     void aPrimaryBeanOfOneProfileLeavesTheOthersReachable(@TempDir Path root) throws Exception {
         twoBeans(root);

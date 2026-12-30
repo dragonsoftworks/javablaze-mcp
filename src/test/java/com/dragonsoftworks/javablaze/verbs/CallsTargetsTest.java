@@ -360,8 +360,7 @@ class CallsTargetsTest {
     }
 
     @Test
-    void anOverriddenMethodWithABodyStaysTheRowAndIsNotWalkedInto(@TempDir Path root)
-            throws Exception {
+    void anOverriddenMethodWithABodyIsListedAndWalkedInto(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,
                 "p/Base.java",
@@ -374,7 +373,61 @@ class CallsTargetsTest {
                         + " subOnly() {} }");
         String out = new Grammar(SourceIndex.build(root, 2)).answer("calls Base.run");
         assertTrue(out.contains("Base.step()") && out.contains("Base.baseOnly()"), out);
-        assertFalse(out.contains("Sub.step") || out.contains("Sub.subOnly"), out);
+        assertTrue(out.contains("Sub.step()") && out.contains("Sub.subOnly()"), out);
+    }
+
+    @Test
+    void anExactReceiverDoesNotWalkIntoFurtherOverrides(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Base.java",
+                "package p; class Base { void step() { baseOnly(); } void baseOnly() {} }");
+        Fixtures.write(
+                root,
+                "p/Sub.java",
+                "package p; class Sub extends Base { void step() { subOnly(); } void subOnly() {}"
+                        + " }");
+        Fixtures.write(
+                root,
+                "p/Leaf.java",
+                "package p; class Leaf extends Sub { void step() { leafOnly(); } void leafOnly()"
+                        + " {} }");
+        Fixtures.write(
+                root,
+                "p/Caller.java",
+                "package p; class Caller { void go() { new Sub().step(); } }");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("calls Caller.go depth 3");
+        assertTrue(out.contains("Sub.step()") && out.contains("subOnly()"), out);
+        assertFalse(out.contains("Leaf.step") || out.contains("leafOnly"), out);
+    }
+
+    @Test
+    void aConcreteMethodCallWalksIntoSubclassOverrides(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/BaseService.java",
+                "package p; abstract class BaseService {\n"
+                        + "  public String run() { return step(); }\n"
+                        + "  protected String step() { return \"base\"; }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "src/main/java/p/CustomService.java",
+                "package p; class CustomService extends BaseService {\n"
+                        + "  @Override protected String step() { return customHelper(); }\n"
+                        + "  String customHelper() { return \"custom\"; }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "src/main/java/p/AbsCaller.java",
+                "package p; class AbsCaller {\n"
+                        + "  BaseService service;\n"
+                        + "  void go() { service.run(); }\n"
+                        + "}");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("calls AbsCaller.go depth 3");
+        assertTrue(out.contains("BaseService.step()"), out);
+        assertTrue(out.contains("CustomService.step()"), out);
+        assertTrue(out.contains("customHelper()"), out);
     }
 
     @Test
@@ -408,6 +461,72 @@ class CallsTargetsTest {
         String out = new Grammar(SourceIndex.build(root, 2)).answer("calls Rule.check");
         assertTrue(out.contains("Strict.check()"), out);
         assertTrue(out.contains("Rule.note()"), out);
+    }
+
+    @Test
+    void aDefaultMethodCallWalksIntoItsOverridesAndTheirBody(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/Task.java",
+                "package p; interface Task { default void runTwice() { execute(); } void execute();"
+                        + " }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/DirectTask.java",
+                "package p; class DirectTask implements Task {\n"
+                        + "  public void runTwice() { directTwiceHelper(); }\n"
+                        + "  public void execute() {}\n"
+                        + "  void directTwiceHelper() {}\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "src/main/java/p/Runner.java",
+                "package p; class Runner { void runDefault(Task t) { t.runTwice(); } }");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String task = g.answer("calls Task.runTwice depth 3");
+        assertTrue(task.contains("DirectTask.runTwice()"), task);
+        assertTrue(task.contains("directTwiceHelper()"), task);
+        String runner = g.answer("calls Runner.runDefault depth 3");
+        assertTrue(runner.contains("DirectTask.runTwice()"), runner);
+        assertTrue(runner.contains("directTwiceHelper()"), runner);
+    }
+
+    @Test
+    void genericReceiverTypeArgumentsPickTheImplementation(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/EventHandler.java",
+                "package p; interface EventHandler<T> { void handle(T event); }");
+        Fixtures.write(root, "src/main/java/p/OrderEvent.java", "package p; class OrderEvent {}");
+        Fixtures.write(root, "src/main/java/p/AuditEvent.java", "package p; class AuditEvent {}");
+        Fixtures.write(
+                root,
+                "src/main/java/p/OrderEventHandler.java",
+                "package p; class OrderEventHandler implements EventHandler<OrderEvent> {\n"
+                        + "  public void handle(OrderEvent event) { orderDone(); }\n"
+                        + "  void orderDone() {}\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "src/main/java/p/AuditEventHandler.java",
+                "package p; class AuditEventHandler implements EventHandler<AuditEvent> {\n"
+                        + "  public void handle(AuditEvent event) { auditDone(); }\n"
+                        + "  void auditDone() {}\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "src/main/java/p/OrderService.java",
+                "package p; class OrderService {\n"
+                        + "  EventHandler<OrderEvent> handler;\n"
+                        + "  void pay(OrderEvent event) { handler.handle(event); }\n"
+                        + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String out = g.answer("calls OrderService.pay depth 3");
+        assertTrue(out.contains("OrderEventHandler.handle(OrderEvent)"), out);
+        assertTrue(out.contains("orderDone()"), out);
+        assertFalse(out.contains("AuditEventHandler"), out);
+        String audit = g.answer("used_by AuditEventHandler.handle(AuditEvent)");
+        assertFalse(audit.contains("OrderService.pay"), audit);
     }
 
     @Test
