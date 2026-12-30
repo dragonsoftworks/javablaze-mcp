@@ -459,11 +459,12 @@ record UsedBy(Lookup lookup) {
         }
         Symbols symbols = lookup.index.symbols();
         List<WebSymbol> level = new ArrayList<>(targets);
-        if (types.size() == 1) {
-            lookup.index
-                    .webLinks(types.get(0).name())
-                    .forEach(l -> level.addAll(symbols.find(l.name())));
-        }
+        List<WebDecl> links =
+                types.size() == 1 ? lookup.index.webLinks(types.get(0).name()) : List.of();
+        Set<String> declared = new HashSet<>();
+        Stream.concat(types.stream(), links.stream())
+                .forEach(d -> declared.add(d.file() + "\0" + d.line() + "\0" + d.name()));
+        links.forEach(l -> level.addAll(symbols.find(l.name())));
         Set<WebSymbol> seen = new HashSet<>(level);
         Map<Integer, List<WebSymbol>> byDepth = new HashMap<>();
         byDepth.put(1, level);
@@ -472,7 +473,7 @@ record UsedBy(Lookup lookup) {
             for (WebSymbol t : byDepth.getOrDefault(depth, List.of())) {
                 String of =
                         targets.size() > 1 && depth == 1 ? "of " + t.file() + ":" + t.line() : null;
-                usesOf(t, depth, of, w, max).forEach(by -> queue(by, seen, byDepth));
+                usesOf(t, depth, of, w, max, declared).forEach(by -> queue(by, seen, byDepth));
             }
         }
     }
@@ -489,10 +490,14 @@ record UsedBy(Lookup lookup) {
     }
 
     /** Adds the uses of a declaration as rows; answers what walks on at the next depth. */
-    private List<Queued> usesOf(WebSymbol t, int depth, String of, Walk w, int max) {
+    private List<Queued> usesOf(
+            WebSymbol t, int depth, String of, Walk w, int max, Set<String> declared) {
         Symbols symbols = lookup.index.symbols();
         List<Queued> onward = new ArrayList<>();
         for (WebUse u : symbols.uses(t)) {
+            if (declared.contains(u.file() + "\0" + u.line() + "\0" + u.who())) {
+                continue;
+            }
             useRow(u, depth, of, w);
             if (!u.test() && depth < max) {
                 onward.add(new Queued(symbols.around(u), depth + 1));
