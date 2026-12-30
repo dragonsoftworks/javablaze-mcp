@@ -18,7 +18,7 @@ import java.util.Map;
 record Tests(Lookup lookup) {
 
     /** Test classes one page lists. */
-    private static final int CLASSES = 20;
+    static final int CLASSES = 20;
 
     /**
      * What tests are looked for.

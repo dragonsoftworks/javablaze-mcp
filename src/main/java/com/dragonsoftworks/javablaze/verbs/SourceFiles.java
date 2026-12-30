@@ -179,9 +179,18 @@ record SourceFiles(Source source, Lookup lookup) {
         return isPath(path) ? new PathTarget(path, first, last) : null;
     }
 
-    /** Whether the text is written as a file path, not as a declared name. */
+    /** Whether the text is written as a file path, not as a declared name or route. */
     static boolean isPath(String asked) {
-        return asked.indexOf('/') >= 0 || isCode(asked);
+        if (Grammar.isRoute(asked)) {
+            return false;
+        }
+        if (isCode(asked)) {
+            return true;
+        }
+        return asked.indexOf('/') >= 0
+                && asked.indexOf(' ') < 0
+                && asked.indexOf('(') < 0
+                && asked.indexOf(')') < 0;
     }
 
     private static boolean isCode(String path) {
