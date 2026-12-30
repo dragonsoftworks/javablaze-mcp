@@ -35,16 +35,17 @@ record TestsOf(Lookup lookup, UsedBy usedBy, SourceFiles files) {
     /** Adds what a name stands for; returns the reply that says why it stands for nothing. */
     private String add(
             String name, List<Tests.Target> targets, List<Tests.Found> own, JavaTests java) {
-        if (SourceFiles.isPath(name)) {
-            List<String> found = files.filesNamed(name);
+        SourceFiles.PathTarget path = SourceFiles.target(name);
+        if (path != null) {
+            List<String> found = files.filesNamed(path.path());
             if (found.size() > 1) {
-                return SourceFiles.several(name, found);
+                return SourceFiles.several(path.path(), found);
             }
             if (found.size() == 1) {
                 addFile(found.get(0), targets, own, java);
                 return null;
             }
-            if (name.indexOf('/') >= 0) {
+            if (path.path().indexOf('/') >= 0) {
                 return lookup.notFound(name);
             }
         }

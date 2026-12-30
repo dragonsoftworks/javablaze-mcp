@@ -292,6 +292,44 @@ class TestsToolTest {
     }
 
     @Test
+    void pathsWithParenthesesOrSpacesAnswerForTheirFilesAndTests(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(root, "pom.xml", "<project/>");
+        Fixtures.write(root, "web/package.json", "{\"name\":\"w\"}");
+        Fixtures.write(
+                root, "web/src/app/(auth)/login.ts", "export function login() { return true; }\n");
+        Fixtures.write(
+                root,
+                "web/src/app/(auth)/login.spec.ts",
+                "import { login } from './login';\n" + "it('logs in', () => { login(); });\n");
+        Fixtures.write(
+                root,
+                "src/my dir/Spaced.java",
+                "package p; public class Spaced { public void go() {} }");
+        Fixtures.write(
+                root,
+                "src/test/java/p/SpacedTest.java",
+                "package p;\n"
+                        + "class SpacedTest {\n"
+                        + "  @org.junit.jupiter.api.Test void goes() { new Spaced().go(); }\n"
+                        + "}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        for (String target :
+                new String[] {
+                    "web/src/app/(auth)/login.ts",
+                    "src/my dir/Spaced.java",
+                    "web/src/app/(auth)/login.ts:1",
+                    "src/my dir/Spaced.java:1-2"
+                }) {
+            String r = g.answer("tests " + target);
+            assertFalse(r.startsWith("Not found"), target + "\n" + r);
+            assertTrue(r.startsWith("tests (1)\n"), target + "\n" + r);
+        }
+        assertTrue(g.answer("tests web/src/app/(auth)/login.ts").contains("login.spec.ts:2"));
+        assertTrue(g.answer("tests src/my dir/Spaced.java").contains("SpacedTest.java:3  goes"));
+    }
+
+    @Test
     void aModuleRunsFromTheBuildItBelongsTo(@TempDir Path root) throws Exception {
         String test =
                 "package p; class ATest { @org.junit.jupiter.api.Test void a() { new A().a(); } }";

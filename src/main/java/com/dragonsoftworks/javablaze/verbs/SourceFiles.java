@@ -7,6 +7,8 @@ import com.dragonsoftworks.javablaze.model.web.WebSymbol;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /** The source of a file path: a short file as it is, a longer one as an outline. */
@@ -15,8 +17,14 @@ record SourceFiles(Source source, Lookup lookup) {
     /** The lines a file without an outline gives at once. */
     private static final int FIRST = 400;
 
+    /** The line or range of lines written after a path's colon. */
+    private static final Pattern LINES = Pattern.compile("(\\d{1,9})(?:-(\\d{1,9}))?");
+
     /** The file a path names, or the reply that says why there is none. */
     record FilePath(String file, String problem) {}
+
+    /** A path, with its optional line or range of lines. */
+    record PathTarget(String path, int first, int last) {}
 
     /** The code or outline of the file a path names; null when the text is no path to answer. */
     String of(String asked, int[] budget) {
@@ -33,10 +41,12 @@ record SourceFiles(Source source, Lookup lookup) {
 
     /** What a path names; null when the text is no path to answer. */
     FilePath path(String asked) {
-        if (!isPath(asked)) {
+        PathTarget target = target(asked);
+        if (target == null) {
             return null;
         }
-        List<String> files = filesNamed(asked);
+        String path = target.path();
+        List<String> files = filesNamed(path);
         if (files.size() > 1) {
             return new FilePath(null, several(asked, files));
         }
@@ -44,16 +54,34 @@ record SourceFiles(Source source, Lookup lookup) {
             return new FilePath(files.get(0), null);
         }
         // without a folder the text may still be a name such as Config.html
-        return files.isEmpty() && asked.indexOf('/') < 0
+        return files.isEmpty() && path.indexOf('/') < 0
                 ? null
                 : new FilePath(null, lookup.noOutline(asked));
     }
 
+    /**
+     * The path a target writes, with its optional line or range of lines; null when the text is not
+     * a path but a declared name such as a method signature.
+     */
+    static PathTarget target(String asked) {
+        String path = asked;
+        int first = 0;
+        int last = 0;
+        int colon = asked.lastIndexOf(':');
+        if (colon > 0) {
+            Matcher lines = LINES.matcher(asked.substring(colon + 1));
+            if (lines.matches()) {
+                path = asked.substring(0, colon);
+                first = Integer.parseInt(lines.group(1));
+                last = lines.group(2) == null ? first : Integer.parseInt(lines.group(2));
+            }
+        }
+        return isPath(path) ? new PathTarget(path, first, last) : null;
+    }
+
     /** Whether the text is written as a file path, not as a declared name. */
     static boolean isPath(String asked) {
-        return asked.indexOf(' ') < 0
-                && asked.indexOf('(') < 0
-                && (asked.indexOf('/') >= 0 || isCode(asked));
+        return asked.indexOf('/') >= 0 || isCode(asked);
     }
 
     private static boolean isCode(String path) {

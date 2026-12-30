@@ -500,4 +500,29 @@ class SourceTest {
         String declared = g.answer("source Taken");
         assertTrue(declared.contains("Taken") && !declared.contains("Other"), declared);
     }
+
+    @Test
+    void pathsWithParenthesesOrSpacesArePathsWithOrWithoutLines(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(root, "web/package.json", "{\"name\":\"w\"}");
+        Fixtures.write(
+                root,
+                "web/src/app/(auth)/login.ts",
+                "export const login = () => true;\nexport const out = () => false;\n");
+        Fixtures.write(
+                root,
+                "src/my dir/Spaced.java",
+                "package p;\npublic class Spaced {\n  public void go() {}\n}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 1));
+        for (String path : new String[] {"web/src/app/(auth)/login.ts", "src/my dir/Spaced.java"}) {
+            String plain = g.answer("source " + path);
+            assertFalse(plain.startsWith("Not found"), path + "\n" + plain);
+            assertTrue(plain.startsWith(path + ":1-"), plain);
+        }
+        String line = g.answer("source web/src/app/(auth)/login.ts:2");
+        assertTrue(line.startsWith("web/src/app/(auth)/login.ts:2-2  out\n2: "), line);
+        String range = g.answer("source src/my dir/Spaced.java:2-3");
+        assertTrue(range.startsWith("src/my dir/Spaced.java:2-4  Spaced\n2: "), range);
+        assertTrue(g.answer("source Order.place(Order)").contains("Order.place(Order)"));
+    }
 }
