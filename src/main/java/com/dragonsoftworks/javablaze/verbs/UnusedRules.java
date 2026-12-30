@@ -200,12 +200,7 @@ final class UnusedRules {
     }
 
     Set<FType> sensitiveTypes(List<FType> mainTypes) {
-        Set<String> routeTypes = new HashSet<>();
-        for (Route r : lookup.index.routes()) {
-            for (FMethod m : lookup.handlerMethods(r)) {
-                addParamNames(m, routeTypes);
-            }
-        }
+        Set<String> routeTypes = routeTypeNames(mainTypes);
         Set<FType> out = Collections.newSetFromMap(new IdentityHashMap<>());
         for (FType t : mainTypes) {
             if (routeTypes.contains(t.simple) || implementsSerializable(t)) {
@@ -213,6 +208,42 @@ final class UnusedRules {
             }
         }
         return out;
+    }
+
+    private Set<String> routeTypeNames(List<FType> mainTypes) {
+        Set<String> names = new HashSet<>();
+        for (Route r : lookup.index.routes()) {
+            for (FMethod m : lookup.handlerMethods(r)) {
+                addParamNames(m, names);
+            }
+        }
+        Map<String, List<FType>> bySimple = new HashMap<>();
+        for (FType t : mainTypes) {
+            bySimple.computeIfAbsent(t.simple, k -> new ArrayList<>()).add(t);
+        }
+        Set<FType> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        Deque<FType> queue = new ArrayDeque<>();
+        for (FType t : mainTypes) {
+            if (names.contains(t.simple) && seen.add(t)) {
+                queue.add(t);
+            }
+        }
+        while (!queue.isEmpty()) {
+            Set<String> named = typeNames(queue.poll());
+            names.addAll(named);
+            for (String name : named) {
+                addUnseen(bySimple.getOrDefault(name, List.of()), seen, queue);
+            }
+        }
+        return names;
+    }
+
+    private static void addUnseen(List<FType> types, Set<FType> seen, Deque<FType> queue) {
+        for (FType t : types) {
+            if (seen.add(t)) {
+                queue.add(t);
+            }
+        }
     }
 
     private static void addParamNames(FMethod m, Set<String> into) {

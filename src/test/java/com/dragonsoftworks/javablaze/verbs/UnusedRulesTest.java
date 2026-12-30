@@ -47,6 +47,7 @@ class UnusedRulesTest {
         t.addAll(frameworkRules());
         t.addAll(overrideAndLifetimeRules());
         t.addAll(serialisedAndRouteRules());
+        t.addAll(routeNestedTypeRules());
         t.addAll(interfaceRules());
         t.addAll(generatedAndUnresolvedRules());
         t.addAll(textNameRules());
@@ -241,6 +242,47 @@ class UnusedRulesTest {
                                 "src/main/java/p/Use.java",
                                 "package p; class Use { int n = Util.f(); }"),
                         new String[] {"Util.<init>(int)"}));
+        return t;
+    }
+
+    private static List<RuleCase> routeNestedTypeRules() {
+        List<RuleCase> t = new ArrayList<>();
+        t.add(
+                rule(
+                        "route types hold other route types",
+                        files(
+                                "src/main/java/p/Ctl.java",
+                                "package p;\n"
+                                        + "import org.springframework.web.bind.annotation.*;\n"
+                                        + "@RestController class Ctl {\n"
+                                        + "  @GetMapping(\"/x\") OrderDto get() { return null; }\n"
+                                        + "}",
+                                "src/main/java/p/OrderDto.java",
+                                "package p; class OrderDto { AddressDto address;"
+                                        + " AddressDto getAddress() { return address; } }",
+                                "src/main/java/p/AddressDto.java",
+                                "package p; class AddressDto { CountryDto country; String city;"
+                                        + " String getCity() { return city; }"
+                                        + " void setCity(String c) { city = c; }"
+                                        + " CountryDto getCountry() { return country; }"
+                                        + " void parked() {} }",
+                                "src/main/java/p/CountryDto.java",
+                                "package p; class CountryDto { AddressDto address; String code;"
+                                        + " String getCode() { return code; }"
+                                        + " void setCode(String c) { code = c; }"
+                                        + " void parked() {} }"),
+                        new String[] {
+                            "AddressDto.city",
+                            "AddressDto.getCity()",
+                            "AddressDto.setCity(String)",
+                            "AddressDto.getCountry()",
+                            "CountryDto.address",
+                            "CountryDto.code",
+                            "CountryDto.getCode()",
+                            "CountryDto.setCode(String)"
+                        },
+                        "AddressDto.parked()",
+                        "CountryDto.parked()"));
         return t;
     }
 
