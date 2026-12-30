@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 import java.util.function.Predicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /** The shell commands that run test files, one for each module they stand in. */
@@ -20,10 +22,18 @@ record TestRun(Path root) {
     /** An Angular workspace and the project a command names; null when it has only one. */
     private record Angular(Path app, String project) {}
 
+    /** A Gradle module and the test task of one of its source sets. */
+    private record Gradle(Path module, String task) {}
+
+    private static final Pattern SOURCE_SET =
+            Pattern.compile("(?:^|/)src/([^/]+)/(?:java|kotlin|groovy)/");
+    private static final Pattern SOURCE_PATH =
+            Pattern.compile("(?:^|/)src/[^/]+/(?:java|kotlin|groovy)/(.+)$");
+
     /** One line per command, from the project root; a file no build is known for has none. */
     List<String> of(List<String> files) {
         Map<Path, TreeSet<String>> maven = new LinkedHashMap<>();
-        Map<Path, TreeSet<String>> gradle = new LinkedHashMap<>();
+        Map<Gradle, TreeSet<String>> gradle = new LinkedHashMap<>();
         Map<Angular, TreeSet<String>> angular = new LinkedHashMap<>();
         for (String file : files) {
             if (!file.endsWith(".java")) {
@@ -33,14 +43,30 @@ record TestRun(Path root) {
             Path pom = above(file, d -> has(d, "pom.xml"), false);
             add(maven, pom, root.resolve(file));
             if (pom == null) {
-                add(gradle, above(file, TestRun::gradle, false), root.resolve(file));
+                addGradle(gradle, file);
             }
         }
         List<String> runs = new ArrayList<>();
         maven.forEach((module, tests) -> runs.add(maven(module, tests)));
-        gradle.forEach((module, tests) -> runs.add(gradle(module, tests)));
+        gradle.forEach((key, tests) -> runs.add(gradle(key, tests)));
         angular.forEach((key, specs) -> runs.add(angular(key, specs)));
         return runs;
+    }
+
+    private void addGradle(Map<Gradle, TreeSet<String>> gradle, String file) {
+        Path module = above(file, TestRun::gradle, false);
+        if (module == null) {
+            return;
+        }
+        Path abs = root.resolve(file);
+        String task =
+                SOURCE_SET
+                        .matcher(slashed(module.relativize(abs)))
+                        .results()
+                        .findFirst()
+                        .map(m -> m.group(1))
+                        .orElse("test");
+        gradle.computeIfAbsent(new Gradle(module, task), k -> new TreeSet<>()).add(abs.toString());
     }
 
     private void addAngular(Map<Angular, TreeSet<String>> angular, String file) {
@@ -130,19 +156,35 @@ record TestRun(Path root) {
                 + " -Dsurefire.failIfNoSpecifiedTests=false";
     }
 
-    private String gradle(Path module, TreeSet<String> files) {
+    private String gradle(Gradle key, TreeSet<String> files) {
+        Path module = key.module();
         Path settings =
                 above(module, d -> has(d, "settings.gradle") || has(d, "settings.gradle.kts"));
         Path build = settings == null ? module : settings;
         String task =
-                build.equals(module)
-                        ? "test"
-                        : ":" + slashed(build.relativize(module)).replace('/', ':') + ":test";
+                (build.equals(module)
+                                ? ""
+                                : ":" + slashed(build.relativize(module)).replace('/', ':') + ":")
+                        + key.task();
         return files.stream()
-                .map(f -> " --tests '*" + className(f) + "'")
+                .map(f -> " --tests '" + fullClassName(module, f) + "'")
                 .collect(
                         Collectors.joining(
                                 "", in(build) + tool(build, "gradlew", "gradle") + " " + task, ""));
+    }
+
+    private static String fullClassName(Path module, String file) {
+        String rel = slashed(module.relativize(Path.of(file)));
+        Matcher path = SOURCE_PATH.matcher(rel);
+        if (!path.find()) {
+            return className(file);
+        }
+        String name = path.group(1);
+        int dot = name.lastIndexOf('.');
+        if (dot > name.lastIndexOf('/')) {
+            name = name.substring(0, dot);
+        }
+        return name.replace('/', '.');
     }
 
     private String angular(Angular key, TreeSet<String> files) {

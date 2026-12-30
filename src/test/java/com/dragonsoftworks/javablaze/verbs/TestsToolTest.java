@@ -138,7 +138,7 @@ class TestsToolTest {
         Fixtures.write(root, "gradlew", "");
         Fixtures.write(root, "core/build.gradle.kts", "");
         String gradle = new Grammar(SourceIndex.build(root, 1)).answer("tests A.a");
-        assertTrue(gradle.endsWith("run  ./gradlew :core:test --tests '*ATest'\n"), gradle);
+        assertTrue(gradle.endsWith("run  ./gradlew :core:test --tests 'p.ATest'\n"), gradle);
     }
 
     @Test
@@ -226,5 +226,42 @@ class TestsToolTest {
         assertTrue(
                 g.answer("tests web/src/__tests__/helper.ts").startsWith("tests (0)\n"),
                 g.answer("tests web/src/__tests__/helper.ts"));
+    }
+
+    @Test
+    void gradleRunsIntegrationTestsInTheirTaskWithTheFullClassName(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(
+                root,
+                "core/src/main/java/p/Order.java",
+                "package p; public class Order { public int total() { return 1; } }");
+        Fixtures.write(
+                root,
+                "core/src/integrationTest/java/p/OrderIT.java",
+                "package p; class OrderIT {\n"
+                        + "  @org.junit.jupiter.api.Test void total() { new Order().total(); }\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "core/src/test/java/p/OrderTest.java",
+                "package p; class OrderTest {\n"
+                        + "  @org.junit.jupiter.api.Test void total() { new Order().total(); }\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "core/src/test/java/p/ExtraOrderTest.java",
+                "package p; class ExtraOrderTest {\n"
+                        + "  @org.junit.jupiter.api.Test void other() {}\n"
+                        + "}\n");
+        Fixtures.write(root, "settings.gradle.kts", "include(\"core\")");
+        Fixtures.write(root, "gradlew", "");
+        Fixtures.write(root, "core/build.gradle.kts", "");
+        String r = new Grammar(SourceIndex.build(root, 2)).answer("tests Order.total");
+        assertTrue(
+                r.endsWith(
+                        "run  ./gradlew :core:integrationTest --tests 'p.OrderIT'\n"
+                                + "run  ./gradlew :core:test --tests 'p.OrderTest'\n"),
+                r);
+        assertFalse(r.contains("ExtraOrderTest"), r);
     }
 }
