@@ -289,11 +289,7 @@ final class DeclarationReader {
     }
 
     private static String recordType(RecordComponent rc) {
-        String type = Names.typeName(rc.type);
-        if (type == null) {
-            return null;
-        }
-        return rc.type.dimensions() > 0 ? type + "[]" : type;
+        return Names.dimensionedName(rc.type, false);
     }
 
     private static List<String> written(TypeDeclaration record) {
@@ -399,8 +395,7 @@ final class DeclarationReader {
             return;
         }
         for (Argument a : md.arguments) {
-            boolean array = a.type.dimensions() > 0 && !a.isVarArgs();
-            m.params.add(Names.typeName(a.type) + (array ? "[]" : ""));
+            m.params.add(Names.dimensionedName(a.type, a.isVarArgs()));
             m.paramNames.add(new String(a.name));
             m.paramArgs.add(Names.typeArgs(a.type));
             m.writtenParams.add(written(a.type, m.params.get(m.params.size() - 1)));

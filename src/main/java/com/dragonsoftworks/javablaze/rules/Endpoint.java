@@ -277,8 +277,7 @@ public final class Endpoint {
                 if (i > 0) {
                     b.append(',');
                 }
-                boolean array = arg.type.dimensions() > 0 && !arg.isVarArgs();
-                b.append(Names.typeName(arg.type)).append(array ? "[]" : "");
+                b.append(Names.dimensionedName(arg.type, arg.isVarArgs()));
             }
         }
         return b.append(')').toString();

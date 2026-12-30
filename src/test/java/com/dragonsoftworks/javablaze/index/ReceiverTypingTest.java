@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Stream;
 
 /** Receiver typing rules, each on a small written source. */
 class ReceiverTypingTest {
@@ -345,5 +346,28 @@ class ReceiverTypingTest {
                                 + " void f(Each<?> e) { take(t -> t.ping()); made().ping(); }\n"
                                 + " void take(Each<?> e) {}\n}");
         assertEquals(List.of("-", "-", "-"), got);
+    }
+
+    @Test
+    void everyDimensionOfAParameterTellsOverloadsApart() throws Exception {
+        write(
+                "record Grid(int[][] cells) { Grid {} }",
+                "class Box {\n void put(String[] a) {}\n void put(String[][] a) {}\n"
+                        + " void add(String[]... a) {}\n}");
+        SourceIndex index = SourceIndex.build(root, 1);
+        List<String> got =
+                Stream.of("put", "add", "<init>")
+                        .flatMap(n -> index.methodsByName.get(n).stream())
+                        .filter(m -> !"Box.<init>".equals(m.owner.simple + "." + m.name))
+                        .map(FMethod::display)
+                        .sorted()
+                        .toList();
+        assertEquals(
+                List.of(
+                        "Box.add(String[])",
+                        "Box.put(String[])",
+                        "Box.put(String[][])",
+                        "Grid.<init>(int[][])"),
+                got);
     }
 }
