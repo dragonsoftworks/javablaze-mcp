@@ -135,6 +135,7 @@ final class Project {
     private static final class Tree implements Syntax.Visitor {
         private final Source source;
         private final Deque<Node> open = new ArrayDeque<>();
+        private final Set<Node> lifted = new HashSet<>();
 
         Tree(Source source) {
             this.source = Objects.requireNonNull(source);
@@ -165,7 +166,50 @@ final class Project {
 
         @Override
         public void close() {
-            open.pop();
+            liftAwait(open.pop());
+        }
+
+        /**
+         * tree-sitter reads {@code await f<T>(x)} with the await inside the call: the function of a
+         * call is an await. No source says that, {@code (await f)<T>(x)} has parentheses. The await
+         * moves out around the call, and then out of every member read, index, {@code !} and call
+         * that follows in the chain, since it takes the whole chain.
+         */
+        private void liftAwait(Node n) {
+            if (n.children.isEmpty()) {
+                return;
+            }
+            Node await = n.children.get(0);
+            boolean misread = n.is("call_expression") && await.is("await_expression");
+            boolean follows =
+                    lifted.contains(await)
+                            && n.is(
+                                    "call_expression",
+                                    "member_expression",
+                                    "subscript_expression",
+                                    "non_null_expression");
+            if (!misread && !follows) {
+                return;
+            }
+            Node operand = await.children.remove(await.children.size() - 1);
+            n.children.set(0, operand);
+            operand.parent = n;
+            operand.field = await.field;
+            Node up = n.parent;
+            await.parent = up;
+            await.field = n.field;
+            await.end = n.end;
+            await.children.add(n);
+            n.parent = await;
+            n.field = "";
+            n.start = operand.start;
+            n.line = operand.line;
+            if (up == null) {
+                source.root = await;
+            } else {
+                up.children.set(up.children.size() - 1, await);
+            }
+            lifted.add(await);
         }
     }
 

@@ -15,9 +15,9 @@ public final class Node {
 
     final Source source;
     final String kind;
-    final String field;
+    String field;
     final boolean named;
-    final @Nullable Node parent;
+    @Nullable Node parent;
     final List<Node> children = new ArrayList<>(2);
     int start;
     int end;

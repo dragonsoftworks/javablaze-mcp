@@ -56,31 +56,36 @@ public final class HttpRules {
 
     private static final String VERB_METHODS = String.join("|", VERBS.keySet()) + "|" + REQUEST;
 
+    /** The start of a member pattern called on a name or a field of this. */
+    private static final String RECEIVER =
+            "(member_expression object: [(identifier) @recv (member_expression object: (this)"
+                    + " property: [(property_identifier) (private_property_identifier)] @field)]";
+
     private static final String CALLS =
-            "(call_expression function: (identifier) @fn (#match? @fn \"^("
-                    + CLIENT_CALLS
-                    + ")$\")"
+            "(call_expression "
+                    + called("(identifier) @fn (#match? @fn \"^(" + CLIENT_CALLS + ")$\")")
                     + " arguments: (arguments . %1$s @url . (_)? @opts))"
-                    + " (call_expression function: (member_expression object: [(identifier) @recv"
-                    + " (member_expression object: (this) property: [(property_identifier)"
-                    + " (private_property_identifier)] @field)]"
-                    + " property: (property_identifier) @verb (#match? @verb"
-                    + " \"^("
-                    + VERB_METHODS
-                    + ")$\")) @span_fn"
+                    + " (call_expression "
+                    + called(
+                            RECEIVER
+                                    + " property: (property_identifier) @verb (#match? @verb \"^("
+                                    + VERB_METHODS
+                                    + ")$\")) @span_fn")
                     + " arguments: (arguments . %1$s @url))"
-                    + " (call_expression function: (member_expression object: [(identifier) @recv"
-                    + " (member_expression object: (this) property: [(property_identifier)"
-                    + " (private_property_identifier)] @field)]"
-                    + " property: (property_identifier) @verb (#eq? @verb \""
-                    + REQUEST
-                    + "\")) @span_fn"
+                    + " (call_expression "
+                    + called(
+                            RECEIVER
+                                    + " property: (property_identifier) @verb (#eq? @verb \""
+                                    + REQUEST
+                                    + "\")) @span_fn")
                     + " arguments: (arguments . (string) @rm . %1$s @url))"
                     // request by object: this.request({path, method, ...}) in a client class
-                    + " (call_expression function: (member_expression object: (this) @self"
-                    + " property: (property_identifier) @verb (#eq? @verb \""
-                    + REQUEST
-                    + "\")) @span_fn"
+                    + " (call_expression "
+                    + called(
+                            "(member_expression object: (this) @self property:"
+                                    + " (property_identifier) @verb (#eq? @verb \""
+                                    + REQUEST
+                                    + "\")) @span_fn")
                     + " arguments: (arguments . (object) @url))";
 
     /**
@@ -266,17 +271,16 @@ public final class HttpRules {
      */
     public static String wrapperCalls(Collection<String> names, Collection<String> methods) {
         String plain = alternatives(names);
-        return "(call_expression function: (identifier) @fn (#match? @fn \"^("
-                + plain
-                + ")$\") arguments: (arguments) @args)"
+        return "(call_expression "
+                + called("(identifier) @fn (#match? @fn \"^(" + plain + ")$\")")
+                + " arguments: (arguments) @args)"
                 + (methods.isEmpty() ? "" : " " + memberCalls(methods));
     }
 
     /** The calls of a plain name with a config object, or a conditional one, as their argument. */
     public static String configCalls() {
-        return "(call_expression function: (identifier) @fn (#not-match? @fn \"^("
-                + CLIENT_CALLS
-                + ")$\")"
+        return "(call_expression "
+                + called("(identifier) @fn (#not-match? @fn \"^(" + CLIENT_CALLS + ")$\")")
                 + " arguments: (arguments . [(object) (ternary_expression)] @cfg))";
     }
 
@@ -296,26 +300,42 @@ public final class HttpRules {
      */
     private static String memberCalls(Collection<String> methods) {
         String names = alternatives(methods);
-        return "(call_expression function: (member_expression object: [(identifier) @mr"
-                + " (this) @mt (member_expression object: (this) property:"
-                + " [(property_identifier) (private_property_identifier)] @mf)]"
-                + " property: (property_identifier) @mn"
-                + " (#match? @mn \"^("
-                + names
-                + ")$\")) arguments: (arguments) @margs) "
+        return "(call_expression "
+                + called(
+                        "(member_expression object: [(identifier) @mr (this) @mt"
+                                + " (member_expression object: (this) property:"
+                                + " [(property_identifier) (private_property_identifier)] @mf)]"
+                                + " property: (property_identifier) @mn (#match? @mn \"^("
+                                + names
+                                + ")$\"))")
+                + " arguments: (arguments) @margs) "
                 // a property chain on a name: a.b.m()
-                + "(call_expression function: (member_expression object:"
-                + " (member_expression) @mc property: (property_identifier) @mn"
-                + " (#match? @mn \"^("
-                + names
-                + ")$\")) arguments: (arguments) @margs) "
+                + "(call_expression "
+                + called(
+                        "(member_expression object: (member_expression) @mc property:"
+                                + " (property_identifier) @mn (#match? @mn \"^("
+                                + names
+                                + ")$\"))")
+                + " arguments: (arguments) @margs) "
                 // inject(A).m()
-                + "(call_expression function: (member_expression object:"
-                + " (call_expression function: (identifier) @inj (#eq? @inj \"inject\")"
-                + " arguments: (arguments . (identifier) @mi)) property: (property_identifier) @mn"
-                + " (#match? @mn \"^("
-                + names
-                + ")$\")) arguments: (arguments) @margs)";
+                + "(call_expression "
+                + called(
+                        "(member_expression object: (call_expression function: (identifier) @inj"
+                                + " (#eq? @inj \"inject\") arguments: (arguments . (identifier)"
+                                + " @mi)) property: (property_identifier) @mn (#match? @mn \"^("
+                                + names
+                                + ")$\"))")
+                + " arguments: (arguments) @margs)";
+    }
+
+    /**
+     * The {@code function} field of a call pattern: the function itself, or inside the await that
+     * {@code await f<T>(x)} is wrongly parsed with. Captures belong on the function.
+     */
+    public static String called(String function) {
+        // grouped: a predicate may not stand directly in an alternation
+        String group = "(" + function + ")";
+        return "function: [" + group + " (await_expression " + group + ")]";
     }
 
     private static String alternatives(Collection<String> names) {

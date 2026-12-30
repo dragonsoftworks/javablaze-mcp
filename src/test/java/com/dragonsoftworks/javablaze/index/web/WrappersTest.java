@@ -2,6 +2,8 @@ package com.dragonsoftworks.javablaze.index.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import com.dragonsoftworks.javablaze.model.web.Request;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -96,6 +98,55 @@ class WrappersTest {
                         "GET /api/one src/plain.ts:2 one",
                         "GET /api/page src/plain.ts:3 page"),
                 rows("src/http.ts", "src/orders.ts", "src/plain.ts", "src/member.ts"));
+    }
+
+    @Test
+    void anAwaitedCallWithTypeArgumentsIsACall() throws Exception {
+        apiFetch();
+        write(
+                "src/orders.ts",
+                """
+                export class Orders {
+                  get(url: string) { return fetch(url); }
+                }
+                export const orders = new Orders();
+                """);
+        write(
+                "src/plain.ts",
+                """
+                import { apiFetch } from './http';
+                export async function one() { return await apiFetch<Order>('/api/one'); }
+                export async function raw() { return await fetch<Order>('/api/raw'); }
+                """);
+        write(
+                "src/member.ts",
+                """
+                import { orders } from './orders';
+                export async function all() { return await orders.get<Page<Order>>('/api/all'); }
+                """);
+        write(
+                "src/axios.ts",
+                """
+                import axios from 'axios';
+                export async function list() { return await axios.get<Order>('/api/orders'); }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/all src/member.ts:2 all",
+                        "GET /api/one src/plain.ts:2 one",
+                        "GET /api/orders src/axios.ts:2 list",
+                        "GET /api/raw src/plain.ts:3 raw"),
+                rows(
+                        "src/http.ts",
+                        "src/orders.ts",
+                        "src/plain.ts",
+                        "src/member.ts",
+                        "src/axios.ts"));
+        assertEquals(
+                List.of("Order"),
+                WebIndex.build(Syntax.standard(), root, List.of("src/axios.ts")).requests().stream()
+                        .map(Request::type)
+                        .toList());
     }
 
     @Test
