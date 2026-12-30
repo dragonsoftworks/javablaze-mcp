@@ -479,6 +479,9 @@ final class Types {
         if (t instanceof Ty.Stat s) {
             return new Ty.Inst(s.decl(), List.of());
         }
+        if (t instanceof Ty.Group g) {
+            return g;
+        }
         return t instanceof Ty.Ext e
                 ? "InjectionToken".equals(e.name())
                         ? e.arg(0)

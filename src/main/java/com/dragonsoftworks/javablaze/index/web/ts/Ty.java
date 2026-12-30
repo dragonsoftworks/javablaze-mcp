@@ -36,4 +36,7 @@ sealed interface Ty {
 
     /** A tuple or an array literal of unlike values. */
     record Tuple(List<Ty> of) implements Ty {}
+
+    /** A value whose members are gathered from declarations elsewhere. */
+    record Group(Node owner, List<Node> decls) implements Ty {}
 }

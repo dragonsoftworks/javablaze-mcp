@@ -680,4 +680,19 @@ class WebTypeTest {
                 .map(d -> d.name() + " " + d.of())
                 .toList();
     }
+
+    @Test
+    void searchListsASchemaAndItsAliasOnce(@TempDir Path root) throws Exception {
+        String got = FlatRows.of(aliasProject(root).answer("search *ustomer*"));
+        assertEquals(1, got.lines().filter(l -> l.contains("customerSchema")).count(), got);
+        assertEquals(1, got.lines().filter(l -> l.contains("Customer")).count(), got);
+    }
+
+    @Test
+    void usedByASchemaAndItsAliasListsEachDeclarationOnce(@TempDir Path root) throws Exception {
+        String got = FlatRows.of(aliasProject(root).answer("used_by Customer"));
+        assertEquals(1, got.lines().filter(l -> l.contains("customerSchema")).count(), got);
+        assertEquals(1, got.lines().filter(l -> l.contains("Customer")).count(), got);
+        assertTrue(got.contains("page.tsx:4  show"), got);
+    }
 }

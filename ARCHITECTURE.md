@@ -105,8 +105,8 @@ meaning: `Endpoint` reads the three endpoint meanings, matching an annotation by
 Code shapes that are not one annotation have their own interpreter: `spring/SpringRules` (routes, `@Value` bindings; `UnitDeclarations` gathers the types and annotations it reads),
 `SpringFunctional`, `SpringMounts`, `SpringListeners`, `Lombok` (generated members), `support/GeneratedSources`. Web:
 `web/HttpRules` (client calls), `web/ReactRouter`, `web/AngularRouter`, `web/Schemas` (schema libraries),
-`web/Fold` (folds a string expression, or gives null). A new framework is a new table; a new meaning is a new
-interpreter, never a branch in the index.
+`web/SignalStore` (signal store members), `web/Fold` (folds a string expression, or gives null). A new framework
+is a new table; a new meaning is a new interpreter, never a branch in the index.
 
 ## The verbs
 
