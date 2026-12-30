@@ -437,4 +437,54 @@ class UsedByTestsTest {
         assertUsers(root, "UserDto.email", "EntityMapper.toDto");
         assertUsers(root, "a.User.email");
     }
+
+    @Test
+    void aMappingTargetIsWrittenFromTheOtherParameters(@TempDir Path root) throws Exception {
+        write(root, "b/Base.java", "package b; class Base { String phone; }");
+        write(root, "b/User.java", "package b; class User extends Base { String nick; }");
+        write(root, "b/UserDto.java", "package b; record UserDto(String phone, String nick) {}");
+        write(
+                root,
+                "b/UserMapper.java",
+                "package b; "
+                        + MAPPER
+                        + "@Mapper interface UserMapper {\n"
+                        + "  UserDto toDto(User u);\n"
+                        + "  void update(UserDto d, @MappingTarget User u);\n"
+                        + "  @Mapping(target = \"nick\", ignore = true)\n"
+                        + "  User into(@MappingTarget User u, UserDto d, @Context UserDto old);\n"
+                        + "}");
+        String[] phone = {"UserMapper.toDto", "UserMapper.update", "UserMapper.into"};
+        assertUsers(root, "Base.phone", phone);
+        assertUsers(root, "UserDto.phone", phone);
+        assertUsers(root, "User.nick", "UserMapper.toDto", "UserMapper.update");
+        assertUsers(root, "UserDto.nick", "UserMapper.toDto", "UserMapper.update");
+    }
+
+    @Test
+    void aMapperReadsEachOfItsSources(@TempDir Path root) throws Exception {
+        write(root, "b/User.java", "package b; class User { String email; Home home; }");
+        write(root, "b/Home.java", "package b; class Home { String city; String zip; }");
+        write(
+                root,
+                "b/UserDto.java",
+                "package b; class UserDto { String email; String city; String code; String tag; }");
+        write(
+                root,
+                "b/UserMapper.java",
+                "package b; "
+                        + MAPPER
+                        + "@Mapper interface UserMapper {\n"
+                        + "  @Mapping(target = \"code\", source = \"h.zip\")\n"
+                        + "  UserDto toDto(User u, Home h, String tag);\n"
+                        + "  @Mapping(target = \"code\", source = \"u.home.zip\")\n"
+                        + "  UserDto one(User u);\n}");
+        assertUsers(root, "User.email", "UserMapper.toDto", "UserMapper.one");
+        assertUsers(root, "Home.city", "UserMapper.toDto");
+        assertUsers(root, "Home.zip", "UserMapper.toDto", "UserMapper.one");
+        assertUsers(root, "User.home", "UserMapper.one");
+        assertUsers(root, "UserDto.city", "UserMapper.toDto");
+        assertUsers(root, "UserDto.code", "UserMapper.toDto", "UserMapper.one");
+        assertUsers(root, "UserDto.tag", "UserMapper.toDto");
+    }
 }

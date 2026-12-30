@@ -14,7 +14,7 @@ unchanged.
 
 - `model`: plain data. `FFile`, `FType`, `FMethod`, `FMember`, `Site` (a call site), `MemberUse`, `TypeUse`, `Route`,
   `Bind` (a field bound to a config key), `TExpr` (a written type expression, unresolved), `Rule`, and the `Corpus`
-  interface a rule reads. `model/web`: `Request`, `UiRoute`, `WebNode`.
+  and `Bean` interfaces a rule reads. `model/web`: `Request`, `UiRoute`, `WebNode`.
 - `rules`: framework knowledge as tables, and the interpreters that read them. No index state.
 - `index`: parses files, holds the by-name maps, resolves receivers, checks freshness. `index/web` reads web files.
 - `verbs`: the tools. They read the index and write text.
@@ -55,6 +55,8 @@ arguments: a value, a `Class`, or what a lambda gives back. Method results, fiel
 types through it. A lambda and a static generic call also take the type expected where they are written (`Site.wanted`,
 `TExpr.LambdaParam`): of a variable, field, return, cast or assignment, or of the parameter they are passed to. What JDK
 methods, comparators and collectors hand their arguments and give back is in the tables of `rules/JdkLambdas`.
+Fields a framework reads by name (`rules/spring/SpringData`, `rules/MapStruct`) use the same typing: a rule gets a
+`Bean`, a type with its type arguments that knows its properties, inherited ones included; `index/TypedBean` answers it.
 A site with no single target stays unresolved and gives no row. A name declared in a supertype resolves up the
 supertype chain to the nearest declaration.
 

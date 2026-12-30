@@ -17,6 +17,7 @@ import org.eclipse.jdt.internal.compiler.ast.SingleMemberAnnotation;
 import org.eclipse.jdt.internal.compiler.ast.TrueLiteral;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -31,8 +32,26 @@ public final class MapStruct {
     private static final String MAPPING = "Mapping";
     private static final String MAPPINGS = "Mappings";
 
+    private static final String TARGET = "MappingTarget";
+
+    /** Parameters with one of these are handed on or filled, not read. */
+    private static final Set<String> NO_SOURCE =
+            Set.of(TARGET, "Context", "TargetType", "TargetPropertyName", "SourcePropertyName");
+
     /** A property read or written by a mapper method. */
     public record PropertyUse(FType owner, FMember member) {}
+
+    /** A parameter a method reads. */
+    private record Source(Bean mapper, FMethod method, int at) {
+
+        String name() {
+            return method.paramNames.get(at);
+        }
+
+        Optional<Bean> bean() {
+            return mapper.parameter(method, at);
+        }
+    }
 
     /** A mapping method and the properties it reads and writes. */
     public record Mapped(FMethod method, List<PropertyUse> uses) {}
@@ -131,25 +150,49 @@ public final class MapStruct {
     }
 
     private static List<PropertyUse> uses(Bean mapper, FMethod method) {
-        if (method.params.size() != 1) {
+        Optional<Bean> written = target(mapper, method);
+        if (written.isEmpty()) {
             return List.of();
         }
-        Optional<Bean> source = mapper.parameter(method, 0);
-        Optional<Bean> target = mapper.returned(method);
-        if (source.isEmpty() || target.isEmpty()) {
-            return List.of();
-        }
+        Bean target = written.orElseThrow();
+        List<Source> sources = sources(mapper, method);
         List<PropertyUse> out = new ArrayList<>();
         Set<String> overridden = new HashSet<>();
         for (FieldMapping mapping : method.mappings) {
-            addMapping(source.orElseThrow(), target.orElseThrow(), mapping, out, overridden);
+            addMapping(sources, target, mapping, out, overridden);
         }
-        addEqualNames(source.orElseThrow(), target.orElseThrow(), overridden, out);
+        for (Source source : sources) {
+            source.bean().ifPresent(b -> addEqualNames(b, target, overridden, out));
+            // one of several parameters is itself the value of the property it is named like
+            if (method.params.size() > 1 && !overridden.contains(source.name())) {
+                out.addAll(path(target, source.name()));
+            }
+        }
+        return out;
+    }
+
+    /** What the method fills: its target parameter, else the object it returns. */
+    private static Optional<Bean> target(Bean mapper, FMethod method) {
+        for (int i = 0; i < method.params.size(); i++) {
+            if (method.paramAnnotations.get(i).containsKey(TARGET)) {
+                return mapper.parameter(method, i);
+            }
+        }
+        return mapper.returned(method);
+    }
+
+    private static List<Source> sources(Bean mapper, FMethod method) {
+        List<Source> out = new ArrayList<>();
+        for (int i = 0; i < method.params.size(); i++) {
+            if (Collections.disjoint(method.paramAnnotations.get(i).keySet(), NO_SOURCE)) {
+                out.add(new Source(mapper, method, i));
+            }
+        }
         return out;
     }
 
     private static void addMapping(
-            Bean source,
+            List<Source> sources,
             Bean target,
             FieldMapping mapping,
             List<PropertyUse> out,
@@ -166,9 +209,30 @@ public final class MapStruct {
             return;
         }
         if (mapping.source() != null && !mapping.source().isBlank()) {
-            out.addAll(path(source, mapping.source()));
+            out.addAll(read(sources, mapping.source()));
         }
         out.addAll(path(target, mapping.target()));
+    }
+
+    /** A source path starts at a parameter's name; that of an only source may be left out. */
+    private static List<PropertyUse> read(List<Source> sources, String dotted) {
+        if (sources.size() == 1) {
+            List<PropertyUse> direct =
+                    sources.get(0).bean().map(b -> path(b, dotted)).orElseGet(List::of);
+            if (!direct.isEmpty()) {
+                return direct;
+            }
+        }
+        int dot = dotted.indexOf('.');
+        if (dot < 0) {
+            return List.of();
+        }
+        String parameter = dotted.substring(0, dot).trim();
+        return sources.stream()
+                .filter(s -> s.name().equals(parameter))
+                .flatMap(s -> s.bean().stream())
+                .flatMap(b -> path(b, dotted.substring(dot + 1)).stream())
+                .toList();
     }
 
     private static void addEqualNames(
