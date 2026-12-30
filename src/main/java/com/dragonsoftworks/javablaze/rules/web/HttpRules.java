@@ -5,6 +5,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -50,6 +51,9 @@ public final class HttpRules {
 
     /** The angular client type, found by the type a field or parameter states. */
     public static final String HTTP_CLIENT = "HttpClient";
+
+    /** The angular function that sends what the function it is given returns: a URL or a config. */
+    public static final String HTTP_RESOURCE = "httpResource";
 
     /** A request given as one config object: {@code axios({url, method})}, {@code x.request}. */
     public static final String REQUEST = "request";
@@ -106,7 +110,10 @@ public final class HttpRules {
                                     + " property: (property_identifier) @verb (#eq? @verb \""
                                     + REQUEST
                                     + "\")) @span_fn")
-                    + " arguments: (arguments . (string) @rm . %1$s @url))"
+                    + " arguments: (arguments . [(string) (identifier)] @rm . %1$s @url))"
+                    // httpResource(() => url), httpResource.text(() => url)
+                    + resource("(identifier) @fn")
+                    + resource("(member_expression object: (identifier) @fn)")
                     // request by object: this.request({path, method, ...}) in a client class
                     + " (call_expression "
                     + called(
@@ -115,6 +122,12 @@ public final class HttpRules {
                                     + REQUEST
                                     + "\")) @span_fn")
                     + " arguments: (arguments . (object) @url))";
+
+    private static String resource(String function) {
+        return " (call_expression "
+                + called(function + " (#eq? @fn \"" + HTTP_RESOURCE + "\")")
+                + " arguments: (arguments . [(arrow_function) (function_expression)] @url))";
+    }
 
     /**
      * A generated client method: its {@code localVarPath}, the verb in its options or in {@code
@@ -310,6 +323,8 @@ public final class HttpRules {
                         + REQUEST
                         + "\\b|"
                         + HTTP_CLIENT
+                        + "|"
+                        + HTTP_RESOURCE
                         + (names.isEmpty() ? "" : "|\\b(?:" + names + ")\\b"));
     }
 
@@ -328,6 +343,50 @@ public final class HttpRules {
                 + " (identifier) @token) (pair key: (property_identifier) @u (#eq? @u \""
                 + PROVIDER_HINT
                 + "\") value: (_) @given))";
+    }
+
+    /** What starts an angular app. */
+    public static final List<String> BOOTSTRAPS =
+            List.of("bootstrapApplication(", "bootstrapModule(");
+
+    /** The angular function that registers interceptor functions. */
+    public static final String WITH_INTERCEPTORS = "withInterceptors";
+
+    /** The angular token that interceptor classes are provided for. */
+    public static final String HTTP_INTERCEPTORS = "HTTP_INTERCEPTORS";
+
+    /** The angular type a client that passes by the interceptors is made with. */
+    public static final String HTTP_BACKEND = "HttpBackend";
+
+    /** The angular type of a request, as an interceptor may make one. */
+    public static final String HTTP_REQUEST = "HttpRequest";
+
+    /**
+     * The interceptors a file registers: {@code given}, a class or the arguments that list them.
+     */
+    public static String interceptors() {
+        return "(call_expression function: (identifier) @w (#eq? @w \""
+                + WITH_INTERCEPTORS
+                + "\") arguments: (arguments) @given)"
+                + " (object (pair key: (property_identifier) @k (#eq? @k \"provide\") value:"
+                + " (identifier) @token (#eq? @token \""
+                + HTTP_INTERCEPTORS
+                + "\")) (pair key: (property_identifier) @u (#match? @u \"^use\") value: (_)"
+                + " @given))";
+    }
+
+    /**
+     * The functions and {@code intercept} methods of a file: name, {@code params}, {@code body}.
+     */
+    public static String interceptorBodies() {
+        return "(function_declaration name: (identifier) @name parameters: (formal_parameters)"
+                + " @params body: (_) @body)"
+                + " (variable_declarator name: (identifier) @name value: [(arrow_function"
+                + " parameters: (formal_parameters) @params body: (_) @body) (function_expression"
+                + " parameters: (formal_parameters) @params body: (_) @body)])"
+                + " (class_declaration name: (type_identifier) @name body: (class_body"
+                + " (method_definition name: (property_identifier) @m (#eq? @m \"intercept\")"
+                + " parameters: (formal_parameters) @params body: (_) @body)))";
     }
 
     /** A text a class must hold to send a request through a client its base class declares. */
@@ -446,7 +505,7 @@ public final class HttpRules {
                                 + " [(property_identifier) (private_property_identifier)] @mf)]"
                                 + " property: (property_identifier) @mn (#match? @mn \"^("
                                 + names
-                                + ")$\"))")
+                                + ")$\")) @span_fn")
                 + " arguments: (arguments) @margs) "
                 // a property chain on a name: a.b.m()
                 + "(call_expression "
@@ -454,7 +513,7 @@ public final class HttpRules {
                         "(member_expression object: (member_expression) @mc property:"
                                 + " (property_identifier) @mn (#match? @mn \"^("
                                 + names
-                                + ")$\"))")
+                                + ")$\")) @span_fn")
                 + " arguments: (arguments) @margs) "
                 // inject(A).m()
                 + "(call_expression "
@@ -463,7 +522,7 @@ public final class HttpRules {
                                 + " (#eq? @inj \"inject\") arguments: (arguments . (identifier)"
                                 + " @mi)) property: (property_identifier) @mn (#match? @mn \"^("
                                 + names
-                                + ")$\"))")
+                                + ")$\")) @span_fn")
                 + " arguments: (arguments) @margs)";
     }
 

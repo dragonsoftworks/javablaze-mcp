@@ -50,7 +50,7 @@ final class Wrappers {
      * wrapper only makes that one ({@link Factories}), else "".
      */
     record Sink(
-            String base,
+            Clients.Base base,
             String template,
             @Nullable String verb,
             int opts,
@@ -64,9 +64,17 @@ final class Wrappers {
             return new Sink(base, template, verb, from, without, through, choice, member);
         }
 
+        Sink behind(Clients.Base other) {
+            return new Sink(other, template, verb, opts, omitted, through, choice, member);
+        }
+
         /** What the URL puts before the parameter {@code slot} it ends with, or null. */
         @Nullable String before(int slot) {
-            return Slots.before(base + template, slot);
+            return Slots.before(head() + template, slot);
+        }
+
+        private String head() {
+            return base.prefix() ? "" : base.text();
         }
 
         /**
@@ -74,7 +82,7 @@ final class Wrappers {
          * with something put before it, an argument that has all of its URL takes the first.
          */
         boolean takes(Set<Sink> all, List<List<String>> values) {
-            int slot = Slots.last(base + template);
+            int slot = Slots.last(head() + template);
             String given = slot < 0 || slot >= values.size() ? "" : values.get(slot).get(0);
             if (!choice || given.isEmpty() || Slots.leading(given) >= 0) {
                 return true;
@@ -267,6 +275,7 @@ final class Wrappers {
         private final List<FileInfo.Cls> classes = new ArrayList<>();
         private final List<Map<String, WebNode>> memberCalls = new ArrayList<>();
         private final List<FileInfo.Decl> types = new ArrayList<>();
+        private @Nullable Map<Integer, String> named;
         private final List<Request> rows = new ArrayList<>();
         private final Map<Resolve.Binding, Set<Sink>> grown = new HashMap<>();
 
@@ -325,17 +334,18 @@ final class Wrappers {
          */
         private void member(Map<String, WebNode> call) {
             WebNode method = call.get("mn");
+            int start = call.get("span_fn").start();
             if (call.containsKey("mt")) {
-                site(method, null, call.get("margs"));
+                site(method, start, null, call.get("margs"));
                 return;
             }
             Resolve.Binding held = objectMethod(call, method);
             Resolve.Binding t = held == null ? holder(call, method) : null;
             if (held != null) {
-                site(method, held, call.get("margs"));
+                site(method, start, held, call.get("margs"));
             } else if (t != null) {
                 String key = t.name() + "." + method.text();
-                site(method, new Resolve.Binding(t.file(), key), call.get("margs"));
+                site(method, start, new Resolve.Binding(t.file(), key), call.get("margs"));
             }
         }
 
@@ -487,15 +497,16 @@ final class Wrappers {
             WebNode name = call.get("fn");
             Resolve.Binding wrapper = wanted.get(name.text());
             if (wrapper != null) {
-                site(name, wrapper, call.get("args"));
+                site(name, name.start(), wrapper, call.get("args"));
             }
         }
 
         /**
          * What a call of a wrapper sends, for each class whose instances make it; the wrapper is
-         * null for a method of {@code this}.
+         * null for a method of {@code this}. {@code start} is where the called expression starts.
          */
-        private void site(WebNode name, Resolve.@Nullable Binding wrapper, WebNode argList) {
+        private void site(
+                WebNode name, int start, Resolve.@Nullable Binding wrapper, WebNode argList) {
             FileInfo.Fn around = FileInfo.enclosing(fns, name.start());
             List<WebNode> args = FileInfo.named(argList);
             List<ClassFacts.@Nullable Type> running =
@@ -516,16 +527,36 @@ final class Wrappers {
                                                 Sink::member, TreeMap::new, Collectors.toSet()));
                 byMember.forEach((member, sinks) -> {
                     String function = function(name, member);
+                    String type = statesVerb(sinks, args) ? types().get(start) : null;
                     sent(sinks, call)
                             .forEach((verb, urls) ->
                                     Requests.paths(urls.stream().sorted()).stream()
                                             .map(u ->
                                                     new Request(
-                                                            verb, u, file, name.line(), function))
+                                                            verb,
+                                                            u,
+                                                            file,
+                                                            name.line(),
+                                                            function,
+                                                            type))
                                             .forEach(r -> sent.add(new Classes.Sent(self, r))));
                 });
             }
             rows.addAll(Classes.kept(running, sent));
+        }
+
+        /** Whether a call gives the method itself as an argument: {@code request('GET', url)}. */
+        private static boolean statesVerb(Set<Sink> reached, List<WebNode> args) {
+            return reached.stream()
+                    .filter(s -> s.verb() == null && s.opts() >= 0 && s.opts() < args.size())
+                    .anyMatch(s -> "string".equals(args.get(s.opts()).kind()));
+        }
+
+        private Map<Integer, String> types() {
+            if (named == null) {
+                named = CallTypes.of(syntax, file, text);
+            }
+            return named;
         }
 
         /** The function that sends: around the call, or the one a factory makes for a constant. */
@@ -540,11 +571,13 @@ final class Wrappers {
             Map<String, List<String>> paths = new TreeMap<>();
             for (Sink s : reached) {
                 if (s.takes(reached, values)) {
-                    List<String> urls = Requests.tidy(Slots.fills(s.template(), values));
-                    boolean outside = pass.grow && !s.through() && outside(s, call, urls);
+                    List<String> filled = Slots.fills(s.template(), values);
+                    Sink sink = s.behind(s.base().of(filled));
+                    List<String> urls = Requests.tidy(filled);
+                    boolean outside = pass.grow && !s.through() && outside(sink, call, urls);
                     urls.stream()
                             .filter(u -> !outside || !Factories.open(u))
-                            .forEach(u -> send(s, call, u, paths));
+                            .forEach(u -> send(sink, call, u, paths));
                 }
             }
             return paths;
@@ -612,7 +645,7 @@ final class Wrappers {
                 // a factory given a path that is not known says nothing
                 return;
             }
-            String path = verb.fixed() == null ? null : Requests.full(sink.base(), Slots.open(rel));
+            String path = verb.fixed() == null ? null : sink.base().full(Slots.open(rel));
             if (path != null) {
                 paths.computeIfAbsent(verb.fixed(), k -> new ArrayList<>()).add(path);
             }
@@ -639,7 +672,9 @@ final class Wrappers {
                     "identifier".equals(options.kind())
                             ? around.params().indexOf(options.text())
                             : -1;
-            int next = lead < 0 ? -1 : Requests.afterUrl(around.params(), lead, null);
+            // a wrapper that takes the verb before the URL has no options after it
+            boolean first = sink.opts() < Slots.last(sink.template());
+            int next = lead < 0 || first ? -1 : Requests.afterUrl(around.params(), lead, null);
             return new Verb(null, own >= 0 ? own : next);
         }
 
@@ -655,18 +690,5 @@ final class Wrappers {
             }
             return found.size() == 1 ? found.get(0) : -1;
         }
-    }
-
-    /** The one expression a function body returns, or null when it does anything else. */
-    static @Nullable WebNode returned(@Nullable WebNode body) {
-        if (body == null || !"statement_block".equals(body.kind())) {
-            return body;
-        }
-        List<WebNode> statements = FileInfo.named(body);
-        if (statements.size() != 1 || !"return_statement".equals(statements.get(0).kind())) {
-            return null;
-        }
-        List<WebNode> value = FileInfo.named(statements.get(0));
-        return value.size() == 1 ? value.get(0) : null;
     }
 }

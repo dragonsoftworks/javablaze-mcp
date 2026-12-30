@@ -51,8 +51,8 @@ We asked Claude Sonnet the same question twice per row: once with javablaze, onc
   `@Scheduled`, `@Value` and configuration keys, Lombok-generated members, multi-module Maven and Gradle layouts.
 - **Web frontends (TypeScript, JavaScript, TSX, JSX):** who uses a type, class, function, member or component, templates
   included; what a declaration calls; its source; and the browser requests joined to Java routes.
-  `fetch`, `axios`, Angular `HttpClient`, the wrappers and generated clients around them, React Router and Angular
-  route tables, and the types and schemas a request names (zod, yup, joi, valibot).
+  `fetch`, `axios`, Angular `HttpClient` and `httpResource`, the wrappers and generated clients around them, React Router
+  and Angular route tables, and the types and schemas a request names (zod, yup, joi, valibot).
 
 **Partial / not read**
 - **Vue:** `.vue` single-file components are not read; their requests are recorded misses.

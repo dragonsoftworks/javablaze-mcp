@@ -226,4 +226,244 @@ class ClientsTest {
                 List.of("GET /api/a src/a.ts:5 load", "GET /v1/b src/a.ts:10 load"),
                 rows("src/a.ts", "src/use.ts"));
     }
+
+    @Test
+    void aMethodThatTakesTheVerbFirstSendsWhereItIsCalled() throws Exception {
+        write(
+                "src/base.ts",
+                """
+                import { HttpClient } from '@angular/common/http';
+                export abstract class BaseApi {
+                  protected http = inject(HttpClient);
+                  protected request<T>(method: string, url: string) {
+                    return this.http.request<T>(method, url);
+                  }
+                  protected late<T>(url: string, body: unknown, method: string) {
+                    return this.http.request<T>(method, url, { body });
+                  }
+                  protected known(url: string) {
+                    const verb = 'PUT';
+                    return this.http.request(verb, url);
+                  }
+                }
+                """);
+        write(
+                "src/orders.ts",
+                """
+                import { environment } from './environment';
+                import { BaseApi } from './base';
+                export class OrdersApi extends BaseApi {
+                  recent() { return this.request<Order>('GET', `${environment.apiUrl}/orders/recent`); }
+                  remove(id: number) { return this.request<Order>('DELETE', `/api/orders/${id}`); }
+                  add() { return this.late<Order>('/api/orders', {}, 'POST'); }
+                  any(verb: string) { return this.request<Order>(verb, '/api/no'); }
+                  put() { return this.known('/api/put'); }
+                }
+                """);
+        write("src/environment.ts", "export const environment = { apiUrl: '/api' };\n");
+        assertEquals(
+                List.of(
+                        "DELETE /api/orders/{} src/orders.ts:5 remove Order",
+                        "GET /api/orders/recent src/orders.ts:4 recent Order",
+                        "POST /api/orders src/orders.ts:6 add Order",
+                        "PUT /api/put src/orders.ts:8 put null"),
+                typed("src/base.ts", "src/orders.ts", "src/environment.ts"));
+    }
+
+    @Test
+    void anHttpResourceSendsWhatItsFunctionGives() throws Exception {
+        write(
+                "src/page.ts",
+                """
+                import { httpResource } from '@angular/common/http';
+                import { signal } from '@angular/core';
+                export class Page {
+                  id = signal(1);
+                  orders = httpResource<Order[]>(() => '/api/orders');
+                  one = httpResource<Order>(() => `/api/orders/${this.id()}`);
+                  found = httpResource<Order[]>(() => ({ url: '/api/find', method: 'POST' }));
+                  asked = httpResource<Order[]>(() => ({ url: '/api/asked', params: { q: 1 } }));
+                  maybe = httpResource<Order>(() => (this.id() ? '/api/maybe' : undefined));
+                  block = httpResource<Order>(() => { return '/api/block'; });
+                  either = httpResource<Order>(() => this.id() ? { url: '/api/either' } : undefined);
+                  text = httpResource.text(() => '/api/text');
+                  other = resource(() => '/api/no');
+                }
+                """);
+        write("src/own.ts", "function httpResource(f) {}\nhttpResource(() => '/api/no');\n");
+        assertEquals(
+                List.of(
+                        "GET /api/asked src/page.ts:8  Order",
+                        "GET /api/block src/page.ts:10  Order",
+                        "GET /api/either src/page.ts:11  Order",
+                        "GET /api/maybe src/page.ts:9  Order",
+                        "GET /api/orders src/page.ts:5  Order",
+                        "GET /api/orders/{} src/page.ts:6  Order",
+                        "GET /api/text src/page.ts:12  null",
+                        "POST /api/find src/page.ts:7  Order"),
+                typed("src/page.ts", "src/own.ts"));
+    }
+
+    /** An app whose config registers {@code prefix}, and a service that sends below it. */
+    private List<String> intercepted(String interceptor, String registered) throws Exception {
+        write(
+                "src/tokens.ts",
+                "export const API_URL = new InjectionToken('u', { factory: () => '/api' });\n");
+        write("src/prefix.ts", "import { API_URL } from './tokens';\n" + interceptor);
+        write(
+                "src/auth.ts",
+                """
+                export const auth = (req, next) =>
+                  next(req.clone({ setHeaders: { Authorization: req.url } }));
+                """);
+        write(
+                "src/config.ts",
+                """
+                import { auth } from './auth';
+                import { prefix, Prefix } from './prefix';
+                export const config = { providers: [%s] };
+                """
+                        .formatted(registered));
+        write(
+                "src/service.ts",
+                """
+                import axios from 'axios';
+                export class Service {
+                  private http = inject(HttpClient);
+                  recent() { return this.http.get('/orders/recent'); }
+                  far() { return this.http.get('http://localhost:8080/far'); }
+                  env() { return this.http.get(`${window.base}/env`); }
+                  other() { return axios.get('/axios'); }
+                  get(url: string) { return this.http.get(url); }
+                  mine() { return this.get('/mine'); }
+                  given() { return this.get(`${window.base}/given`); }
+                }
+                """);
+        return rows(
+                "src/tokens.ts", "src/prefix.ts", "src/auth.ts", "src/config.ts", "src/service.ts");
+    }
+
+    private static List<String> served(String prefix) {
+        return List.of(
+                        "GET " + prefix + "/mine src/service.ts:9 mine",
+                        "GET " + prefix + "/orders/recent src/service.ts:4 recent",
+                        "GET /axios src/service.ts:7 other",
+                        "GET /env src/service.ts:6 env",
+                        "GET /far src/service.ts:5 far",
+                        "GET /given src/service.ts:10 given")
+                .stream()
+                .sorted()
+                .toList();
+    }
+
+    private static final String FUNCTIONAL = "provideHttpClient(withInterceptors([auth, prefix]))";
+
+    @Test
+    void anInterceptorPutsItsPrefixBeforeTheUrlsOfTheAngularClient() throws Exception {
+        for (String plain :
+                List.of(
+                        """
+                        export const prefix: HttpInterceptorFn = (req, next) =>
+                          next(req.clone({ url: `${inject(API_URL)}${req.url}` }));
+                        """,
+                        """
+                        export function prefix(req: HttpRequest<unknown>, next: HttpHandlerFn) {
+                          const base = inject(API_URL);
+                          if (req.url.startsWith('http')) { return next(req); }
+                          const sent = req.clone({ url: base + req.url, withCredentials: true });
+                          return next(sent).pipe(retry(1));
+                        }
+                        """)) {
+            assertEquals(served("/api"), intercepted(plain, FUNCTIONAL), plain);
+        }
+        assertEquals(
+                served("/v1"),
+                intercepted(
+                        """
+                        export class Prefix implements HttpInterceptor {
+                          private base = '/v1';
+                          intercept(req: HttpRequest<unknown>, next: HttpHandler) {
+                            return next.handle(req.clone({ url: this.base + req.url }));
+                          }
+                        }
+                        """,
+                        "{ provide: HTTP_INTERCEPTORS, useClass: Prefix, multi: true }"));
+    }
+
+    @Test
+    void anInterceptorThatMayNotRewriteOrCannotBeReadChangesNothing() throws Exception {
+        String sent = "next(req.clone({ url: `/api${req.url}` }))";
+        for (String other :
+                List.of(
+                        "export const prefix = (req, next) => req.context.get(RAW) ? next(req) : "
+                                + sent,
+                        "export const prefix = (req, next) => {\n  if (req.method === 'GET') {"
+                                + " return next(req); }\n  return "
+                                + sent
+                                + ";\n};",
+                        "export const prefix = (req, next) =>"
+                                + " next(req.clone({ url: `${window.x}${req.url}` }));",
+                        "export const prefix = (req, next) =>"
+                                + " next(req.clone({ url: `https://far.example${req.url}` }));",
+                        "export const prefix = (req, next) =>"
+                                + " next(req.clone({ url: `/api${req.url}/x` }));",
+                        "export const prefix = (req, next) => { const a = req.clone({ url: '/api'"
+                                + " + req.url }); return next(req); };")) {
+            assertEquals(served(""), intercepted(other + "\n", FUNCTIONAL), other);
+        }
+        String plain = "export const prefix = (req, next) => " + sent + ";\n";
+        assertEquals(served(""), intercepted(plain, "provideHttpClient()"));
+        assertEquals(
+                served(""),
+                intercepted(plain, "provideHttpClient(withInterceptors([prefix, ...more]))"));
+    }
+
+    @Test
+    void anInterceptorActsInTheAppThatRegistersIt() throws Exception {
+        String service =
+                """
+                export class S {
+                  constructor(private http: HttpClient) {}
+                  a() { return this.http.get('/a'); }
+                }
+                """;
+        write("one/src/main.ts", "bootstrapApplication(App, config);\n");
+        write("two/src/main.ts", "bootstrapApplication(App);\n");
+        write(
+                "one/src/app/config.ts",
+                """
+                const prefix = (req, next) => next(req.clone({ url: '/api' + req.url }));
+                export const config = { providers: [provideHttpClient(withInterceptors([prefix]))] };
+                """);
+        write("one/src/app/s.ts", service);
+        write("two/src/app/s.ts", service);
+        write("lib/s.ts", service);
+        assertEquals(
+                List.of(
+                        "GET /a lib/s.ts:3 a",
+                        "GET /a two/src/app/s.ts:3 a",
+                        "GET /api/a one/src/app/s.ts:3 a"),
+                rows(
+                        "one/src/main.ts",
+                        "two/src/main.ts",
+                        "one/src/app/config.ts",
+                        "one/src/app/s.ts",
+                        "two/src/app/s.ts",
+                        "lib/s.ts"));
+    }
+
+    private List<String> typed(String... files) {
+        return WebIndex.build(Syntax.standard(), root, List.of(files)).requests().stream()
+                .map(r ->
+                        "%s %s %s:%d %s %s"
+                                .formatted(
+                                        r.verb(),
+                                        r.url(),
+                                        r.file(),
+                                        r.line(),
+                                        r.function(),
+                                        r.type()))
+                .sorted()
+                .toList();
+    }
 }

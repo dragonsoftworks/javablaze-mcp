@@ -70,8 +70,8 @@ TypeScript with its templates outside such folders) are listed at build and pars
 runs tree-sitter queries; only captures become `WebNode`s and the native tree is closed before return. A query's result
 depends only on the file text, language and pattern, so `Syntax` keeps it, immutable, per file while that text stands.
 `Requests`, `Routes`, `Wrappers`, `Resolve` and `FileInfo` turn nodes into `Request` and `UiRoute` rows. `Resolve`
-follows imports by path and name (tsconfig `paths`, `baseUrl`, barrels to a fixed depth) without types; a relative path
-to no file means the one file that ends in most of it. Inside a file a name means what the innermost block or function
+follows imports by path and name (`paths` and `baseUrl` of the nearest `tsconfig.json`, or `paths` of a
+`tsconfig.*.json` in its place or beside it; barrels to a fixed depth) without types; a relative path to no file means the one file that ends in most of it. Inside a file a name means what the innermost block or function
 around it binds (`Scopes`), else the top level. What a library declares is TypeScript too: one resource per library
 beside `Declarations`, read by the same `Types` as project code, with `Generics` and `Unifier` finding the type
 arguments of a call. `Library` holds what a declaration cannot say, such as `inject` and signal queries. Where tree-
@@ -204,11 +204,16 @@ A field's users include the call sites of its Lombok getter, setter and builder 
   holds what `super(...)`, the code that makes the class, or its default gives it. A base that is not found is left out;
   but an instance whose `baseURL` is a constructor parameter that nothing gives a readable value sends nothing, and so
   does a function parameter typed `AxiosInstance`, whose base is not known.
+- `Interceptors`: where an Angular app registers one interceptor that sends every request on as
+  `req.clone({ url: prefix + req.url })`, the URLs of its `HttpClient` and `httpResource` calls get that prefix. An
+  interceptor that may skip a URL without a host, a prefix that cannot be read or is another host, or a URL that starts
+  with a host or an unknown base changes nothing. With several apps in a project it acts below its own app's folder only.
 - A route matches when the verb and segment count agree and no literal segment faces a different literal. The route
   with the most agreeing literal segments wins. Routes of one verb and path that tie are all joined; a tie between
   different paths gives no edge.
 - A client method that sends only when called (`this.request({path, method})`) is a wrapper: its callers are the
-  requests. A wrapper reached through another wrapper is followed to a fixed depth (`Wrappers.DEPTH`), with a cycle stop. A call `x.m()`
+  requests. A parameter may give its verb (`request(method, url)`): a call that states it carries the type it names.
+  A wrapper reached through another wrapper is followed to a fixed depth (`Wrappers.DEPTH`), with a cycle stop. A call `x.m()`
   reaches a class method when `x` has a stated or injected type, or is bound to `new Cls(...)`, an object literal of
   such values, or the result of a function returning one; it reaches a function held by a top-level constant object
   `x`. Any other receiver gives no edge.
@@ -245,7 +250,7 @@ recorded in `corpus/LIMITS.md`. Plain `mvn verify` never runs it.
   several is unresolved.
 - A path or constant that is neither a literal nor a same-file or imported constant gives no route.
 - Generated sources are read when their folder is kept by the ignore rules.
-- Web: `fetch`, `axios` and Angular client calls, React Router and Angular route tables; no dynamic URLs; no Next.js file routes; no Vue.
+- Web: `fetch`, `axios`, Angular client and `httpResource` calls, React Router and Angular route tables; no dynamic URLs; no Next.js file routes; no Vue.
 - Angular guards are named, not judged; one that cannot be read, or a spread that may hold one, prints `unread`.
 - `search @Name` matches an annotation as it is written: the simple name, or the full name only where the code has it.
 - Test files give callers and type users, tagged `[test]`. A name only Java test code has is resolved on test types by
