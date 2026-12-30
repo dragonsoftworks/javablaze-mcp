@@ -306,6 +306,9 @@ final class Wrappers {
                         ? null
                         : resolve.classAt(file, chain.get(0), chain.subList(1, chain.size()));
             }
+            if (call.containsKey("mi")) {
+                return resolve.bind(file, call.get("mi").text());
+            }
             String receiver = receiver(call);
             if (receiver == null || call.containsKey("mt")) {
                 return null;

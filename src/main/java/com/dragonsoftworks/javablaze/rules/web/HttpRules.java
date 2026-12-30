@@ -272,6 +272,13 @@ public final class HttpRules {
                 + " (member_expression) @mc property: (property_identifier) @mn"
                 + " (#match? @mn \"^("
                 + names
+                + ")$\")) arguments: (arguments) @margs) "
+                // inject(A).m()
+                + "(call_expression function: (member_expression object:"
+                + " (call_expression function: (identifier) @inj (#eq? @inj \"inject\")"
+                + " arguments: (arguments . (identifier) @mi)) property: (property_identifier) @mn"
+                + " (#match? @mn \"^("
+                + names
                 + ")$\")) arguments: (arguments) @margs)";
     }
 

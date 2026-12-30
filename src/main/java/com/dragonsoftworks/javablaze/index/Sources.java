@@ -84,7 +84,7 @@ public final class Sources {
                         || n.endsWith(".js")
                         || n.endsWith(".jsx")
                         || n.endsWith(".html");
-        return code && !n.endsWith(".d.ts") && !n.endsWith(".min.js");
+        return code && !n.endsWith(".min.js");
     }
 
     private static boolean isWebTest(String rel) {

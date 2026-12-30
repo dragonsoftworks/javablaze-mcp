@@ -15,11 +15,14 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Pattern;
 
 /** The TypeScript declarations of a project by name, and the places that use one. */
 public final class Symbols {
@@ -242,16 +245,37 @@ public final class Symbols {
         return out;
     }
 
+    /** A name and the names some {@code export { name as other }} gives it. */
+    private Set<String> exportedAs(String name) {
+        Set<String> out = new TreeSet<>(Set.of(name));
+        // regex: a text test; every name found is resolved after
+        Pattern as = Pattern.compile("\\b" + Pattern.quote(name) + "\\s+as\\s+(\\w+)");
+        project.texts.forEach(
+                (file, text) -> {
+                    if (Project.code(file) && text.contains(name)) {
+                        as.matcher(text).results().map(m -> m.group(1)).filter(n -> !n.equals("const")).forEach(out::add);
+                    }
+                });
+        return out;
+    }
+
     private void nameUses(WebSymbol target, Set<WebUse> out) {
         Symbol wanted = new Symbol(target.file(), target.name(), false);
-        for (Source s : holding(target.name())) {
+        Set<String> names = exportedAs(target.name());
+        Set<Source> files = new LinkedHashSet<>();
+        names.forEach(n -> files.addAll(holding(n)));
+        for (Source s : files) {
             Set<String> locals = new HashSet<>();
+            if (!s.declared.containsKey(target.name()) && !s.imports.containsKey(target.name())
+                    && wanted.equals(project.top(s, target.name()))) {
+                locals.add(target.name());
+            }
             if (s.declared.containsKey(target.name()) && s.path.equals(target.file())) {
                 locals.add(target.name());
             }
             s.imports.forEach(
                     (local, i) -> {
-                        boolean may = i.name().equals(target.name()) || i.name().equals("default");
+                        boolean may = names.contains(i.name()) || i.name().equals("default");
                         if (may && wanted.equals(project.top(s, local))) {
                             locals.add(local);
                         }

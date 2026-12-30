@@ -149,7 +149,20 @@ final class Project {
             return new Symbol(s.path, name, false);
         }
         Source.Import i = s.imports.get(name);
-        return i == null ? null : imported(s.path, i, 0);
+        return i == null ? global(name) : imported(s.path, i, 0);
+    }
+
+    /** What a {@code .d.ts} without imports or exports declares for every file, or null. */
+    private @Nullable Symbol global(String name) {
+        for (Map.Entry<String, String> e : texts.entrySet()) {
+            if (e.getKey().endsWith(".d.ts") && e.getValue().contains(name)) {
+                Source s = source(e.getKey());
+                if (s != null && s.imports.isEmpty() && s.exports.isEmpty() && s.declared.containsKey(name)) {
+                    return new Symbol(s.path, name, false);
+                }
+            }
+        }
+        return null;
     }
 
     private @Nullable Symbol imported(String from, Source.Import i, int depth) {
