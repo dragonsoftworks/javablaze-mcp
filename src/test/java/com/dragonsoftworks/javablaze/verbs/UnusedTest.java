@@ -269,6 +269,44 @@ class UnusedTest {
         assertFalse(out.contains("  BookRepositoryImpl\n"), out);
     }
 
+    @Test
+    void aRepositoryFragmentConstructorIsNotListedUnused(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "p/Book.java", "package p; class Book { String title; }");
+        Fixtures.write(
+                root,
+                "p/TagFilterFragment.java",
+                "package p; interface TagFilterFragment<T> { T find(String q); }");
+        Fixtures.write(
+                root,
+                "p/ArticleRepo.java",
+                "package p; import org.springframework.data.jpa.repository.JpaRepository;\n"
+                        + "interface ArticleRepo extends JpaRepository<Book, Long>,"
+                        + " TagFilterFragment<Book> {}\n");
+        Fixtures.write(
+                root,
+                "p/TagFilterFragmentImpl.java",
+                "package p;\n"
+                        + "class TagFilterFragmentImpl implements TagFilterFragment<Book> {\n"
+                        + "  final Object em;\n"
+                        + "  final Object recorder;\n"
+                        + "  TagFilterFragmentImpl(Object em, Object recorder) {\n"
+                        + "    this.em = em;\n"
+                        + "    this.recorder = recorder;\n"
+                        + "  }\n"
+                        + "  public Book find(String q) { return null; }\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "p/BookService.java",
+                "package p;\n"
+                        + "@Service class BookService {\n"
+                        + "  ArticleRepo books;\n"
+                        + "  Book find(String q) { return books.find(q); }\n"
+                        + "}\n");
+        String out = project(root).answer("unused");
+        assertFalse(out.contains("TagFilterFragmentImpl.<init>"), out);
+    }
+
     private static void tax(Path root) throws Exception {
         Fixtures.write(
                 root,
