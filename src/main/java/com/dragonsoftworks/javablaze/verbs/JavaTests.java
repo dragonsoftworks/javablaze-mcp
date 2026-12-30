@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * The Java tests that reach a target: walked from its methods up through callers in main code and
@@ -48,7 +49,9 @@ record JavaTests(
 
     List<Tests.Found> of(Tests.Target target) {
         List<Node> level = new ArrayList<>();
-        target.methods().stream()
+        Stream.concat(
+                        target.methods().stream(),
+                        target.types().stream().flatMap(t -> t.methods.stream()))
                 .filter(seen::add)
                 .forEach(m -> level.add(new Node(m, false, 0, true)));
         direct(target);

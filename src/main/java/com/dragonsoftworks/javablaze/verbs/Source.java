@@ -33,9 +33,20 @@ record Source(Lookup lookup) {
     static final int CODE_LINES = 400;
 
     /** A type no longer than this is shown as code, not as an outline. */
+    private static final int TEST_ROWS = 5;
+
     private static final int SHORT_TYPE = 60;
 
     String of(String target, int[] budget) {
+        return reply(target, budget, false);
+    }
+
+    /** As #of for one target asked by itself: the code of a method or type ends with its tests. */
+    String alone(String target, int[] budget) {
+        return reply(target, budget, true);
+    }
+
+    private String reply(String target, int[] budget, boolean alone) {
         String asked = target.strip();
         String lines = new SourceLines(this, lookup).of(asked, budget);
         if (lines != null) {
@@ -50,10 +61,8 @@ record Source(Lookup lookup) {
         List<Lookup.Member> members = new ArrayList<>();
         if (!find(asked, lookup::findTypes, methods, types, members)) {
             List<WebSymbol> web = lookup.webSymbols(asked);
-            StringBuilder out = new StringBuilder();
-            web.forEach(d -> appendWeb(out, d, budget));
             if (!web.isEmpty()) {
-                return out.toString();
+                return webReply(web, budget, alone);
             }
             // test code answers only for a name main code does not have, parameters aside
             if (lookup.inMain(asked)
@@ -77,7 +86,7 @@ record Source(Lookup lookup) {
         for (FMethod m : methods) {
             appendMethod(out, m, budget);
         }
-        appendTypes(out, asked, types, budget);
+        boolean typeCode = appendTypes(out, asked, types, budget);
         for (Lookup.Member m : members) {
             appendMember(out, m, budget);
         }
@@ -85,6 +94,19 @@ record Source(Lookup lookup) {
         lookup.webSymbols(asked).stream()
                 .filter(d -> !lookup.index.symbols().generated(d))
                 .forEach(d -> appendWeb(out, d, budget));
+        if (alone && members.isEmpty()) {
+            appendTests(out, asked, methods, typeCode ? types : List.of());
+        }
+        return out.toString();
+    }
+
+    /** The reply for a name only web code has. */
+    private String webReply(List<WebSymbol> web, int[] budget, boolean alone) {
+        StringBuilder out = new StringBuilder();
+        web.forEach(d -> appendWeb(out, d, budget));
+        if (alone) {
+            appendWebTests(out, web);
+        }
         return out.toString();
     }
 
@@ -158,15 +180,68 @@ record Source(Lookup lookup) {
     }
 
     /** One type gives its code or outline; several are only named. */
-    private void appendTypes(StringBuilder out, String asked, List<FType> types, int[] budget) {
+    private boolean appendTypes(StringBuilder out, String asked, List<FType> types, int[] budget) {
         if (types.size() > 1) {
             appendNamesakes(out, asked, types);
-            return;
+            return false;
         }
         for (FType t : types) {
-            if (!appendTypeCode(out, t, budget)) {
-                Reply.rows(out, typeRows(t, true));
+            if (appendTypeCode(out, t, budget)) {
+                return true;
             }
+            Reply.rows(out, typeRows(t, true));
+        }
+        return false;
+    }
+
+    /** Appends the tests of the one method or type whose code the reply shows. */
+    private void appendTests(
+            StringBuilder out, String asked, List<FMethod> methods, List<FType> types) {
+        boolean method = types.isEmpty() && oneMethod(methods);
+        boolean type = methods.isEmpty() && types.size() == 1 && !types.get(0).file.test;
+        if (method || type) {
+            Tests.Target target =
+                    new Tests.Target(
+                            methods,
+                            types,
+                            List.of(),
+                            lookup.inheritingOwners(asked),
+                            List.of(),
+                            false,
+                            List.of());
+            new Tests(lookup).section(out, target, TEST_ROWS);
+        }
+    }
+
+    /** Whether the methods are the overloads of one, written in main code and short enough. */
+    private static boolean oneMethod(List<FMethod> methods) {
+        if (methods.isEmpty()) {
+            return false;
+        }
+        FMethod first = methods.get(0);
+        return !first.owner.file.test
+                && methods.stream()
+                        .allMatch(m -> m.owner == first.owner && m.name.equals(first.name))
+                && methods.stream().anyMatch(Source::written);
+    }
+
+    private static boolean written(FMethod m) {
+        return !m.implicit
+                && !m.recordAccessor
+                && m.lombokField == null
+                && m.firstLine > 0
+                && m.lastLine - m.firstLine < CODE_LINES;
+    }
+
+    /** The tests of one web declaration that is shown as code, not by its members. */
+    private void appendWebTests(StringBuilder out, List<WebSymbol> web) {
+        if (web.size() == 1
+                && webMembers(web.get(0)).isEmpty()
+                && !lookup.index.symbols().test(web.get(0))) {
+            Tests.Target target =
+                    new Tests.Target(
+                            List.of(), List.of(), List.of(), List.of(), List.of(), false, web);
+            new Tests(lookup).section(out, target, TEST_ROWS);
         }
     }
 

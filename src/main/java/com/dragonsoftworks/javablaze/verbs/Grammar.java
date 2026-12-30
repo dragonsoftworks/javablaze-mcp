@@ -103,6 +103,9 @@ public final class Grammar {
             }
             target = names.get(0);
         }
+        if (call.tool() == Tool.SOURCE) {
+            return source.alone(target, budget);
+        }
         return answerOne(call, target, budget);
     }
 
