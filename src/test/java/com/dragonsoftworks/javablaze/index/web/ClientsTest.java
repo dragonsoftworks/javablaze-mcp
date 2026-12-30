@@ -165,4 +165,25 @@ class ClientsTest {
         write("src/a.ts", "import api from './api';\nexport const a = () => api.get('/items');\n");
         assertEquals(List.of("GET /api/items src/a.ts:2 a"), rows("src/api.ts", "src/a.ts"));
     }
+
+    @Test
+    void aClientAFunctionIsGivenSendsNoRequestWithAGuessedBase() throws Exception {
+        write(
+                "src/api.ts",
+                """
+                import type { AxiosInstance } from 'axios';
+                export function createApi(client: AxiosInstance) {
+                  return { list: () => client.get('/items') };
+                }
+                """);
+        write(
+                "src/a.ts",
+                """
+                import axios from 'axios';
+                import { createApi } from './api';
+                const http = axios.create({ baseURL: '/api' });
+                export const items = createApi(http);
+                """);
+        assertEquals(List.of(), rows("src/api.ts", "src/a.ts"));
+    }
 }

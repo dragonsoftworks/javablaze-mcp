@@ -112,9 +112,12 @@ final class Clients {
             return field(file, field, self);
         }
         WebNode recv = call.get("recv");
-        return requests.info(file).isClient(recv.text(), recv.start())
-                ? HERE
-                : named(file, recv.text(), recv.start());
+        String type = requests.info(file).clientName(recv.text(), recv.start());
+        if (type == null) {
+            return named(file, recv.text(), recv.start());
+        }
+        // the base of an instance handed in is not known here: a guess would be a wrong request
+        return HttpRules.AXIOS_INSTANCE.equals(type) ? List.of() : HERE;
     }
 
     /** An instance by name, which may be {@code axios} too, or axios itself. */
