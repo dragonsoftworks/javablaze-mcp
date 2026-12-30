@@ -82,7 +82,7 @@ record Source(Lookup lookup) {
      * What a name stands for: Java declarations, with the web ones of the same name, or web ones
      * alone; all empty when nothing has the name.
      */
-    record Named(
+    private record Named(
             List<FMethod> methods,
             List<FType> types,
             List<Lookup.Member> members,
@@ -93,7 +93,7 @@ record Source(Lookup lookup) {
         }
     }
 
-    Named named(String asked) {
+    private Named named(String asked) {
         List<FMethod> methods = new ArrayList<>();
         List<FType> types = new ArrayList<>();
         List<Lookup.Member> members = new ArrayList<>();
@@ -333,7 +333,7 @@ record Source(Lookup lookup) {
         return "class".equals(d.kind()) || "type".equals(d.kind()) && !webMembers(d).isEmpty();
     }
 
-    List<WebSymbol> webMembers(WebSymbol d) {
+    private List<WebSymbol> webMembers(WebSymbol d) {
         return lookup.index.symbols().declared().stream()
                 .filter(m -> m.file().equals(d.file()) && m.name().startsWith(d.name() + "."))
                 .toList();
