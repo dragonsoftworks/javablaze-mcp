@@ -208,7 +208,8 @@ A field's users include the call sites of its Lombok getter, setter and builder 
   with the most agreeing literal segments wins. Routes of one verb and path that tie are all joined; a tie between
   different paths gives no edge.
 - A client method that sends only when called (`this.request({path, method})`) is a wrapper: its callers are the
-  requests. A wrapper reached through another wrapper is followed to a fixed depth (`Wrappers.DEPTH`), with a cycle stop. A call `x.m()`
+  requests. A parameter may give its verb (`request(method, url)`): a call that states it carries the type it names.
+  A wrapper reached through another wrapper is followed to a fixed depth (`Wrappers.DEPTH`), with a cycle stop. A call `x.m()`
   reaches a class method when `x` has a stated or injected type, or is bound to `new Cls(...)`, an object literal of
   such values, or the result of a function returning one; it reaches a function held by a top-level constant object
   `x`. Any other receiver gives no edge.

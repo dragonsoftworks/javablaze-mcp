@@ -226,4 +226,62 @@ class ClientsTest {
                 List.of("GET /api/a src/a.ts:5 load", "GET /v1/b src/a.ts:10 load"),
                 rows("src/a.ts", "src/use.ts"));
     }
+
+    @Test
+    void aMethodThatTakesTheVerbFirstSendsWhereItIsCalled() throws Exception {
+        write(
+                "src/base.ts",
+                """
+                import { HttpClient } from '@angular/common/http';
+                export abstract class BaseApi {
+                  protected http = inject(HttpClient);
+                  protected request<T>(method: string, url: string) {
+                    return this.http.request<T>(method, url);
+                  }
+                  protected late<T>(url: string, body: unknown, method: string) {
+                    return this.http.request<T>(method, url, { body });
+                  }
+                  protected known(url: string) {
+                    const verb = 'PUT';
+                    return this.http.request(verb, url);
+                  }
+                }
+                """);
+        write(
+                "src/orders.ts",
+                """
+                import { environment } from './environment';
+                import { BaseApi } from './base';
+                export class OrdersApi extends BaseApi {
+                  recent() { return this.request<Order>('GET', `${environment.apiUrl}/orders/recent`); }
+                  remove(id: number) { return this.request<Order>('DELETE', `/api/orders/${id}`); }
+                  add() { return this.late<Order>('/api/orders', {}, 'POST'); }
+                  any(verb: string) { return this.request<Order>(verb, '/api/no'); }
+                  put() { return this.known('/api/put'); }
+                }
+                """);
+        write("src/environment.ts", "export const environment = { apiUrl: '/api' };\n");
+        assertEquals(
+                List.of(
+                        "DELETE /api/orders/{} src/orders.ts:5 remove Order",
+                        "GET /api/orders/recent src/orders.ts:4 recent Order",
+                        "POST /api/orders src/orders.ts:6 add Order",
+                        "PUT /api/put src/orders.ts:8 put null"),
+                typed("src/base.ts", "src/orders.ts", "src/environment.ts"));
+    }
+
+    private List<String> typed(String... files) {
+        return WebIndex.build(Syntax.standard(), root, List.of(files)).requests().stream()
+                .map(r ->
+                        "%s %s %s:%d %s %s"
+                                .formatted(
+                                        r.verb(),
+                                        r.url(),
+                                        r.file(),
+                                        r.line(),
+                                        r.function(),
+                                        r.type()))
+                .sorted()
+                .toList();
+    }
 }

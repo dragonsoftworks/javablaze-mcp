@@ -148,12 +148,18 @@ final class Requests {
         WebNode arg = call.get("url");
         WebNode stated = call.get("rm");
         boolean config = "object".equals(arg.kind());
-        String verb = verb(stated, word, config ? arg : null, call.get("opts"));
+        FileInfo.Fn around = info.enclosing(fn.start());
+        String verb =
+                stated == null
+                        ? verb(
+                                word == null ? null : word.text(),
+                                config ? arg : null,
+                                call.get("opts"))
+                        : HttpRules.method(statedVerb(file, stated, around));
         WebNode urlNode = config ? configUrl(arg) : arg;
         if (urlNode == null) {
             return List.of();
         }
-        FileInfo.Fn around = info.enclosing(fn.start());
         List<ClassFacts.@Nullable Type> running =
                 classes.running(file, info.classAt(fn.start()), around);
         int line = (word == null ? fn : word).line();
@@ -244,9 +250,22 @@ final class Requests {
         }
         List<String> params = around == null ? List.of() : around.params();
         boolean config = "object".equals(call.get("url").kind());
-        int opts = verbParam(options(call, config), params, slot, sink.verb());
+        WebNode stated = call.get("rm");
+        int opts =
+                stated == null
+                        ? verbParam(options(call, config), params, slot, sink.verb())
+                        : Slots.leading(statedVerb(file, stated, around));
         wrapper(file, around, self, sink.with(opts, omittedVerb(around, opts)));
         return true;
+    }
+
+    /**
+     * What the first argument of {@code request(verb, url)} holds: a method, the stand-in of the
+     * parameter that gives it, or a text that is neither.
+     */
+    private String statedVerb(String file, WebNode stated, FileInfo.@Nullable Fn around) {
+        List<String> all = Fold.foldOpen(stated, at(file, stated, around));
+        return all.size() == 1 ? all.get(0) : "";
     }
 
     /** The names visible where a node stands. */
@@ -338,17 +357,6 @@ final class Requests {
                         && inner.opts() < args.size()
                         && around.params().get(opts).equals(args.get(inner.opts()).text());
         return passed ? inner.omitted() : omittedVerb(around, opts);
-    }
-
-    /** The verb a call states: its method string ({@code request('GET', url)}), or as below. */
-    private @Nullable String verb(
-            @Nullable WebNode stated,
-            @Nullable WebNode word,
-            @Nullable WebNode config,
-            @Nullable WebNode options) {
-        return stated != null
-                ? HttpRules.method(Fold.fold(stated, Fold.Scope.NONE))
-                : verb(word == null ? null : word.text(), config, options);
     }
 
     /**

@@ -106,7 +106,7 @@ public final class HttpRules {
                                     + " property: (property_identifier) @verb (#eq? @verb \""
                                     + REQUEST
                                     + "\")) @span_fn")
-                    + " arguments: (arguments . (string) @rm . %1$s @url))"
+                    + " arguments: (arguments . [(string) (identifier)] @rm . %1$s @url))"
                     // request by object: this.request({path, method, ...}) in a client class
                     + " (call_expression "
                     + called(
@@ -446,7 +446,7 @@ public final class HttpRules {
                                 + " [(property_identifier) (private_property_identifier)] @mf)]"
                                 + " property: (property_identifier) @mn (#match? @mn \"^("
                                 + names
-                                + ")$\"))")
+                                + ")$\")) @span_fn")
                 + " arguments: (arguments) @margs) "
                 // a property chain on a name: a.b.m()
                 + "(call_expression "
@@ -454,7 +454,7 @@ public final class HttpRules {
                         "(member_expression object: (member_expression) @mc property:"
                                 + " (property_identifier) @mn (#match? @mn \"^("
                                 + names
-                                + ")$\"))")
+                                + ")$\")) @span_fn")
                 + " arguments: (arguments) @margs) "
                 // inject(A).m()
                 + "(call_expression "
@@ -463,7 +463,7 @@ public final class HttpRules {
                                 + " (#eq? @inj \"inject\") arguments: (arguments . (identifier)"
                                 + " @mi)) property: (property_identifier) @mn (#match? @mn \"^("
                                 + names
-                                + ")$\"))")
+                                + ")$\")) @span_fn")
                 + " arguments: (arguments) @margs)";
     }
 
