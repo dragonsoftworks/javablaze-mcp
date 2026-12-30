@@ -530,6 +530,81 @@ class CallsTargetsTest {
         assertFalse(audit.contains("OrderService.pay"), audit);
     }
 
+    /** A command handler interface and what each of these files declares beside it. */
+    private static Grammar commands(Path root, String... sources) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/Handler.java",
+                "package p; interface Handler<C, R> { R handle(C command); }");
+        for (int i = 0; i < sources.length; i++) {
+            Fixtures.write(root, "src/main/java/p/F" + i + ".java", "package p; " + sources[i]);
+        }
+        return new Grammar(SourceIndex.build(root, 2));
+    }
+
+    @Test
+    void aLibraryTypeArgumentIsNoTypeOfTheProject(@TempDir Path root) throws Exception {
+        Grammar g =
+                commands(
+                        root,
+                        "record CreateItem(String name) {}",
+                        "record ItemId(String id) {}",
+                        "class CreateHandler implements Handler<CreateItem, ItemId> {"
+                                + " public ItemId handle(CreateItem c) { return null; } }",
+                        "class DeleteHandler implements Handler<String, Boolean> {"
+                                + " public Boolean handle(String c) { return true; } }",
+                        "class BatchHandler implements Handler<String[], Boolean> {"
+                                + " public Boolean handle(String[] c) { return true; } }",
+                        "class Creates { Handler<CreateItem, ItemId> handler;"
+                                + " void create(CreateItem c) { handler.handle(c); } }",
+                        "class Deletes { Handler<String, Boolean> handler;"
+                                + " void delete(String id) { handler.handle(id); } }");
+        String create = g.answer("calls Creates.create depth 3");
+        assertTrue(create.contains("CreateHandler.handle"), create);
+        assertFalse(create.contains("DeleteHandler"), create);
+        assertFalse(create.contains("BatchHandler"), create);
+        String delete = g.answer("calls Deletes.delete depth 3");
+        assertTrue(delete.contains("DeleteHandler.handle"), delete);
+        assertFalse(delete.contains("CreateHandler"), delete);
+        String creates = g.answer("used_by CreateHandler.handle");
+        assertTrue(creates.contains("Creates.create"), creates);
+        assertFalse(creates.contains("Deletes.delete"), creates);
+        String deletes = g.answer("used_by DeleteHandler.handle");
+        assertTrue(deletes.contains("Deletes.delete"), deletes);
+        assertFalse(deletes.contains("Creates.create"), deletes);
+    }
+
+    @Test
+    void aLibraryTypeArgumentAboveTheProjectTypeMayStandForIt(@TempDir Path root) throws Exception {
+        Grammar g =
+                commands(
+                        root,
+                        "class Money implements Comparable<Money> {"
+                                + " public int compareTo(Money m) { return 0; } }",
+                        "class Remote extends lib.Command {}",
+                        "class MoneyHandler implements Handler<Money, Money> {"
+                                + " public Money handle(Money c) { return c; } }",
+                        "class RemoteHandler implements Handler<Remote, Remote> {"
+                                + " public Remote handle(Remote c) { return c; } }",
+                        "class AnyHandler implements Handler<Object, Money> {"
+                                + " public Money handle(Object c) { return null; } }",
+                        "class Use {\n"
+                                + "  Handler<? extends Comparable, ?> compared;\n"
+                                + "  Handler<? extends lib.Command, ?> remote;\n"
+                                + "  Handler<? super Money, Money> any;\n"
+                                + "  void compare() { compared.handle(null); }\n"
+                                + "  void send() { remote.handle(null); }\n"
+                                + "  void take(Money m) { any.handle(m); }\n"
+                                + "}");
+        String money = g.answer("used_by MoneyHandler.handle");
+        assertTrue(money.contains("Use.compare"), money);
+        String remote = g.answer("used_by RemoteHandler.handle");
+        assertTrue(remote.contains("Use.send"), remote);
+        String any = g.answer("used_by AnyHandler.handle");
+        assertTrue(any.contains("Use.take"), any);
+        assertTrue(g.answer("calls Use.take").contains("AnyHandler.handle"), any);
+    }
+
     @Test
     void theImplementationsStandBeforeWhatTheyCall(@TempDir Path root) throws Exception {
         Fixtures.write(

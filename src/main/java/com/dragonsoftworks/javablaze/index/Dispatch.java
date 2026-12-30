@@ -307,7 +307,7 @@ final class Dispatch {
     }
 
     /** True only when both types are known and cannot be the same. */
-    private static boolean certainlyDifferent(T a, T b) {
+    private boolean certainlyDifferent(T a, T b) {
         if (a == null || b == null) {
             return false;
         }
@@ -325,17 +325,37 @@ final class Dispatch {
         return false;
     }
 
-    private static boolean headDifferent(T a, T b) {
+    private boolean headDifferent(T a, T b) {
         if (a.decl() != null && b.decl() != null) {
             return !a.decl().fqn.equals(b.decl().fqn);
         }
         if (a.decl() != null || b.decl() != null) {
-            return false;
+            return a.decl() == null ? outsideOf(b, a) : outsideOf(a, b);
+        }
+        if (a.library() != null && b.library() != null) {
+            return !a.library().fqn.equals(b.library().fqn);
         }
         if (a.simple() == null || b.simple() == null) {
             return false;
         }
         return !a.simple().equals(b.simple());
+    }
+
+    /**
+     * Whether a type no source declares is certainly none the project type stands for: not a
+     * supertype of it, which a wildcard may name.
+     */
+    private boolean outsideOf(T project, T other) {
+        if (WrittenTypes.ARRAY.equals(other.simple())) {
+            return true;
+        }
+        if (other.simple() == null
+                || other.simple().equals(project.simple())
+                || WrittenTypes.UNBOUNDED.equals(other.simple())) {
+            return false;
+        }
+        return !scope.mayExtendOutside(project.decl(), other.simple())
+                && !arguments.reached(project.decl()).contains(other.library());
     }
 
     /**

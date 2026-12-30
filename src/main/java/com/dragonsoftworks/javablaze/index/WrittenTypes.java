@@ -29,7 +29,7 @@ final class WrittenTypes {
     static final String ARRAY = "[]";
 
     /** The name of a type variable without a bound: no class can have it. */
-    private static final String UNBOUNDED = "?";
+    static final String UNBOUNDED = "?";
 
     // regex: matches a Java type-variable name read from the index, not code text.
     private static final Pattern VARIABLE_NAME = Pattern.compile("[A-Z][A-Z0-9]{0,2}");
