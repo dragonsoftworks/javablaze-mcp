@@ -112,7 +112,7 @@ class TypedReceiverTest {
     }
 
     @Test
-    void aNameOfAFieldAndAMethodAnswersForBoth(@TempDir Path root) throws Exception {
+    void aNameOfAFieldAndAMethodAnswersInASectionPerTarget(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,
                 "src/main/java/shop/Notes.java",
@@ -124,8 +124,15 @@ class TypedReceiverTest {
                         + "}\n");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
         String all = FlatRows.of(g.answer("used_by Notes.drafts"));
-        assertTrue(all.contains("Notes.java:4  Notes.drafts(int)"), all);
-        assertTrue(all.contains("Notes.java:5  Notes.both()"), all);
+        int method = all.indexOf("== Notes.drafts(int)\n");
+        int field = all.indexOf("\n== Notes.drafts\n");
+        assertTrue(method >= 0 && field > method, all);
+        String methodSection = all.substring(method, field);
+        String fieldSection = all.substring(field);
+        assertTrue(methodSection.contains("Notes.java:5  Notes.both()"), methodSection);
+        assertFalse(methodSection.contains("Notes.java:4  Notes.drafts(int)"), methodSection);
+        assertTrue(fieldSection.contains("Notes.java:4  Notes.drafts(int)"), fieldSection);
+        assertFalse(fieldSection.contains("Notes.java:5  Notes.both()"), fieldSection);
         assertFalse(
                 FlatRows.of(g.answer("used_by Notes.drafts(int)"))
                         .contains("Notes.java:4  Notes.drafts(int)\n  "),
