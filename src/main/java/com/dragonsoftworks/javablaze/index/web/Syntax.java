@@ -267,7 +267,7 @@ public final class Syntax {
         try {
             TSParser parser = parser(lang);
             byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
-            try (TSTree tree = parser.parseString(null, text);
+            try (TSTree tree = parse(parser, lang, text);
                     TSTreeCursor cursor = new TSTreeCursor(tree.getRootNode())) {
                 walk(
                         cursor,
@@ -351,9 +351,66 @@ public final class Syntax {
         if (tree != null) {
             return tree;
         }
-        TSTree fresh = parser.parseString(null, text);
+        TSTree fresh = parse(parser, lang, text);
         l.put(key, fresh);
         return fresh;
+    }
+
+    /**
+     * Parses a file, correcting the grammar's reading of a postfix {@code !} after a binary or
+     * unary expression: there the {@code !} belongs to the expression's last operand. Replacing it
+     * by a space keeps every byte offset.
+     */
+    private static TSTree parse(TSParser parser, Lang lang, String text) {
+        if (lang == Lang.HTML || text.indexOf('!') < 0) {
+            return parser.parseString(null, text);
+        }
+        String source = text;
+        for (int pass = 0; pass < 3; pass++) {
+            TSTree tree = parser.parseString(null, source);
+            List<Integer> marks = new ArrayList<>();
+            misplaced(tree.getRootNode(), marks);
+            if (marks.isEmpty()) {
+                return tree;
+            }
+            tree.close();
+            source = spaces(source, marks);
+        }
+        return parser.parseString(null, source);
+    }
+
+    /**
+     * The byte offsets of the postfix {@code !} tokens that wrapped a binary or unary expression.
+     */
+    private static void misplaced(TSNode n, List<Integer> marks) {
+        if ("non_null_expression".equals(n.getType()) && wrapsOperator(n)) {
+            TSNode bang = n.getChild(n.getChildCount() - 1);
+            if ("!".equals(bang.getType())) {
+                marks.add(bang.getStartByte());
+            }
+        }
+        for (int i = 0; i < n.getChildCount(); i++) {
+            misplaced(n.getChild(i), marks);
+        }
+    }
+
+    private static boolean wrapsOperator(TSNode n) {
+        if (n.getNamedChildCount() == 0) {
+            return false;
+        }
+        String kind = n.getNamedChild(0).getType();
+        return "binary_expression".equals(kind) || "unary_expression".equals(kind);
+    }
+
+    /** The text with the marked bytes replaced by spaces; each byte offset stays the same. */
+    private static String spaces(String text, List<Integer> marks) {
+        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+        for (int at : marks) {
+            if (at >= 0 && at < bytes.length && bytes[at] == '!') {
+                bytes[at] = ' ';
+            }
+        }
+        return new String(bytes, StandardCharsets.UTF_8);
     }
 
     private TSLanguage language(Lang lang) {
