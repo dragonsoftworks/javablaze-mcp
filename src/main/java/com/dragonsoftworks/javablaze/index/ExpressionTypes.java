@@ -260,10 +260,25 @@ final class ExpressionTypes {
         return arguments.supertypes(new T(of.simple, of));
     }
 
-    /** The type both sides of a choice have, else none. */
+    /** The types both sides of a choice have, else none. */
     private List<T> agreed(Either x, Ctx ctx) {
         List<T> a = typeOf(x.a(), ctx);
-        return a.equals(typeOf(x.b(), ctx)) ? a : List.of();
+        List<T> b = typeOf(x.b(), ctx);
+        if (a.equals(b)) {
+            return a;
+        }
+        if (a.size() != 1 || b.size() != 1) {
+            return List.of();
+        }
+        List<T> left = arguments.lineage(a.get(0)).toList();
+        List<T> right = arguments.lineage(b.get(0)).toList();
+        List<T> common = new ArrayList<>();
+        for (T t : left) {
+            if (right.stream().anyMatch(u -> u.simple().equals(t.simple()))) {
+                common.add(t);
+            }
+        }
+        return common;
     }
 
     /** What an array or a collection holds. */

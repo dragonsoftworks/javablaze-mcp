@@ -594,6 +594,31 @@ class OverloadTest {
     }
 
     @Test
+    void aConditionalTakesItsBranchesCommonSupertype(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Take.java",
+                """
+                package p;
+                class Take {
+                  void take(CharSequence s) {}
+                  void take(String s) {}
+                  void take(Object o) {}
+                  void use(boolean flag) {
+                    take(flag ? "a" : new StringBuilder("b"));
+                  }
+                }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertEquals(List.of("p/Take.java:7  Take.take(CharSequence)"), rows(g, "calls Take.use"));
+        assertEquals(
+                List.of("p/Take.java:7  Take.use(boolean)"),
+                rows(g, "used_by Take.take(CharSequence)"));
+        assertTrue(rows(g, "used_by Take.take(String)").isEmpty());
+        assertTrue(rows(g, "used_by Take.take(Object)").isEmpty());
+    }
+
+    @Test
     void anExceptionGoesToTheNearestHandler(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,
