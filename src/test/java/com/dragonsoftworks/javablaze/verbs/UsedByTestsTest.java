@@ -174,6 +174,24 @@ class UsedByTestsTest {
     }
 
     @Test
+    void anInterfaceProjectionGetterUsesTheEntityFieldByName(@TempDir Path root) throws Exception {
+        write(root, "b/Customer.java", "package b; class Customer { Long id; String email; }");
+        write(
+                root,
+                "b/CustomerRepository.java",
+                "package b; "
+                        + REPO
+                        + "interface CustomerRepository extends JpaRepository<Customer, Long> {\n"
+                        + "  java.util.List<NameOnly> findNameOnlyByEmailContaining(String e);\n"
+                        + "  interface NameOnly { String getEmail(); }\n"
+                        + "}");
+        String email = new Grammar(SourceIndex.build(root, 2)).answer("used_by Customer.email");
+        assertTrue(email.contains("used_by (2)"), email);
+        assertTrue(email.contains("findNameOnlyByEmailContaining"), email);
+        assertTrue(email.contains("NameOnly.getEmail"), email);
+    }
+
+    @Test
     void mappingAnnotationsNameTheFieldsTheyMap(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,
