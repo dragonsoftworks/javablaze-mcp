@@ -519,6 +519,45 @@ class WebCallsTest {
         assertTrue(last.contains("store.ts:8 "), last);
     }
 
+    @Test
+    void signalStoreStateAndEntityUpdatersAreTyped(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"@ngrx/signals\": \"20.0.0\" } }\n");
+        Fixtures.write(
+                root,
+                "web/src/store.ts",
+                """
+                import { getState, patchState, signalStore, type, withMethods, withState } from '@ngrx/signals';
+                import { entityConfig, setAllEntities, updateEntities, updateEntity } from '@ngrx/signals/entities';
+                export interface StockItem { qty: number; }
+                export interface Shipment { id: number; code: string; }
+                export const shipmentConfig = entityConfig({ entity: type<Shipment>(), collection: 'shipments', selectId: (s) => s.id });
+                export const Store = signalStore(
+                  withState({ items: [] as StockItem[] }),
+                  withMethods((store) => ({
+                    readState() { return getState(store).items[0]?.qty; },
+                    renameShipment(id: number) {
+                      patchState(store, updateEntity({ id, changes: (s) => ({ code: s.code + '!' }) }, shipmentConfig));
+                    },
+                    renameAll() {
+                      patchState(store, updateEntities({ predicate: (s) => s.code === 'x', changes: (s) => ({ code: s.code }) }, shipmentConfig));
+                    },
+                    replaceAll(rows: Shipment[]) {
+                      patchState(store, setAllEntities(rows, shipmentConfig));
+                    },
+                  })),
+                );
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String qty = FlatRows.of(g.answer("used_by StockItem.qty"));
+        assertTrue(qty.contains("store.ts:9 "), qty);
+        String code = FlatRows.of(g.answer("used_by Shipment.code"));
+        assertTrue(code.contains("store.ts:11 "), code);
+        assertTrue(code.contains("store.ts:14 "), code);
+    }
+
     private static Grammar ordersProject(Path root) throws Exception {
         Fixtures.write(
                 root,

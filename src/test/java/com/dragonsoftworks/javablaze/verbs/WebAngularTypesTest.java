@@ -62,6 +62,29 @@ class WebAngularTypesTest {
     }
 
     @Test
+    void theBuiltInKeyValuePipeGivesEntryTypes(@TempDir Path root) throws Exception {
+        Grammar g =
+                code(
+                        root,
+                        """
+                        import { Component, signal } from '@angular/core';
+                        import { Observable } from 'rxjs';
+                        export interface Theta { tCode: string }
+                        @Component({ selector: 'x', template: `
+                          @for (entry of rec() | keyvalue; track entry.key) { {{ entry.value.tCode }} }
+                          @for (entry of obj | keyvalue; track entry.key) { {{ entry.value.tCode }} }
+                          @for (entry of mp | keyvalue; track entry.key) { {{ entry.value.tCode }} }
+                          @for (entry of rec$ | async | keyvalue; track entry.key) { {{ entry.value.tCode }} }
+                        ` })
+                        export class Page {
+                          rec = signal<Record<string, Theta>>({}); obj: { [key: string]: Theta } = {};
+                          mp = new Map<string, Theta>(); rec$!: Observable<Record<string, Theta>>;
+                        }
+                        """);
+        assertEquals(Set.of(5, 6, 7, 8), lines(g, "Theta.tCode", "code.ts"));
+    }
+
+    @Test
     void theEventOfAnOutputHasItsType(@TempDir Path root) throws Exception {
         Grammar g =
                 page(
@@ -160,7 +183,7 @@ class WebAngularTypesTest {
                         root,
                         """
                         import { inject } from '@angular/core';
-                        import { FormArray, FormBuilder, FormControl, FormGroup, NonNullableFormBuilder, Validators } from '@angular/forms';
+                        import { FormArray, FormBuilder, FormControl, FormGroup, NonNullableFormBuilder, Validators, ValueChangeEvent } from '@angular/forms';
                         import { Line, Other } from './line';
                         interface Shape { line: FormControl<Line>; many: FormArray<FormControl<Line>>; }
                         export class Page {
@@ -197,11 +220,13 @@ class WebAngularTypesTest {
                           m19() { this.fb.nonNullable.control({} as Line).value.total; }
                           m20() { this.built.value.other?.total; }
                           m21() { this.form.setValue({ line: { id: 1, total: 2 } }); }
+                          m22() { this.form.controls.line.events.subscribe(e => e.source.value?.total); }
+                          m23() { this.form.controls.line.events.subscribe(e => (e as ValueChangeEvent<Line | null>).value?.total); }
                         }
                         """);
         assertEquals(
                 new TreeSet<>(
-                        IntStream.concat(IntStream.range(18, 37), IntStream.of(38))
+                        IntStream.concat(IntStream.range(18, 37), IntStream.of(38, 39, 40))
                                 .boxed()
                                 .toList()),
                 lines(g, "Line.total", "code.ts"));
@@ -367,6 +392,33 @@ class WebAngularTypesTest {
                         """);
         assertEquals(Set.of(1, 2, 6, 8), lines(g, "Line.total"));
         assertEquals(Set.of(3, 4, 7), lines(g, "Other.total"));
+    }
+
+    @Test
+    void aGenericContextGuardTakesTheDirectiveInputs(@TempDir Path root) throws Exception {
+        Grammar g =
+                page(
+                        root,
+                        """
+                        import { Directive, Input, input } from '@angular/core';
+                        import { Line } from './line';
+                        @Directive({ selector: '[appEachItem]' }) export class EachItemDirective<T> { @Input() appEachItem!: T[];
+                          static ngTemplateContextGuard<T>(_d: EachItemDirective<T>, ctx: unknown): ctx is { $implicit: T } { return true; } }
+                        @Directive({ selector: '[appRows]' }) export class AliasDirective<T> { @Input('appRows') rows!: T[];
+                          static ngTemplateContextGuard<T>(_d: AliasDirective<T>, ctx: unknown): ctx is { $implicit: T } { return true; } }
+                        @Directive({ selector: '[appSignals]' }) export class SignalDirective<T> { appSignals = input.required<T[]>();
+                          static ngTemplateContextGuard<T>(_d: SignalDirective<T>, ctx: unknown): ctx is { $implicit: T } { return true; } }
+                        @Directive({ selector: '[appEach]' }) export class OfDirective<T> { @Input() appEachOf!: T[];
+                          static ngTemplateContextGuard<T>(_d: OfDirective<T>, ctx: unknown): ctx is { $implicit: T; next: T } { return true; } }
+                        """,
+                        "EachItemDirective, AliasDirective, SignalDirective, OfDirective",
+                        """
+                        <p *appEachItem="lines; let g">{{ g.total }}</p>
+                        <p *appRows="lines; let a">{{ a.total }}</p>
+                        <p *appSignals="lines; let s">{{ s.total }}</p>
+                        <p *appEach="let o of lines; let n = next">{{ n.total }}</p>
+                        """);
+        assertEquals(Set.of(1, 2, 3, 4), lines(g, "Line.total"));
     }
 
     @Test

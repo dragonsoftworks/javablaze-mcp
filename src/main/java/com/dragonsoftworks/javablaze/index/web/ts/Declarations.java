@@ -28,7 +28,10 @@ final class Declarations {
     private static final String RXJS = PATH + "rxjs.d.ts";
 
     private static final Map<String, String> PIPES =
-            Map.of(PipeCalls.PIPE + "async", "AsyncPipe", PipeCalls.PIPE + "slice", "SlicePipe");
+            Map.of(
+                    PipeCalls.PIPE + "async", "AsyncPipe",
+                    PipeCalls.PIPE + "keyvalue", "KeyValuePipe",
+                    PipeCalls.PIPE + "slice", "SlicePipe");
 
     /** The resource by the module a file imports; "" is what needs no import. */
     private static final Map<String, String> MODULES =
@@ -40,6 +43,7 @@ final class Declarations {
                     Map.entry("@angular/core/rxjs-interop", ANGULAR),
                     Map.entry("@angular/forms", PATH + "angular-forms.d.ts"),
                     Map.entry("@ngrx/effects", NGRX),
+                    Map.entry("@ngrx/entity", NGRX),
                     Map.entry("@ngrx/operators", NGRX),
                     Map.entry("@ngrx/signals", NGRX),
                     Map.entry("@ngrx/signals/entities", NGRX),

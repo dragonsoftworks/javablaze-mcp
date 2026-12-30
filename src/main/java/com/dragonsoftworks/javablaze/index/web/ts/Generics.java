@@ -48,6 +48,26 @@ final class Generics {
         return new Ty.Fn(best, env);
     }
 
+    /** A generic function called with arguments whose types are already read. */
+    Ty.Fn given(Ty.Fn g, List<Ty> args) {
+        Node params = g.node().get("type_parameters");
+        if (params == null) {
+            return g;
+        }
+        Map<String, Ty> env = new HashMap<>(g.env());
+        Set<String> open = names(params);
+        env.keySet().removeAll(open);
+        Unifier u = new Unifier(types, open, env, null);
+        List<Node> ps = Scopes.parameters(g.node());
+        for (int i = 0; i < ps.size() && i < args.size(); i++) {
+            Node t = ps.get(i).get("type");
+            if (t != null) {
+                u.unify(t, args.get(i));
+            }
+        }
+        return new Ty.Fn(g.node(), env);
+    }
+
     /** The type arguments of a class that its constructor's arguments give, or none. */
     List<Ty> made(Node decl, List<Node> args) {
         Node params = decl.get("type_parameters");

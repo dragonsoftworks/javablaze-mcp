@@ -471,14 +471,16 @@ final class Template {
         }
         Element template = new Element("ng-template", on, a.line());
         Matcher outlet = OUTLET.matcher(a.value());
+        boolean given = false;
         if ("ngTemplateOutlet".equals(name) && outlet.matches()) {
             parts = TemplateText.split(outlet.group(2), ';');
             expression(outlet.group(1), a.line());
             outlets.put(named(parts.get(0), a.line()), outlet.group(1));
             parts = parts.subList(1, parts.size());
+            given = true;
         }
-        for (String part : parts) {
-            structural(part, template, a.line());
+        for (int i = 0; i < parts.size(); i++) {
+            structural(parts.get(i), template, a.line(), i == 0 && !given ? name : null);
         }
     }
 
@@ -491,10 +493,13 @@ final class Template {
     }
 
     /** One part of a structural directive, between its semicolons. */
-    private void structural(String part, Element on, int from) {
+    private void structural(String part, Element on, int from, String binding) {
         Matcher each = EACH.matcher(part);
         if (each.matches()) {
-            String items = code(each.group(2), from);
+            String items =
+                    binding == null
+                            ? code(each.group(2), from)
+                            : inputValue(on, binding + "Of", each.group(2), from);
             emit("for (const " + each.group(1) + " of (" + items + ")) {", from);
             scopes.peek().braces++;
             return;
@@ -506,12 +511,21 @@ final class Template {
         }
         Matcher as = AS.matcher(part);
         if (as.matches()) {
-            emit("const " + as.group(2) + " = (" + code(as.group(1), from) + ");", from);
+            String value =
+                    binding == null
+                            ? code(as.group(1), from)
+                            : inputValue(on, binding, as.group(1), from);
+            emit("const " + as.group(2) + " = (" + value + ");", from);
             return;
         }
         String s = part.strip();
         if (!s.isEmpty()) {
-            expression(s.replaceFirst("^(else|then|trackBy)\\b:?\\s*", ""), from);
+            String value = s.replaceFirst("^(else|then|trackBy)\\b:?\\s*", "");
+            if (binding == null) {
+                expression(value, from);
+            } else {
+                inputValue(on, binding, value, from);
+            }
         }
     }
 
@@ -540,12 +554,22 @@ final class Template {
             on.attributes().stream()
                     .filter(a -> "[ngTemplateOutlet]".equals(a.name()))
                     .forEach(a -> outlets.put(context, a.value()));
-        } else if (on.attributes().stream().anyMatch(a -> a.name().startsWith("("))) {
-            inputs.computeIfAbsent(on, e -> new LinkedHashMap<>())
-                    .put(Selector.plain(name).replaceFirst("^bind-", ""), named(value, from));
+        } else if (on.attributes().stream()
+                .anyMatch(a ->
+                        a.name().startsWith("(")
+                                || a.name().startsWith("let-")
+                                || a.name().startsWith("*"))) {
+            inputValue(on, Selector.plain(name).replaceFirst("^bind-", ""), value, from);
         } else {
             expression(value, from);
         }
+    }
+
+    /** Writes a value under a name of its own and records it as an input of an element. */
+    private String inputValue(Element on, String name, String value, int from) {
+        String given = named(value, from);
+        inputs.computeIfAbsent(on, e -> new LinkedHashMap<>()).put(name, given);
+        return given;
     }
 
     /** Writes a value under a name of its own and gives that name. */
