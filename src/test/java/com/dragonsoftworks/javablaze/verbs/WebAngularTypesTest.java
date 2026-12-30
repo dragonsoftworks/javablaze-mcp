@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 
 /** Types that go through an Angular template: pipes, events and two-way bindings. */
 class WebAngularTypesTest {
@@ -152,11 +153,240 @@ class WebAngularTypesTest {
         assertTrue(got.contains("app.routes.ts:2  routes x4  [also :3, :4, :5]"), got);
     }
 
+    @Test
+    void theValuesOfTypedFormsHaveTheirTypes(@TempDir Path root) throws Exception {
+        Grammar g =
+                code(
+                        root,
+                        """
+                        import { inject } from '@angular/core';
+                        import { FormArray, FormBuilder, FormControl, FormGroup, NonNullableFormBuilder, Validators } from '@angular/forms';
+                        import { Line, Other } from './line';
+                        interface Shape { line: FormControl<Line>; many: FormArray<FormControl<Line>>; }
+                        export class Page {
+                          one = new FormControl<Line | null>(null);
+                          form = new FormGroup({ line: new FormControl<Line | null>(null), in: new FormGroup({ line: this.one }) });
+                          shaped!: FormGroup<Shape>;
+                          many = new FormArray([new FormControl({ value: {} as Line, disabled: true })]);
+                          strict = inject(NonNullableFormBuilder);
+                          constructor(private fb: FormBuilder) {}
+                          built = this.fb.group({
+                            line: [null as Line | null, [Validators.required]], bare: {} as Line, other: {} as Other,
+                            made: this.fb.control<Line | null>(null), off: { value: {} as Line, disabled: true },
+                            list: this.fb.array([this.fb.group({ line: {} as Line })]),
+                          });
+                          kept = this.strict.group<Shape>({} as Shape);
+                          m1() { this.one.valueChanges.subscribe(l => l?.total); }
+                          m2() { this.one.value?.total; }
+                          m3() { this.form.controls.line.valueChanges.subscribe(l => l?.total); }
+                          m4() { this.form.valueChanges.subscribe(v => v.line?.total); }
+                          m5() { this.form.value.in?.line?.total; }
+                          m6() { this.form.getRawValue().line?.total; }
+                          m7() { this.form.get('line')?.value?.total; }
+                          m8() { this.shaped.value.line?.total; }
+                          m9() { this.shaped.value.many?.[0].total; }
+                          m10() { this.shaped.controls.many.at(0).value.total; }
+                          m11() { this.many.controls[0].value.total; }
+                          m12() { this.many.value.map(l => l.total); }
+                          m13() { this.built.value.line?.total; }
+                          m14() { this.built.value.bare?.total; }
+                          m15() { this.built.value.made?.total; }
+                          m16() { this.built.value.off?.total; }
+                          m17() { this.built.value.list?.[0].line?.total; }
+                          m18() { this.kept.getRawValue().line.total; }
+                          m19() { this.fb.nonNullable.control({} as Line).value.total; }
+                          m20() { this.built.value.other?.total; }
+                          m21() { this.form.setValue({ line: { id: 1, total: 2 } }); }
+                        }
+                        """);
+        assertEquals(
+                new TreeSet<>(
+                        IntStream.concat(IntStream.range(18, 37), IntStream.of(38))
+                                .boxed()
+                                .toList()),
+                lines(g, "Line.total", "code.ts"));
+        assertEquals(Set.of(37), lines(g, "Other.total", "code.ts"));
+        assertEquals(Set.of(25, 35), lines(g, "Shape.line", "code.ts"));
+    }
+
+    @Test
+    void theEntitiesOfASignalStoreHaveTheirType(@TempDir Path root) throws Exception {
+        Grammar g =
+                code(
+                        root,
+                        """
+                        import { Component, computed, inject } from '@angular/core';
+                        import { signalStore, signalStoreFeature, type, withComputed } from '@ngrx/signals';
+                        import { entityConfig, withEntities } from '@ngrx/signals/entities';
+                        import { Line } from './line';
+                        const config = entityConfig({ entity: type<Line>(), collection: 'old' });
+                        const withLines = () => signalStoreFeature(withEntities<Line>());
+                        export const Plain = signalStore(
+                          withEntities<Line>(),
+                          withComputed(({ entities }) => ({
+                            totals: computed(() => entities().map(l => l.total)) })),
+                        );
+                        export const Named = signalStore(withEntities({ entity: type<Line>(), collection: 'line' }), withEntities(config));
+                        export const Shared = signalStore(withLines());
+                        @Component({ selector: 'app-page', template: `
+                          @for (l of plain.entities(); track l.id) { {{ l.total }} }
+                          {{ named.lineEntities()[0].total }}
+                          {{ named.oldEntities()[0].total }}
+                          {{ named.lineEntityMap()['1'].total }}
+                          {{ shared.entities()[0].total }}
+                          {{ plain.ids().length }}
+                        ` })
+                        export class Page {
+                          plain = inject(Plain); named = inject(Named); shared = inject(Shared);
+                        }
+                        """);
+        assertEquals(Set.of(10, 15, 16, 17, 18, 19), lines(g, "Line.total", "code.ts"));
+        assertEquals(Set.of(9, 15), lines(g, "Plain.entities", "code.ts"));
+        assertEquals(Set.of(16), lines(g, "Named.lineEntities", "code.ts"));
+        assertEquals(Set.of(17), lines(g, "Named.oldEntities", "code.ts"));
+        assertEquals(Set.of(20), lines(g, "Plain.ids", "code.ts"));
+        assertTrue(FlatRows.of(g.answer("search Plain.entities")).contains("code.ts:8"));
+        assertTrue(FlatRows.of(g.answer("source Plain.entities")).contains("withEntities<Line>()"));
+    }
+
+    @Test
+    void aRequestThatObservesTheResponseGivesItsBody(@TempDir Path root) throws Exception {
+        Grammar g =
+                code(
+                        root,
+                        """
+                        import { HttpClient, HttpResponse } from '@angular/common/http';
+                        import { Line } from './line';
+                        const whole = { observe: 'response' as const };
+                        export class Page {
+                          constructor(private http: HttpClient) {}
+                          a() { this.http.get<Line[]>('/a', { observe: 'response' }).subscribe(r => r.body?.[0].total); }
+                          b() { this.http.post<Line>('/a', {}, { observe: 'response' }).subscribe(r => r.body?.total); }
+                          c() { this.http.put<Line>('/a', {}, whole).subscribe(r => r.body?.total); }
+                          d() { this.http.patch<Line>('/a', {}, { ...whole }).subscribe(r => r.body?.total); }
+                          e() { this.http.delete<Line>('/a', { observe: 'response' }).subscribe(r => r.body?.total); }
+                          f() { this.http.request<Line>('GET', '/a', { observe: 'response' }).subscribe(r => r.body?.total); }
+                          g() { this.http.head<Line>('/a', { observe: 'response' }).subscribe(r => r.body?.total); }
+                          h() { this.http.options<Line>('/a', { observe: 'response' }).subscribe(r => r.body?.total); }
+                          i(r: HttpResponse<Line>) { return r.body?.total; }
+                          j() { this.http.get<Line>('/a', { observe: 'body' }).subscribe(l => l.total); }
+                          k(options: any) { this.http.get<Line>('/a', options).subscribe(l => l.total); }
+                          l() { this.http.get<Line>('/a', { params: {} }).subscribe(l => l.total); }
+                          m() { this.http.get<Line>('/a', { observe: 'events' }).subscribe(e => { if (e instanceof HttpResponse) { e.body?.total; } }); }
+                          n() { this.http.get<Line>('/a').subscribe(l => l.total); }
+                        }
+                        """);
+        assertEquals(
+                new TreeSet<>(IntStream.range(6, 20).boxed().toList()),
+                lines(g, "Line.total", "code.ts"));
+    }
+
+    @Test
+    void aComponentMadeFromItsClassIsAnInstance(@TempDir Path root) throws Exception {
+        Grammar g =
+                code(
+                        root,
+                        """
+                        import { Component, Type, ViewContainerRef, createComponent, inject } from '@angular/core';
+                        @Component({ selector: 'app-card', template: '' })
+                        export class Card { refresh() {} }
+                        export class Page {
+                          host = inject(ViewContainerRef);
+                          constructor(private other: ViewContainerRef) {}
+                          a() { const ref = this.host.createComponent(Card); ref.instance.refresh(); }
+                          b() { this.other.createComponent(Card, { index: 0 }).instance.refresh(); }
+                          c() { createComponent(Card, { environmentInjector: null }).instance.refresh(); }
+                          d() { this.make(Card).refresh(); }
+                          make<T>(type: Type<T>): T { return this.host.createComponent(type).instance; }
+                          e() { this.host.createComponent<Card>(Card).instance.refresh(); }
+                        }
+                        """);
+        assertEquals(Set.of(7, 8, 9, 10, 12), lines(g, "Card.refresh", "code.ts"));
+    }
+
+    @Test
+    void aGetterAndItsSetterAreOneProperty(@TempDir Path root) throws Exception {
+        Grammar g =
+                code(
+                        root,
+                        """
+                        import { Component, Input } from '@angular/core';
+                        import { Line, Other } from './line';
+                        @Component({ selector: 'app-page', template: `
+                          {{ line?.total }}
+                          {{ only.total }}
+                          {{ read.total }}
+                        ` })
+                        export class Page {
+                          private held?: Line;
+                          @Input() set line(value: Line) { this.held = value; }
+                          get line(): Line | undefined { return this.held; }
+                          set only(value: Line) {}
+                          get read() { return this.held; }
+                          set read(value: Other) {}
+                          a() { return this.line?.total; }
+                          b() { this.line = { id: 1, total: 2 }; }
+                        }
+                        """);
+        assertEquals(Set.of(4, 5, 6, 15, 16), lines(g, "Line.total", "code.ts"));
+        assertTrue(!lines(g, "Other.total", "code.ts").contains(6));
+    }
+
+    @Test
+    void aStructuralDirectiveGivesItsVariablesTheirTypes(@TempDir Path root) throws Exception {
+        Grammar g =
+                page(
+                        root,
+                        """
+                        import { Directive, Input } from '@angular/core';
+                        import { Line, Other } from './line';
+                        interface Context { $implicit: Line; other: Other; }
+                        export class Guarded {
+                          static ngTemplateContextGuard(dir: Guarded, ctx: unknown): ctx is Context { return true; }
+                        }
+                        @Directive({ selector: '[appCtx]' })
+                        export class Ctx extends Guarded { @Input() appCtx: any; }
+                        @Directive({ selector: 'ng-template[appInline]' })
+                        export class Inline {
+                          @Input() appInline: any;
+                          static ngTemplateContextGuard(dir: Inline, ctx: unknown): ctx is { $implicit: Other } { return true; }
+                        }
+                        @Directive({ selector: '[appPlain]' })
+                        export class Plain { @Input() appPlain: any; }
+                        """,
+                        "Ctx, Inline, Plain",
+                        """
+                        <p *appCtx="last; let o">{{ o.total }}</p>
+                        <p *appCtx="let o; let e = other">{{ o.total }}
+                          {{ e.total }}</p>
+                        <p *appInline="last; let o">{{ o.total }}</p>
+                        <p *appPlain="last; let o">{{ o.total }}</p>
+                        <ng-template [appCtx]="last" let-o let-e="other">{{ o.total }}
+                          {{ e.total }}</ng-template>
+                        <p *ngFor="let l of lines; let other = index">{{ l.total }} {{ other.total }}</p>
+                        """);
+        assertEquals(Set.of(1, 2, 6, 8), lines(g, "Line.total"));
+        assertEquals(Set.of(3, 4, 7), lines(g, "Other.total"));
+    }
+
+    /** A project of one file beside the lines. */
+    private static Grammar code(Path root, String text) throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(root, "web/src/line.ts", LINE);
+        Fixtures.write(root, "web/src/code.ts", text);
+        return new Grammar(SourceIndex.build(root, 2));
+    }
+
     /** The lines of the page's template that use a member. */
     private static Set<Integer> lines(Grammar g, String member) {
+        return lines(g, member, "page.html");
+    }
+
+    /** The lines of a file that use a member. */
+    private static Set<Integer> lines(Grammar g, String member, String file) {
         Set<Integer> out = new TreeSet<>();
         for (String row : FlatRows.of(g.answer("used_by " + member)).split("\n")) {
-            if (row.contains("page.html:")) {
+            if (row.contains(file + ":")) {
                 Matcher line = Pattern.compile(":(\\d+)").matcher(row);
                 while (line.find()) {
                     out.add(Integer.parseInt(line.group(1)));

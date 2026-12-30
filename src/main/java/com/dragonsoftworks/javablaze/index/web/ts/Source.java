@@ -33,6 +33,9 @@ final class Source {
     /** For a template: what may give an event, by the name it has in the written text. */
     final Map<String, Event> events = new HashMap<>();
 
+    /** For a template: the classes that may give a context, by its name in the written text. */
+    final Map<String, List<Node>> contexts = new HashMap<>();
+
     /** The classes on an element whose event is bound, and the name it is bound by. */
     record Event(List<Node> on, String name) {}
 

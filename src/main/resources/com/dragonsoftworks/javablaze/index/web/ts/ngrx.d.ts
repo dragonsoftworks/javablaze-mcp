@@ -37,6 +37,8 @@ export declare function createFeatureSelector<R>(name: string): MemoizedSelector
 export declare function createFeatureSelector<S, R>(name: string): MemoizedSelector<S, R>;
 export declare function createReducer<S>(initial: S, ...ons: ReducerTypes<S>[]): ActionReducer<S>;
 
+export declare function entityConfig<C>(config: C): C;
+
 export declare class Actions<A> extends Observable<A> {}
 export declare function ofType<C>(...creators: C[]): OperatorFunction<any, ReturnType<C>>;
 export declare function concatLatestFrom<T, R>(

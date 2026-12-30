@@ -26,7 +26,6 @@ final class Library {
                     Map.entry("ModelSignal", "Signal"),
                     Map.entry("ReadonlyArray", "Array"),
                     Map.entry("QueryList", "Array"),
-                    Map.entry("FormArray", "Array"),
                     Map.entry("ReadonlyMap", "Map"),
                     Map.entry("WeakMap", "Map"),
                     Map.entry("ReadonlySet", "Set"),
@@ -165,6 +164,10 @@ final class Library {
             String name = fn.text;
             if (SignalStore.STATE.contains(name)) {
                 addStateFeature(types, arg, name, out);
+            } else if (SignalStore.ENTITIES.equals(name)) {
+                List<Node> members = EntityMembers.of(types, arg);
+                out.decls().addAll(members);
+                out.state().addAll(members);
             } else if (SignalStore.COMPUTED.contains(name) || SignalStore.METHODS.contains(name)) {
                 Types.arguments(arg).forEach(a -> addReturned(a, out.decls()));
             } else {

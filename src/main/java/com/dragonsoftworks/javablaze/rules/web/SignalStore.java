@@ -17,6 +17,9 @@ public final class SignalStore {
     /** Those of them whose keys the store holds as signals. */
     public static final Set<String> SIGNALS = Set.of("withState");
 
+    /** The feature call that gives a collection of entities as signals. */
+    public static final String ENTITIES = "withEntities";
+
     /** The function that changes the state of a store. */
     public static final String PATCH = "patchState";
 

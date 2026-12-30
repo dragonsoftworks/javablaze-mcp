@@ -194,8 +194,9 @@ final class Members {
         Node d = m.decls().get(0);
         switch (d.kind) {
             case "method_definition", "method_signature", "abstract_method_signature":
-                Ty.Fn f = new Ty.Fn(d, m.env());
-                return d.of("get") != null ? types.returned(f) : new Ty.Fn(d, m.env());
+                return d.of("get") == null && d.of("set") == null
+                        ? new Ty.Fn(d, m.env())
+                        : accessed(m);
             case "pair":
                 return types.of(d.get("value"));
             case "shorthand_property_identifier":
@@ -212,6 +213,20 @@ final class Members {
             default:
                 return null;
         }
+    }
+
+    /** What accessors stand for: what the getter gives, else what the setter takes. */
+    private @Nullable Ty accessed(Member m) {
+        Ty taken = null;
+        for (Node d : m.decls()) {
+            Ty.Fn f = new Ty.Fn(d, m.env());
+            Ty given = d.of("get") == null ? null : types.returned(f);
+            if (given != null) {
+                return given;
+            }
+            taken = taken == null && d.of("set") != null ? types.parameter(f, 0) : taken;
+        }
+        return taken;
     }
 
     /** What iterating or indexing a value gives. */

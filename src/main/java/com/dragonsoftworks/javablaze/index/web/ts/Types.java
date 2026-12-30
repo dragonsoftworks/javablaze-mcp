@@ -271,8 +271,24 @@ final class Types {
                             : new Ty.Inst(pipe, List.of());
             return member(made, "transform");
         }
+        if (s.contexts.containsKey(name)) {
+            return context(s.contexts.get(name));
+        }
         Source.Event event = s.events.get(name);
         return event == null ? member(new Ty.Inst(s.component, List.of()), name) : event(event);
+    }
+
+    /** What the first directive that has a context guard says its context is. */
+    private @Nullable Ty context(List<Node> directives) {
+        for (Node d : directives) {
+            for (Member guard : members(new Ty.Stat(d), "ngTemplateContextGuard")) {
+                Node says = guard.decls().get(0).firstAt("return_type");
+                if (says != null && says.is("type_predicate")) {
+                    return type(says.get("type"), guard.env());
+                }
+            }
+        }
+        return null;
     }
 
     private @Nullable Ty event(Source.Event e) {

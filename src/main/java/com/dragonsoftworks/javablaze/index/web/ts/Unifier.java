@@ -316,6 +316,10 @@ final class Unifier {
         if (a instanceof Ty.Obj o && o.node().is("object")) {
             return literal(owner, o.node());
         }
+        Node makes = signature(owner, "construct_signature");
+        if (a instanceof Ty.Stat && makes != null) {
+            return unify(Types.returnType(makes), Types.instance(a));
+        }
         boolean hit = false;
         for (Node m : Scopes.members(owner)) {
             Node name = Scopes.memberName(m);
@@ -327,12 +331,13 @@ final class Unifier {
         return index == null ? hit : hit | unify(index.get("type"), values(a));
     }
 
+    /** The first signature of a kind in an interface or an object type, or null. */
+    private static @Nullable Node signature(Node owner, String kind) {
+        return Objects.requireNonNullElse(owner.get("body"), owner).of(kind);
+    }
+
     private static @Nullable Node indexed(Node owner) {
-        Node body = owner.is("object_type") ? owner : owner.get("body");
-        if (body == null) {
-            return null;
-        }
-        Node index = body.of("index_signature");
+        Node index = signature(owner, "index_signature");
         return index == null || index.of("mapped_type_clause") != null ? null : index;
     }
 
