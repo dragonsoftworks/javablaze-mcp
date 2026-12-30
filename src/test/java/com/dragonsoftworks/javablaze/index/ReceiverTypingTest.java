@@ -303,4 +303,16 @@ class ReceiverTypingTest {
                                 + " void f(A a) { a.build(); }\n"
                                 + "}"));
     }
+
+    @Test
+    void aLoopVariableIsNotInScopeInWhatItGoesOver() throws Exception {
+        assertEquals(
+                List.of("Kid.ping()"),
+                targets(
+                        "ping",
+                        "class Kid { void ping() {} }",
+                        "class Other { void ping() {} }",
+                        "class Use {\n java.util.List<Kid> kids;\n"
+                                + " void f() { for (var kids : kids) kids.ping(); }\n}"));
+    }
 }
