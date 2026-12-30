@@ -272,7 +272,9 @@ public final class Resolve {
     /** The value a top-level constant is declared with, or null when it is not read. */
     @Nullable WebNode declared(Binding b) {
         WebNode value = stored(b);
-        return value == null ? null : Defaults.value(this, b.file(), value);
+        return value == null
+                ? null
+                : new Nodes(this, null).value(new Nodes.At(b.file(), value, null, false)).node();
     }
 
     /** The same as the file keeps it, a destructuring default not yet chosen. */
@@ -283,7 +285,12 @@ public final class Resolve {
     /** The value of a property of a top-level constant object literal or an enum, or null. */
     @Nullable WebNode property(Binding object, String property) {
         WebNode value = declared(object);
-        return value != null && "enum_declaration".equals(value.kind())
+        return value == null ? null : property(value, property);
+    }
+
+    /** The same for an object, array or enum itself. */
+    static @Nullable WebNode property(WebNode value, String property) {
+        return "enum_declaration".equals(value.kind())
                 ? enumMember(value, property)
                 : descend(value, List.of(property));
     }

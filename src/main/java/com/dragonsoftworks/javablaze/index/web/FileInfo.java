@@ -18,6 +18,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** What a web file declares that its requests need: functions, axios instances, client names. */
 final class FileInfo {
@@ -98,8 +99,8 @@ final class FileInfo {
     /** A small function declared under a name at an offset. */
     private record Named(String name, int at, Function function) {}
 
-    /** A name declared with a value, or assigned one, at an offset. */
-    record Decl(String name, int at, WebNode value) {}
+    /** A name declared at an offset with a value, which a pattern may have taken out of another. */
+    record Decl(String name, int at, WebNode value, boolean taken) {}
 
     /** An assignment to a name: {@code =} or {@code +=}. */
     record Assign(String name, int at, boolean plus, WebNode value) {}
@@ -352,6 +353,7 @@ final class FileInfo {
     private final Map<Integer, WebNode> steps = new HashMap<>();
     private final Map<Integer, String> unset = new HashMap<>();
     private final List<Decl> objects = new ArrayList<>();
+    private final List<WebNode> grown = new ArrayList<>();
     private final List<Named> functions = new ArrayList<>();
     private final List<WebNode> generatedPaths = new ArrayList<>();
     private final List<WebNode> generatedVerbs = new ArrayList<>();
@@ -440,7 +442,7 @@ final class FileInfo {
         for (Map<String, WebNode> row : syntax.query(file, text, HttpRules.body())) {
             if (row.containsKey("ln")) {
                 WebNode name = row.get("ln");
-                decls.add(new Decl(name.text(), name.start(), row.get("lv")));
+                decls.add(new Decl(name.text(), name.start(), row.get("lv"), false));
             } else if (row.containsKey("an")) {
                 WebNode name = row.get("an");
                 boolean plus = row.containsKey("pv");
@@ -452,7 +454,11 @@ final class FileInfo {
                 unset.put(row.get("un").start(), row.get("un").text());
             } else if (row.containsKey("on")) {
                 WebNode name = row.get("on");
-                objects.add(new Decl(name.text(), name.start(), row.get("ov")));
+                FileFacts.bound(name, row.get("ov"))
+                        .forEach((n, held) ->
+                                objects.add(new Decl(n, name.start(), held, name.text() == null)));
+            } else if (row.containsKey("gn")) {
+                grown.add(row.get("gn"));
             } else if (row.containsKey("tn")) {
                 WebNode name = row.get("tn");
                 Function made =
@@ -558,7 +564,9 @@ final class FileInfo {
     /** The values declared for what a name means at a use. */
     List<Decl> declared(String name, int use) {
         readBody();
-        return seen(decls, name, use);
+        return Stream.concat(decls.stream(), objects.stream())
+                .filter(d -> d.name().equals(name) && scopes().sees(name, d.at(), use))
+                .toList();
     }
 
     /** The top-level constant declared with the value at an offset, or null. */
@@ -573,17 +581,21 @@ final class FileInfo {
         return names.isEmpty() ? null : names.get(0);
     }
 
-    private List<Decl> seen(List<Decl> all, String name, int use) {
-        return all.stream()
-                .filter(d -> d.name().equals(name) && scopes().sees(name, d.at(), use))
-                .toList();
+    /** The one value a name that never changes means at a use, or null. */
+    @Nullable Decl held(String name, int use) {
+        List<Decl> hits = declared(name, use);
+        boolean stays =
+                hits.size() == 1
+                        && assigned(name, hits.get(0).at()).isEmpty()
+                        && !grows(name, hits.get(0).at());
+        return stays ? hits.get(0) : null;
     }
 
-    /** The one object literal a name means at a use, or null. */
-    @Nullable Decl object(String name, int use) {
+    /** Whether a call changes the array that a name means at a use. */
+    boolean grows(String name, int use) {
         readBody();
-        List<Decl> hits = seen(objects, name, use);
-        return hits.size() == 1 ? hits.get(0) : null;
+        return grown.stream()
+                .anyMatch(g -> name.equals(g.text()) && scopes().same(name, g.start(), use));
     }
 
     /** The one function a name means at a use, or null. */

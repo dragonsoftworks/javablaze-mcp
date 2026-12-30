@@ -259,7 +259,7 @@ record FileFacts(
     }
 
     /** Each name a destructuring pattern binds, and the expression it takes from {@code value}. */
-    private static Map<String, WebNode> bound(WebNode pattern, WebNode value) {
+    static Map<String, WebNode> bound(WebNode pattern, WebNode value) {
         Map<String, WebNode> out = new HashMap<>();
         bindPattern(pattern, value, out);
         return out;
@@ -296,12 +296,12 @@ record FileFacts(
         }
         WebNode right = pattern.child("right");
         if ("assignment_pattern".equals(pattern.kind())) {
-            bindPattern(left, right == null ? value : Defaults.of(value, right), out);
+            bindPattern(left, right == null ? value : Nodes.defaulted(value, right), out);
         } else if (left.text() != null
                 && ("shorthand_property_identifier_pattern".equals(left.kind())
                         || "identifier".equals(left.kind()))) {
             WebNode read = access(value, left.text());
-            bindPattern(left, right == null ? read : Defaults.of(read, right), out);
+            bindPattern(left, right == null ? read : Nodes.defaulted(read, right), out);
         }
     }
 
@@ -316,7 +316,7 @@ record FileFacts(
     }
 
     /** A member expression reading {@code property} from {@code object}. */
-    private static WebNode access(WebNode object, String property) {
+    static WebNode access(WebNode object, String property) {
         WebNode holder =
                 new WebNode(
                         object.kind(),

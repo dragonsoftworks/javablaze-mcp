@@ -40,6 +40,7 @@ final class PlaceScope implements Fold.Values {
 
     private final Requests requests;
     private final Resolve resolve;
+    private final Nodes nodes;
     private final String file;
     private final int at;
     private final FileInfo.@Nullable Fn around;
@@ -67,6 +68,7 @@ final class PlaceScope implements Fold.Values {
             Set<String> active) {
         this.requests = Objects.requireNonNull(requests);
         this.resolve = requests.resolve();
+        this.nodes = requests.nodes();
         this.file = Objects.requireNonNull(file);
         this.at = at;
         this.around = around;
@@ -124,7 +126,9 @@ final class PlaceScope implements Fold.Values {
         FileInfo info = info();
         int slot = around == null ? -1 : around.params().indexOf(name);
         if (slot >= 0 && info.scopes().boundBy(name, around.start(), around.end(), at)) {
-            return CONSTRUCTOR.equals(around.name()) ? parameter(slot) : List.of(Slots.of(slot));
+            return CONSTRUCTOR.equals(around.name())
+                    ? agreed(nodes.parameter(file, at, self, slot))
+                    : List.of(Slots.of(slot));
         }
         List<FileInfo.Decl> hits = info.declared(name, at);
         if (hits.size() > 1) {
@@ -135,7 +139,10 @@ final class PlaceScope implements Fold.Values {
             return unset < 0 ? List.of() : assigned(name, unset, List.of());
         }
         FileInfo.Decl hit = hits.get(0);
-        List<String> held = fold(key(hit.value()), hit.value(), moved(hit.at()));
+        WebNode value = nodes.value(here(hit.value())).node();
+        // a name taken out of an object that is not known stays unknown: it is no base
+        boolean lost = hit.taken() && nodes.held(here(value)).isEmpty();
+        List<String> held = lost ? List.of() : fold(key(value), value, moved(hit.at()));
         return assigned(name, hit.at(), held.isEmpty() ? UNKNOWN : held);
     }
 
@@ -200,38 +207,37 @@ final class PlaceScope implements Fold.Values {
 
     private List<String> constant(Resolve.Binding b) {
         String text = resolve.constant(b.file(), b.name());
-        if (text != null) {
-            return List.of(text);
-        }
-        WebNode value = resolve.declared(b);
-        return value != null && Tokens.isToken(value)
-                ? injected(requests.tokens().of(b, value))
-                : based(b.file(), value);
+        List<String> texts = text == null ? agreed(nodes.top(b)) : List.of(text);
+        return texts.isEmpty() ? BASE : texts;
     }
 
-    /** What the providers of a token agree on, else a base. */
-    private List<String> injected(List<Tokens.Value> values) {
+    /** What all the nodes say; a base when they differ, none when there are none. */
+    private List<String> agreed(List<Nodes.At> held) {
         Set<List<String>> texts = new HashSet<>();
-        values.forEach(v -> texts.add(based(v.file(), v.node())));
-        return texts.size() == 1 ? texts.iterator().next() : BASE;
+        held.forEach(h -> texts.add(stated(h)));
+        return texts.isEmpty() ? List.of() : texts.size() == 1 ? texts.iterator().next() : BASE;
     }
 
-    /** What an expression at the top of a file says; the leading part it cannot read is a base. */
-    private List<String> based(String where, @Nullable WebNode node) {
-        List<String> texts =
-                node == null
-                        ? List.of()
-                        : fold(
-                                where + ":" + node.start(),
-                                node,
-                                new PlaceScope(
-                                        requests,
-                                        where,
-                                        node.start(),
-                                        null,
-                                        null,
-                                        Map.of(),
-                                        active));
+    /** What a node says where it stands; the leading part a constant cannot tell is a base. */
+    private List<String> stated(Nodes.At held) {
+        WebNode node = held.node();
+        FileInfo.Fn fn = held.here() ? null : requests.info(held.file()).enclosing(node.start());
+        PlaceScope names =
+                held.here()
+                        ? moved(node.start())
+                        : new PlaceScope(
+                                requests,
+                                held.file(),
+                                node.start(),
+                                fn != null && CONSTRUCTOR.equals(fn.name()) ? fn : null,
+                                held.self(),
+                                Map.of(),
+                                active);
+        List<String> texts = fold(held.file() + ":" + node.start(), node, names);
+        return held.here() || held.self() != null ? texts : based(texts);
+    }
+
+    private static List<String> based(List<String> texts) {
         return texts.isEmpty()
                 ? BASE
                 : Fold.certain(texts).stream()
@@ -261,189 +267,82 @@ final class PlaceScope implements Fold.Values {
     // ---- members
 
     @Override
-    public List<String> members(String object, String property) {
-        if (THIS.equals(object)) {
-            ClassFacts.Type type = instance();
-            return type == null ? List.of() : own(type, property);
+    public List<String> members(WebNode object, String property) {
+        WebNode from = Fold.unwrap(object);
+        String name = "identifier".equals(from.kind()) ? from.text() : null;
+        Resolve.Binding top = name == null || local(name) ? null : resolve.bind(file, name);
+        String text = top == null ? null : resolve.scope(file).member(name, property);
+        if (text != null) {
+            return List.of(text);
         }
-        // a local object is not the one of that name at the top
-        return local(head(object)) ? localMember(object, property) : topMember(object, property);
+        List<String> texts = agreed(nodes.read(here(from), property));
+        // an object of another place whose property is not a constant (a runtime config value)
+        return texts.isEmpty() && top != null ? BASE : texts;
     }
 
-    private List<String> localMember(String object, String property) {
-        WebNode value = inObject(object, property);
-        return value == null || FileInfo.isFunction(value)
-                ? List.of()
-                : fold(key(value), value, moved(value.start()));
+    @Override
+    public int length(WebNode array) {
+        return Nodes.length(nodes.of(here(array)));
     }
 
-    /** The first name of a chain {@code a.b.c}. */
-    private static String head(String chain) {
-        int dot = chain.indexOf('.');
-        return dot < 0 ? chain : chain.substring(0, dot);
-    }
-
-    /** What a chain on an object literal of this file holds, or null. */
-    private @Nullable WebNode inObject(String object, String property) {
-        List<String> names = List.of((object + "." + property).split("\\."));
-        FileInfo.Decl held = info().object(names.get(0), at);
-        return held == null ? null : Resolve.descend(held.value(), names.subList(1, names.size()));
-    }
-
-    /** What a chain on a top-level constant holds, in the file that declares it, or null. */
-    private Tokens.@Nullable Value inConstant(String object, String property) {
-        List<String> names = List.of((object + "." + property).split("\\."));
-        Resolve.Binding b = resolve.bind(file, names.get(0));
-        int next = 1;
-        if (b != null && FileFacts.NAMESPACE.equals(b.name())) {
-            b = resolve.export(b.file(), names.get(1));
-            next = 2;
-        }
-        if (b == null || next == names.size()) {
-            return null;
-        }
-        WebNode first = resolve.property(b, names.get(next));
-        WebNode value = Resolve.descend(first, names.subList(next + 1, names.size()));
-        return value == null ? null : new Tokens.Value(b.file(), value);
-    }
-
-    private List<String> topMember(String object, String property) {
-        if (object.indexOf('.') >= 0) {
-            Tokens.Value held = inConstant(object, property);
-            return held == null ? List.of() : based(held.file(), held.node());
-        }
-        Resolve.Binding b = resolve.bind(file, object);
-        if (b == null) {
-            return List.of();
-        }
-        if (FileFacts.NAMESPACE.equals(b.name())) {
-            Resolve.Binding exported = resolve.export(b.file(), property);
-            return exported == null ? List.of() : constant(exported);
-        }
-        ClassFacts.Type type = requests.classes().type(b);
-        if (type == null) {
-            String text = resolve.scope(file).member(object, property);
-            // an imported object whose property is not a constant (a runtime config value)
-            return text == null ? based(b.file(), resolve.property(b, property)) : List.of(text);
-        }
-        List<String> texts = member(type, property, true);
-        return texts.isEmpty() ? BASE : texts;
-    }
-
-    /** The class whose instance {@code this} is here: {@code self}, or the class around. */
-    private ClassFacts.@Nullable Type instance() {
-        ClassFacts.Type here = at < 0 ? null : requests.classes().facts(file).at(at);
-        return self != null && requests.classes().chain(self).contains(here) ? self : here;
-    }
-
-    /** What {@code this.name} holds; in a static method it is a static member. */
-    private List<String> own(ClassFacts.Type type, String name) {
-        List<String> texts = member(type, name, false);
-        return texts.isEmpty() ? member(type, name, true) : texts;
-    }
-
-    private List<String> member(ClassFacts.Type type, String name, boolean isStatic) {
-        Classes.Source from = requests.classes().value(type, name, isStatic);
-        if (from == null) {
-            return List.of();
-        }
-        ClassFacts.Type owner = from.owner();
-        WebNode node = from.member().node();
-        if (node == null) {
-            return parameter(type, owner, from.member().index());
-        }
-        return stated(owner, node, type, from.member().kind() == ClassFacts.Kind.ASSIGNED);
-    }
-
-    /** What an expression of a class says; the parameters of its constructor may stand in it. */
-    private List<String> stated(
-            ClassFacts.Type owner, WebNode node, ClassFacts.Type as, boolean constructor) {
-        String key = owner.file() + ":" + node.start();
-        FileInfo.Fn fn = constructor ? requests.info(owner.file()).enclosing(node.start()) : null;
-        return fold(
-                key,
-                node,
-                new PlaceScope(requests, owner.file(), node.start(), fn, as, Map.of(), active));
-    }
-
-    /** What a parameter of the constructor around this place holds. */
-    private List<String> parameter(int index) {
-        ClassFacts.Type here = requests.classes().facts(file).at(at);
-        ClassFacts.Type type = instance();
-        return here == null || type == null ? List.of() : parameter(type, here, index);
-    }
-
-    private List<String> parameter(ClassFacts.Type type, ClassFacts.Type owner, int index) {
-        Classes.Given given = requests.classes().given(type, owner, index);
-        return given == null ? List.of() : stated(given.owner(), given.node(), type, true);
+    private Nodes.At here(WebNode node) {
+        return new Nodes.At(file, node, self, true);
     }
 
     // ---- calls
 
     @Override
-    public List<String> calls(String callee, List<String> args) {
-        return calls(callee, args, List.of());
-    }
-
-    @Override
-    public List<String> calls(String callee, List<String> args, List<WebNode> nodes) {
-        int dot = callee.lastIndexOf('.');
-        String object = dot < 0 ? "" : callee.substring(0, dot);
-        String name = callee.substring(dot + 1);
-        if (THIS.equals(object)) {
-            ClassFacts.Type type = instance();
-            return type == null ? List.of() : ownMethod(type, name, args, nodes);
-        }
-        if (HttpRules.INJECT.equals(callee) && !args.isEmpty() && !local(callee)) {
-            return List.of(args.get(0));
-        }
-        FileInfo.Function here =
-                dot < 0 ? info().function(name, at) : function(inObject(object, name));
-        if (here != null) {
-            return run(
-                    new Call(
-                            file,
-                            here.params(),
-                            here.defaults(),
-                            here.properties(),
-                            here.bodies(),
-                            self),
-                    args,
-                    nodes);
-        }
-        if (local(head(callee))) {
+    public List<String> calls(WebNode callee, List<String> args, List<WebNode> nodes) {
+        WebNode object = callee.child("object");
+        String name = object == null ? callee.text() : Fold.key(callee);
+        if (name == null) {
             return List.of();
         }
-        ClassFacts.Type type = dot < 0 ? null : classNamed(object);
+        if (object != null && THIS.equals(object.kind())) {
+            ClassFacts.Type type = this.nodes.instance(file, at, self);
+            return type == null ? List.of() : ownMethod(type, name, args, nodes);
+        }
+        if (object == null && HttpRules.INJECT.equals(name) && !args.isEmpty() && !local(name)) {
+            return List.of(args.get(0));
+        }
+        if (object != null) {
+            List<Nodes.At> held = this.nodes.read(here(object), name);
+            FileInfo.Function made =
+                    held.size() == 1 ? FileInfo.function(held.get(0).node()) : null;
+            if (made != null) {
+                Nodes.At at = held.get(0);
+                return run(call(at.file(), made, at.self()), args, nodes);
+            }
+        }
+        FileInfo.Function here = object == null ? info().function(name, at) : null;
+        if (here != null) {
+            return run(call(file, here, self), args, nodes);
+        }
+        WebNode root = Fold.root(callee);
+        if (!"identifier".equals(root.kind()) || local(root.text())) {
+            return List.of();
+        }
+        Resolve.Binding b =
+                object == null || object == root ? resolve.bind(file, root.text()) : null;
+        ClassFacts.Type type = object == null ? null : requests.classes().type(b);
         return type == null
-                ? imported(object, name, args, nodes)
+                ? imported(b, object == null ? null : name, args, nodes)
                 : method(type, name, args, nodes, true);
     }
 
-    private static FileInfo.@Nullable Function function(@Nullable WebNode value) {
-        return value == null ? null : FileInfo.function(value);
-    }
-
-    /** What a function at the top of a file gives, or one a constant object there holds. */
+    /** What a function at the top of a file gives, or the one a namespace exports as a name. */
     private List<String> imported(
-            String object, String name, List<String> args, List<WebNode> nodes) {
-        Tokens.Value held = object.isEmpty() ? null : inConstant(object, name);
-        if (held != null) {
-            FileInfo.Function made = function(held.node());
-            return made == null ? List.of() : run(call(held.file(), made, null), args, nodes);
-        }
-        Resolve.Binding b = resolve.bind(file, object.isEmpty() ? name : object);
-        if (b != null && FileFacts.NAMESPACE.equals(b.name())) {
-            b = resolve.export(b.file(), name);
-        } else if (!object.isEmpty()) {
+            Resolve.@Nullable Binding from,
+            @Nullable String name,
+            List<String> args,
+            List<WebNode> nodes) {
+        boolean all = from != null && FileFacts.NAMESPACE.equals(from.name());
+        if (all != (name != null)) {
             return List.of();
         }
+        Resolve.Binding b = all ? resolve.export(from.file(), name) : from;
         FileInfo.Function made = b == null ? null : requests.info(b.file()).function(b.name(), -1);
         return made == null ? List.of() : run(call(b.file(), made, null), args, nodes);
-    }
-
-    private ClassFacts.@Nullable Type classNamed(String name) {
-        return requests.classes().type(resolve.bind(file, name));
     }
 
     /** What {@code this.name(...)} gives; in a static method it is a static method. */

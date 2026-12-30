@@ -312,7 +312,7 @@ final class Wrappers {
                     memberCalls.add(row);
                 } else if (row.containsKey("pn")) {
                     WebNode name = row.get("pn");
-                    types.add(new FileInfo.Decl(name.text(), name.start(), row.get("pt")));
+                    types.add(new FileInfo.Decl(name.text(), name.start(), row.get("pt"), false));
                 } else if (row.containsKey("span_c")) {
                     classes.add(FileInfo.Cls.of(row));
                 } else if (row.containsKey("span_f")) {

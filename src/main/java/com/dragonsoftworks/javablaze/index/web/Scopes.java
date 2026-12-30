@@ -138,6 +138,11 @@ final class Scopes {
         return binding(name, use).equals(home(declared));
     }
 
+    /** Whether the name means the same at two uses. */
+    boolean same(String name, int one, int other) {
+        return binding(name, one).equals(binding(name, other));
+    }
+
     /** Whether the name at the use is bound by the function of this range: its parameter. */
     boolean boundBy(String name, int start, int end, int use) {
         return binding(name, use).equals(new Range(start, end));

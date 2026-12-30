@@ -17,14 +17,11 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 final class Tokens {
 
-    /** An expression and the file it stands in. */
-    record Value(String file, WebNode node) {}
-
     private final Syntax syntax;
     private final Resolve resolve;
     private final Requests requests;
     private final Set<String> providing = ConcurrentHashMap.newKeySet();
-    private final Map<Resolve.Binding, List<Value>> known = new ConcurrentHashMap<>();
+    private final Map<Resolve.Binding, List<Nodes.At>> known = new ConcurrentHashMap<>();
 
     Tokens(Syntax syntax, Resolve resolve, Requests requests) {
         this.syntax = Objects.requireNonNull(syntax);
@@ -49,11 +46,14 @@ final class Tokens {
     }
 
     /** The values of a token and its declaration; empty when nothing gives it one. */
-    List<Value> of(Resolve.Binding token, WebNode declared) {
-        List<Value> held = known.get(token);
+    List<Nodes.At> of(Resolve.Binding token, WebNode declared) {
+        List<Nodes.At> held = known.get(token);
         if (held == null) {
             WebNode made = factory(declared);
-            held = made == null ? provided(token) : List.of(new Value(token.file(), made));
+            held =
+                    made == null
+                            ? provided(token)
+                            : List.of(new Nodes.At(token.file(), made, null, false));
             known.put(token, held);
         }
         return held;
@@ -73,8 +73,8 @@ final class Tokens {
         return made.body();
     }
 
-    private List<Value> provided(Resolve.Binding token) {
-        List<Value> out = new ArrayList<>();
+    private List<Nodes.At> provided(Resolve.Binding token) {
+        List<Nodes.At> out = new ArrayList<>();
         for (String file : providing) {
             String text = requests.text(file);
             if (text == null) {
@@ -82,7 +82,7 @@ final class Tokens {
             }
             for (Map<String, WebNode> row : syntax.query(file, text, HttpRules.providers())) {
                 if (token.equals(resolve.bind(file, row.get("token").text()))) {
-                    out.add(new Value(file, row.get("given")));
+                    out.add(new Nodes.At(file, row.get("given"), null, false));
                 }
             }
         }
