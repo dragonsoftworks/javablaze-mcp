@@ -12,10 +12,12 @@ import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import io.modelcontextprotocol.spec.McpSchema.ServerCapabilities;
 
-import java.io.FilterInputStream;
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
@@ -57,7 +59,7 @@ public final class McpStdio {
         }
         McpServer.sync(
                         new StdioServerTransportProvider(
-                                McpJsonDefaults.getMapper(), endsProcess(in), out))
+                                McpJsonDefaults.getMapper(), new ClientInput(in, out), out))
                 .jsonSchemaValidator(INPUT_IS_CHECKED_BY_THE_HANDLER)
                 .validateToolInputs(false)
                 .serverInfo("javablaze", Version.NUMBER)
@@ -187,23 +189,91 @@ public final class McpStdio {
         return CallToolResult.builder().addTextContent(s).isError(error).build();
     }
 
-    private static InputStream endsProcess(InputStream in) {
-        return new EndingStream(in);
-    }
+    /**
+     * The client's lines, as the transport reads them. The transport stops reading for good at a
+     * line it cannot read, so such a line is answered here and not passed on. The end of the input
+     * ends the process.
+     */
+    private static final class ClientInput extends InputStream {
+        private final BufferedInputStream in;
+        private final OutputStream out;
+        private byte[] line = new byte[0];
+        private int at;
 
-    /** Standard input that ends the process when the client closes it. */
-    private static final class EndingStream extends FilterInputStream {
-        EndingStream(InputStream in) {
-            super(in);
+        ClientInput(InputStream in, OutputStream out) {
+            this.in = new BufferedInputStream(in);
+            this.out = out;
+        }
+
+        @Override
+        public int read() throws IOException {
+            fill();
+            int c = line[at] & 0xff;
+            at++;
+            return c;
         }
 
         @Override
         public int read(byte[] b, int off, int len) throws IOException {
-            int n = super.read(b, off, len);
-            if (n < 0) {
-                System.exit(0);
-            }
+            fill();
+            int n = Math.min(len, line.length - at);
+            System.arraycopy(line, at, b, off, n);
+            at += n;
             return n;
+        }
+
+        @Override
+        public int available() {
+            return line.length - at;
+        }
+
+        /** Holds the next message once the last one is read. */
+        private void fill() throws IOException {
+            while (at == line.length) {
+                ByteArrayOutputStream next = new ByteArrayOutputStream();
+                int c;
+                do {
+                    c = in.read();
+                    if (c < 0) {
+                        System.exit(0);
+                    }
+                    next.write(c);
+                } while (c != '\n');
+                if (isMessage(next.toString(StandardCharsets.UTF_8).strip())) {
+                    line = next.toByteArray();
+                    at = 0;
+                }
+            }
+        }
+
+        /** Whether the transport can read the line; a blank one is dropped without an answer. */
+        private boolean isMessage(String text) throws IOException {
+            if (text.isEmpty()) {
+                return false;
+            }
+            try {
+                McpSchema.deserializeJsonRpcMessage(McpJsonDefaults.getMapper(), text);
+                return true;
+            } catch (IOException e) {
+                refuse(McpSchema.ErrorCodes.PARSE_ERROR, "Parse error");
+            } catch (IllegalArgumentException e) {
+                refuse(McpSchema.ErrorCodes.INVALID_REQUEST, "Invalid request");
+            }
+            return false;
+        }
+
+        private void refuse(int code, String message) throws IOException {
+            String reply =
+                    "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":"
+                            + code
+                            + ",\"message\":\""
+                            + message
+                            + "\"}}\n";
+            // the transport writes each of its replies holding the same lock
+            synchronized (out) {
+                out.write(reply.getBytes(StandardCharsets.UTF_8));
+                out.flush();
+            }
         }
     }
 }
