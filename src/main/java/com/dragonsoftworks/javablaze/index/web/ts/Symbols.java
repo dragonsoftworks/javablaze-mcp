@@ -9,6 +9,7 @@ import com.dragonsoftworks.javablaze.model.web.WebNode;
 import com.dragonsoftworks.javablaze.model.web.WebSpan;
 import com.dragonsoftworks.javablaze.model.web.WebSymbol;
 import com.dragonsoftworks.javablaze.model.web.WebUse;
+import com.dragonsoftworks.javablaze.rules.web.SignalStore;
 
 import org.jspecify.annotations.Nullable;
 
@@ -57,10 +58,23 @@ public final class Symbols {
                     + owned("abstract_class_declaration", "class_body", "method_definition")
                     + owned("abstract_class_declaration", "class_body", "abstract_method_signature")
                     + owned("interface_declaration", "interface_body", "property_signature")
-                    + owned("interface_declaration", "interface_body", "method_signature");
+                    + owned("interface_declaration", "interface_body", "method_signature")
+                    + objectMembers("(pair key: (property_identifier) @member)")
+                    + objectMembers("(method_definition name: (_) @member)")
+                    + objectMembers("(shorthand_property_identifier) @member");
 
     private static String query(String declaration) {
         return TOP.formatted(declaration, declaration) + " ";
+    }
+
+    /** The members of a constant object, also when a type is written behind it. */
+    private static String objectMembers(String member) {
+        String object = "(object %s)".formatted(member);
+        String typed = "[%1$s (as_expression %1$s) (satisfies_expression %1$s)]".formatted(object);
+        return query(
+                "(lexical_declaration (variable_declarator name: (identifier) @owner value: [%s"
+                                .formatted(typed)
+                        + " (satisfies_expression (as_expression %s))]))".formatted(object));
     }
 
     private static String owned(String owner, String body, String member) {
@@ -95,8 +109,8 @@ public final class Symbols {
     }
 
     /**
-     * Every top-level declaration, every member of a class or interface, and every member a
-     * constant gathers, sorted by place.
+     * Every top-level declaration and every member of a class, an interface, a constant object or a
+     * signal store, sorted by place.
      */
     public synchronized List<WebSymbol> declared() {
         if (declared == null) {
@@ -106,12 +120,8 @@ public final class Symbols {
                             .flatMap(e -> declaredIn(e.getKey(), e.getValue()).stream())
                             .distinct()
                             .toList();
-            List<WebSymbol> all = new ArrayList<>(base);
-            for (WebSymbol d : base) {
-                all.addAll(gathered(d));
-            }
             declared =
-                    all.stream()
+                    Stream.concat(base.stream(), base.stream().flatMap(this::gathered))
                             .distinct()
                             .sorted(
                                     Comparator.comparing(WebSymbol::file)
@@ -122,33 +132,19 @@ public final class Symbols {
         return declared;
     }
 
-    /** The members a constant gathers from its value, or none. */
-    private List<WebSymbol> gathered(WebSymbol d) {
-        if (!"const".equals(d.kind())) {
-            return List.of();
+    /** The members a signal store gathers from its features; typing all constants is slow. */
+    private Stream<WebSymbol> gathered(WebSymbol d) {
+        if (!"const".equals(d.kind())
+                || !project.texts.get(d.file()).contains(SignalStore.STORE + "(")) {
+            return Stream.of();
         }
         List<WebSymbol> out = new ArrayList<>();
         for (Node decl : project.decls(new Symbol(d.file(), d.name(), false))) {
-            addMemberSymbols(d.name(), types.pattern(decl), out, 0);
-        }
-        return out;
-    }
-
-    private void addMemberSymbols(String owner, @Nullable Ty t, List<WebSymbol> out, int depth) {
-        if (t == null || depth > Types.DEPTH) {
-            return;
-        }
-        if (t instanceof Ty.Union u) {
-            u.of().forEach(x -> addMemberSymbols(owner, x, out, depth + 1));
-        } else if (t instanceof Ty.Group g) {
-            addMemberSymbols(owner, g.decls(), out);
-        } else if (t instanceof Ty.Obj o) {
-            if (o.node().is("object", "object_type")) {
-                addMemberSymbols(owner, Scopes.members(o.node()), out);
+            if (types.pattern(decl) instanceof Ty.Group g) {
+                addMemberSymbols(d.name(), g.decls(), out);
             }
-        } else if (t instanceof Ty.Fn f) {
-            addMemberSymbols(owner, types.returned(f), out, depth + 1);
         }
+        return out.stream();
     }
 
     private static void addMemberSymbols(String owner, List<Node> decls, List<WebSymbol> out) {
