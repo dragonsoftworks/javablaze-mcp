@@ -58,3 +58,9 @@ Correct code whose rows are missing or keep a wildcard; no wrong row is known fo
 | interceptors | the request is sent inside a callback (`switchMap(() => next(req.clone(...)))`), in a `try`, or tested by a helper of its own (`if (this.isAbsolute(req.url))`) | The interceptor cannot be read, so URLs stay as the code states them. |
 | beans in tests | an injected field whose type also has a fake in the test sources | Each implementation is kept: which one runs depends on the test's configuration. |
 | choices | a `switch` over a constant argument | Each arm's value is kept; only `? :` is narrowed by a known argument. |
+| Spring Data | `@NamedEntityGraph` without a name, `@NamedSubgraph` | The paths of the graph are not counted as uses of the properties. |
+| Lombok | `@Delegate`, `@Accessors(prefix = ...)`, `@Builder(buildMethodName = ...)` | The generated methods are not known, so calls of them have no row. |
+| MapStruct | `@InheritInverseConfiguration` of a method whose mappings are themselves inherited | Only the mappings written on the named method are turned around. |
+| Angular | `@HostBinding` and `@HostListener` on a member | No row for the member; the `host` object of the decorator is read. |
+| Angular | `http.request(new HttpRequest(...))` | Shown as a path reference, not as a request. |
+| Angular typing | `toSignal(x, { initialValue })`, CDK drag events, signal forms, NgRx `ComponentStore`, `signalMethod` and `entityConfig`, `debugElement.injector.get(X)` | The value has no type, so members read off it have no row. |
