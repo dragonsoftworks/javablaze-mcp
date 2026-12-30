@@ -395,6 +395,21 @@ class WebTypeTest {
         assertEquals(List.of("Order null", "User UserSchema", "Item ItemSchema"), declared(root));
     }
 
+    @Test
+    void aBuilderImportedByNameDeclaresASchemaAndAReaderDoesNot(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(
+                root,
+                "types.ts",
+                "import { object, string as text, parse } from 'valibot';\n"
+                        + "import { array } from './lists';\n"
+                        + "export const UserSchema = object({ id: text() });\n"
+                        + "const Name = text();\n"
+                        + "export const user = parse(UserSchema, {});\n"
+                        + "export const all = array([]);\n");
+        assertEquals(List.of("UserSchema null", "Name null"), declared(root));
+    }
+
     private static List<String> declared(Path root) {
         return Decls.find(Syntax.standard(), root, List.of("types.ts")).stream()
                 .map(d -> d.name() + " " + d.of())

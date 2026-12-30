@@ -65,13 +65,17 @@ public final class Decls {
         }
         List<WebDecl> out = new ArrayList<>();
         Set<String> builders = null;
+        Set<String> bare = null;
         Map<String, String> aliases = aliases(syntax, file, text);
         for (Map<String, WebNode> row : syntax.query(file, text, DECLS)) {
             WebNode fn = row.get("fn");
             if (fn != null && builders == null) {
                 builders = builders(syntax, file, text);
+                bare = bareBuilders(syntax, file, text);
             }
-            if (fn == null || builders.contains(root(fn))) {
+            // a call of a name itself must be a builder; a chain only starts from the library
+            Set<String> from = fn != null && "identifier".equals(fn.kind()) ? bare : builders;
+            if (fn == null || from.contains(root(fn))) {
                 String name = row.get("n").text();
                 out.add(new WebDecl(name, file, row.get("n").line(), aliases.get(name)));
             }
@@ -125,6 +129,28 @@ public final class Decls {
         return names;
     }
 
+    /** The local names of the builder functions this file imports by name. */
+    private static Set<String> bareBuilders(Syntax syntax, String file, String text) {
+        Set<String> names = new HashSet<>();
+        for (Map<String, WebNode> row : syntax.query(file, text, IMPORTS)) {
+            if (Schemas.LIBRARIES.contains(row.get("src").text().split("/")[0])) {
+                named(row.get("c"), names);
+            }
+        }
+        return names;
+    }
+
+    private static void named(WebNode n, Set<String> out) {
+        if ("import_specifier".equals(n.kind())) {
+            WebNode name = n.child("name");
+            if (name != null && Schemas.BUILDERS.contains(name.text())) {
+                locals(n, out);
+            }
+        } else {
+            n.children().forEach(c -> named(c, out));
+        }
+    }
+
     /** Identifiers an import clause binds: the alias of a specifier when it has one. */
     private static void locals(WebNode n, Set<String> out) {
         if ("import_specifier".equals(n.kind())) {
@@ -145,12 +171,10 @@ public final class Decls {
      */
     private static String root(WebNode n) {
         WebNode at = n;
-        boolean member = false;
         while (at != null) {
             if ("identifier".equals(at.kind())) {
-                return member ? at.text() : "";
+                return at.text();
             }
-            member |= "member_expression".equals(at.kind());
             at = "member_expression".equals(at.kind()) ? at.child("object") : at.child("function");
         }
         return "";
