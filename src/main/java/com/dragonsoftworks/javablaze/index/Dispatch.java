@@ -201,10 +201,10 @@ final class Dispatch {
         return scope.isSubtype(c.owner, target.owner) || scope.isSubtype(target.owner, c.owner);
     }
 
-    /** The methods of other types that implement the interface methods, by place. */
+    /** The methods of other types that implement the bodyless target methods, by place. */
     List<FMethod> implementations(List<FMethod> targets) {
         return targets.stream()
-                .filter(t -> t.owner.isInterface)
+                .filter(t -> t.isAbstract)
                 .flatMap(t ->
                         index.methods(t.name).stream()
                                 .filter(m -> m.owner != t.owner && reaches(m, t)))

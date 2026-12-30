@@ -154,7 +154,7 @@ without a `members` section.
 |---|---|---|
 | `search` | pattern or `@Annotation`, up to 10 comma-separated | types, members, routes, config keys by name; the declarations that carry an annotation |
 | `used_by` | method, constructor, type, member, route or key, up to 10 comma-separated; `depth` 1 to 5 | who uses it, level by level, up to routes and listeners |
-| `calls` | method, constructor, type, route or web declaration, up to 10 comma-separated; `depth` 1 to 3 | what it calls; an interface method lists its implementations; web code is followed up to the routes it requests |
+| `calls` | method, constructor, type, route or web declaration, up to 10 comma-separated; `depth` 1 to 3 | what it calls; a method without a body lists its implementations and calls walk into them; web code is followed up to the routes it requests |
 | `source` | method, constructor, field, type, web declaration, file path or `file:line`, up to 10 comma-separated; no `page` or `depth` | code lines of a method or constructor with its `uses` section, the code of a short type, a longer type's member rows with signatures and doc sentences, or a field's declaration lines; at most 400 code lines per reply |
 | `entry_points` | optional word or group | routes, listeners, scheduled methods, UI routes |
 
