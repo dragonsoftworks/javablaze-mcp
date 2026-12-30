@@ -105,18 +105,6 @@ final class WrittenTypes {
         return types.stream().map(t -> t.with(resolved)).toList();
     }
 
-    /** The types with their written type arguments resolved in the declaring scope. */
-    List<T> withArgs(List<T> types, List<String> args, FFile file, FType from) {
-        if (args.isEmpty() || types.isEmpty()) {
-            return types;
-        }
-        List<T> resolved = new ArrayList<>();
-        for (String name : args) {
-            resolved.add(argument(name, null, file, from, Substitution.NONE));
-        }
-        return types.stream().map(t -> t.with(resolved)).toList();
-    }
-
     /** A type argument as written, its own arguments included; null when it names no one type. */
     T argument(String written, FMethod method, FFile file, FType from, Substitution known) {
         if (written == null || "?".equals(written)) {
@@ -179,13 +167,20 @@ final class WrittenTypes {
             return null;
         }
         if (declaring(name, method, from).isPresent()) {
-            return known.of(name);
+            T given = known.of(name);
+            return given == null ? sourceBound(name, new Ctx(file, from, method)) : given;
         }
         List<FType> d = named(name, file, from);
         if (d.size() == 1) {
             return new T(d.get(0).simple, d.get(0));
         }
         return d.isEmpty() && name.length() > 2 ? outside(name, file) : null;
+    }
+
+    /** The one source type a variable extends, or null. */
+    private T sourceBound(String variable, Ctx at) {
+        List<T> bound = resolveName(variable, at);
+        return bound.size() == 1 && bound.get(0).decl() != null ? bound.get(0) : null;
     }
 
     /**

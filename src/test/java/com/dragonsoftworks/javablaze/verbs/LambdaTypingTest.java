@@ -459,6 +459,42 @@ class LambdaTypingTest {
         assertEquals(List.of(), untyped(root, members, CLASS_CALLS));
     }
 
+    @Test
+    void aTypeVariableInATypeArgumentIsItsBound(@TempDir Path root) throws Exception {
+        String members =
+                """
+                import java.util.*; import java.util.function.*;
+                class Line { int t() { return 1; } } class Noise { int t() { return 2; } }
+                class Use<E extends Line> {
+                  List<E> many; Optional<E> one; Map<String, E> byKey;
+                  Supplier<? extends E> made; E self;
+                """;
+        String calls =
+                """
+                many.get(0).t();
+                many.forEach(e -> e.t());
+                one.get().t();
+                byKey.values().forEach(e -> e.t());
+                made.get().t();
+                self.t();
+                """;
+        assertEquals(List.of(), untyped(root, members, calls));
+    }
+
+    @Test
+    void aTypeVariableOfAMethodInATypeArgumentIsItsBound(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/Use.java",
+                """
+                package p; import java.util.*;
+                class Line { int t() { return 1; } } class Noise { int t() { return 2; } }
+                class Use { <T extends Line> void all(List<T> x) { x.forEach(l -> l.t()); } }
+                """);
+        String users = new Grammar(SourceIndex.build(root, 2)).answer("used_by Line.t");
+        assertTrue(users.contains("Use.all"), users);
+    }
+
     /**
      * The calls, each written in a method of its own, in which no use of {@code Line.t} is found.
      */

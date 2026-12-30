@@ -77,9 +77,7 @@ final class ExpressionTypes {
         }
         return switch (e) {
             case Named n -> written.resolveName(n.simple(), ctx);
-            case Applied a ->
-                    written.withArgs(
-                            written.resolveName(a.simple(), ctx), a.args(), ctx.file, ctx.type);
+            case Applied a -> written.declared(a.simple(), a.args(), ctx, Substitution.NONE);
             case LambdaParam p -> lambdas.handed(p.wanted(), p.param(), ctx);
             case Taken t -> lambdas.taken(t);
             case Name n -> nameType(n.id(), n.pos(), ctx);
