@@ -464,6 +464,51 @@ class WebAngularTypesTest {
         assertEquals(Set.of(2, 4, 11, 13, 16), lines(g, "Page.lines"));
     }
 
+    @Test
+    void whatAHostDirectiveExposesIsBoundOnItsHost(@TempDir Path root) throws Exception {
+        Grammar g =
+                page(
+                        root,
+                        """
+                        import { Component, Directive, input, model, output } from '@angular/core';
+                        import { Line } from './line';
+                        @Directive({})
+                        export class Inner { left = output<Line>(); }
+                        @Directive({ selector: '[appBadge]', hostDirectives: [{ directive: Inner, outputs: ['left'] }] })
+                        export class Badge {
+                          badge = input<Line>();
+                          hovered = output<Line>();
+                          kept = input<Line>();
+                          open = model<Line>();
+                        }
+                        @Directive({})
+                        export class Pick<T> { from = input<T[]>(); picked = output<T>(); }
+                        @Component({ selector: 'app-host', template: '', hostDirectives: [
+                          { directive: Badge, inputs: ['badge', 'open: shown'], outputs: ['hovered: over', 'openChange: shownChange'] },
+                          { directive: Pick, inputs: ['from'], outputs: ['picked'] },
+                        ] })
+                        export class Host {}
+                        @Component({ selector: 'app-bare', template: '', hostDirectives: [Badge] })
+                        export class Bare {}
+                        """,
+                        "Host, Bare",
+                        """
+                        <app-host [badge]="last" (over)="show($event.total)" />
+                        <app-host (hovered)="show($event.total)" [kept]="last" />
+                        <app-host (left)="show($event.total)" />
+                        <app-host [from]="lines" (picked)="show($event.total)" />
+                        <app-host [(shown)]="last" (shownChange)="show($event.total)" />
+                        <app-bare (hovered)="show($event.total)" [badge]="last" />
+                        """);
+        assertEquals(Set.of(1, 3, 4, 5), lines(g, "Line.total"));
+        assertEquals(Set.of(1), lines(g, "Badge.badge"));
+        assertEquals(Set.of(1), lines(g, "Badge.hovered"));
+        assertEquals(Set.of(5), lines(g, "Badge.open"));
+        assertEquals(Set.of(), lines(g, "Badge.kept"));
+        assertEquals(Set.of(3), lines(g, "Inner.left"));
+        assertEquals(Set.of(4), lines(g, "Pick.picked"));
+    }
+
     /** A project of one file beside the lines. */
     private static Grammar code(Path root, String text) throws Exception {
         Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");

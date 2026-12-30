@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -23,6 +24,11 @@ final class Components {
         Selector selector = Selector.of("");
         String pipe = "";
         List<Node> imports = List.of();
+
+        /** The directives it brings to its element, as written. */
+        List<Node> hosted = List.of();
+
+        @Nullable List<Stand> stands;
         @Nullable Template template;
 
         /** Where the template stands: its own file, or the class's. */
@@ -37,6 +43,41 @@ final class Components {
             this.decl = decl;
             this.name = name;
             this.file = decl.source.path;
+        }
+    }
+
+    /**
+     * A class an element stands for, and the names its bindings have on the element by those it
+     * gives them itself; null when it keeps all its names.
+     */
+    record Stand(Component of, @Nullable Map<String, String> exposed) {
+
+        /** The names on the element of those that bind a member of the class. */
+        Set<String> outside(Set<String> names) {
+            if (exposed == null) {
+                return names;
+            }
+            Set<String> out = new HashSet<>();
+            exposed.forEach((own, as) -> {
+                if (names.contains(own)) {
+                    out.add(as);
+                }
+            });
+            return out;
+        }
+
+        /** What is bound on the element, by the names of the class. */
+        <T> Map<String, T> inside(Map<String, T> bound) {
+            if (exposed == null) {
+                return bound;
+            }
+            Map<String, T> out = new LinkedHashMap<>();
+            exposed.forEach((own, as) -> {
+                if (bound.containsKey(as)) {
+                    out.put(own, bound.get(as));
+                }
+            });
+            return out;
         }
     }
 
@@ -172,6 +213,8 @@ final class Components {
         x.pipe = Objects.requireNonNullElse(pipe, "");
         Node imports = value(meta, "imports");
         x.imports = imports == null ? List.of() : List.of(imports);
+        Node hosted = value(meta, "hostDirectives");
+        x.hosted = hosted == null || !hosted.is("array") ? List.of() : hosted.parts();
         template(x, meta);
     }
 
@@ -285,10 +328,7 @@ final class Components {
             }
         }
         t.events.forEach((name, e) ->
-                s.events.put(
-                        name,
-                        new Source.Event(
-                                on(c, e.on()), e.name(), t.inputs.getOrDefault(e.on(), Map.of()))));
+                s.events.put(name, events(c, e, t.inputs.getOrDefault(e.on(), Map.of()))));
         t.contexts.forEach(
                 (name, e) -> s.contexts.put(name, new Source.Context(on(c, e), t.shown(e))));
         return s;
@@ -297,6 +337,49 @@ final class Components {
     /** The classes of the component and the directives an element of a template stands for. */
     private List<Node> on(Component c, Template.Element e) {
         return imported(c).stream().filter(u -> u.selector.matches(e)).map(u -> u.decl).toList();
+    }
+
+    private List<Source.Event> events(Component c, Template.Event e, Map<String, String> inputs) {
+        List<Source.Event> out = new ArrayList<>();
+        for (Component u : imported(c)) {
+            for (Stand s : u.selector.matches(e.on()) ? stands(u) : List.<Stand>of()) {
+                s.inside(Map.of(e.name(), ""))
+                        .keySet()
+                        .forEach(n -> out.add(new Source.Event(s.of().decl, n, s.inside(inputs))));
+            }
+        }
+        return out;
+    }
+
+    /** What an element of a component stands for: the component and the directives it hosts. */
+    List<Stand> stands(Component c) {
+        if (c.stands == null) {
+            List<Stand> out = new ArrayList<>(List.of(new Stand(c, null)));
+            // what a hosted directive hosts itself keeps the names that one gives it
+            c.stands = out;
+            for (Node h : c.hosted) {
+                Node directive = h.is("object") ? value(h, "directive") : h;
+                Map<String, String> exposed = new LinkedHashMap<>();
+                exposed(h, "inputs", exposed);
+                exposed(h, "outputs", exposed);
+                Set<Component> found = new HashSet<>();
+                open(directive, found, 0, false, new HashSet<>());
+                for (Component d : found) {
+                    out.add(new Stand(d, exposed));
+                    out.addAll(stands(d).stream().skip(1).toList());
+                }
+            }
+        }
+        return c.stands;
+    }
+
+    /** Reads {@code 'name'} and {@code 'name: other'} of a list a hosted directive is given. */
+    private static void exposed(Node hosted, String list, Map<String, String> into) {
+        Node names = hosted.is("object") ? value(hosted, list) : null;
+        for (Node n : names == null ? List.<Node>of() : names.parts()) {
+            String[] parts = Objects.requireNonNullElse(n.string(), "").split(":", -1);
+            into.put(parts[0].strip(), parts[parts.length - 1].strip());
+        }
     }
 
     private Ty ref(Component c, Template.Element e) {

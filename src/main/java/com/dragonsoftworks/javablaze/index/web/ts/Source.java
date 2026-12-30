@@ -31,16 +31,16 @@ final class Source {
     final Map<String, Node> pipes = new HashMap<>();
 
     /** For a template: what may give an event, by the name it has in the written text. */
-    final Map<String, Event> events = new HashMap<>();
+    final Map<String, List<Event>> events = new HashMap<>();
 
     /** For a template: what may give a context, by its name in the written text. */
     final Map<String, Context> contexts = new HashMap<>();
 
     /**
-     * The classes on an element whose event is bound, the name it is bound by, and the names the
-     * values of the bound inputs have in the written text.
+     * A class on an element whose event is bound, the name the class binds it by, and the names the
+     * values of its bound inputs have in the written text.
      */
-    record Event(List<Node> on, String name, Map<String, String> inputs) {}
+    record Event(Node on, String name, Map<String, String> inputs) {}
 
     /**
      * The classes on a template, and the names the contexts its outlets give have in the written

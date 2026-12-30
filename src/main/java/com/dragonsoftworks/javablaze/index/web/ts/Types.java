@@ -292,8 +292,10 @@ final class Types {
         if (s.contexts.containsKey(name)) {
             return context(at, s.contexts.get(name));
         }
-        Source.Event event = s.events.get(name);
-        return event == null ? member(new Ty.Inst(s.component, List.of()), name) : event(at, event);
+        List<Source.Event> events = s.events.get(name);
+        return events == null
+                ? member(new Ty.Inst(s.component, List.of()), name)
+                : event(at, events);
     }
 
     /**
@@ -321,14 +323,14 @@ final class Types {
     }
 
     /** What an event hands over; the inputs beside it say what the class is generic in. */
-    private @Nullable Ty event(Node at, Source.Event e) {
-        for (Node on : e.on()) {
-            String output = Bindings.member(this, on, e.name(), 0);
+    private @Nullable Ty event(Node at, List<Source.Event> events) {
+        for (Source.Event e : events) {
+            String output = Bindings.member(this, e.on(), e.name(), 0);
             if (output != null) {
                 Map<String, Node> inputs = new LinkedHashMap<>();
                 e.inputs().forEach((name, given) -> inputs.put(name, at.source.given(given)));
-                List<Ty> args = generics.bound(on, inputs, 0);
-                return places.emitted(member(new Ty.Inst(on, args), output));
+                List<Ty> args = generics.bound(e.on(), inputs, 0);
+                return places.emitted(member(new Ty.Inst(e.on(), args), output));
             }
         }
         return null;
