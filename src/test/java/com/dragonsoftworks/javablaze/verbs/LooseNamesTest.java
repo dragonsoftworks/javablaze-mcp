@@ -86,6 +86,37 @@ class LooseNamesTest {
     }
 
     @Test
+    void parameterNamesAreReadOver(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/Paths.java",
+                "package p; class Paths {\n"
+                        + "  Paths(String s, int[] n) {}\n"
+                        + "  void on(WebNode c) {}\n"
+                        + "  void on(java.util.Map<String, Integer> m, String... rest) {}\n"
+                        + "}\n"
+                        + "class WebNode {}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String[][] written = {
+            {"Paths.on(WebNode condition)", "Paths.on(WebNode)"},
+            {"Paths#on(final WebNode condition)", "Paths.on(WebNode)"},
+            {"Paths.on(@Nullable @A(x = \"a, b)\") final WebNode c)", "Paths.on(WebNode)"},
+            {
+                "Paths.on(Map<String, Integer> byName, String ... rest)",
+                "Paths.on(Map<String, Integer>,String...)"
+            },
+            {"Paths(final String s, int n[])", "Paths(String,int[])"},
+        };
+        for (String verb : VERBS) {
+            for (String[] pair : written) {
+                String out = answer(g, verb + pair[0]);
+                assertFalse(out.startsWith("Not found"), verb + pair[0] + "\n" + out);
+                assertEquals(answer(g, verb + pair[1]), out, verb + pair[0]);
+            }
+        }
+    }
+
+    @Test
     void aMemberOfTheTypeItselfWins(@TempDir Path root) throws Exception {
         Grammar g = project(root);
         for (String verb : VERBS) {

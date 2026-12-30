@@ -562,7 +562,7 @@ final class Lookup {
     static String methodTargets(String typed, List<FMethod> methods) {
         // one method, named as typed (parameters left out is still the same name)
         String shown = methods.get(0).display();
-        String bare = typed.replace(" ", "").replace('#', '.');
+        String bare = TargetText.plain(typed).replace(" ", "");
         if (methods.size() == 1 && (shown.equals(bare) || shown.startsWith(bare + "("))) {
             return "";
         }
