@@ -440,7 +440,7 @@ class WrappersTest {
     }
 
     @Test
-    void aFunctionOfOneReturnedExpressionBuildsAUrl() throws Exception {
+    void aFunctionBuildsTheUrlsItReturns() throws Exception {
         write(
                 "src/urls.ts",
                 """
@@ -481,6 +481,7 @@ class WrappersTest {
         assertEquals(
                 List.of(
                         "DELETE /api/users/{} src/use.ts:5 a",
+                        "GET /a src/use.ts:8 d",
                         "GET /api/item/{} src/use.ts:10 f",
                         "GET /api/nested src/use.ts:12 h",
                         "GET /api/nested/{} src/use.ts:11 g",
@@ -488,7 +489,8 @@ class WrappersTest {
                         "GET /api/other/{} src/use.ts:13 i",
                         "GET /api/plain/{} src/use.ts:6 b",
                         "GET /api/user/{} src/use.ts:9 e",
-                        "GET /api/users/7 src/use.ts:14 j"),
+                        "GET /api/users/7 src/use.ts:14 j",
+                        "GET /b src/use.ts:8 d"),
                 rows("src/urls.ts", "src/other.ts", "src/use.ts"));
     }
 
