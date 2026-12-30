@@ -70,6 +70,8 @@ public final class SourceIndex implements Corpus {
             Map<FType, Map<String, ArgExpr>> consts) {}
 
     final List<Route> routes = new ArrayList<>();
+    private final Map<FMethod, List<FMethod.Run>> resolvedRuns = new IdentityHashMap<>();
+    private final Map<FType, String> resolvedChannels = new IdentityHashMap<>();
     boolean spring;
 
     public final String root;
@@ -347,6 +349,7 @@ public final class SourceIndex implements Corpus {
             // a functional route is Spring's: it counts only in a Spring project
             r.routes.stream().filter(x -> spring || !x.functional()).forEach(routes::add);
         }
+        collectDetails(project, results);
         Map<String, SpringRules.TypeFacts> facts = SpringRules.context(results);
         InheritedRoutes.apply(
                 this, name -> facts.containsKey(name) ? facts.get(name).prefix() : null);
@@ -426,6 +429,44 @@ public final class SourceIndex implements Corpus {
         } catch (IOException e) {
             // the first read stands: no inherited routes is unknown, not wrong
             return first;
+        }
+    }
+
+    /** The listener and background annotations of a method, with project constants resolved. */
+    public List<FMethod.Run> runsOf(FMethod m) {
+        return resolvedRuns.containsKey(m) ? resolvedRuns.get(m) : m.runs;
+    }
+
+    /** The broker listener detail of a type, with project constants resolved. */
+    public String channelOf(FType t) {
+        return resolvedChannels.containsKey(t) ? resolvedChannels.get(t) : t.channel;
+    }
+
+    private void collectDetails(List<Parsed> project, List<SpringRules.Result> results) {
+        for (int i = 0; i < project.size() && i < results.size(); i++) {
+            collectFile(project.get(i).file(), results.get(i));
+        }
+    }
+
+    private void collectFile(FFile file, SpringRules.Result r) {
+        if (r == null) {
+            return;
+        }
+        for (FType t : file.types) {
+            collectType(t, r);
+        }
+    }
+
+    private void collectType(FType t, SpringRules.Result r) {
+        String owner = t.display();
+        if (r.channels.containsKey(owner)) {
+            resolvedChannels.put(t, r.channels.get(owner));
+        }
+        for (FMethod m : t.methods) {
+            List<FMethod.Run> runs = r.runs.get(SpringRules.detailKey(owner, m.name, m.line));
+            if (runs != null) {
+                resolvedRuns.put(m, runs);
+            }
         }
     }
 

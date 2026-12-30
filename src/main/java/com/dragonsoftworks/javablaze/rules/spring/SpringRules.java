@@ -66,6 +66,15 @@ public final class SpringRules {
 
         /** Types named by single static imports: a constant may come from one. */
         final Set<String> staticTypes = new HashSet<>();
+
+        /** The broker listener detail of each type, by owner name. */
+        public final Map<String, String> channels = new HashMap<>();
+
+        /** The listener and background annotations of each method, by key. */
+        public final Map<String, List<FMethod.Run>> runs = new HashMap<>();
+
+        /** A listener or schedule annotation names a constant not resolved yet. */
+        boolean detailRef;
     }
 
     /**
@@ -97,7 +106,7 @@ public final class SpringRules {
 
     /** Whether a first read needs a second one with the project context. */
     public static boolean needsReread(Result r, Map<String, TypeFacts> ctx) {
-        if (r.inheritCandidate || (r.qualifiedRef || r.constRef) && !ctx.isEmpty()) {
+        if (r.inheritCandidate || (r.qualifiedRef || r.constRef || r.detailRef) && !ctx.isEmpty()) {
             return true;
         }
         for (String type : r.staticTypes) {
@@ -160,7 +169,7 @@ public final class SpringRules {
             Map.of("KafkaHandler", "KafkaListener", "RabbitHandler", "RabbitListener");
 
     /** The attributes of a broker listener that name what it consumes. */
-    private static final List<String> CHANNEL_ATTRS = List.of("topics", "topicPattern", "queues");
+    static final List<String> CHANNEL_ATTRS = List.of("topics", "topicPattern", "queues");
 
     /** The background annotation that has a timing; entry_points groups it apart. */
     public static final Set<String> SCHEDULED = Set.of("Scheduled", "Schedule");
@@ -298,6 +307,7 @@ public final class SpringRules {
         Function<TypeDeclaration, Endpoint.Source> sources =
                 td -> new Endpoint.Source(file, name -> consts.resolve(td, name), src, path, line);
         recordFacts(out, types, consts, sources, endpoint);
+        SpringDetails.apply(out, types, src, line, consts);
         Set<String> seen = new LinkedHashSet<>();
         for (TypeDeclaration td : types) {
             Endpoint.Source source = sources.apply(td);
@@ -386,6 +396,11 @@ public final class SpringRules {
             }
         }
         return List.of("");
+    }
+
+    /** The key of a method's annotation details in {@code Result.runs}. */
+    public static String detailKey(String owner, String selector, int line) {
+        return owner + "#" + selector + "@" + line;
     }
 
     static String ownerName(TypeDeclaration td) {

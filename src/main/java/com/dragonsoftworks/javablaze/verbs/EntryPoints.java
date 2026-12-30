@@ -163,7 +163,7 @@ record EntryPoints(Lookup lookup) {
                 .findFirst()
                 .map(h -> {
                     int line = m.annotationLine(h.getKey());
-                    return entry(t, m, h.getValue(), line, t.channel, 0);
+                    return entry(t, m, h.getValue(), line, lookup.index.channelOf(t), 0);
                 });
     }
 
@@ -180,8 +180,8 @@ record EntryPoints(Lookup lookup) {
     }
 
     /** The annotations (or the interface) that make the method run on its own. */
-    private static List<FMethod.Run> kinds(FType t, FMethod m) {
-        List<FMethod.Run> all = new ArrayList<>(m.runs);
+    private List<FMethod.Run> kinds(FType t, FMethod m) {
+        List<FMethod.Run> all = new ArrayList<>(lookup.index.runsOf(m));
         // a CDI observer is written on a parameter, so it is not among the method's own
         for (String a : m.annotations) {
             String name = simple(a);

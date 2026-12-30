@@ -144,6 +144,46 @@ class BackgroundTest {
     }
 
     @Test
+    void crossFileConstantsFillListenerTopicsAndScheduleTiming(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(
+                root,
+                "p/JobConstants.java",
+                "package p; public class JobConstants { public static final String NIGHTLY ="
+                        + " \"0 0 3 * * *\"; }");
+        Fixtures.write(
+                root,
+                "p/Topics.java",
+                "package p; public class Topics { public static final String ORDERS ="
+                        + " \"orders.events\"; }");
+        Fixtures.write(
+                root,
+                "p/Jobs.java",
+                "package p;\n"
+                        + "import"
+                        + " org.springframework.scheduling.annotation.Scheduled;\n"
+                        + "class Jobs {\n"
+                        + "  @Scheduled(cron = JobConstants.NIGHTLY)\n"
+                        + "  void nightly() {}\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/OrderListener.java",
+                "package p;\n"
+                        + "import org.springframework.kafka.annotation.KafkaListener;\n"
+                        + "import org.springframework.kafka.annotation.KafkaHandler;\n"
+                        + "@KafkaListener(topics = Topics.ORDERS)\n"
+                        + "class OrderListener {\n"
+                        + "  @KafkaHandler void on(String s) {}\n"
+                        + "}");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("entry_points");
+        assertTrue(out.contains("Scheduled -> Jobs.nightly()  cron=0 0 3 * * *"), out);
+        assertTrue(
+                out.contains("KafkaListener -> OrderListener.on(String)  topics=orders.events"),
+                out);
+    }
+
+    @Test
     void eachRepeatedAnnotationIsARowWithItsOwnTiming(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,
