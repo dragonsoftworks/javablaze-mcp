@@ -146,4 +146,50 @@ class ResolveTest {
             assertNull(new Resolve(Syntax.standard(), dir).module("a.ts", "lib/x"), config);
         }
     }
+
+    @Test
+    void aDefaultExportIsTheNameItNamesOrDeclares(@TempDir Path dir) throws Exception {
+        Files.writeString(
+                dir.resolve("http.ts"),
+                "const http = axios.create({ baseURL: '/api' });\nexport default http;\n");
+        Files.writeString(
+                dir.resolve("fetch.ts"), "export default function apiFetch(url: string) {}\n");
+        Files.writeString(dir.resolve("client.ts"), "export default class Client {}\n");
+        Files.writeString(dir.resolve("anon.ts"), "export default axios.create();\n");
+        Resolve r = new Resolve(Syntax.standard(), dir);
+        assertEquals(new Resolve.Binding("http.ts", "http"), r.export("http.ts", "default"));
+        assertEquals(new Resolve.Binding("fetch.ts", "apiFetch"), r.export("fetch.ts", "default"));
+        assertEquals(new Resolve.Binding("client.ts", "Client"), r.export("client.ts", "default"));
+        assertNull(r.export("anon.ts", "default"));
+    }
+
+    @Test
+    void aDefaultExportedInstanceAndWrapperSend(@TempDir Path dir) throws Exception {
+        Files.writeString(
+                dir.resolve("http.ts"),
+                "const http = axios.create({ baseURL: '/api' });\nexport default http;\n");
+        Files.writeString(
+                dir.resolve("apiFetch.ts"),
+                "export default function apiFetch(url: string) {\n  return fetch(url);\n}\n");
+        Files.writeString(
+                dir.resolve("orders.ts"),
+                """
+                import http from './http';
+                import apiFetch from './apiFetch';
+                export function load() {
+                  http.get('/orders');
+                  apiFetch('/users');
+                }
+                """);
+        List<String> rows =
+                WebIndex.build(
+                                Syntax.standard(),
+                                dir,
+                                List.of("http.ts", "apiFetch.ts", "orders.ts"))
+                        .requests()
+                        .stream()
+                        .map(q -> q.verb() + " " + q.url() + " " + q.file() + ":" + q.line())
+                        .toList();
+        assertEquals(List.of("GET /api/orders orders.ts:4", "GET /users orders.ts:5"), rows);
+    }
 }
