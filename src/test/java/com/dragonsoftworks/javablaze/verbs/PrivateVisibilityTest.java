@@ -60,4 +60,78 @@ class PrivateVisibilityTest {
         String out = FlatRows.of(project(root).answer("used_by Other.save(Order)"));
         assertTrue(out.contains("Other.java:4  Other.d"), out);
     }
+
+    @Test
+    void privateMethodOfAnotherTypeIsNotGuessedByName(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "q/CatalogImportPlanner.java",
+                "package q; public class CatalogImportPlanner { private void group() {} }");
+        Fixtures.write(
+                root,
+                "p/Match.java",
+                "package p; class Match {\n  <T> void call(T found) {\n    found.group();\n  }\n}");
+        String out =
+                FlatRows.of(
+                        new Grammar(SourceIndex.build(root, 2))
+                                .answer("used_by CatalogImportPlanner.group"));
+        assertFalse(out.contains("Match.java"), out);
+    }
+
+    @Test
+    void packageVisibleMethodOfAnotherPackageIsNotGuessedByName(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(root, "q/Helper.java", "package q; public class Helper { void group() {} }");
+        Fixtures.write(
+                root,
+                "p/Match.java",
+                "package p; class Match {\n  <T> void call(T found) {\n    found.group();\n  }\n}");
+        String out =
+                FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("used_by Helper.group"));
+        assertFalse(out.contains("Match.java"), out);
+    }
+
+    @Test
+    void privateMethodIsNotGuessedThroughAMethodReference(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "q/CatalogImportPlanner.java",
+                "package q; public class CatalogImportPlanner { private void group() {} }");
+        Fixtures.write(
+                root,
+                "p/Match.java",
+                "package p; class Match {\n"
+                        + "  <T> java.util.function.Consumer<T> ref(T found) {\n"
+                        + "    return found::group;\n"
+                        + "  }\n"
+                        + "}");
+        String out =
+                FlatRows.of(
+                        new Grammar(SourceIndex.build(root, 2))
+                                .answer("used_by CatalogImportPlanner.group"));
+        assertFalse(out.contains("Match.java"), out);
+    }
+
+    @Test
+    void privateMethodGuessedByNameStaysInsideItsOutermostType(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(
+                root,
+                "p/Owner.java",
+                "package p; class Owner {\n"
+                        + "  private void group() {}\n"
+                        + "  <T> void use(T found) {\n"
+                        + "    found.group();\n"
+                        + "  }\n"
+                        + "  static class Inner {\n"
+                        + "    <T> void nested(T found) {\n"
+                        + "      found.group();\n"
+                        + "    }\n"
+                        + "  }\n"
+                        + "}");
+        String out =
+                FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("used_by Owner.group"));
+        assertTrue(out.contains("Owner.java:4"), out);
+        assertTrue(out.contains("Owner.java:8"), out);
+    }
 }
