@@ -21,7 +21,7 @@ record NamedUses(Lookup lookup) {
         }
         Set<FMethod> out = new LinkedHashSet<>();
         for (SpringData.Query query :
-                SpringData.queries(lookup.index.allTypes(), lookup::findTypes)) {
+                SpringData.queries(lookup.index.allTypes().stream().map(lookup.typing::bean))) {
             if (query.steps().stream().anyMatch(s -> matches(s.owner(), s.member(), targets))) {
                 out.add(query.method());
             }
@@ -30,10 +30,9 @@ record NamedUses(Lookup lookup) {
             if (!MapStruct.mapper(type)) {
                 continue;
             }
-            for (FMethod method : type.methods) {
-                if (MapStruct.uses(type, method, lookup::findTypes).stream()
-                        .anyMatch(u -> matches(u.owner(), u.member(), targets))) {
-                    out.add(method);
+            for (MapStruct.Mapped mapped : MapStruct.methods(lookup.typing.bean(type))) {
+                if (mapped.uses().stream().anyMatch(u -> matches(u.owner(), u.member(), targets))) {
+                    out.add(mapped.method());
                 }
             }
         }

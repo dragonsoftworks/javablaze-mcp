@@ -6,6 +6,7 @@
  */
 package com.dragonsoftworks.javablaze.index;
 
+import com.dragonsoftworks.javablaze.model.Bean;
 import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.FMethod;
@@ -45,6 +46,7 @@ public final class ReceiverTyping {
     private final MemberOwners owners;
     private final CallTargets targets;
     private final Dispatch dispatch;
+    private final TypedBean.Typing beans;
 
     public ReceiverTyping(SourceIndex index) {
         Objects.requireNonNull(index);
@@ -52,6 +54,7 @@ public final class ReceiverTyping {
         WrittenTypes written = new WrittenTypes(scope);
         TypeArguments arguments = new TypeArguments(scope, written);
         fields = new FieldTypes(index, scope, written, arguments);
+        beans = new TypedBean.Typing(scope, written, arguments, fields);
         values = new ExpressionTypes(index, scope, written, fields, arguments, this::resolve);
         owners = new MemberOwners(scope, values);
         MethodSearch methods = new MethodSearch(index, scope, fields, values);
@@ -78,6 +81,11 @@ public final class ReceiverTyping {
     /** The types a written name stands for there, dotted or not. */
     List<FType> named(String name, FFile file, FType from) {
         return scope.named(name, file, from);
+    }
+
+    /** The type as a framework reads it by name, its own type variables unknown. */
+    public Bean bean(FType type) {
+        return new TypedBean(beans, new T(type.simple, type));
     }
 
     /** Type and all its source ancestors, nearest first. */

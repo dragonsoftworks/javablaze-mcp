@@ -20,6 +20,9 @@ public final class FMethod {
     /** The parameter names as declared, parallel to {@link #params}. */
     public final List<String> paramNames = new ArrayList<>();
 
+    /** The parameter types as written, dotted when qualified; empty for a generated method. */
+    public final List<String> paramPaths = new ArrayList<>();
+
     public String ret;
 
     /** How the method is declared; null when not known, which counts as reachable. */

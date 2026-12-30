@@ -13,6 +13,10 @@ import java.nio.file.Path;
 
 class UsedByTestsTest {
 
+    private static final String REPO =
+            "import org.springframework.data.jpa.repository.JpaRepository;\n";
+    private static final String MAPPER = "import org.mapstruct.*;\n";
+
     private static String answer(Path root, String question) throws Exception {
         return new Grammar(TestsTest.project(root)).answer(question);
     }
@@ -95,6 +99,33 @@ class UsedByTestsTest {
                         + "}\n");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
         assertEquals(g.answer("used_by OrderDto"), g.answer("used_by shop.OrderDto"));
+    }
+
+    @Test
+    void aDerivedQueryReadsWhatACollectionHoldsAndHasNoBody(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/User.java",
+                "package p; import java.util.*;\n"
+                    + "class User { List<Role> roles; Map<String, Group> groups; String mail; }\n"
+                    + "class Role { String name; }\n"
+                    + "class Group { String label; }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/UserRepo.java",
+                "package p; import org.springframework.data.jpa.repository.*;\n"
+                        + "interface UserRepo extends JpaRepository<User, Long> {\n"
+                        + "  java.util.List<User> findByRolesName(String n);\n"
+                        + "  boolean existsByGroupsLabel(String l);\n"
+                        + "  long countByRoles_NameOrderByGroups_LabelAsc(String n);\n"
+                        + "  default User findByMail(String m) { return null; }\n"
+                        + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertTrue(g.answer("used_by Role.name").contains("UserRepo.findByRolesName"));
+        assertTrue(g.answer("used_by Group.label").contains("UserRepo.existsByGroupsLabel"));
+        assertTrue(g.answer("used_by Role.name").contains("UserRepo.countByRoles_Name"));
+        assertTrue(g.answer("used_by Group.label").contains("UserRepo.countByRoles_Name"));
+        assertFalse(g.answer("used_by User.mail").contains("findByMail"));
     }
 
     @Test
@@ -212,5 +243,275 @@ class UsedByTestsTest {
         String dtoSecret = g.answer("used_by PersonDto.secret");
         assertTrue(dtoSecret.contains("PersonMapper.plain(Person)"), dtoSecret);
         assertFalse(dtoSecret.contains("PersonMapper.toDto(Person)"), dtoSecret);
+    }
+
+    private static void write(Path root, String path, String text) throws Exception {
+        Fixtures.write(root, "src/main/java/" + path, text);
+    }
+
+    private static void assertUsers(Path root, String field, String... users) throws Exception {
+        String r = new Grammar(SourceIndex.build(root, 2)).answer("used_by " + field);
+        for (String user : users) {
+            assertTrue(r.contains(user), user + " missing:\n" + r);
+        }
+        assertTrue(r.contains("used_by (" + users.length + ")"), r);
+    }
+
+    private static void twoUsers(Path root) throws Exception {
+        write(root, "a/User.java", "package a; public class User { String email; }");
+        write(root, "b/User.java", "package b; public class User { String email; }");
+        write(root, "b/UserDto.java", "package b; public class UserDto { String email; }");
+    }
+
+    @Test
+    void aNameMeansTheTypeOfItsOwnPackage(@TempDir Path root) throws Exception {
+        twoUsers(root);
+        write(
+                root,
+                "b/UserRepo.java",
+                "package b; "
+                        + REPO
+                        + "interface UserRepo extends JpaRepository<User, Long> {\n"
+                        + "  User findByEmail(String e);\n}");
+        write(
+                root,
+                "b/UserMapper.java",
+                "package b; " + MAPPER + "@Mapper interface UserMapper { UserDto toDto(User u); }");
+        assertUsers(root, "b.User.email", "UserRepo.findByEmail", "UserMapper.toDto");
+        assertUsers(root, "a.User.email");
+    }
+
+    @Test
+    void aNameMeansTheTypeTheFileImports(@TempDir Path root) throws Exception {
+        twoUsers(root);
+        write(
+                root,
+                "c/UserRepo.java",
+                "package c; import b.*; "
+                        + REPO
+                        + "interface UserRepo extends JpaRepository<User, Long> {\n"
+                        + "  User findByEmail(String e);\n}");
+        write(
+                root,
+                "c/UserMapper.java",
+                "package c; import b.UserDto; "
+                        + MAPPER
+                        + "@Mapper interface UserMapper { UserDto toDto(b.User u); }");
+        assertUsers(root, "b.User.email", "UserRepo.findByEmail", "UserMapper.toDto");
+        assertUsers(root, "a.User.email");
+    }
+
+    @Test
+    void aNestedTypeIsNamedThroughItsOuterType(@TempDir Path root) throws Exception {
+        write(
+                root,
+                "a/Other.java",
+                "package a; public class Other { static class Home { String city; } }");
+        write(
+                root,
+                "b/Town.java",
+                "package b; public class Town { Home home;\n"
+                        + "  public static class Home { String city; } }");
+        write(
+                root,
+                "b/TownDto.java",
+                "package b; public class TownDto {\n  public static class Home { String city; } }");
+        write(
+                root,
+                "c/TownRepo.java",
+                "package c; import b.Town; "
+                        + REPO
+                        + "interface TownRepo extends JpaRepository<Town, Long> {\n"
+                        + "  Town findByHomeCity(String c);\n}");
+        write(
+                root,
+                "c/TownMapper.java",
+                "package c; import b.*; "
+                        + MAPPER
+                        + "@Mapper interface TownMapper { TownDto.Home toDto(Town.Home h); }");
+        assertUsers(root, "Town.Home.city", "TownRepo.findByHomeCity", "TownMapper.toDto");
+        assertUsers(root, "TownDto.Home.city", "TownMapper.toDto");
+        assertUsers(root, "Other.Home.city");
+    }
+
+    @Test
+    void aNameTwoImportsBringGivesNoRow(@TempDir Path root) throws Exception {
+        twoUsers(root);
+        write(
+                root,
+                "c/UserRepo.java",
+                "package c; import a.*; import b.*; "
+                        + REPO
+                        + "interface UserRepo extends JpaRepository<User, Long> {\n"
+                        + "  User findByEmail(String e);\n}");
+        assertUsers(root, "a.User.email");
+        assertUsers(root, "b.User.email");
+    }
+
+    @Test
+    void anotherLibrarysMapperMapsNothing(@TempDir Path root) throws Exception {
+        write(root, "b/User.java", "package b; class User { String email; }");
+        write(root, "b/UserDto.java", "package b; class UserDto { String email; }");
+        write(
+                root,
+                "b/UserMapper.java",
+                "package b; import org.apache.ibatis.annotations.Mapper;\n"
+                        + "@Mapper interface UserMapper { UserDto select(User u); }");
+        assertUsers(root, "b.User.email");
+    }
+
+    /** User inherits its code over two levels, the type of its key as a type argument. */
+    private static void inheritedCode(Path root) throws Exception {
+        write(
+                root,
+                "a/BaseEntity.java",
+                "package a; public class BaseEntity<K> { K key; String code; }");
+        write(
+                root,
+                "a/Audited.java",
+                "package a; public class Audited<I> extends BaseEntity<I> { String author; }");
+        write(root, "a/UserKey.java", "package a; public class UserKey { String number; }");
+        write(
+                root,
+                "b/User.java",
+                "package b; import a.*; public class User extends Audited<UserKey> {}");
+    }
+
+    @Test
+    void aDerivedQueryReadsInheritedFields(@TempDir Path root) throws Exception {
+        inheritedCode(root);
+        write(
+                root,
+                "b/UserRepo.java",
+                "package b; "
+                        + REPO
+                        + "interface UserRepo extends JpaRepository<User, Long> {\n"
+                        + "  User findByCode(String c);\n"
+                        + "  User findByKeyNumberOrderByAuthor(String n);\n}");
+        assertUsers(root, "BaseEntity.code", "UserRepo.findByCode");
+        assertUsers(root, "Audited.author", "UserRepo.findByKeyNumberOrderByAuthor");
+        assertUsers(root, "BaseEntity.key", "UserRepo.findByKeyNumberOrderByAuthor");
+        assertUsers(root, "UserKey.number", "UserRepo.findByKeyNumberOrderByAuthor");
+    }
+
+    @Test
+    void aMapperMapsInheritedFieldsOfLombokAndRecordDtos(@TempDir Path root) throws Exception {
+        inheritedCode(root);
+        write(
+                root,
+                "b/BaseDto.java",
+                "package b; @lombok.Data class BaseDto { private String code; }");
+        write(
+                root,
+                "b/UserDto.java",
+                "package b; @lombok.Data class UserDto extends BaseDto { private String no; }");
+        write(root, "b/UserRow.java", "package b; record UserRow(String code, String author) {}");
+        write(
+                root,
+                "b/UserMapper.java",
+                "package b; "
+                        + MAPPER
+                        + "@Mapper interface UserMapper {\n"
+                        + "  @Mapping(target = \"no\", source = \"key.number\")\n"
+                        + "  UserDto toDto(User u);\n"
+                        + "  UserRow toRow(User u);\n}");
+        assertUsers(root, "BaseEntity.code", "UserMapper.toDto", "UserMapper.toRow");
+        assertUsers(root, "BaseDto.code", "UserMapper.toDto");
+        assertUsers(root, "UserRow.code", "UserMapper.toRow");
+        assertUsers(root, "UserRow.author", "UserMapper.toRow");
+        assertUsers(root, "Audited.author", "UserMapper.toRow");
+        assertUsers(root, "UserKey.number", "UserMapper.toDto");
+    }
+
+    @Test
+    void aFieldHidesTheInheritedOneOfItsName(@TempDir Path root) throws Exception {
+        write(root, "b/Base.java", "package b; class Base { String email; }");
+        write(root, "b/User.java", "package b; class User extends Base { String email; }");
+        write(
+                root,
+                "b/UserRepo.java",
+                "package b; "
+                        + REPO
+                        + "interface UserRepo extends JpaRepository<User, Long> {\n"
+                        + "  User findByEmail(String e);\n}");
+        write(
+                root,
+                "b/UserMapper.java",
+                "package b; " + MAPPER + "@Mapper interface UserMapper { User copy(User u); }");
+        assertUsers(root, "User.email", "UserRepo.findByEmail", "UserMapper.copy");
+        assertUsers(root, "Base.email");
+    }
+
+    @Test
+    void aMapperHasTheMethodsOfItsSuperInterface(@TempDir Path root) throws Exception {
+        twoUsers(root);
+        write(
+                root,
+                "c/EntityMapper.java",
+                "package c; public interface EntityMapper<D, E> {\n"
+                        + "  D toDto(E e);\n"
+                        + "  E toEntity(D d);\n"
+                        + "  default D twice(E e) { return toDto(e); }\n}");
+        write(
+                root,
+                "b/UserMapper.java",
+                "package b; "
+                        + MAPPER
+                        + "@Mapper interface UserMapper extends c.EntityMapper<UserDto, User> {\n"
+                        + "  @Mapping(target = \"email\", ignore = true)\n"
+                        + "  User toEntity(UserDto d);\n}");
+        assertUsers(root, "b.User.email", "EntityMapper.toDto");
+        assertUsers(root, "UserDto.email", "EntityMapper.toDto");
+        assertUsers(root, "a.User.email");
+    }
+
+    @Test
+    void aMappingTargetIsWrittenFromTheOtherParameters(@TempDir Path root) throws Exception {
+        write(root, "b/Base.java", "package b; class Base { String phone; }");
+        write(root, "b/User.java", "package b; class User extends Base { String nick; }");
+        write(root, "b/UserDto.java", "package b; record UserDto(String phone, String nick) {}");
+        write(
+                root,
+                "b/UserMapper.java",
+                "package b; "
+                        + MAPPER
+                        + "@Mapper interface UserMapper {\n"
+                        + "  UserDto toDto(User u);\n"
+                        + "  void update(UserDto d, @MappingTarget User u);\n"
+                        + "  @Mapping(target = \"nick\", ignore = true)\n"
+                        + "  User into(@MappingTarget User u, UserDto d, @Context UserDto old);\n"
+                        + "}");
+        String[] phone = {"UserMapper.toDto", "UserMapper.update", "UserMapper.into"};
+        assertUsers(root, "Base.phone", phone);
+        assertUsers(root, "UserDto.phone", phone);
+        assertUsers(root, "User.nick", "UserMapper.toDto", "UserMapper.update");
+        assertUsers(root, "UserDto.nick", "UserMapper.toDto", "UserMapper.update");
+    }
+
+    @Test
+    void aMapperReadsEachOfItsSources(@TempDir Path root) throws Exception {
+        write(root, "b/User.java", "package b; class User { String email; Home home; }");
+        write(root, "b/Home.java", "package b; class Home { String city; String zip; }");
+        write(
+                root,
+                "b/UserDto.java",
+                "package b; class UserDto { String email; String city; String code; String tag; }");
+        write(
+                root,
+                "b/UserMapper.java",
+                "package b; "
+                        + MAPPER
+                        + "@Mapper interface UserMapper {\n"
+                        + "  @Mapping(target = \"code\", source = \"h.zip\")\n"
+                        + "  UserDto toDto(User u, Home h, String tag);\n"
+                        + "  @Mapping(target = \"code\", source = \"u.home.zip\")\n"
+                        + "  UserDto one(User u);\n}");
+        assertUsers(root, "User.email", "UserMapper.toDto", "UserMapper.one");
+        assertUsers(root, "Home.city", "UserMapper.toDto");
+        assertUsers(root, "Home.zip", "UserMapper.toDto", "UserMapper.one");
+        assertUsers(root, "User.home", "UserMapper.one");
+        assertUsers(root, "UserDto.city", "UserMapper.toDto");
+        assertUsers(root, "UserDto.code", "UserMapper.toDto", "UserMapper.one");
+        assertUsers(root, "UserDto.tag", "UserMapper.toDto");
     }
 }
