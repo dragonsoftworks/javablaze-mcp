@@ -388,8 +388,7 @@ final class Routes {
             }
             case ReactRouter.INDEX -> it.index = "true".equals(v.text());
             case ReactRouter.ELEMENT -> shows(file, it, elementName(v));
-            case ReactRouter.COMPONENT ->
-                    shows(file, it, "identifier".equals(v.kind()) ? v.text() : null);
+            case ReactRouter.COMPONENT -> shows(file, it, componentName(v));
             case ReactRouter.LAZY -> {
                 it.component = lazyName(file, v);
                 it.linkFile = lazyFile(file, v);
@@ -397,6 +396,15 @@ final class Routes {
             }
             default -> {}
         }
+    }
+
+    /** The name a {@code Component} value gives: an identifier or a member expression. */
+    private static @Nullable String componentName(WebNode v) {
+        if (!"identifier".equals(v.kind()) && !"member_expression".equals(v.kind())) {
+            return null;
+        }
+        String name = leaves(v);
+        return name.isEmpty() ? null : name;
     }
 
     /** Sets what a route shows; a plain name is also the link to a file with nested routes. */

@@ -230,6 +230,19 @@ class RoutesTest {
     }
 
     @Test
+    void aMemberExpressionComponentIsRead(@TempDir Path root) throws Exception {
+        Files.writeString(
+                root.resolve("App.tsx"),
+                """
+                import { createBrowserRouter } from 'react-router-dom';
+                export const router = createBrowserRouter([
+                  { path: '/admin', Component: Layouts.Admin },
+                ]);
+                """);
+        assertEquals(List.of("/admin Layouts.Admin@null App.tsx:3"), rows(root, "App.tsx"));
+    }
+
+    @Test
     void routesWhoseComponentsLinkEachOtherGiveNoRow(@TempDir Path root) throws Exception {
         Files.writeString(
                 root.resolve("A.tsx"),
