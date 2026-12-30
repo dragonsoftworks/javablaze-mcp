@@ -13,6 +13,9 @@ public final class Site {
     public final List<TExpr> args = new ArrayList<>();
     public boolean methodRef;
 
+    /** The type arguments written before the method's name. */
+    public List<String> typeArgs = List.of();
+
     /** True for the {@code super()} the compiler adds: no text names the type there. */
     public boolean unwritten;
 

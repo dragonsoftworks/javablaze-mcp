@@ -76,15 +76,16 @@ public final class Names {
         return path == null || tr.dimensions() == 0 ? path : path + "[]".repeat(tr.dimensions());
     }
 
-    private static String typeArg(TypeReference t) {
-        String head = t == null ? null : written(t);
+    /** A written type with its type arguments, theirs included. */
+    public static String writtenInFull(TypeReference t) {
+        String head = t == null ? null : typePath(t);
         List<String> inner = typeArgs(t);
         if (head == null || inner.isEmpty()) {
-            return head;
+            return head == null ? null : written(t);
         }
         return inner.stream()
                 .map(i -> i == null ? "?" : i)
-                .collect(Collectors.joining(",", head + "<", ">"));
+                .collect(Collectors.joining(",", head + "<", ">" + "[]".repeat(t.dimensions())));
     }
 
     /**
@@ -101,7 +102,7 @@ public final class Names {
         List<String> out = new ArrayList<>();
         if (args != null) {
             for (TypeReference a : args) {
-                out.add(typeArg(a instanceof Wildcard w ? w.bound : a));
+                out.add(writtenInFull(a instanceof Wildcard w ? w.bound : a));
             }
         }
         return out;

@@ -2,6 +2,7 @@ package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
 import com.dragonsoftworks.javablaze.model.Ctx;
+import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr;
@@ -9,6 +10,7 @@ import com.dragonsoftworks.javablaze.model.TExpr.Applied;
 import com.dragonsoftworks.javablaze.model.TExpr.Array;
 import com.dragonsoftworks.javablaze.model.TExpr.CallOf;
 import com.dragonsoftworks.javablaze.model.TExpr.Component;
+import com.dragonsoftworks.javablaze.model.TExpr.Diamond;
 import com.dragonsoftworks.javablaze.model.TExpr.Either;
 import com.dragonsoftworks.javablaze.model.TExpr.Element;
 import com.dragonsoftworks.javablaze.model.TExpr.FieldOf;
@@ -21,7 +23,6 @@ import com.dragonsoftworks.javablaze.model.TExpr.Super;
 import com.dragonsoftworks.javablaze.model.TExpr.Taken;
 import com.dragonsoftworks.javablaze.model.TExpr.This;
 import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
-import com.dragonsoftworks.javablaze.rules.JdkLambdas;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -38,6 +39,8 @@ final class ExpressionTypes {
     private final TypeArguments arguments;
     private final LambdaTypes lambdas;
     private final CallResultTypes results;
+    private final LibraryMethods methods;
+    private final SiteResolver resolver;
 
     ExpressionTypes(
             SourceIndex index,
@@ -45,16 +48,23 @@ final class ExpressionTypes {
             WrittenTypes written,
             FieldTypes fields,
             TypeArguments arguments,
-            SiteResolver resolver) {
+            SiteResolver resolver,
+            Once.Depth depth) {
         this.index = Objects.requireNonNull(index);
         this.scope = Objects.requireNonNull(scope);
         this.written = Objects.requireNonNull(written);
         this.fields = Objects.requireNonNull(fields);
         this.arguments = Objects.requireNonNull(arguments);
-        LibraryResultTypes library = new LibraryResultTypes(scope, this);
-        CallVariables variables = new CallVariables(scope, arguments, this);
-        this.lambdas = new LambdaTypes(written, arguments, variables, library, this, resolver);
-        this.results = new CallResultTypes(written, variables, library, resolver);
+        this.resolver = Objects.requireNonNull(resolver);
+        LibraryResultTypes library = new LibraryResultTypes(this);
+        Functional functional = new Functional(arguments, written);
+        CallVariables variables = new CallVariables(written, arguments, functional, this, depth);
+        this.methods = new LibraryMethods(scope, written, arguments, functional, this, depth);
+        this.lambdas =
+                new LambdaTypes(written, functional, variables, methods, this, resolver, depth);
+        this.results =
+                new CallResultTypes(
+                        written, variables, library, methods, arguments, depth, resolver);
     }
 
     /** Static type of an expression; empty = unknown. */
@@ -76,6 +86,7 @@ final class ExpressionTypes {
             case QName q -> qualifiedType(q, ctx);
             case FieldOf f -> fields.fieldOf(typeOf(f.recv(), ctx), f.field());
             case CallOf c -> results.callResultType(c.site());
+            case Diamond d -> results.built(d.site(), typeOf(d.site().recv, ctx));
             case Element el -> elementOf(typeOf(el.array(), ctx));
             case Component c -> fields.component(typeOf(c.of(), ctx), c.index());
             case Array a -> List.of(WrittenTypes.arrayOf(typeOf(a.elem(), ctx)));
@@ -105,17 +116,51 @@ final class ExpressionTypes {
         return a.equals(typeOf(x.b(), ctx)) ? a : List.of();
     }
 
-    /** What an array or a JDK collection holds. */
-    private static List<T> elementOf(List<T> of) {
-        if (of.size() != 1 || of.get(0).decl() != null) {
+    /** What an array or a collection holds. */
+    private List<T> elementOf(List<T> of) {
+        if (of.size() != 1) {
             return List.of();
         }
         T t = of.get(0);
         T held =
                 WrittenTypes.ARRAY.equals(t.simple())
                         ? WrittenTypes.typeArg(t, 0)
-                        : WrittenTypes.typeArg(t, JdkLambdas.element(t.simple()));
+                        : arguments.of(t, ITERABLE).of("T");
         return held == null ? List.of() : List.of(held);
+    }
+
+    private static final FType ITERABLE = LibraryTypes.named("java.lang.Iterable");
+
+    /** Whether an expression before a dot is the name of a type, not a value. */
+    boolean namesType(TExpr e, Ctx ctx) {
+        if (e instanceof Named) {
+            return true;
+        }
+        return switch (e) {
+            case Name n -> startsUpper(n.id()) && !isValue(n.id(), n.pos(), ctx);
+            case QName q ->
+                    startsUpper(q.ids().get(q.ids().size() - 1))
+                            && !isValue(q.ids().get(0), q.pos(), ctx)
+                            && written.namesType(String.join(".", q.ids()), ctx);
+            default -> false;
+        };
+    }
+
+    private boolean isValue(String id, int pos, Ctx ctx) {
+        return LocalScopes.is(ctx, id, pos)
+                || fields.fieldOwner(id, ctx) != null
+                || ctx.file.staticMembers.containsKey(id);
+    }
+
+    private static boolean startsUpper(String id) {
+        return !id.isEmpty() && Character.isUpperCase(id.charAt(0));
+    }
+
+    /** Whether {@code Type::name} names a method of an instance of the type. */
+    boolean namesInstanceMethod(Site ref) {
+        List<FMethod> named = resolver.resolve(ref).candidates();
+        List<FMethod> called = named.isEmpty() ? methods.called(ref) : named;
+        return !called.isEmpty() && called.stream().noneMatch(m -> m.isStatic);
     }
 
     private List<T> qualifiedType(QName q, Ctx ctx) {
@@ -134,7 +179,10 @@ final class ExpressionTypes {
         for (; i < q.ids().size() && !cur.isEmpty(); i++) {
             cur = fields.fieldOf(cur, q.ids().get(i));
         }
-        return cur;
+        // a nested or fully written library type: Map.Entry
+        return cur.isEmpty() && namesType(q, ctx)
+                ? written.resolveName(String.join(".", q.ids()), ctx)
+                : cur;
     }
 
     private List<T> nameType(String id, int pos, Ctx ctx) {

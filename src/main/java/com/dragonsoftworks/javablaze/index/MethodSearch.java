@@ -7,14 +7,16 @@ import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TExpr.Name;
 import com.dragonsoftworks.javablaze.model.TExpr.Named;
-import com.dragonsoftworks.javablaze.rules.JdkLambdas;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /** Finds the method of a name on a type, its supertypes and its overloads. */
 final class MethodSearch {
@@ -22,9 +24,16 @@ final class MethodSearch {
     private final SourceIndex index;
     private final TypeScope scope;
     private final FieldTypes fields;
+    private final TypeArguments arguments;
     private final ExpressionTypes values;
 
-    MethodSearch(SourceIndex index, TypeScope scope, FieldTypes fields, ExpressionTypes values) {
+    MethodSearch(
+            SourceIndex index,
+            TypeScope scope,
+            FieldTypes fields,
+            TypeArguments arguments,
+            ExpressionTypes values) {
+        this.arguments = Objects.requireNonNull(arguments);
         this.index = Objects.requireNonNull(index);
         this.scope = Objects.requireNonNull(scope);
         this.fields = Objects.requireNonNull(fields);
@@ -204,7 +213,8 @@ final class MethodSearch {
             if (a.isEmpty() || p == null || p.length() == 1 || "Object".equals(p)) {
                 continue;
             }
-            if (!a.contains(p)) {
+            boolean last = m.varargs && i == m.params.size() - 1;
+            if (!a.contains(p) && !(last && a.contains(p + WrittenTypes.ARRAY))) {
                 return false;
             }
         }
@@ -220,15 +230,52 @@ final class MethodSearch {
                 if (WrittenTypes.allTypeVariables(List.of(t), s.ctx.file)) {
                     continue;
                 }
-                names.add(t.simple());
-                if (t.decl() == null) {
-                    names.addAll(JdkLambdas.namedSupertypes(t.simple()));
-                } else {
-                    scope.ancestry(t.decl()).forEach(x -> names.add(x.simple));
-                }
+                names.addAll(names(t));
             }
             argNames.add(new ArrayList<>(names));
         }
         return argNames;
+    }
+
+    /** The names of the types a value of the type can be passed as, its own first. */
+    private List<String> names(T t) {
+        if (WrittenTypes.ARRAY.equals(t.simple())) {
+            T held = WrittenTypes.typeArg(t, 0);
+            return held == null
+                    ? List.of()
+                    : names(held).stream().map(n -> n + WrittenTypes.ARRAY).toList();
+        }
+        List<String> passed = Primitives.passedAs(t);
+        T box = Primitives.boxed(t);
+        if (box == null || box.type() == null) {
+            return Stream.concat(Stream.of(t.simple()), named(t.simple())).distinct().toList();
+        }
+        return passed.isEmpty()
+                ? supertypes(box.type())
+                : Stream.of(List.of(t.simple()), passed, supertypes(box.type()))
+                        .flatMap(List::stream)
+                        .distinct()
+                        .toList();
+    }
+
+    private final Map<FType, List<String>> supertypes = new IdentityHashMap<>();
+
+    private List<String> supertypes(FType type) {
+        return supertypes.computeIfAbsent(
+                type,
+                t ->
+                        arguments
+                                .lineage(arguments.self(t, Substitution.NONE))
+                                .map(T::simple)
+                                .distinct()
+                                .toList());
+    }
+
+    /** The supertypes a library type's own name tells: an exception or a stream class. */
+    private static Stream<String> named(String type) {
+        if (type.endsWith("Exception") || type.endsWith("Error")) {
+            return Stream.of("Exception", "RuntimeException", "Throwable");
+        }
+        return type.endsWith("InputStream") ? Stream.of("InputStream") : Stream.empty();
     }
 }

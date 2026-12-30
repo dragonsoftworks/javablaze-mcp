@@ -4,11 +4,15 @@ import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
+import com.dragonsoftworks.javablaze.rules.LibrarySignatures;
+
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -169,6 +173,50 @@ final class TypeScope {
                 : qualified(name.split("\\."), file, from);
     }
 
+    /**
+     * The library type a written name stands for there, by the imports of the file; null when it is
+     * none that is known.
+     */
+    @Nullable FType library(String name, FFile file) {
+        if (file.library) {
+            return LibraryTypes.named(name);
+        }
+        Map<String, @Nullable FType> known = library.computeIfAbsent(file, f -> new HashMap<>());
+        if (!known.containsKey(name)) {
+            known.put(name, outside(name, file));
+        }
+        return known.get(name);
+    }
+
+    private final Map<FFile, Map<String, @Nullable FType>> library = new IdentityHashMap<>();
+
+    private static @Nullable FType outside(String name, FFile file) {
+        int dot = name.indexOf('.');
+        if (dot < 0) {
+            return imported(name, file);
+        }
+        FType outer = imported(name.substring(0, dot), file);
+        return LibraryTypes.named(outer == null ? name : outer.fqn + name.substring(dot));
+    }
+
+    private static @Nullable FType imported(String simple, FFile file) {
+        String single = file.single.get(simple);
+        if (single != null) {
+            return LibraryTypes.named(single);
+        }
+        for (String from : file.demand) {
+            FType found = LibraryTypes.named(from + "." + simple);
+            if (found != null) {
+                return found;
+            }
+        }
+        // a file that leaves the import out still means the one type known by that name
+        return LibraryTypes.named(
+                LibrarySignatures.names(simple)
+                        ? LibrarySignatures.fullName(simple)
+                        : "java.lang." + simple);
+    }
+
     List<FType> typeInScopeStatic(String simple, Ctx ctx) {
         List<FType> out = new ArrayList<>(index.types(simple, ctx.file));
         return out.size() <= 1 ? out : typeInScope(simple, ctx.file, ctx.type);
@@ -184,6 +232,16 @@ final class TypeScope {
         List<FType> out = new ArrayList<>();
         owners.forEach(o -> out.addAll(typeInScopeStatic(o, ctx)));
         return out;
+    }
+
+    /** The library types a static import brings the name from. */
+    List<FType> libraryOwnersOf(String id, FFile file) {
+        String single = file.staticMembers.get(id);
+        return (single == null ? file.staticOwners : List.of(single))
+                .stream()
+                        .map(owner -> LibraryTypes.named(file.staticPaths.get(owner)))
+                        .filter(Objects::nonNull)
+                        .toList();
     }
 
     /** The nearest of the type and its source ancestors that declares the member. */

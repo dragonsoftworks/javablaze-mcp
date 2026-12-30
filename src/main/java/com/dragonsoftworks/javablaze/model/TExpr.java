@@ -50,8 +50,15 @@ public sealed interface TExpr {
     /** The component at a place of a record: what a record pattern takes out of it. */
     record Component(TExpr of, int index) implements TExpr {}
 
-    /** A lambda or a method reference that gives back {@code result}. */
-    record Function(TExpr result) implements TExpr {}
+    /**
+     * A lambda or a reference that gives back {@code result}: the named type {@code void} when it
+     * gives back nothing. {@code params} has the type written on each parameter of a lambda,
+     * Unknown for none written; it is null for a reference.
+     */
+    record Function(TExpr result, List<TExpr> params) implements TExpr {}
+
+    /** What {@code new T<>(..)} builds: its arguments tell the type arguments. */
+    record Diamond(Site site) implements TExpr {}
 
     /** One of two expressions ({@code c ? a : b}). */
     record Either(TExpr a, TExpr b) implements TExpr {}

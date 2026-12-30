@@ -5,6 +5,7 @@ import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TExpr.Applied;
 import com.dragonsoftworks.javablaze.model.TExpr.Array;
 import com.dragonsoftworks.javablaze.model.TExpr.CallOf;
+import com.dragonsoftworks.javablaze.model.TExpr.Diamond;
 import com.dragonsoftworks.javablaze.model.TExpr.Either;
 import com.dragonsoftworks.javablaze.model.TExpr.Element;
 import com.dragonsoftworks.javablaze.model.TExpr.FieldOf;
@@ -20,6 +21,8 @@ import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import org.eclipse.jdt.internal.compiler.ast.ASTNode;
 import org.eclipse.jdt.internal.compiler.ast.AllocationExpression;
+import org.eclipse.jdt.internal.compiler.ast.Argument;
+import org.eclipse.jdt.internal.compiler.ast.ArrayAllocationExpression;
 import org.eclipse.jdt.internal.compiler.ast.ArrayReference;
 import org.eclipse.jdt.internal.compiler.ast.BinaryExpression;
 import org.eclipse.jdt.internal.compiler.ast.Block;
@@ -53,10 +56,15 @@ import java.util.Map;
 /** Turns the compiler's expressions into the model's, one call site per written call. */
 final class ExpressionReader {
     private final Map<MessageSend, Site> calls = new IdentityHashMap<>();
+    private final Map<AllocationExpression, Site> allocations = new IdentityHashMap<>();
     private final Map<ReferenceExpression, Site> references = new IdentityHashMap<>();
 
     Site site(MessageSend ms) {
         return calls.computeIfAbsent(ms, k -> new Site());
+    }
+
+    Site site(AllocationExpression a) {
+        return allocations.computeIfAbsent(a, k -> new Site());
     }
 
     Site site(ReferenceExpression re) {
@@ -78,7 +86,7 @@ final class ExpressionReader {
         }
         if (e instanceof ReferenceExpression r) {
             return new Function(
-                    r.isConstructorReference() ? constructed(r.lhs) : new CallOf(site(r)));
+                    r.isConstructorReference() ? constructed(r.lhs) : new CallOf(site(r)), null);
         }
         if (e instanceof LambdaExpression l) {
             return function(l);
@@ -86,8 +94,16 @@ final class ExpressionReader {
         if (e instanceof ConditionalExpression c) {
             return choice(c);
         }
+        if (e instanceof AllocationExpression a && diamond(a)) {
+            return new Diamond(site(a));
+        }
         TExpr ref = reference(e);
         return ref != null ? ref : typed(e);
+    }
+
+    /** Whether {@code new T<>(..)} leaves its type arguments to be told. */
+    static boolean diamond(AllocationExpression a) {
+        return a.type != null && (a.type.bits & ASTNode.IsDiamond) != 0;
     }
 
     /** What {@code Type::new} builds: the parser reads a bare type there as a name. */
@@ -100,8 +116,15 @@ final class ExpressionReader {
     }
 
     private TExpr function(LambdaExpression l) {
+        List<TExpr> params = new ArrayList<>();
+        if (l.arguments != null) {
+            for (Argument a : l.arguments) {
+                params.add(a.type == null ? new Unknown() : declaredOrArray(a.type));
+            }
+        }
         Expression body = result(l);
-        return body == null ? new Unknown() : new Function(read(body));
+        TExpr back = body == null && endsWithoutValue(l) ? new Named("void") : read(body);
+        return new Function(back, params);
     }
 
     /** Either branch of a conditional; a null branch says nothing about the type. */
@@ -123,6 +146,17 @@ final class ExpressionReader {
         return in != null && in.length > 0 && in[in.length - 1] instanceof ReturnStatement r
                 ? r.expression
                 : null;
+    }
+
+    /**
+     * Whether the last statement of a lambda's block is a call or the like, after which it ends.
+     */
+    private static boolean endsWithoutValue(LambdaExpression l) {
+        Statement[] in = l.body instanceof Block b ? b.statements : null;
+        return in == null
+                || in.length == 0
+                || in[in.length - 1] instanceof Expression
+                || in[in.length - 1] instanceof ReturnStatement;
     }
 
     /** A this, super or name; null when {@code e} is none of them. */
@@ -163,6 +197,13 @@ final class ExpressionReader {
     private static TExpr typed(Expression e) {
         if (e instanceof AllocationExpression a && a.type != null) {
             return declaredOrArray(a.type);
+        }
+        if (e instanceof ArrayAllocationExpression a) {
+            TExpr out = declared(a.type);
+            for (int i = 0; i < a.dimensions.length; i++) {
+                out = new Array(out);
+            }
+            return out;
         }
         if (e instanceof CastExpression c && c.type != null) {
             return declaredOrArray(c.type);

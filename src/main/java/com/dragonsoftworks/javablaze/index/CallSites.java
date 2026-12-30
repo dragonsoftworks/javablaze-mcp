@@ -22,6 +22,7 @@ import org.eclipse.jdt.internal.compiler.ast.ReferenceExpression;
 import org.eclipse.jdt.internal.compiler.ast.TypeReference;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,7 +46,7 @@ final class CallSites {
 
     /** A constructor call {@code new T(...)} is a call site named {@code <init>}. */
     void allocation(AllocationExpression a) {
-        Site site = new Site();
+        Site site = expressions.site(a);
         site.ctx = cursor.ctx();
         site.line = cursor.line(a.type != null ? a.type.sourceStart : a.sourceStart);
         site.name = "<init>";
@@ -92,6 +93,9 @@ final class CallSites {
         site.line = cursor.line(Math.toIntExact(ms.nameSourcePosition >>> 32));
         site.name = new String(ms.selector);
         site.recv = expressions.read(ms.receiver);
+        if (ms.typeArguments != null) {
+            site.typeArgs = Arrays.stream(ms.typeArguments).map(Names::writtenInFull).toList();
+        }
         arguments(site, ms.arguments);
         sites.add(site);
     }
@@ -131,6 +135,8 @@ final class CallSites {
             }
             case LambdaExpression l -> lambdas.put(l, type);
             case MessageSend ms -> expressions.site(ms).wanted = type;
+            case AllocationExpression a when ExpressionReader.diamond(a) ->
+                    expressions.site(a).wanted = type;
             case null, default -> {}
         }
     }

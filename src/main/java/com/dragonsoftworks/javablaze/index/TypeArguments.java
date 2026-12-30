@@ -3,14 +3,20 @@ package com.dragonsoftworks.javablaze.index;
 import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
 import com.dragonsoftworks.javablaze.model.FType;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** Carries the type arguments of a value up to the supertype that declares a member. */
 final class TypeArguments {
@@ -25,26 +31,78 @@ final class TypeArguments {
 
     /** What the type variables of {@code owner}, the value's type or a supertype, stand for. */
     Substitution of(T value, FType owner) {
-        if (owner.typeParams.isEmpty() || value.decl() == null) {
-            return Substitution.NONE;
+        T as = owner.typeParams.isEmpty() ? null : viewed(value, owner);
+        return as == null ? Substitution.NONE : bound(as);
+    }
+
+    /** The value as {@code type}, its own or a supertype; null when it is no such thing. */
+    @Nullable T viewed(T value, FType type) {
+        if (value.type() == type) {
+            return value;
         }
-        Deque<T> open = new ArrayDeque<>(List.of(value));
+        return value.type() == null || value == WANTED || !reached(value.type()).contains(type)
+                ? null
+                : lineage(value).filter(t -> t.type() == type).findFirst().orElseThrow();
+    }
+
+    private final Map<FType, Set<FType>> reached = new IdentityHashMap<>();
+
+    /** The type and every known supertype, nearest first. */
+    Set<FType> reached(FType type) {
+        Set<FType> known = reached.get(type);
+        if (known == null) {
+            known =
+                    lineage(self(type, Substitution.NONE))
+                            .map(T::type)
+                            .collect(Collectors.toCollection(LinkedHashSet::new));
+            reached.put(type, known);
+        }
+        return known;
+    }
+
+    /** The value's type and every known supertype, nearest first, each with its type arguments. */
+    Stream<T> lineage(T value) {
+        if (value.type() == null || value == WANTED) {
+            return Stream.empty();
+        }
         Set<FType> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        Deque<T> open = new ArrayDeque<>(List.of(value));
+        return Stream.generate(() -> next(open, seen)).takeWhile(Objects::nonNull);
+    }
+
+    private @Nullable T next(Deque<T> open, Set<FType> seen) {
         while (!open.isEmpty()) {
             T t = open.poll();
-            if (t.decl() == owner) {
-                return bound(t);
-            }
-            if (seen.add(t.decl())) {
+            if (seen.add(t.type())) {
                 open.addAll(supertypes(t));
+                open.addAll(librarySupertypes(t));
+                return t;
             }
         }
-        return Substitution.NONE;
+        return null;
+    }
+
+    private List<T> librarySupertypes(T t) {
+        FType type = t.type();
+        List<T> out = new ArrayList<>();
+        for (int i = 0; i < type.supers.size(); i++) {
+            String path = type.superPaths.get(i);
+            if (path != null && (type.file.library || scope.superType(type, i).isEmpty())) {
+                FType up = scope.library(path, type.file);
+                if (up != null) {
+                    out.add(new T(up.simple, null, List.of(), up).with(toSupertype(t, i)));
+                }
+            }
+        }
+        return out;
     }
 
     /** The source supertypes, with the type arguments the value's own give them. */
     List<T> supertypes(T t) {
         FType type = t.decl();
+        if (type == null) {
+            return List.of();
+        }
         List<T> out = new ArrayList<>();
         for (int i = 0; i < type.supers.size(); i++) {
             List<T> args = toSupertype(t, i);
@@ -55,7 +113,7 @@ final class TypeArguments {
 
     /** The type arguments the value's type gives the supertype it writes at that place. */
     List<T> toSupertype(T t, int at) {
-        FType type = t.decl();
+        FType type = t.type();
         Substitution known = bound(t);
         List<T> args = new ArrayList<>();
         for (String arg : type.superArgs.get(at)) {
@@ -64,8 +122,77 @@ final class TypeArguments {
         return args;
     }
 
-    private static Substitution bound(T t) {
-        List<String> variables = new ArrayList<>(t.decl().typeParams.keySet());
+    /** Stands in a type for the variable that is looked for. */
+    private static final T WANTED = new T("<wanted>", null, List.of(), new FType());
+
+    /** What a type written with the variable, read through {@link #wanted}, says it is. */
+    static Substitution wanted(String variable) {
+        return name -> name.equals(variable) ? WANTED : null;
+    }
+
+    /** The type itself, its variables read through what is known of them. */
+    T self(FType type, Substitution known) {
+        List<T> args = new ArrayList<>();
+        type.typeParams.keySet().forEach(v -> args.add(known.of(v)));
+        boolean library = type.file.library;
+        return new T(type.simple, library ? null : type, List.of(), library ? type : null)
+                .with(args);
+    }
+
+    static boolean asks(@Nullable T pattern) {
+        return pattern == WANTED
+                || (pattern != null && pattern.args().stream().anyMatch(TypeArguments::asks));
+    }
+
+    /** The part of the value that stands where the pattern has the wanted variable, or null. */
+    @Nullable T read(@Nullable T pattern, @Nullable T value) {
+        if (value == null || !asks(pattern)) {
+            return null;
+        }
+        if (pattern == WANTED) {
+            return value;
+        }
+        T as =
+                pattern.type() != null
+                        ? viewed(value, pattern.type())
+                        : value.type() == null && value.simple().equals(pattern.simple())
+                                ? value
+                                : null;
+        if (as == null || as.args().size() != pattern.args().size()) {
+            return null;
+        }
+        for (int i = 0; i < as.args().size(); i++) {
+            T found = read(pattern.args().get(i), as.args().get(i));
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    /** A type written without its type arguments, with those the type it is wanted as tells. */
+    T filled(T bare, @Nullable T as) {
+        if (!lacksArguments(bare) || as == null || as.type() == null) {
+            return bare;
+        }
+        List<T> args = new ArrayList<>();
+        for (String variable : bare.type().typeParams.keySet()) {
+            List<T> asked = new ArrayList<>();
+            for (String other : bare.type().typeParams.keySet()) {
+                asked.add(other.equals(variable) ? WANTED : null);
+            }
+            args.add(read(viewed(bare.with(asked), as.type()), as));
+        }
+        return args.stream().allMatch(Objects::isNull) ? bare : bare.with(args);
+    }
+
+    static boolean lacksArguments(T t) {
+        return t.type() != null && t.args().isEmpty() && !t.type().typeParams.isEmpty();
+    }
+
+    /** What the type variables of the value's own type stand for. */
+    static Substitution bound(T t) {
+        List<String> variables = new ArrayList<>(t.type().typeParams.keySet());
         return variables.size() == t.args().size()
                 ? name -> WrittenTypes.typeArg(t, variables.indexOf(name))
                 : Substitution.NONE;

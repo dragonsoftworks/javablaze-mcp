@@ -142,10 +142,12 @@ final class Extractor extends TypeVisitor {
         }
         if (star) {
             file.staticOwners.add(Names.simple(name));
+            file.staticPaths.put(Names.simple(name), name);
             return;
         }
         String owner = name.substring(0, Math.max(0, name.lastIndexOf('.')));
         file.staticMembers.put(Names.simple(name), Names.simple(owner));
+        file.staticPaths.put(Names.simple(owner), owner);
     }
 
     static String join(char[][] tokens) {

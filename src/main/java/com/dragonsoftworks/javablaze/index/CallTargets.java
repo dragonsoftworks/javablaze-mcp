@@ -9,13 +9,9 @@ import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr.Implicit;
 import com.dragonsoftworks.javablaze.model.TExpr.Name;
 
-import java.util.Collections;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 
 /** The one target of a call site, memoised. */
 final class CallTargets {
@@ -27,7 +23,13 @@ final class CallTargets {
     private final NameGuess guess;
     private final LibraryValues libraries;
 
-    CallTargets(SourceIndex index, TypeScope scope, ExpressionTypes values, MethodSearch methods) {
+    CallTargets(
+            SourceIndex index,
+            TypeScope scope,
+            ExpressionTypes values,
+            MethodSearch methods,
+            Once.Depth depth) {
+        this.known = new Once<>(depth, new Res(List.of(), "cycle"));
         this.index = Objects.requireNonNull(index);
         this.scope = Objects.requireNonNull(scope);
         this.values = Objects.requireNonNull(values);
@@ -36,26 +38,10 @@ final class CallTargets {
         this.libraries = new LibraryValues(scope, values, this::resolve);
     }
 
-    private final Map<Site, Res> memo = new IdentityHashMap<>();
-
-    private final Set<Site> active = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Once<Site, Res> known;
 
     Res resolve(Site s) {
-        Res hit = memo.get(s);
-        if (hit != null) {
-            return hit;
-        }
-        if (!active.add(s)) {
-            return new Res(List.of(), "cycle");
-        }
-        Res r;
-        try {
-            r = guessedAccessor(s, compute(s));
-        } finally {
-            active.remove(s);
-        }
-        memo.put(s, r);
-        return r;
+        return known.of(s, x -> guessedAccessor(x, compute(x)));
     }
 
     /**
@@ -149,7 +135,9 @@ final class CallTargets {
         if (t.decl() != null) {
             return methods.onType(t.decl(), s, 0);
         }
-        if (index.types(t.simple()).size() == 1 && !s.ctx.file.single.containsKey(t.simple())) {
+        if (t.library() == null
+                && index.types(t.simple()).size() == 1
+                && !s.ctx.file.single.containsKey(t.simple())) {
             return methods.onName(t.simple(), s, 0, new HashSet<>());
         }
         return null;
