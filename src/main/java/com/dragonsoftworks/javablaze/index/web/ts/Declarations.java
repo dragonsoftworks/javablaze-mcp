@@ -1,5 +1,7 @@
 package com.dragonsoftworks.javablaze.index.web.ts;
 
+import com.dragonsoftworks.javablaze.index.web.ts.Project.Symbol;
+
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
@@ -25,6 +27,9 @@ final class Declarations {
     private static final String QUERY = PATH + "tanstack-query.d.ts";
     private static final String RXJS = PATH + "rxjs.d.ts";
 
+    private static final Map<String, String> PIPES =
+            Map.of(PipeCalls.PIPE + "async", "AsyncPipe", PipeCalls.PIPE + "slice", "SlicePipe");
+
     /** The resource by the module a file imports; "" is what needs no import. */
     private static final Map<String, String> MODULES =
             Map.ofEntries(
@@ -41,6 +46,12 @@ final class Declarations {
                     Map.entry("react", PATH + "react.d.ts"),
                     Map.entry("rxjs", RXJS),
                     Map.entry("rxjs/operators", RXJS));
+
+    /** The class of the pipes every template may use, by the name it has in the written text. */
+    static @Nullable Symbol pipe(String name) {
+        String type = PIPES.get(name);
+        return type == null ? null : new Symbol("@angular/common", type, true);
+    }
 
     private Declarations() {}
 

@@ -135,7 +135,7 @@ final class Types {
             case "new_expression" -> created(e);
             case "await_expression" -> unwrap(of(e.first()), "Promise");
             case "parenthesized_expression", "non_null_expression" -> of(e.first());
-            case "sequence_expression" -> sequence(e);
+            case "sequence_expression" -> of(e.first());
             case "as_expression" -> {
                 List<Node> p = e.parts();
                 yield p.size() < 2 ? of(e.first()) : type(p.get(1), NO_ENV);
@@ -170,22 +170,6 @@ final class Types {
     private @Nullable Ty self(Node e) {
         Node c = Scopes.self(e);
         return c == null ? null : new Ty.Inst(c, List.of());
-    }
-
-    private @Nullable Ty sequence(Node e) {
-        List<Node> p = e.parts();
-        Ty t = p.isEmpty() ? null : of(p.get(0));
-        for (Node n : p) {
-            // a template pipe, as Template writes it
-            if (n.is("identifier") && n.text.startsWith(Template.PIPE)) {
-                String pipe = n.text.substring(Template.PIPE.length());
-                t =
-                        "async".equals(pipe)
-                                ? unwrap(places.emitted(t), "Promise")
-                                : "slice".equals(pipe) ? t : null;
-            }
-        }
-        return t;
     }
 
     private @Nullable Ty binary(Node e) {
@@ -272,9 +256,33 @@ final class Types {
         Source s = at.source;
         if (s.component != null) {
             Ty ref = s.refs.get(name);
-            return ref != null ? ref : member(new Ty.Inst(s.component, List.of()), name);
+            return ref != null ? ref : templateName(s, name);
         }
         return value(project.top(s, name));
+    }
+
+    /** A name in a template: a pipe, an event, else a member of the component. */
+    private @Nullable Ty templateName(Source s, String name) {
+        if (name.startsWith(PipeCalls.PIPE)) {
+            Node pipe = s.pipes.get(name);
+            Ty made =
+                    pipe == null
+                            ? instance(value(Declarations.pipe(name)))
+                            : new Ty.Inst(pipe, List.of());
+            return member(made, "transform");
+        }
+        Source.Event event = s.events.get(name);
+        return event == null ? member(new Ty.Inst(s.component, List.of()), name) : event(event);
+    }
+
+    private @Nullable Ty event(Source.Event e) {
+        for (Node on : e.on()) {
+            String output = Bindings.member(this, on, e.name(), 0);
+            if (output != null) {
+                return places.emitted(member(new Ty.Inst(on, List.of()), output));
+            }
+        }
+        return null;
     }
 
     @Nullable Ty value(@Nullable Symbol s) {

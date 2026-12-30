@@ -27,6 +27,15 @@ final class Source {
     /** For a template: what a {@code #name} stands for. */
     final Map<String, Ty> refs = new HashMap<>();
 
+    /** For a template: the class a pipe is, by the name it has in the written text. */
+    final Map<String, Node> pipes = new HashMap<>();
+
+    /** For a template: what may give an event, by the name it has in the written text. */
+    final Map<String, Event> events = new HashMap<>();
+
+    /** The classes on an element whose event is bound, and the name it is bound by. */
+    record Event(List<Node> on, String name) {}
+
     final Map<String, List<Node>> declared = new HashMap<>();
     final Map<String, Import> imports = new HashMap<>();
 

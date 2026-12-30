@@ -3,7 +3,9 @@ package com.dragonsoftworks.javablaze.index.web.ts;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -14,8 +16,8 @@ import java.util.regex.Pattern;
  */
 final class Template {
 
-    /** Stands before the name of a pipe in the written text. */
-    static final String PIPE = "$pipe_";
+    /** Stands before the number of an event binding in the written text. */
+    private static final String EVENT = "$event_";
 
     /** An attribute as written, brackets included. */
     record Attribute(String name, String value, int line) {}
@@ -25,6 +27,9 @@ final class Template {
 
     /** The use of a pipe. */
     record Pipe(String name, int line) {}
+
+    /** The event an element or a directive on it gives, by the name it is bound by. */
+    record Event(Element on, String name) {}
 
     private static final Pattern BLOCK =
             Pattern.compile(
@@ -43,6 +48,10 @@ final class Template {
 
     final List<Element> elements = new ArrayList<>();
     final List<Pipe> pipes = new ArrayList<>();
+
+    /** The event bindings by the name their event has in the written text. */
+    final Map<String, Event> events = new HashMap<>();
+
     private final String text;
     private final List<String> statements = new ArrayList<>();
     private final List<Integer> lines = new ArrayList<>();
@@ -85,7 +94,8 @@ final class Template {
 
     /** Adds the bindings a component's {@code host} holds. */
     void host(String name, String value, int at) {
-        binding(name.startsWith("[") || name.startsWith("(") ? name : "", value, at);
+        Element self = new Element("", List.of(), at);
+        binding(self, name.startsWith("[") || name.startsWith("(") ? name : "", value, at);
     }
 
     String written() {
@@ -215,12 +225,12 @@ final class Template {
         return text.length();
     }
 
-    private static boolean isQuote(char c) {
+    static boolean isQuote(char c) {
         return c == '\'' || c == '"' || c == '`';
     }
 
     /** What a character adds to the depth of brackets. */
-    private static int nesting(char c) {
+    static int nesting(char c) {
         if ("([{".indexOf(c) >= 0) {
             return 1;
         }
@@ -472,7 +482,7 @@ final class Template {
         }
         for (Attribute a : e.attributes()) {
             if (!scoping(a.name())) {
-                binding(a.name(), a.value(), a.line());
+                binding(e, a.name(), a.value(), a.line());
             }
         }
         if (scope && empty) {
@@ -550,10 +560,12 @@ final class Template {
         }
     }
 
-    private void binding(String name, String value, int from) {
+    private void binding(Element on, String name, String value, int from) {
         if (name.startsWith("(")) {
             if (!value.isBlank()) {
-                emit("{ let $event; " + value + "; }", from);
+                String event = EVENT + events.size();
+                events.put(event, new Event(on, Selector.plain(name)));
+                emit("{ let $event = " + event + "; " + value + "; }", from);
             }
         } else if (name.startsWith("[") || name.startsWith("bind-")) {
             if (!value.isBlank()) {
@@ -577,7 +589,7 @@ final class Template {
         }
     }
 
-    private static int newlines(String s, int until) {
+    static int newlines(String s, int until) {
         int n = 0;
         for (int i = 0; i < until; i++) {
             if (s.charAt(i) == '\n') {
@@ -587,74 +599,13 @@ final class Template {
         return n;
     }
 
+    private String code(String e, int from) {
+        return PipeCalls.written(e, from, pipes);
+    }
+
     private void expression(String code, int from) {
         if (!code.isBlank()) {
             emit("(" + code(code, from) + ");", from);
         }
-    }
-
-    /** Pipes as further items of a sequence: {@code a | date: b} is {@code a , $pipe_date , b}. */
-    private String code(String e, int from) {
-        if (e.indexOf('|') < 0) {
-            return e;
-        }
-        StringBuilder b = new StringBuilder(e.length() + 16);
-        // per open bracket: whether a pipe stands in it, so that a colon separates its arguments
-        Deque<Boolean> piped = new ArrayDeque<>();
-        piped.push(false);
-        int i = 0;
-        while (i < e.length()) {
-            char c = e.charAt(i);
-            if (isQuote(c)) {
-                int close = e.indexOf(c, i + 1);
-                int next = close < 0 ? e.length() : close + 1;
-                b.append(e, i, next);
-                i = next;
-            } else if (e.startsWith("||", i)) {
-                b.append("||");
-                i += 2;
-            } else if (c == '|') {
-                piped.pop();
-                piped.push(true);
-                i = pipe(e, i + 1, from, b);
-            } else {
-                b.append(plain(c, piped));
-                i++;
-            }
-        }
-        return b.toString();
-    }
-
-    /** Follows the brackets and commas; gives the character to write. */
-    private static char plain(char c, Deque<Boolean> piped) {
-        if (nesting(c) > 0) {
-            piped.push(false);
-        } else if (nesting(c) < 0 && piped.size() > 1) {
-            piped.pop();
-        } else if (c == ',') {
-            piped.pop();
-            piped.push(false);
-        } else if (c == ':' && piped.peek()) {
-            return ',';
-        }
-        return c;
-    }
-
-    /** Writes the pipe whose name starts after a bar; gives the place after the name. */
-    private int pipe(String e, int after, int from, StringBuilder b) {
-        b.append(", ");
-        int i = after;
-        while (i < e.length() && Character.isWhitespace(e.charAt(i))) {
-            b.append(e.charAt(i));
-            i++;
-        }
-        int s = i;
-        while (i < e.length() && Character.isJavaIdentifierPart(e.charAt(i))) {
-            i++;
-        }
-        String name = e.substring(s, i);
-        pipes.add(new Pipe(name, from + newlines(e, s)));
-        b.append(PIPE).append(name);
-        return i;
     }
 }
