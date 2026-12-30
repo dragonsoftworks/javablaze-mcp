@@ -1,6 +1,8 @@
 package com.dragonsoftworks.javablaze.server;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -9,6 +11,9 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 /** One session over a copy of the fullstack fixture: every edit shows in the next ask. */
@@ -77,5 +82,100 @@ class SessionEditsTest {
 
         Files.delete(service);
         assertFalse(s.ask(root, "search OrderService").text().contains("OrderService.java"));
+    }
+
+    private static final List<String> QUESTIONS =
+            List.of(
+                    "entry_points",
+                    "search *",
+                    "search Order*.*",
+                    "used_by OrderService",
+                    "used_by OrderService.find",
+                    "used_by GET /api/orders",
+                    "used_by GET /api/v2/orders",
+                    "used_by load",
+                    "calls OrderController.*",
+                    "source OrderService");
+
+    private interface Edit {
+        void apply(Path java, Path web) throws IOException;
+    }
+
+    /** Edits whose effect shows in files that were not edited, and the plain ones. */
+    private static Map<String, Edit> edits() {
+        Map<String, Edit> edits = new LinkedHashMap<>();
+        edits.put(
+                "a constant another file maps with",
+                (java, web) -> {
+                    Files.writeString(
+                            java.resolve("Paths.java"),
+                            "package shop; class Paths { static final String V = \"/api/v1\"; }");
+                    replace(java.resolve("OrderController.java"), "\"/api/orders\"", "Paths.V");
+                });
+        edits.put(
+                "that constant alone",
+                (java, web) -> replace(java.resolve("Paths.java"), "/api/v1", "/api/v2/orders"));
+        edits.put(
+                "a second type of the same name",
+                (java, web) -> {
+                    Files.createDirectories(java.resolve("copy"));
+                    Files.writeString(
+                            java.resolve("copy/Paths.java"), "package shop.copy; class Paths {}");
+                });
+        edits.put(
+                "the first of the two gone",
+                (java, web) -> Files.delete(java.resolve("copy/Paths.java")));
+        edits.put(
+                "a moved file",
+                (java, web) ->
+                        Files.move(
+                                java.resolve("OrderRepository.java"),
+                                java.resolve("copy/OrderRepository.java")));
+        edits.put(
+                "a file cut in the middle",
+                (java, web) -> {
+                    String text = Files.readString(java.resolve("OrderService.java"));
+                    Files.writeString(
+                            java.resolve("OrderService.java"),
+                            text.substring(0, text.length() / 2));
+                });
+        edits.put(
+                "a new web file",
+                (java, web) ->
+                        Files.writeString(
+                                web.resolve("src/load.ts"),
+                                "export const load = () => fetch('/api/v2/orders');"));
+        edits.put(
+                "an import through a new alias",
+                (java, web) -> {
+                    Files.writeString(
+                            web.resolve("src/use.ts"),
+                            "import { load } from '@app/load'; export const use = () => load();");
+                    Files.writeString(
+                            web.resolve("tsconfig.json"),
+                            "{\"compilerOptions\":{\"paths\":{\"@app/*\":[\"./src/*\"]}}}");
+                });
+        edits.put("that alias gone", (java, web) -> Files.delete(web.resolve("tsconfig.json")));
+        return edits;
+    }
+
+    @Test
+    void anUpdatedIndexAnswersLikeOneBuiltFromNothing() throws Exception {
+        Path root = copy();
+        Session held = new Session();
+        held.ask(root, "entry_points");
+        for (Map.Entry<String, Edit> edit : edits().entrySet()) {
+            Map<String, String> before = answers(held, root);
+            edit.getValue().apply(root.resolve("src/main/java/shop"), root.resolve("web"));
+            Map<String, String> fresh = answers(new Session(), root);
+            assertEquals(fresh, answers(held, root), edit.getKey());
+            assertNotEquals(before, fresh, edit.getKey() + " shows in no answer");
+        }
+    }
+
+    private static Map<String, String> answers(Session s, Path root) {
+        Map<String, String> out = new LinkedHashMap<>();
+        QUESTIONS.forEach(q -> out.put(q, s.ask(root, q).text()));
+        return out;
     }
 }

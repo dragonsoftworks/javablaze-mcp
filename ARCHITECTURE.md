@@ -67,9 +67,20 @@ Config keys (`ConfigKeys`) are read from the files on the first question that na
 
 ### Freshness
 
-`Session` holds one `SourceIndex`. On each ask, `Freshness.changed()` stats every held file; a size or mtime
-difference is confirmed by content hash. Each folder above a held file is compared by mtime, and only a moved folder
-relists the tree. Any change, or another root, rebuilds the index.
+`Session` holds one `SourceIndex`. On each ask, `Freshness.changed()` stats every held file; a size or time
+difference is confirmed by content hash. Every folder the listing entered is compared by time, and only a moved folder
+relists the tree. Held files are the Java, web and config files, and the settings that decide what is read and how
+imports resolve: build files, `package.json`, `tsconfig` and `jsconfig` files, `.gitignore`.
+
+A change updates the index from the `Snapshot` of the old one:
+
+1. The tree is listed again.
+2. A file whose content stands keeps its `Parsed`; the others are parsed.
+3. Everything derived from parsed files (the by-name maps, constants, inherited routes) is made again from nothing.
+4. `WebFacts` stand when no web file and no setting changed.
+
+A `Parsed` is never written to after its parse. So an update and a build from nothing give the same answers, and
+`SessionEditsTest` compares them after each kind of edit.
 
 ## Rules as tables
 

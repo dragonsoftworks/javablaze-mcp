@@ -1,5 +1,6 @@
 package com.dragonsoftworks.javablaze.server;
 
+import com.dragonsoftworks.javablaze.index.Snapshot;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 import com.dragonsoftworks.javablaze.verbs.Grammar;
 import com.dragonsoftworks.javablaze.verbs.Tool;
@@ -53,10 +54,14 @@ public final class Session {
     private synchronized Grammar grammarFor(Path root) throws IOException, InterruptedException {
         Path real = root.toRealPath();
         if (grammar == null || !real.equals(heldRoot) || held.changed()) {
+            Snapshot earlier = held != null && real.equals(heldRoot) ? held.snapshot() : null;
             // the old index goes first: a large one would not fit beside the new one
             grammar = null;
             held = null;
-            held = SourceIndex.build(real, THREADS);
+            held =
+                    earlier == null
+                            ? SourceIndex.build(real, THREADS)
+                            : SourceIndex.update(real, THREADS, earlier);
             heldRoot = real;
             grammar = new Grammar(held);
         }

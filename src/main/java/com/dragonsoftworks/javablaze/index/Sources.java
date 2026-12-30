@@ -10,7 +10,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -30,9 +32,25 @@ import java.util.stream.Stream;
  */
 public final class Sources {
 
-    /** The files one listing names. */
+    /**
+     * The files one listing names, and every folder it entered with the time it had then. The
+     * settings are no source: they decide which files are read and how imports resolve.
+     */
     public record Listing(
-            List<String> sources, List<String> configs, List<String> web, List<String> webTests) {}
+            List<String> sources,
+            List<String> configs,
+            List<String> web,
+            List<String> webTests,
+            List<String> settings,
+            Map<String, FileTime> folders) {
+
+        /** Every file listed. */
+        Set<String> files() {
+            return Stream.of(sources, configs, web, webTests, settings)
+                    .flatMap(List::stream)
+                    .collect(Collectors.toCollection(TreeSet::new));
+        }
+    }
 
     private static final Set<String> OUTPUT_FOLDERS = Set.of("target", "build");
 
@@ -43,6 +61,11 @@ public final class Sources {
     private final Set<String> ignored;
 
     private final Path root;
+
+    /** Every folder entered, by its first visit: its entries are read after that time. */
+    private final Map<String, FileTime> folders = new HashMap<>();
+
+    private final List<String> settings = new ArrayList<>();
 
     private Sources(Path root, Set<String> ignored) {
         this.root = Objects.requireNonNull(root);
@@ -72,7 +95,13 @@ public final class Sources {
         Map<Boolean, List<String>> web =
                 sources.webSources().stream()
                         .collect(Collectors.partitioningBy(Sources::isWebTest));
-        return new Listing(java, configs, web.get(false), web.get(true));
+        return new Listing(
+                java,
+                configs,
+                web.get(false),
+                web.get(true),
+                List.copyOf(sources.settings),
+                Map.copyOf(sources.folders));
     }
 
     /** Folders no web walk enters (dependency and output folders come from the shared rules). */
@@ -261,14 +290,17 @@ public final class Sources {
      */
     private List<String> javaSources() throws IOException {
         List<Path> outputs = new ArrayList<>();
-        Set<String> out =
-                new TreeSet<>(
-                        walk(
+        Map<Boolean, List<String>> found =
+                walk(
                                 root,
-                                f -> f.endsWith(".java"),
+                                f -> f.endsWith(".java") || isSetting(f),
                                 Sources::hidden,
                                 false,
-                                d -> unitOutput(d, outputs)));
+                                d -> unitOutput(d, outputs))
+                        .stream()
+                        .collect(Collectors.partitioningBy(Sources::isSetting));
+        settings.addAll(found.get(true));
+        Set<String> out = new TreeSet<>(found.get(false));
         for (Path output : outputs) {
             boolean isIgnored = ignored.contains(relative(root, output) + "/");
             String prefix = relative(root, output) + "/";
@@ -310,6 +342,15 @@ public final class Sources {
     private static boolean generatedPrune(String folder) {
         return hidden(folder) || "classes".equals(folder) || "test-classes".equals(folder);
     }
+
+    private static boolean isSetting(String rel) {
+        String n = lastName(rel);
+        return BUILD_FILES.contains(n) || SETTINGS.matcher(n).matches();
+    }
+
+    private static final Pattern SETTINGS =
+            // regex: the names of ignore rules, package manifests and TypeScript configs
+            Pattern.compile("\\.gitignore|package\\.json|(?:.+\\.)?[tj]sconfig(?:[.-].+)?\\.json");
 
     private static String lastName(String path) {
         return path.substring(path.lastIndexOf('/') + 1);
@@ -374,6 +415,7 @@ public final class Sources {
         @Override
         public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) {
             if (d.equals(dir)) {
+                folders.putIfAbsent(relative(root, d), a.lastModifiedTime());
                 return FileVisitResult.CONTINUE;
             }
             String rel = relative(dir, d);
@@ -384,7 +426,11 @@ public final class Sources {
                             || (!forced
                                     && ignored.contains(base + rel + "/")
                                     && !(keepGenerated && GeneratedFolders.isName(lastName(rel))));
-            return skip ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+            if (skip) {
+                return FileVisitResult.SKIP_SUBTREE;
+            }
+            folders.putIfAbsent(base + rel, a.lastModifiedTime());
+            return FileVisitResult.CONTINUE;
         }
 
         @Override

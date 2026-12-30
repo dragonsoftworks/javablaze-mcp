@@ -6,7 +6,6 @@
  */
 package com.dragonsoftworks.javablaze.index;
 
-import com.dragonsoftworks.javablaze.index.web.Decls;
 import com.dragonsoftworks.javablaze.index.web.PathRefs;
 import com.dragonsoftworks.javablaze.index.web.Syntax;
 import com.dragonsoftworks.javablaze.index.web.WebIndex;
@@ -37,6 +36,7 @@ import org.eclipse.jdt.internal.compiler.parser.Parser;
 import org.eclipse.jdt.internal.compiler.problem.DefaultProblemFactory;
 import org.eclipse.jdt.internal.compiler.problem.ProblemReporter;
 import org.eclipse.jdt.internal.compiler.util.Util;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -44,6 +44,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -51,6 +52,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ExecutionException;
@@ -75,20 +77,13 @@ public final class SourceIndex implements Corpus {
 
     public final String root;
     private final Path rootPath;
-    private final Freshness freshness;
     private final Syntax syntax;
-
-    /** Web files listed: parsed on ask by {@link #web}, never held. */
-    private final List<String> webFiles = new ArrayList<>();
-
-    private final List<String> webTests = new ArrayList<>();
-
-    private WebIndex web;
+    private final Snapshot snapshot;
 
     final List<FFile> files = new ArrayList<>();
 
     /** Application and bootstrap config files outside test folders, relative to the root. */
-    final List<String> configFiles = new ArrayList<>();
+    private final List<String> configFiles;
 
     final Map<String, List<FType>> typesBySimple = new HashMap<>();
     final Map<String, FType> typesByFqn = new HashMap<>();
@@ -109,12 +104,13 @@ public final class SourceIndex implements Corpus {
     /** The endpoint interpreter every file is read with. */
     private final Endpoint endpoint;
 
-    private SourceIndex(Path root, Endpoint endpoint, Syntax syntax) {
+    private SourceIndex(Path root, Endpoint endpoint, Syntax syntax, Snapshot snapshot) {
         this.endpoint = endpoint;
         this.syntax = syntax;
         this.root = root.toString();
         this.rootPath = root;
-        this.freshness = new Freshness(root);
+        this.snapshot = snapshot;
+        this.configFiles = snapshot.listing.configs();
     }
 
     /** Parses every listed file on {@code threads} threads and assembles the index. */
@@ -134,37 +130,95 @@ public final class SourceIndex implements Corpus {
      */
     public static SourceIndex build(Path root, int threads, Endpoint endpoint, Syntax syntax)
             throws IOException, InterruptedException {
-        Sources.Listing listing = Sources.list(root);
-        SourceIndex index = new SourceIndex(root, endpoint, syntax);
-        index.freshness.recordDirs(listing);
-        for (String rel : listing.configs()) {
-            index.configFiles.add(rel);
-            index.freshness.record(rel, false);
-        }
-        for (String rel : listing.web()) {
-            index.webFiles.add(rel);
-            index.freshness.record(rel, false);
-        }
-        for (String rel : listing.webTests()) {
-            index.webTests.add(rel);
-            index.freshness.record(rel, false);
-        }
-        List<Parsed> parsed = new ArrayList<>();
-        List<Parsed> generated = new ArrayList<>();
-        try (ExecutorService pool = Executors.newFixedThreadPool(threads)) {
-            Map<String, Future<Parsed>> reads = new LinkedHashMap<>();
-            for (String rel : listing.sources()) {
-                reads.put(rel, pool.submit(() -> index.parseListed(rel)));
-            }
-            for (Map.Entry<String, Future<Parsed>> read : reads.entrySet()) {
-                Parsed p = result(read.getKey(), read.getValue());
-                if (p != null) {
-                    (Sources.isGenerated(p.file().path) ? generated : parsed).add(p);
+        return new Reader(root, endpoint, syntax, null).index(threads);
+    }
+
+    /**
+     * The index of the tree as it is now, taking over what has not changed since the snapshot of an
+     * earlier index of the same root.
+     */
+    public static SourceIndex update(Path root, int threads, Snapshot earlier)
+            throws IOException, InterruptedException {
+        return new Reader(root, Endpoint.ALL, Syntax.standard(), earlier).index(threads);
+    }
+
+    /** What this index read, for the next one of the same root. */
+    public Snapshot snapshot() {
+        return snapshot;
+    }
+
+    /** Reads a tree into a snapshot, over an earlier one of the same root when there is one. */
+    private record Reader(Path root, Endpoint endpoint, Syntax syntax, @Nullable Snapshot earlier) {
+
+        SourceIndex index(int threads) throws IOException, InterruptedException {
+            Sources.Listing listing = Sources.list(root);
+            Freshness freshness = new Freshness(root, listing.folders());
+            try (ExecutorService pool = Executors.newFixedThreadPool(threads)) {
+                Map<String, Future<Optional<Parsed>>> reads = new LinkedHashMap<>();
+                for (String rel : listing.sources()) {
+                    reads.put(rel, pool.submit(() -> java(rel, freshness)));
                 }
+                listing.configs().forEach(rel -> kept(rel, freshness));
+                WebFacts web = web(listing, freshness);
+                Map<String, Parsed> parsed = new LinkedHashMap<>();
+                for (Map.Entry<String, Future<Optional<Parsed>>> read : reads.entrySet()) {
+                    result(read.getKey(), read.getValue())
+                            .ifPresent(p -> parsed.put(read.getKey(), p));
+                }
+                Snapshot now = new Snapshot(listing, freshness, parsed, web);
+                SourceIndex index = new SourceIndex(root, endpoint, syntax, now);
+                index.assemble(parsed.values(), pool);
+                return index;
             }
-            index.assemble(parsed, generated, pool);
         }
-        return index;
+
+        /** Whether a file stands as it was; one that does not is recorded as it is now. */
+        private boolean kept(String rel, Freshness freshness) {
+            if (earlier != null && freshness.keep(rel, earlier.freshness)) {
+                return true;
+            }
+            try {
+                freshness.read(rel);
+            } catch (IOException e) {
+                // recorded as unreadable: it counts as changed once it can be read
+                return false;
+            }
+            return false;
+        }
+
+        /** The web facts: the earlier ones when no web file and no setting has changed. */
+        private WebFacts web(Sources.Listing listing, Freshness freshness) {
+            long changed =
+                    Stream.of(listing.web(), listing.webTests(), listing.settings())
+                            .flatMap(List::stream)
+                            .filter(rel -> !kept(rel, freshness))
+                            .count();
+            return earlier != null && changed == 0 && earlier.sameWeb(listing)
+                    ? earlier.web
+                    : new WebFacts(syntax, root, listing.web(), listing.webTests());
+        }
+
+        private Optional<Parsed> java(String rel, Freshness freshness) {
+            if (earlier != null
+                    && earlier.parsed.containsKey(rel)
+                    && freshness.keep(rel, earlier.freshness)) {
+                return Optional.of(earlier.parsed.get(rel));
+            }
+            try {
+                byte[] bytes = freshness.read(rel);
+                // a parser that met a syntax error skips the bodies of later files: one per file
+                String text =
+                        StandardCharsets.UTF_8
+                                .newDecoder()
+                                .decode(ByteBuffer.wrap(bytes))
+                                .toString();
+                return Optional.of(Extractor.extract(parser(), rel, text, endpoint));
+            } catch (IOException e) {
+                // unreadable or not UTF-8: left out, the other files still count. The parser
+                // recovers from broken source itself, so anything else it or we throw is a bug
+                return Optional.empty();
+            }
+        }
     }
 
     /**
@@ -183,7 +237,7 @@ public final class SourceIndex implements Corpus {
      * empty when the file is not listed or cannot be read.
      */
     public List<Map<String, WebNode>> web(String rel, String pattern) {
-        if (!webFiles.contains(rel)) {
+        if (!webFiles().contains(rel)) {
             return List.of();
         }
         try {
@@ -193,22 +247,14 @@ public final class SourceIndex implements Corpus {
         }
     }
 
-    /** The web facts, read on the first ask for them and kept until the index is rebuilt. */
-    public synchronized WebIndex web() {
-        if (web == null) {
-            web = WebIndex.build(syntax, rootPath, webFiles);
-        }
-        return web;
+    /** The web requests and screens, read on the first ask for them. */
+    public WebIndex web() {
+        return snapshot.web.index();
     }
 
-    private List<WebDecl> webDecls;
-
     /** The web type declarations and schema consts, found once on the first ask. */
-    public synchronized List<WebDecl> webDecls() {
-        if (webDecls == null) {
-            webDecls = Decls.find(syntax, rootPath, webFiles);
-        }
-        return webDecls;
+    public List<WebDecl> webDecls() {
+        return snapshot.web.decls();
     }
 
     /**
@@ -230,14 +276,9 @@ public final class SourceIndex implements Corpus {
                 .toList();
     }
 
-    private Symbols symbols;
-
-    /** The names of the web code and what uses them; files are parsed as questions reach them. */
-    public synchronized Symbols symbols() {
-        if (symbols == null) {
-            symbols = new Symbols(syntax, rootPath, webFiles, webTests);
-        }
-        return symbols;
+    /** The names of the web code and what uses them. */
+    public Symbols symbols() {
+        return snapshot.web.symbols();
     }
 
     private List<PathRef> pathRefs;
@@ -245,33 +286,23 @@ public final class SourceIndex implements Corpus {
     /** The web string literals that equal a Java route path, found once on the first ask. */
     public synchronized List<PathRef> pathRefs() {
         if (pathRefs == null) {
-            pathRefs = PathRefs.find(syntax, rootPath, webFiles, routes(), web().requests());
+            pathRefs = PathRefs.find(syntax, rootPath, webFiles(), routes(), web().requests());
         }
         return pathRefs;
     }
 
     /** The web files listed, relative to the root. */
     public List<String> webFiles() {
-        return webFiles;
+        return snapshot.web.files();
     }
 
-    private Parsed parseListed(String rel) {
-        try {
-            // stat before the read: a change during the read shows at the next check
-            byte[] bytes = freshness.record(rel, true);
-            // a parser that met a syntax error skips the bodies of later files: one per file
-            String text =
-                    StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
-            return Extractor.extract(parser(), rel, text, endpoint);
-        } catch (IOException e) {
-            // unreadable or not UTF-8: left out, the other files still count. The parser recovers
-            // from broken source itself, so anything else it or we throw is a bug
-            return null;
-        }
-    }
-
-    private void assemble(List<Parsed> parsed, List<Parsed> generated, ExecutorService pool)
+    private void assemble(Collection<Parsed> read, ExecutorService pool)
             throws InterruptedException {
+        List<Parsed> parsed = new ArrayList<>();
+        List<Parsed> generated = new ArrayList<>();
+        for (Parsed p : read) {
+            (Sources.isGenerated(p.file().path) ? generated : parsed).add(p);
+        }
         Set<String> memberNames = new HashSet<>();
         for (Parsed p : parsed) {
             p.file().types.forEach(t -> t.members.forEach(m -> memberNames.add(m.name())));
@@ -282,6 +313,11 @@ public final class SourceIndex implements Corpus {
             add(p, memberNames);
             keepTypeUses(p, typeNames, p.file().test ? testTypeUses : typeUses);
         }
+        readRoutes(parsed, generated, pool);
+    }
+
+    private void readRoutes(List<Parsed> parsed, List<Parsed> generated, ExecutorService pool)
+            throws InterruptedException {
         // test sources add call sites only: their routes are never entries
         List<Parsed> project = parsed.stream().filter(p -> !p.file().test).toList();
         spring =
@@ -324,20 +360,30 @@ public final class SourceIndex implements Corpus {
                 break;
             }
             ctx = next;
-            Map<Integer, Future<SpringRules.Result>> reads = new LinkedHashMap<>();
-            for (int i = 0; i < parsed.size(); i++) {
-                SpringRules.Result r = results.get(i);
-                if (r != null && SpringRules.needsReread(r, next)) {
-                    FFile file = parsed.get(i).file();
-                    reads.put(i, pool.submit(() -> reread(file, next, r)));
-                }
-            }
-            for (Map.Entry<Integer, Future<SpringRules.Result>> read : reads.entrySet()) {
-                int at = read.getKey();
-                results.set(at, result(parsed.get(at).file().path, read.getValue()));
-            }
+            round(parsed, results, next, pool);
         }
         return results.stream().filter(Objects::nonNull).toList();
+    }
+
+    /** Reads the files that need the context once more, side by side: a round changes no input. */
+    private void round(
+            List<Parsed> parsed,
+            List<SpringRules.Result> results,
+            Map<String, SpringRules.TypeFacts> ctx,
+            ExecutorService pool)
+            throws InterruptedException {
+        Map<Integer, Future<SpringRules.Result>> reads = new LinkedHashMap<>();
+        for (int i = 0; i < parsed.size(); i++) {
+            SpringRules.Result r = results.get(i);
+            if (r != null && SpringRules.needsReread(r, ctx)) {
+                FFile file = parsed.get(i).file();
+                reads.put(i, pool.submit(() -> reread(file, ctx, r)));
+            }
+        }
+        for (Map.Entry<Integer, Future<SpringRules.Result>> read : reads.entrySet()) {
+            int at = read.getKey();
+            results.set(at, result(parsed.get(at).file().path, read.getValue()));
+        }
     }
 
     /**
@@ -375,7 +421,7 @@ public final class SourceIndex implements Corpus {
 
     /** Whether the tree differs from this index; see {@link Freshness#changed}. */
     public boolean changed() throws IOException {
-        return freshness.changed();
+        return snapshot.freshness.changed();
     }
 
     static Parser parser() {
