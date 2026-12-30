@@ -1,24 +1,29 @@
 package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.model.FMethod;
+import com.dragonsoftworks.javablaze.model.Wire;
 import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
 
 import org.eclipse.jdt.internal.compiler.ast.Assignment;
 import org.eclipse.jdt.internal.compiler.ast.Expression;
 import org.eclipse.jdt.internal.compiler.ast.FieldReference;
+import org.eclipse.jdt.internal.compiler.ast.MessageSend;
 import org.eclipse.jdt.internal.compiler.ast.QualifiedNameReference;
 import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
 import org.eclipse.jdt.internal.compiler.ast.ThisReference;
 import org.jspecify.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /** The fields a constructor or an injected method fills from its parameters. */
 final class InjectedFields {
 
     private InjectedFields() {}
 
-    /** A parameter's qualifier follows the bean to the field the method assigns it to. */
+    /** A parameter's annotations follow the bean to the field the method assigns it to. */
     static void assigned(@Nullable FMethod m, Assignment a) {
-        if (m == null || !(a.expression instanceof SingleNameReference r)) {
+        if (m == null || !(checked(a.expression) instanceof SingleNameReference r)) {
             return;
         }
         String field = assignedField(a.lhs);
@@ -29,13 +34,21 @@ final class InjectedFields {
         if (!m.paramNames.contains(param)) {
             return;
         }
-        String wire = m.paramWires.get(param);
-        if (wire != null) {
-            m.owner.wires.putIfAbsent(field, wire);
-        }
         if (injectedParam(m, param)) {
-            m.owner.injectedFields.add(field);
+            m.owner
+                    .wires
+                    .computeIfAbsent(field, k -> new ArrayList<>())
+                    .add(new Wire(param, m.paramMarkers.getOrDefault(param, List.of()), m));
         }
+    }
+
+    /** The value that {@code Objects.requireNonNull} hands on. */
+    private static Expression checked(Expression e) {
+        return e instanceof MessageSend ms
+                        && ms.arguments != null
+                        && "requireNonNull".equals(new String(ms.selector))
+                ? ms.arguments[0]
+                : e;
     }
 
     private static String assignedField(Expression lhs) {

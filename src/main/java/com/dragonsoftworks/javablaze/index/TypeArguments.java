@@ -267,4 +267,77 @@ final class TypeArguments {
         int at = names.indexOf(name);
         return at < 0 ? null : args.get(at);
     }
+
+    /**
+     * Whether a value of that type can be an instance of {@code candidate}, both seen as {@code
+     * owner}: false only when type arguments of both are known and differ.
+     */
+    boolean mayBe(T value, FType owner, FType candidate) {
+        T asOwner = viewed(value, owner);
+        if (asOwner == null || asOwner.args().isEmpty()) {
+            return true;
+        }
+        T asCandidate = viewed(self(candidate, Substitution.NONE), owner);
+        if (asCandidate == null || asCandidate.args().size() != asOwner.args().size()) {
+            return true;
+        }
+        for (int i = 0; i < asOwner.args().size(); i++) {
+            if (certainlyDifferent(asOwner.args().get(i), asCandidate.args().get(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** True only when both types are known and cannot be the same. */
+    private boolean certainlyDifferent(T a, T b) {
+        if (a == null || b == null) {
+            return false;
+        }
+        if (headDifferent(a, b)) {
+            return true;
+        }
+        if (a.args().size() != b.args().size()) {
+            return false;
+        }
+        for (int i = 0; i < a.args().size(); i++) {
+            if (certainlyDifferent(a.args().get(i), b.args().get(i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean headDifferent(T a, T b) {
+        if (a.decl() != null && b.decl() != null) {
+            return !a.decl().fqn.equals(b.decl().fqn);
+        }
+        if (a.decl() != null || b.decl() != null) {
+            return a.decl() == null ? outsideOf(b, a) : outsideOf(a, b);
+        }
+        if (a.library() != null && b.library() != null) {
+            return !a.library().fqn.equals(b.library().fqn);
+        }
+        if (a.simple() == null || b.simple() == null) {
+            return false;
+        }
+        return !a.simple().equals(b.simple());
+    }
+
+    /**
+     * Whether a type no source declares is certainly none the project type stands for: not a
+     * supertype of it, which a wildcard may name.
+     */
+    private boolean outsideOf(T project, T other) {
+        if (WrittenTypes.ARRAY.equals(other.simple())) {
+            return true;
+        }
+        if (other.simple() == null
+                || other.simple().equals(project.simple())
+                || WrittenTypes.UNBOUNDED.equals(other.simple())) {
+            return false;
+        }
+        return !scope.mayExtendOutside(project.decl(), other.simple())
+                && !reached(project.decl()).contains(other.library());
+    }
 }

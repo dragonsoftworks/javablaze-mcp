@@ -219,7 +219,7 @@ public final class SpringRules {
                             + "ManagedBean");
 
     /** The method annotation that declares a bean. */
-    public static final Set<String> BEAN_METHODS = Set.of("Bean");
+    public static final String BEAN = "Bean";
 
     /** The annotation that marks a bean as the primary candidate by type. */
     public static final String PRIMARY = "Primary";

@@ -66,20 +66,14 @@ public final class FType {
     /** The Spring bean name of the class, written or its decapitalized simple name; null. */
     public String beanName;
 
-    /** All names the class stereotype, explicit names and qualifiers give its bean. */
-    public final Set<String> beanNames = new LinkedHashSet<>();
+    /** The annotations written on the type, with their values. */
+    public final List<Marker> markers = new ArrayList<>();
 
     /** The topics or queues of a class-level broker listener, name=value; null when none. */
     public String channel;
 
-    /** Field name to the bean name its injection annotation writes. */
-    public final Map<String, String> wires = new HashMap<>();
-
-    /** Fields a constructor or injector method fills from its parameters. */
-    public final Set<String> injectedFields = new HashSet<>();
-
-    /** Method name to the bean names a {@code @Bean} method declares. */
-    public final Map<String, List<String>> beanMethods = new HashMap<>();
+    /** Field name to what a bean may come from: its annotations, and parameters it is given. */
+    public final Map<String, List<Wire>> wires = new HashMap<>();
 
     /** The literal prefix of a {@code @ConfigurationProperties} on the type, or null. */
     public String configPrefix;

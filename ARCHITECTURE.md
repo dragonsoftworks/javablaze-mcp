@@ -32,7 +32,7 @@ sources in an ignored build folder are kept, and so is an ignored generated-code
 (`rules/support/GeneratedFolders`).
 
 Stored per file and looked up by simple name:
-- types (`FType`: fqn, supertypes, field types, annotations, bean and wire names, line range);
+- types (`FType`: fqn, supertypes, field types, annotations with their values, what fills a field (`Wire`), line range);
 - methods (`FMethod`: parameters, return, static, annotations, line and first/last line);
 - members (`FMember`: field, enum constant or record component) and their uses (`MemberUse`), stored by identifier;
 - call sites (`Site`: name, argument count, written receiver, arguments, enclosing context), including `this(...)`,
@@ -46,8 +46,8 @@ one target from the receiver's written type: locals in scope, fields, parameters
 at query time and is memoised per site. It is the front of the classes that do the work: `TypeScope`, `WrittenTypes`,
 `FieldTypes` and `MemberOwners` (names to types), `TypeArguments` and `CallVariables` (what type variables stand for),
 `ExpressionTypes`, `LambdaTypes`, `CallResultTypes` and `LibraryResultTypes` (types of expressions), `CallTargets`,
-`MethodSearch`, `NameGuess` and `LibraryValues` (the target of a site), and `Dispatch` (overrides, overloads, bean
-wiring).
+`MethodSearch`, `NameGuess` and `LibraryValues` (the target of a site), and `Dispatch` (overrides, overloads, and
+the bean in a field: `Beans`, `InjectionPoint`, `Qualifiers`).
 
 Type variables go through a `Substitution`. `TypeArguments` builds it from a receiver's type arguments, an inner
 type's from those of its enclosing type too, and carries it up through those written on `extends` and `implements`;
