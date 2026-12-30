@@ -148,7 +148,10 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         if (td.recordComponents != null) {
             for (RecordComponent rc : td.recordComponents) {
                 String ty = Names.typeName(rc.type);
-                synth(b, new String(rc.name), List.of(ty), b.simple, b.line, bt);
+                FMethod bm = synth(b, new String(rc.name), List.of(ty), b.simple, b.line, bt);
+                if (bm != null) {
+                    bm.lombokField = new String(rc.name);
+                }
             }
         }
         synth(b, "build", List.of(), b.outer.simple, b.line, bt);

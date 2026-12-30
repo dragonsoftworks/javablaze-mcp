@@ -1,21 +1,21 @@
 ### used_by UiSection.STATS
 used_by (4)
   src/main/java/app/Desk.java:10  Desk.show(Page)
-  src/main/java/app/Page.java:8  Page.pick(boolean) x2
+  src/main/java/app/Page.java:8  Page.pick(boolean) x2  [also :10]
   src/main/java/app/UiSection.java:8  UiSection.isStats()
   src/test/java/app/PageTest.java:5  PageTest.picks()  [test]
 
 ### used_by UiSection.STATS depth 2
 used_by (5)
   src/main/java/app/Desk.java:10  Desk.show(Page)
-  src/main/java/app/Page.java:8  Page.pick(boolean) x2
+  src/main/java/app/Page.java:8  Page.pick(boolean) x2  [also :10]
   src/main/java/app/UiSection.java:8  UiSection.isStats()
   src/main/java/app/Desk.java:10  Desk.show(Page)  [depth 2]
   src/test/java/app/PageTest.java:5  PageTest.picks()  [test]
 
 ### used_by Booking.guestName
 used_by (1)
-  src/main/java/app/Desk.java:5  Desk.check(Booking) x2
+  src/main/java/app/Desk.java:5  Desk.check(Booking) x2  [also :6]
 
 ### used_by Limits.MAX
 used_by (1)

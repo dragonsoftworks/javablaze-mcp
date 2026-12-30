@@ -64,9 +64,13 @@ record Search(Lookup lookup) {
     /** The first type that shows a member count tells where its members are. */
     private static void membersLine(List<FType> found, List<FType> named, StringBuilder out) {
         found.stream()
-                .filter(t -> named.contains(t) && t.methods.size() + t.members.size() > 0)
+                .filter(t -> named.contains(t) && memberCount(t) > 0)
                 .findFirst()
                 .ifPresent(t -> out.append("members: search ").append(t.simple).append(".*\n"));
+    }
+
+    private static int memberCount(FType t) {
+        return (int) t.methods.stream().filter(m -> !m.implicit).count() + t.members.size();
     }
 
     /** Types by simple name; the full name only where two of them share the simple one. */
@@ -76,7 +80,7 @@ record Search(Lookup lookup) {
         List<String> rows = new ArrayList<>();
         for (FType t : found) {
             String name = fqns.get(t.simple).size() > 1 ? t.fqn : t.simple;
-            int count = t.methods.size() + t.members.size();
+            int count = memberCount(t);
             // a type matched by name is one row; its members come with `search Type.*`
             if (named.contains(t) && count > 0) {
                 name += " (" + count + (count == 1 ? " member)" : " members)");
@@ -146,6 +150,9 @@ record Search(Lookup lookup) {
         for (FFile f : lookup.index.files()) {
             for (FType t : f.types) {
                 for (FMethod m : t.methods) {
+                    if (m.implicit) {
+                        continue;
+                    }
                     boolean hit =
                             matches(exact, m.name) || matches(exact, t.simple + "." + m.name);
                     if (hit) {

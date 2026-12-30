@@ -9,21 +9,23 @@ public enum Tool {
             "search",
             "pattern",
             "A name pattern, case-blind: `*` is any run of characters, `?` one character. "
+                    + "Give up to 10 patterns separated by commas; each gets its own answer. "
                     + "Examples: `Order*Service`, `Order.*`, `POST /orders`. Send it as the argument `pattern`.",
             null,
             "Where is it: find a type, member, route or config key by name when you do "
                     + "not know the exact name. `Type.*` lists the members of a type. "
                     + "Each row is `file:line  name`: read those lines. Ask this before grep "
-                    + "for where-is questions; use grep or Read for source text and string "
-                    + "literals. Arguments: `pattern` (required), `root`, `page`. Examples: "
+                    + "for where-is questions; use `source` for a known declaration and grep or "
+                    + "Read for other source text and string literals. Arguments: `pattern` "
+                    + "(required), `root`, `page`. Examples: "
                     + "`search` with `pattern`=`Order*Service`; `pattern`=`Order.*`; "
                     + "`pattern`=`POST /orders`."),
     USED_BY(
             "used_by",
             "target",
             "What to find the users of: a type, `Type.field`, `Type.CONSTANT`, a method, a "
-                    + "constructor such as `Month(LocalDate)` or `Month()`, a route such as "
-                    + "`GET /api/items`, or a config key. Give up to 10 targets separated by "
+                    + "constructor such as `Month(LocalDate)`, `Month()` or `Month::new`, a route "
+                    + "such as `GET /api/items`, or a config key. Give up to 10 targets separated by "
                     + "commas (commas inside (), <> or {} do not split); each gets its own answer. "
                     + "Names are case-sensitive; add parameter types to pick one overload: "
                     + "`Order.place(Order)`. Type arguments on a parameter match as if left out.",
@@ -33,7 +35,8 @@ public enum Tool {
                     + "method or field. A type's users include the code that must carry a new "
                     + "field (mappers, export, import). A route such as `GET /api/x` lists the "
                     + "frontend code that calls it. Each row is one user, a method or a type, with the "
-                    + "first line of its use. Tags: `[test]` the user is test code; `[depth N]` the user is "
+                    + "first line of its use; an `xN` row names its other lines as `also :a, :b`. "
+                    + "Tags: `[test]` the user is test code; `[depth N]` the user is "
                     + "N levels from the target (direct users have no depth tag); `[library supertype]` the call goes to "
                     + "a method inherited from a library class, matched by name and receiver type; "
                     + "`[type]` a declaration of the type in web code; `[type T]` a web call that names type T; `[path reference]` a string "
@@ -44,8 +47,8 @@ public enum Tool {
     CALLS(
             "calls",
             "target",
-            "A method, constructor such as `Month(LocalDate)` or `Month()`, type or a route such "
-                    + "as `POST /orders`. Give up to 10 targets separated by commas (commas inside "
+            "A method, constructor such as `Month(LocalDate)`, `Month()` or `Month::new`, type or "
+                    + "a route such as `POST /orders`. Give up to 10 targets separated by commas (commas inside "
                     + "(), <> or {} do not split); each gets its own answer. Names are "
                     + "case-sensitive; add parameter types to pick one overload: "
                     + "`Order.place(Order)`. Type arguments on a parameter match as if left out.",
@@ -54,9 +57,25 @@ public enum Tool {
                     + "those call, 3 levels by default. A route starts at its handler; an interface method lists "
                     + "its implementations. Each row is a call with its first line; calls to "
                     + "library code are not listed. A row more than one level down is tagged "
-                    + "`[depth N]`. Arguments: `target` (required), `depth`, `root`, `page`. "
+                    + "`[depth N]`; an `xN` row names its other lines as `also :a, :b`. "
+                    + "Arguments: `target` (required), `depth`, `root`, `page`. "
                     + "Examples: `calls` with `target`=`Order.place()`; `target`=`POST /orders`; "
                     + "`target`=`Order.place()` with `depth`=1."),
+    SOURCE(
+            "source",
+            "target",
+            "What to read: a method, constructor such as `Month(LocalDate)`, field or type, "
+                    + "such as `Order.place(Order)`, `Order`, `Order.status`. Give up to 10 targets "
+                    + "separated by commas (commas inside (), <> or {} do not split).",
+            null,
+            "Returns code and its place: a method or constructor gives its declaration lines, "
+                    + "annotations and Javadoc, then `uses` rows for the fields of its own type it "
+                    + "reads or writes; an overloaded name without parameters gives every overload; "
+                    + "a generated Lombok or record member gives its field row; an interface method "
+                    + "adds its implementation rows; a type gives its declaration line then one row "
+                    + "per field and method; a field gives its declaration lines. At most 400 code "
+                    + "lines per reply. Arguments: `target` (required), `root`. Examples: `source` "
+                    + "with `target`=`Order.place(Order)`; `target`=`Order`; `target`=`Order.status`."),
     ENTRY_POINTS(
             "entry_points",
             "filter",
@@ -75,24 +94,29 @@ public enum Tool {
             "Facts about this Java codebase and the web code that calls it, read from source "
                     + "without a build. Name a thing by its name: `Order`, `Order.total`, "
                     + "`Order.place()`, `GET /orders/{id}`. Arguments: `search(pattern)`, "
-                    + "`used_by(target)`, `calls(target)`, `entry_points(filter)`, each with optional "
-                    + "`root` and `page`. Rows are `file:line  name  [tag]`: read "
-                    + "only those lines. A row with no tag is a plain match. A first `target` row, or "
+                    + "`used_by(target)`, `calls(target)`, `source(target)`, `entry_points(filter)`, "
+                    + "each with optional `root`; all but `source` take `page`. Rows are "
+                    + "`file:line  name  [tag]`: read only those lines. `source` returns code lines "
+                    + "and place for a method, constructor, field or type, at most 400 code lines "
+                    + "per reply. A row with no tag is a plain match. A first `target` row, or "
                     + "several, names the methods a route or an overloaded name resolved to. "
-                    + "`x3` means the row stands for 3 uses, and only the first line shows. "
+                    + "`x3` means the row stands for 3 lines, and its bracket names the other lines "
+                    + "as `also :a, :b`, at most five then `+N`. "
                     + "`Not found: name` means no such name: rows below it starting `did you mean` "
                     + "are real names from the index to try, never answers for the name asked; "
                     + "check the spelling or try `search` with `*`. "
-                    + "`used_by` and `calls` take up to 10 comma-separated targets, each answered "
-                    + "under `== name`; a constructor is written `Type(A,B)` or `Type()`. "
+                    + "`used_by`, `calls`, `search` and `source` take up to 10 comma-separated "
+                    + "targets, each answered under `== name`; a constructor is written "
+                    + "`Type(A,B)`, `Type()` or `Type::new`. "
                     + "`label (0)` means the name exists and nothing was found for it: for `used_by` the "
                     + "definition has no users in the source, so grep for string literals before "
                     + "concluding it is unused. Several "
                     + "tags share one bracket, separated by `; `. Each section of a reply holds "
                     + "100 rows; when more are left it ends `+N more (page K)`: ask again with "
                     + "`page K`. A missing row means not found by name, not proof there is none; "
-                    + "use grep for string literals, source text and non-Java files. Ask before "
-                    + "grep for who-uses and where-is questions. Always pass `root` (the absolute path "
+                    + "use grep for string literals, other source text and non-Java files. Ask before "
+                    + "grep for who-uses and where-is questions, and use `source` for a known "
+                    + "declaration. Always pass `root` (the absolute path "
                     + "of the repository, or of the git worktree you edit) when it is not the "
                     + "repository this server was started in; without it you read the wrong code.";
 
@@ -137,6 +161,11 @@ public enum Tool {
     /** Whether the tool walks levels and so takes a depth. */
     public boolean takesDepth() {
         return depthHelp != null;
+    }
+
+    /** Whether the tool takes a page; {@code source} has one shared line budget instead. */
+    public boolean takesPage() {
+        return this != SOURCE;
     }
 
     /** What the depth argument means; null when the tool takes none. */

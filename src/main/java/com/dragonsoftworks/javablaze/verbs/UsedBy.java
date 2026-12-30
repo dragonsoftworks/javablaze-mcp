@@ -34,10 +34,16 @@ record UsedBy(Lookup lookup) {
     private static final String PATH_REF = "path reference";
 
     /** One row: where it is, who, how deep, and the tag that says how far it is trusted. */
-    private record Reach(String file, int line, String who, int depth, String how, boolean fold) {
+    private record Reach(
+            String file, int line, String who, int depth, String how, boolean fold,
+            List<Integer> also) {
 
         Reach(String file, int line, String who, int depth, String how) {
-            this(file, line, who, depth, how, false);
+            this(file, line, who, depth, how, false, List.of());
+        }
+
+        Reach(String file, int line, String who, int depth, String how, boolean fold) {
+            this(file, line, who, depth, how, fold, List.of());
         }
 
         static Reach at(Site s, int depth, String how) {
@@ -204,9 +210,13 @@ record UsedBy(Lookup lookup) {
             if (!r.fold()) {
                 out.add(r);
             } else if (done.add(key(r))) {
-                SortedSet<Integer> ls = lines.get(key(r));
+                List<Integer> ls = new ArrayList<>(lines.get(key(r)));
                 String who = ls.size() > 1 ? r.who() + " x" + ls.size() : r.who();
-                out.add(new Reach(r.file(), ls.first(), who, r.depth(), r.how(), true));
+                List<Integer> also = ls.subList(1, ls.size());
+                out.add(
+                        new Reach(
+                                r.file(), ls.get(0), who, r.depth(), r.how(), true,
+                                List.copyOf(also)));
             }
         }
         return out;
@@ -311,7 +321,12 @@ record UsedBy(Lookup lookup) {
     /** One row per using method: its first line, with {@code xN} when it uses it on N lines. */
     private static String text(Reach r) {
         return Lookup.row(
-                r.file(), r.line(), r.who(), r.depth() > 1 ? "depth " + r.depth() : null, r.how());
+                r.file(),
+                r.line(),
+                r.who(),
+                r.depth() > 1 ? "depth " + r.depth() : null,
+                r.how(),
+                Lookup.also(r.also()));
     }
 
     /** A row at depth 1 whose enclosing method is walked from the next level. */

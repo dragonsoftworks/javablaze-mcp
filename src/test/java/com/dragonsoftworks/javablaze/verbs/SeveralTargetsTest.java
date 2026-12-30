@@ -96,4 +96,30 @@ class SeveralTargetsTest {
         assertTrue(out.contains("== A.one\ncalls (0)"), out);
         assertTrue(out.contains("== A.two\ncalls (0)"), out);
     }
+
+    @Test
+    void searchTakesSeveralPatternsToo(@TempDir Path root) throws Exception {
+        Grammar g = project(root);
+        String out = g.answer("search A.one, A.two, A.one");
+        assertTrue(out.startsWith("== A.one\n"), out);
+        assertTrue(out.contains("\n== A.two\nmembers (1)\n"), out);
+        assertEquals(1, out.split("== A.one", -1).length - 1, out);
+        assertEquals(1, out.split("== A.two", -1).length - 1, out);
+        String one = g.answer("search A.one");
+        assertFalse(one.contains("=="), one);
+    }
+
+    @Test
+    void searchMoreThanTenPatternsSaysSoAndAnswersTheFirstTen(@TempDir Path root) throws Exception {
+        StringBuilder q = new StringBuilder("search ");
+        for (int i = 1; i <= 12; i++) {
+            q.append(i == 1 ? "" : ", ").append("Missing").append(i);
+        }
+        String out = project(root).answer(q.toString());
+        assertTrue(
+                out.startsWith("At most 10 targets; answering the first 10 of 12.\n"),
+                out.lines().findFirst().orElse(out));
+        assertEquals(10, out.lines().filter(l -> l.startsWith("== ")).count(), out);
+        assertFalse(out.contains("== Missing11"), out);
+    }
 }

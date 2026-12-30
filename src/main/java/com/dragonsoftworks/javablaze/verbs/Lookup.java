@@ -102,6 +102,12 @@ final class Lookup {
 
     /** The target split at its last dot; null when it has no owner part or an open parenthesis. */
     private static Target split(String target) {
+        if (target.endsWith("::new")) {
+            String head = target.substring(0, target.length() - "::new".length()).strip();
+            if (!head.isEmpty() && !head.contains("(")) {
+                return new Target(head, "<init>", null);
+            }
+        }
         int paren = target.indexOf('(');
         if (paren >= 0 && !target.endsWith(")")) {
             return null;
@@ -358,11 +364,12 @@ final class Lookup {
             String name, String file, int line, boolean type, String simple,
             String member, String owner, String ownerFqn) {}
 
-    private record Pick(Suggestion s, int tier, int rank, int distance) {}
+    private record Pick(Suggestion s, int tier, int rank, int distance, int shared) {}
 
     /**
      * Not found, followed by up to five real names from the index: same member name with other
-     * parameters or on another type, then same type or member ignoring case, then a small edit.
+     * parameters or on another type, then the same type or member ignoring case, then a small edit
+     * distance, then a type whose simple name contains the asked type name.
      */
     String notFound(String target) {
         List<Pick> picks = suggestions(target);
@@ -385,16 +392,23 @@ final class Lookup {
 
     private List<Pick> suggestions(String target) {
         String asked = target.strip();
+        if (asked.endsWith("::new")) {
+            asked = asked.substring(0, asked.length() - "::new".length()) + "()";
+        }
         int paren = asked.indexOf('(');
         String head = paren >= 0 ? asked.substring(0, paren) : asked;
         int dot = head.lastIndexOf('.');
         boolean constructor = paren >= 0 && dot < 0;
-        String askedOwner = dot > 0 ? head.substring(0, dot) : (constructor ? head : null);
+        String askedOwnerRaw = dot > 0 ? head.substring(0, dot) : (constructor ? head : null);
         String askedMember =
                 constructor ? "<init>" : (dot > 0 ? head.substring(dot + 1) : null);
-        String askedType = Names.simple(head);
-        String askedOwnerSimple =
-                dot > 0 ? Names.simple(head.substring(0, dot)) : null;
+        String headSimple = Names.simple(head);
+        String askedOwnerSimple = askedOwnerRaw == null ? null : Names.simple(askedOwnerRaw);
+        String askedType = askedOwnerRaw != null ? askedOwnerSimple : headSimple;
+        String typeQuery = (dot > 0 && !constructor) ? askedOwnerRaw : head;
+        Set<String> askedTypeFqns = new HashSet<>();
+        findTypes(typeQuery).forEach(t -> askedTypeFqns.add(t.fqn));
+        boolean askedTypeExists = !askedTypeFqns.isEmpty();
         String askedTypeLow = askedType.toLowerCase(Locale.ROOT);
         String askedOwnerLow =
                 askedOwnerSimple == null ? null : askedOwnerSimple.toLowerCase(Locale.ROOT);
@@ -439,33 +453,60 @@ final class Lookup {
                 continue;
             }
             boolean ctor = !s.type() && s.member().equals("<init>");
-            boolean ownerSame = ownerMatches(s, askedOwner);
+            boolean ownerSame = ownerMatches(s, askedOwnerRaw);
+            boolean related =
+                    askedOwnerSimple == null || relatedOwner(askedOwnerSimple, s.simple());
+            if (!s.type() && !ownerSame && !related) {
+                continue;
+            }
+            boolean typeItself =
+                    s.type() && askedTypeExists && askedTypeFqns.contains(s.name());
+            if (typeItself) {
+                continue;
+            }
+            boolean ownMember =
+                    !s.type()
+                            && !ctor
+                            && ownerSame
+                            && askedTypeExists
+                            && askedMemberLow != null
+                            && (s.member().equalsIgnoreCase(askedMemberLow)
+                                    || smallDistance(askedMemberLow, s.member()));
             int tier = 0;
             int rank = 0;
             int dist = 0;
+            int shared = 0;
             if (!s.type() && askedMember != null && s.member().equals(askedMember)) {
                 if (ctor && !ownerSame) {
                     continue;
                 }
                 tier = 1;
                 rank = ownerSame ? 0 : 1;
+                if (!s.type() && !ownerSame) {
+                    shared = sharedWords(askedOwnerSimple, s.simple());
+                    dist = distance(askedOwnerLow, s.simple().toLowerCase(Locale.ROOT));
+                }
             } else if (!s.type() && ctor && paren >= 0 && ownerMatches(s, head)) {
                 tier = 1;
                 rank = 0;
+            } else if (ownMember) {
+                tier = 2;
+                rank = s.member().equalsIgnoreCase(askedMember) ? 0 : 1;
+                dist = distance(askedMemberLow, s.member().toLowerCase(Locale.ROOT));
             } else if (s.type()
                     && (s.simple().equalsIgnoreCase(askedType)
-                            || s.simple().equalsIgnoreCase(askedOwnerSimple)
+                            || s.simple().equalsIgnoreCase(headSimple)
                             || s.name().equalsIgnoreCase(head))) {
-                tier = 2;
+                tier = 3;
             } else if (!s.type()
                     && !ctor
                     && askedMemberLow != null
                     && s.member().equalsIgnoreCase(askedMemberLow)) {
-                tier = 2;
+                tier = 3;
             } else if (s.type()
                     && (smallDistance(askedTypeLow, s.simple())
                             || smallDistance(askedOwnerLow, s.simple()))) {
-                tier = 3;
+                tier = 4;
                 String simpleLow = s.simple().toLowerCase(Locale.ROOT);
                 dist =
                         askedOwnerLow == null
@@ -477,16 +518,21 @@ final class Lookup {
                     && !ctor
                     && askedMemberLow != null
                     && smallDistance(askedMemberLow, s.member())) {
-                tier = 3;
+                tier = 4;
                 dist = distance(askedMemberLow, s.member().toLowerCase(Locale.ROOT));
+            } else if (s.type()
+                    && askedType.length() >= 3
+                    && s.simple().toLowerCase(Locale.ROOT).contains(askedTypeLow)) {
+                tier = 5;
             }
             if (tier > 0) {
-                picks.add(new Pick(s, tier, rank, dist));
+                picks.add(new Pick(s, tier, rank, dist, shared));
             }
         }
         picks.sort(
                 Comparator.comparingInt(Pick::tier)
                         .thenComparingInt(Pick::rank)
+                        .thenComparing(Comparator.comparingInt(Pick::shared).reversed())
                         .thenComparingInt(Pick::distance)
                         .thenComparing(p -> p.s().name())
                         .thenComparing(p -> p.s().file())
@@ -513,6 +559,48 @@ final class Lookup {
                 || s.ownerFqn().endsWith("." + owner)
                 || s.owner().equals(owner)
                 || s.owner().endsWith("." + owner);
+    }
+
+    /** Two type names share a camel-case word, or one is a small edit from the other. */
+    private static boolean relatedOwner(String asked, String candidate) {
+        if (asked == null || candidate == null) {
+            return false;
+        }
+        if (asked.equalsIgnoreCase(candidate) || sharedWords(asked, candidate) > 0) {
+            return true;
+        }
+        return smallDistance(asked.toLowerCase(Locale.ROOT), candidate);
+    }
+
+    private static int sharedWords(String a, String b) {
+        if (a == null || b == null) {
+            return 0;
+        }
+        Set<String> words = camelWords(a);
+        words.retainAll(camelWords(b));
+        return words.size();
+    }
+
+    private static Set<String> camelWords(String simple) {
+        Set<String> out = new HashSet<>();
+        int start = 0;
+        for (int i = 1; i < simple.length(); i++) {
+            char prev = simple.charAt(i - 1);
+            char cur = simple.charAt(i);
+            boolean boundary =
+                    Character.isUpperCase(cur)
+                            && (Character.isLowerCase(prev)
+                                    || (i + 1 < simple.length()
+                                            && Character.isLowerCase(simple.charAt(i + 1))));
+            if (boundary) {
+                out.add(simple.substring(start, i).toLowerCase(Locale.ROOT));
+                start = i;
+            }
+        }
+        if (start < simple.length()) {
+            out.add(simple.substring(start).toLowerCase(Locale.ROOT));
+        }
+        return out;
     }
 
     private static boolean smallDistance(String askedLow, String name) {
@@ -638,6 +726,25 @@ final class Lookup {
         }
         StringBuilder out = new StringBuilder();
         methods.forEach(m -> out.append(targetRow(m.display(), m.owner.file.path, m.line)));
+        return out.toString();
+    }
+
+    /** The other lines of an xN row, at most five, then the count left. */
+    static String also(List<Integer> other) {
+        if (other == null || other.isEmpty()) {
+            return null;
+        }
+        StringBuilder out = new StringBuilder("also ");
+        int shown = Math.min(5, other.size());
+        for (int i = 0; i < shown; i++) {
+            if (i > 0) {
+                out.append(", ");
+            }
+            out.append(':').append(other.get(i));
+        }
+        if (other.size() > shown) {
+            out.append(", +").append(other.size() - shown);
+        }
         return out.toString();
     }
 

@@ -14,7 +14,7 @@ route or edge it cannot settle is left out, never guessed.
   interface a rule reads. `model/web`: `Request`, `UiRoute`, `WebNode`.
 - `rules`: framework knowledge as tables, and the interpreters that read them. No index state.
 - `index`: parses files, holds the by-name maps, resolves receivers, checks freshness. `index/web` reads web files.
-- `verbs`: the four tools. They read the index and write text.
+- `verbs`: the tools. They read the index and write text.
 - `server`: `Main` (command line), `McpStdio` (MCP over stdin and stdout), `Session` (the held index), `Prewarm`.
 
 ## The index
@@ -29,7 +29,7 @@ sources in an ignored build folder are kept, and so is an ignored generated-code
 
 Stored per file and looked up by simple name:
 - types (`FType`: fqn, supertypes, field types, annotations, bean and wire names, line range);
-- methods (`FMethod`: parameters, return, static, annotations);
+- methods (`FMethod`: parameters, return, static, annotations, line and first/last line);
 - members (`FMember`: field, enum constant or record component) and their uses (`MemberUse`), stored by identifier;
 - call sites (`Site`: name, argument count, written receiver, arguments, enclosing context); a test file keeps call
   sites only;
@@ -83,23 +83,30 @@ interpreter, never a branch in the index.
 ## The verbs
 
 `Grammar` parses `<tool> <target> [depth N] [page N]`; `Tool` holds each word, argument and description. For
-`used_by` and `calls` the target may list up to 10 names separated by commas (commas inside (), <> or {} do not
-split): one name answers as before; several answer each name under `== name`, in the asked order, a repeated name
-once, with depth and page applied to each; an unknown name leaves the others answered, and more than 10 says so in
-one line and answers the first 10. `Lookup` owns target resolution and how a hit reads. A constructor is named
-`Type(A,B)` or `Type()` as `Type.<init>(A,B)` is; a nested type `Outer.Inner(A)` too, and a method that really has
-that name wins; type arguments written on a parameter are ignored. A target that resolves but has no rows answers
-its own row and an empty section; only an unresolved name is not found: `Not found: X` is followed by up to five
-`did you mean  file:line  name` rows of real names from the index, first the same member name with other parameters
-or on another type, then the same type or member ignoring case, then a small edit distance, in fixed order; a
+`used_by`, `calls`, `search` and `source` the target may list up to 10 names separated by commas (commas inside
+(), <> or {} do not split): one name answers as before; several answer each name under `== name`, in the asked
+order, a repeated name once, with the tool's own limits applied to each; an unknown name leaves the others
+answered, and more than 10 says so in one line and answers the first 10. `Lookup` owns target resolution and how a
+hit reads. A constructor is named `Type(A,B)`, `Type()` or `Type::new` as `Type.<init>(A,B)` is; a nested type
+`Outer.Inner(A)` too, and a method that really has that name wins; type arguments written on a parameter are
+ignored. A record compact constructor takes the component types; a record without a canonical constructor and a
+class without any constructor get an implicit one at the type's line, as targets only, never as `search` rows. A
+target that resolves but has no rows answers its own row and an empty section; only an unresolved name is not
+found: `Not found: X` is followed by up to five `did you mean  file:line  name` rows of real names from the index.
+The suggestions come first from the same member name with other parameters or on another type, keeping a type
+that shares a camel-case word with the asked type or is a small edit away, closest first; then the same type or
+member ignoring case; then a small edit distance; then a type whose simple name contains the asked type name.
+When the asked type exists, its own similar members come before types and the type itself is not suggested; a
 suggestion never answers for the name asked, and no suggestion leaves the reply as before. Replies are text rows
-`file:line  subject  [tags]` in sections of 100 rows (`Reply`).
+`file:line  subject  [tags]` in sections of 100 rows (`Reply`). A folded `xN` row names its other lines in its tag
+bracket as `also :a, :b`, at most five then `+N`; `xN` counts lines.
 
 | tool | argument | answers |
 |---|---|---|
-| `search` | pattern | types, members, routes, config keys by name |
+| `search` | pattern, up to 10 comma-separated | types, members, routes, config keys by name |
 | `used_by` | method, constructor, type, member, route or key, up to 10 comma-separated; `depth` 1 to 5 | who uses it, level by level, up to routes and listeners |
 | `calls` | method, constructor, type or route, up to 10 comma-separated; `depth` 1 to 3 | what it calls; an interface method lists its implementations |
+| `source` | method, constructor, field or type, up to 10 comma-separated; no `page` or `depth` | code lines of a method or constructor with its `uses` section, a type's member rows, or a field's declaration lines; at most 400 code lines per reply |
 | `entry_points` | optional word or group | routes, listeners, scheduled methods, UI routes |
 
 A field's users include the call sites of its Lombok getter, setter and builder method.
@@ -149,4 +156,5 @@ recorded in `corpus/LIMITS.md`. Plain `mvn verify` never runs it.
 - A path or constant that is neither a literal nor a same-file or imported constant gives no route.
 - Generated sources are read when their folder is kept by the ignore rules.
 - Web: `fetch`, `axios` and Angular client calls, React Router and Angular route tables; no dynamic URLs; no Vue.
+- Test files keep call sites only, not types or methods: `source` answers `Not found` for a test method.
 - One index per process, one root at a time.

@@ -18,7 +18,10 @@ class CallsTypeTest {
                 root,
                 "src/main/java/p/Order.java",
                 "package p; class Order { int count; Ledger ledger;\n"
-                        + " void place() { ledger.post(); ledger.post(); }\n"
+                        + " void place() {\n"
+                        + "  ledger.post();\n"
+                        + "  ledger.post();\n"
+                        + " }\n"
                         + " void cancel() { ledger.undo(); } }");
         Fixtures.write(
                 root,
