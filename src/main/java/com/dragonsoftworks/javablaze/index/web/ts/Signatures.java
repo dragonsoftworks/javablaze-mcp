@@ -18,8 +18,8 @@ import java.util.Set;
 /** The members of a TypeScript class as they are written, and its Angular decorator. */
 public final class Signatures {
 
-    /** A member: what a caller needs, and the doc comment before it ("" when none). */
-    public record Signature(String text, String comment) {}
+    /** A member: what a caller needs, the doc comment before it ("" when none), and its access. */
+    public record Signature(String text, String comment, boolean hidden) {}
 
     /** Angular calls that declare a member; the text names the kind. */
     private static final Set<String> CALLS =
@@ -52,8 +52,17 @@ public final class Signatures {
         Node name = Scopes.memberName(m);
         if (name != null) {
             String text = Scopes.nameText(name);
-            out.put(name.line + ":" + text, new Signature(text(m, text, bytes), comment(m, bytes)));
+            out.put(
+                    name.line + ":" + text,
+                    new Signature(text(m, text, bytes), comment(m, bytes), hidden(m)));
         }
+    }
+
+    /** Whether a member is written private or protected. */
+    private static boolean hidden(Node m) {
+        Node access = m.of("accessibility_modifier");
+        return access != null
+                && access.children.stream().anyMatch(c -> c.is("private", "protected"));
     }
 
     /** A top-level function or constant as written; null for a declaration of another kind. */
@@ -70,7 +79,8 @@ public final class Signatures {
 
     private static @Nullable Signature top(WebSymbol d, Node decl, byte[] bytes) {
         if (decl.is("function_declaration", "generator_function_declaration")) {
-            return new Signature(callable("function", d.name(), decl, bytes), over(decl, bytes));
+            return new Signature(
+                    callable("function", d.name(), decl, bytes), over(decl, bytes), false);
         }
         Node declarator = decl.parent;
         if (declarator == null || !declarator.is("variable_declarator")) {
@@ -83,7 +93,7 @@ public final class Signatures {
                 function
                         ? callable("const", d.name(), value, bytes)
                         : "const " + property(declarator, d.name(), bytes);
-        return new Signature(text, over(declarator.parent, bytes));
+        return new Signature(text, over(declarator.parent, bytes), false);
     }
 
     /** The doc comment of a top-level statement, which may stand before its export. */

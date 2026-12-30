@@ -1,5 +1,6 @@
 package com.dragonsoftworks.javablaze.verbs;
 
+import com.dragonsoftworks.javablaze.index.web.ts.Signatures;
 import com.dragonsoftworks.javablaze.index.web.ts.Symbols;
 import com.dragonsoftworks.javablaze.model.web.WebSymbol;
 import com.dragonsoftworks.javablaze.model.web.WebUse;
@@ -14,10 +15,6 @@ import java.util.regex.Pattern;
 record WebTests(Lookup lookup) {
 
     private static final Pattern SPEC = Pattern.compile("\\.(spec|test)\\.[cm]?[jt]sx?$");
-
-    /** A member written private or protected, after its decorators. */
-    private static final Pattern HIDDEN =
-            Pattern.compile("(?s)^(@\\w+(\\([^)]*\\))?\\s+)*(private|protected)\\b.*");
 
     /**
      * A declaration the walk goes up from.
@@ -42,7 +39,7 @@ record WebTests(Lookup lookup) {
             }
             List<Tests.Found> own = walk(new Node(t, false, 0, null), true);
             WebSymbol component = component(symbols, t);
-            if (component != null && (own.isEmpty() || hidden(symbols, t))) {
+            if (component != null && (own.isEmpty() || hidden(symbols, component, t))) {
                 own.addAll(walk(new Node(component, false, 0, component.name()), false));
             }
             found.addAll(own);
@@ -106,29 +103,14 @@ record WebTests(Lookup lookup) {
     }
 
     /** Whether no other code can name the member: private, protected or only in its template. */
-    private boolean hidden(Symbols symbols, WebSymbol member) {
+    private static boolean hidden(Symbols symbols, WebSymbol component, WebSymbol member) {
         String name = member.name().substring(member.name().indexOf('.') + 1);
-        if (name.startsWith("#") || hiddenInSource(member)) {
+        Signatures.Signature written =
+                symbols.signatures(component).get(member.line() + ":" + name);
+        if (name.startsWith("#") || written != null && written.hidden()) {
             return true;
         }
         List<WebUse> uses = symbols.uses(member);
         return !uses.isEmpty() && uses.stream().allMatch(WebUse::template);
-    }
-
-    /** Whether the declaration is written private or protected, its decorators aside. */
-    private boolean hiddenInSource(WebSymbol member) {
-        List<String> lines = new Source(lookup).readLines(member.file());
-        if (member.line() < 1 || member.line() > lines.size()) {
-            return false;
-        }
-        int first = member.line() - 1;
-        while (first > 0 && lines.get(first - 1).strip().startsWith("@")) {
-            first--;
-        }
-        String text =
-                String.join(
-                        " ",
-                        lines.subList(first, member.line()).stream().map(String::strip).toList());
-        return HIDDEN.matcher(text).matches();
     }
 }
