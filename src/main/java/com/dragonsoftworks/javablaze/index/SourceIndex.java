@@ -501,6 +501,16 @@ public final class SourceIndex implements Corpus {
         return typesBySimple.getOrDefault(simple, List.of());
     }
 
+    /** The types of test files with that name; answered only where test code is asked for. */
+    public List<FType> testTypes(String simple) {
+        return testTypesBySimple.getOrDefault(simple, List.of());
+    }
+
+    /** Every type of test files. */
+    public Stream<FType> testTypes() {
+        return testTypesBySimple.values().stream().flatMap(List::stream);
+    }
+
     /** The types of that name; a test file sees those of test files too. */
     List<FType> types(String simple, FFile from) {
         List<FType> test = from.test ? testTypesBySimple.get(simple) : null;

@@ -6,7 +6,6 @@ routes (1)
 declarations (2)
   core/src/main/java/core/Greeter.java:2  Greeter (1 member)
   web/src/main/java/web/GreetController.java:6  GreetController (2 members)
-members: search Greeter.*
 members (3)
   core/src/main/java/core/Greeter.java:3  Greeter.greet(String)
   web/src/main/java/web/GreetController.java
@@ -17,6 +16,8 @@ routes (1)
 config (2)
   core/src/main/java/core/Settings.java:5  greeter.prefix -> Settings.prefix
   core/src/main/resources/application.properties:1  greeter.prefix
+tests (1)
+  web/src/test/java/web/GreetControllerTest.java:2  GreetControllerTest (1 member)  [test]
 
 ### used_by Greeter.greet(String)
 used_by (1)

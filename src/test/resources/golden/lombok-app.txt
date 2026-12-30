@@ -5,9 +5,8 @@ entry_points (0)
 declarations (3)
   src/main/java/app/Customer.java
     :6  Customer (10 members)
-    :5  CustomerBuilder (3 members)
+    :5  Customer.CustomerBuilder (3 members)
   src/main/java/app/CustomerService.java:4  CustomerService (3 members)
-members: search Customer.*
 members (13)
   src/main/java/app/Customer.java
     :5  Customer.CustomerBuilder.age(int)
@@ -24,6 +23,8 @@ members (13)
   src/main/java/app/CustomerService.java
     :5  CustomerService.describe(Customer)
     :9  CustomerService.rename(Customer,String)
+tests (1)
+  src/test/java/app/CustomerServiceTest.java:2  CustomerServiceTest (1 member)  [test]
 
 ### used_by Customer.getName()
 used_by (1)

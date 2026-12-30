@@ -110,27 +110,28 @@ interpreter, never a branch in the index.
 
 ## The verbs
 
-`Grammar` parses `<tool> <target> [depth N] [page N]`; `Tool` holds each word, argument and description. For
-`used_by`, `calls`, `search` and `source` the target may list up to 10 names separated by commas (commas inside
-(), <> or {} do not split), and `Type.{a,b}` stands for `Type.a, Type.b`: one name answers as before; several answer each name under `== name`, in the asked
-order, a repeated name once, with the tool's own limits applied to each; an unknown name leaves the others
-answered, and more than 10 says so in one line and answers the first 10. `Lookup` owns target resolution and how a
-hit reads; `NotFound` answers a name that resolves to nothing, with `NameRanking` and `NameDistance` choosing the
-real names it could mean. A constructor is named `Type(A,B)`, `Type()` or `Type::new` as `Type.<init>(A,B)` is; a nested type
-`Outer.Inner(A)` too, and a method that really has that name wins; type arguments written on a parameter are
-ignored. A record compact constructor takes the component types; a record without a canonical constructor and a
-class without any constructor get an implicit one at the type's line, as targets only, never as `search` rows. A
-target that resolves but has no rows answers its own row and an empty section; only an unresolved name is not
-found: `Not found: X` is followed by up to five `did you mean  file:line  name` rows of real names from the index.
-The suggestions come first from the same member name with other parameters or on another type, keeping a type
-that shares a camel-case word with the asked type or is a small edit away, closest first; then the same type or
-member ignoring case; then a small edit distance; then a type whose simple name contains the asked type name.
-When the asked type exists, its own similar members come before types and the type itself is not suggested; a
-suggestion never answers for the name asked, and no suggestion leaves the reply as before. Replies are text rows
-`file:line  subject  [tags]` in sections of 100 rows (`Reply`). Neighbouring rows of one section that stand in
-one file are printed under one line with the path, each as `:line  subject  [tags]`; a verb hands `Reply` rows as
-data. A folded `xN` row names its other lines in its tag
-bracket as `also :a, :b`, at most five then `+N`; `xN` counts lines.
+`Grammar` parses `<tool> <target> [depth N] [page N]`; `Tool` holds each word, argument and description. For `used_by`,
+`calls`, `search` and `source` the target may list up to 10 names separated by commas (commas inside (), <> or {} do not
+split), and `Type.{a,b}` stands for `Type.a, Type.b`: one name answers as before; several answer each name under
+`== name`, in the asked order, a repeated name once, with the tool's own limits applied to each; an unknown name leaves
+the others answered, and more than 10 says so in one line and answers the first 10. `Lookup` owns target resolution and
+how a hit reads; `NotFound` answers a name that resolves to nothing, with `NameRanking` and `NameDistance` choosing the
+real names it could mean. A constructor is named `Type(A,B)`, `Type()` or `Type::new` as `Type.<init>(A,B)` is; a nested
+type `Outer.Inner(A)` too, and a method that really has that name wins; type arguments written on a parameter are
+ignored. A record compact constructor takes the component types; a record without a canonical constructor and a class
+without any constructor get an implicit one at the type's line, as targets only, never as `search` rows. A target that
+resolves but has no rows answers its own row and an empty section; only an unresolved name is not found: `Not found: X`
+is followed by up to five `did you mean  file:line  name` rows of real names from the index. The suggestions come first
+from the same member name with other parameters or on another type, keeping a type that shares a camel-case word with
+the asked type or is a small edit away, closest first; then the same type or member ignoring case; then a small edit
+distance; then a type whose simple name contains the asked type name. When the asked type exists, its own similar
+members come before types and the type itself is not suggested; a suggestion never answers for the name asked, and no
+suggestion leaves the reply as before. Replies are text rows `file:line  subject  [tags]` in sections of 100 rows
+(`Reply`). Neighbouring rows of one section that stand in one file are printed under one line with the path, each as
+`:line  subject  [tags]`; a verb hands `Reply` rows as data. A folded `xN` row names its other lines in its tag bracket
+as `also :a, :b`, at most five then `+N`; `xN` counts lines. `search` lists members by file, then line; a nested type
+reads `Outer.Inner` and its members are named `Outer.Inner.*`, and the `members: search X.*` line stands only in a reply
+without a `members` section.
 
 | tool | argument | answers |
 |---|---|---|
@@ -141,7 +142,10 @@ bracket as `also :a, :b`, at most five then `+N`; `xN` counts lines.
 | `entry_points` | optional word or group | routes, listeners, scheduled methods, UI routes |
 
 A path (whole, or an ending that names one indexed file) gives `source` the outline of the file's top-level types and
-functions; an `.html` template gives its component's.
+functions; an `.html` template gives its component's. In the outline of a type or file a declaration longer than one
+line reads `:first-last`, from the line it is shown at. It gives each type nested in the outlined one a row with its
+kind and member count (no anonymous or local ones), leaves out record accessors nobody wrote, and reads the entities in
+a doc sentence as their characters.
 
 `search`, `used_by` and `source` also take an Angular element or attribute selector, or a pipe's name, and answer for
 the class; a declaration of exactly that name wins.
@@ -194,6 +198,8 @@ recorded in `corpus/LIMITS.md`. Plain `mvn verify` never runs it.
 - A path or constant that is neither a literal nor a same-file or imported constant gives no route.
 - Generated sources are read when their folder is kept by the ignore rules.
 - Web: `fetch`, `axios` and Angular client calls, React Router and Angular route tables; no dynamic URLs; no Vue.
-- Test files give callers and type users, tagged `[test]`; their declarations are not targets or `search` rows, so
-  `source` answers `Not found` for a test method.
+- Test files give callers and type users, tagged `[test]`. Their declarations are no targets of `used_by` or `calls`;
+  `source` answers for Java test code when main code has no such name, or the path names the test file, and tags its
+  rows `[test]`. `search` lists test types, and for a dotted pattern their members, in a last section `tests`, tagged
+  `[test]`.
 - One index per process, one root at a time.

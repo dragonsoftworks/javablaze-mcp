@@ -18,6 +18,15 @@ public final class FType {
     public int line;
     public int firstLine;
     public int lastLine;
+
+    /** True for a type no source declares, such as a Lombok builder; its lines are not its own. */
+    public boolean synthetic;
+
+    public boolean isRecord;
+
+    /** Declared inside a method body or an initializer, anonymous types included. */
+    public boolean local;
+
     public final List<String> supers = new ArrayList<>();
 
     /** The supertypes as written, dotted when qualified, parallel to {@link #supers}. */

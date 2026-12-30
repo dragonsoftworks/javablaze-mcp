@@ -117,9 +117,9 @@ class SourceTest {
     @Test
     void typeShowsDeclarationAndMemberRowsWithoutBodies(@TempDir Path root) throws Exception {
         String out = FlatRows.of(project(root).answer("source Order"));
-        assertTrue(out.contains("p/Order.java:4  Order"), out);
+        assertTrue(out.contains("p/Order.java:4-21  Order"), out);
         assertTrue(out.contains("p/Order.java:6  status: String"), out);
-        assertTrue(out.contains("p/Order.java:14  place(Order): void"), out);
+        assertTrue(out.contains("p/Order.java:14-18  place(Order): void"), out);
         assertTrue(out.contains("p/Order.java:20  place(int): void"), out);
         assertFalse(out.contains("this.status = \"x\""), out);
     }
@@ -193,10 +193,52 @@ class SourceTest {
     }
 
     @Test
-    void testMethodsAreNotInTheIndex(@TempDir Path root) throws Exception {
+    void testCodeAnswersForANameMainCodeLacksAndItsRowsSayTest(@TempDir Path root)
+            throws Exception {
+        Grammar g = project(root);
+        Fixtures.write(
+                root,
+                "src/test/java/p/Order.java",
+                "package p; class Order { void onlyInTest() {} void place(long n) {} }");
+        Fixtures.write(
+                root,
+                "src/test/java/p/CartTest.java",
+                """
+                package p;
+
+                class CartTest {
+                    int count;
+
+                    CartTest() {}
+
+                    void checks() {
+                        count = 1;
+                    }
+                }
+                """);
+        g = new Grammar(SourceIndex.build(root, 2));
+        String method = g.answer("source CartTest.checks");
         assertTrue(
-                FlatRows.of(project(root).answer("source OrderTest.checks"))
-                        .startsWith("Not found: "));
+                method.startsWith(
+                        "src/test/java/p/CartTest.java:8-10  CartTest.checks()  [test]\n"),
+                method);
+        assertTrue(
+                method.contains("src/test/java/p/CartTest.java:4  CartTest.count  int  [test]"),
+                method);
+        String type = FlatRows.of(g.answer("source CartTest"));
+        assertTrue(type.contains(":3-11  CartTest  [test]\n"), type);
+        assertTrue(type.contains(":4  count: int  [test]\n"), type);
+        assertTrue(type.equals(FlatRows.of(g.answer("source CartTest.java"))), type);
+        assertTrue(g.answer("source CartTest()").contains("CartTest.<init>()  [test]"));
+        assertTrue(g.answer("source CartTest.count").contains("CartTest.count  [test]"));
+        assertTrue(g.answer("source Order.onlyInTest").contains("[test]"));
+        assertFalse(g.answer("source Order").contains("[test]"));
+        assertFalse(g.answer("source Order.java").contains("onlyInTest"));
+        assertTrue(g.answer("source src/test/java/p/Order.java").contains("onlyInTest"));
+        String otherParameters = g.answer("source Order.place(long)");
+        assertTrue(otherParameters.startsWith("Not found: "), otherParameters);
+        assertTrue(g.answer("used_by CartTest.checks").startsWith("Not found: "));
+        assertTrue(g.answer("calls CartTest.checks").startsWith("Not found: "));
     }
 
     @Test
