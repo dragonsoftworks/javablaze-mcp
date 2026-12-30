@@ -2,6 +2,7 @@ package com.dragonsoftworks.javablaze.index.web.ts;
 
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,8 +33,34 @@ final class NgRx {
         return object.children.isEmpty() ? null : new Ty.Obj(object, Types.NO_ENV);
     }
 
-    /** The feature a createFeature call gives: its state selector and property selectors. */
+    /**
+     * The feature a createFeature call gives: its state selector, property selectors and extra
+     * selectors.
+     */
     static @Nullable Ty feature(Types types, List<Node> args) {
+        Node object = base(types, args);
+        if (object == null) {
+            return null;
+        }
+        addExtra(args.get(0), object);
+        return new Ty.Obj(object, Types.NO_ENV);
+    }
+
+    /** What createFeature asks of its config: what {@code extraSelectors} is handed. */
+    static @Nullable Ty config(Types types, List<Node> args) {
+        Node base = base(types, args);
+        if (base == null) {
+            return null;
+        }
+        Node at = args.get(0);
+        Node object = leaf(at, at, "object_type", "", "");
+        Node any = leaf(at, at, "predefined_type", "", "any");
+        member(at, object, "extraSelectors", functionType(at, base, any));
+        return new Ty.Obj(object, Types.NO_ENV);
+    }
+
+    /** The feature as it stands before its extra selectors. */
+    private static @Nullable Node base(Types types, List<Node> args) {
         if (args.isEmpty() || !args.get(0).is("object")) {
             return null;
         }
@@ -62,7 +89,28 @@ final class NgRx {
         collectState(types, state, props, 0);
         props.forEach((prop, type) ->
                 member(config, object, "select" + capitalized(prop), selector(config, type)));
-        return new Ty.Obj(object, Types.NO_ENV);
+        return object;
+    }
+
+    /** A member for each selector {@code extraSelectors} returns, typed as what it is set to. */
+    private static void addExtra(Node config, Node object) {
+        Node function = Components.value(config, "extraSelectors");
+        if (function == null) {
+            return;
+        }
+        List<Node> returned = new ArrayList<>();
+        Library.addReturned(function, returned);
+        for (Node m : returned) {
+            Node name = Scopes.memberName(m);
+            Node value = m.is("pair") ? m.get("value") : name;
+            if (name != null && value != null) {
+                Node prop = leaf(config, object, "property_signature", "", "");
+                leaf(config, prop, "property_identifier", "name", Scopes.nameText(name));
+                Node annotation = leaf(config, prop, "type_annotation", "type", "");
+                // the expression itself, not a copy: its names are read where it stands
+                leaf(config, annotation, "type_query", "", "").children.add(value);
+            }
+        }
     }
 
     private static @Nullable Node actionCreator(Node at, @Nullable Node value) {
@@ -110,7 +158,19 @@ final class NgRx {
         if (state instanceof Ty.Obj o && o.node().is("object_type")) {
             return o.node();
         }
-        return null;
+        return state instanceof Ty.Union u ? everyArm(at, u) : null;
+    }
+
+    /** The type of a state of several arms, written as one that reads them all. */
+    private static @Nullable Node everyArm(Node at, Ty.Union state) {
+        Node all = leaf(at, at, "intersection_type", "", "");
+        for (Ty arm : state.of()) {
+            Node type = stateType(at, arm);
+            if (type != null) {
+                all.children.add(copy(type, all));
+            }
+        }
+        return all.children.isEmpty() ? null : all;
     }
 
     private static void collectState(
@@ -122,6 +182,9 @@ final class NgRx {
             collectInstance(types, i, out, depth);
         } else if (state instanceof Ty.Obj o) {
             collectObject(o, out);
+        } else if (state instanceof Ty.Union u) {
+            // an intersection or a union: a member of either is read off it, as elsewhere
+            u.of().forEach(arm -> collectState(types, arm, out, depth + 1));
         }
     }
 

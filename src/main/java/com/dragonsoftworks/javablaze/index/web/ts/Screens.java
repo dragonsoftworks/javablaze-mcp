@@ -21,7 +21,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.stream.Stream;
 
 /**
  * The screens of an Angular router: the tables given to {@code provideRouter} and {@code
@@ -36,10 +35,12 @@ final class Screens {
 
     private final Project project;
     private final Values values;
+    private final Components components;
     private final Set<UiRoute> out = new LinkedHashSet<>();
 
-    Screens(Project project) {
+    Screens(Project project, Components components) {
         this.project = project;
+        this.components = components;
         this.values = new Values(project);
     }
 
@@ -462,21 +463,16 @@ final class Screens {
 
     /** The modules an app starts with: the routes of what they import stand at the root. */
     private List<Node> started() {
-        List<Node> found = new ArrayList<>();
-        project.texts.forEach((file, text) -> {
-            if (Project.code(file)
-                    && !project.test(file)
-                    && text.contains("@NgModule(")
-                    && text.contains("bootstrap:")) {
-                Source s = project.source(file);
-                (s == null ? List.<Node>of() : s.root.children)
-                        .stream()
-                                .map(c -> c.is("export_statement") ? c.get("declaration") : c)
-                                .filter(c -> c != null && metadata(c, "bootstrap") != null)
-                                .forEach(found::add);
-            }
-        });
-        return found;
+        return components.modules().values().stream()
+                .filter(m -> m.bootstrap() != null)
+                .map(Components.NgModule::decl)
+                .filter(d -> !project.test(d.source.path) && topLevel(d))
+                .toList();
+    }
+
+    private static boolean topLevel(Node d) {
+        Node holder = d.parent.is("export_statement") ? d.parent : d;
+        return holder.parent.parent == null;
     }
 
     /** The tables of an NgModule: its own {@code forChild} and those of the modules it imports. */
@@ -491,25 +487,10 @@ final class Screens {
             return;
         }
         List<Node> tables = new ArrayList<>();
-        imported(metadata(d, "imports"), tables, new HashSet<>(Set.of(d)));
+        imported(listed(d), tables, new HashSet<>(Set.of(d)));
         for (Node table : tables) {
             routes(tableValue(table), base, depth + 1, inherited, notMounted, sink);
         }
-    }
-
-    /** What the decorator of a class says under a name, or null. */
-    private static @Nullable Node metadata(Node d, String name) {
-        Node holder = d.parent.is("export_statement") ? d.parent : d;
-        for (Node c : Stream.concat(holder.children.stream(), d.children.stream()).toList()) {
-            Node call = c.is("decorator") ? c.first() : null;
-            List<Node> args =
-                    call != null && call.is("call_expression") ? Types.arguments(call) : List.of();
-            Node said = args.isEmpty() ? null : Components.value(args.get(0), name);
-            if (said != null) {
-                return said;
-            }
-        }
-        return null;
     }
 
     /** Adds the {@code forChild} tables that the imports of a module bring in, each module once. */
@@ -529,11 +510,17 @@ final class Screens {
         }
     }
 
-    /** The list a constant holds, or the imports of a module. */
-    private static @Nullable Node listed(Node d) {
-        return d.is("identifier") && d.parent.is("variable_declarator")
-                ? d.parent.get("value")
-                : metadata(d, "imports");
+    /** The list a constant holds, or the imports of a module or a standalone component. */
+    private @Nullable Node listed(Node d) {
+        if (d.is("identifier") && d.parent.is("variable_declarator")) {
+            return d.parent.get("value");
+        }
+        Components.NgModule module = components.modules().get(d);
+        if (module != null) {
+            return module.imports();
+        }
+        Components.Component component = components.all().get(d);
+        return component == null || component.imports.isEmpty() ? null : component.imports.get(0);
     }
 
     /** {@code RouterModule.forChild(table)}, or a module that a static method hands out. */

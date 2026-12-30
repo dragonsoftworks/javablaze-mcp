@@ -268,7 +268,7 @@ public final class Symbols {
     /** The screens of an Angular router, sorted by place. */
     public synchronized List<UiRoute> screens() {
         if (screens == null) {
-            screens = new Screens(project).all();
+            screens = new Screens(project, components).all();
         }
         return screens;
     }

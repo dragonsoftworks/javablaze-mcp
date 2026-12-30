@@ -246,6 +246,85 @@ class WebLibraryTypesTest {
     }
 
     @Test
+    void aFeatureReadsEveryArmOfAnIntersectionOrUnionState(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(
+                root,
+                "web/src/code.ts",
+                """
+                import { createFeature, createReducer, Store } from '@ngrx/store';
+                export interface Wallet { currency: string; }
+                export interface Paged { page: Wallet; }
+                export type WalletState = { loading: boolean } & { wallets: Wallet[] };
+                export type MixedState = Paged & { best: Wallet };
+                export type EitherState = { kind: 'a'; one: Wallet } | { kind: 'b'; two: Wallet };
+                const a: WalletState = { loading: false, wallets: [] };
+                export const inter = createFeature({ name: 'inter', reducer: createReducer(a) });
+                const b = {} as MixedState;
+                export const mixed = createFeature({ name: 'mixed', reducer: createReducer(b) });
+                const c = {} as EitherState;
+                export const either = createFeature({ name: 'either', reducer: createReducer(c) });
+                export class Reader {
+                  constructor(private store: Store) {}
+                  one() { return this.store.selectSignal(inter.selectWallets)()[0].currency; }
+                  two() { return this.store.selectSignal(inter.selectInterState)().wallets[0].currency; }
+                  three() { return this.store.selectSignal(mixed.selectPage)().currency; }
+                  four() { return this.store.selectSignal(mixed.selectBest)().currency; }
+                  five() { return this.store.selectSignal(mixed.selectMixedState)().page.currency; }
+                  six() { return this.store.selectSignal(either.selectTwo)().currency; }
+                  seven() { return this.store.selectSignal(either.selectEitherState)().kind; }
+                }
+                """);
+        String used =
+                FlatRows.of(
+                        new Grammar(SourceIndex.build(root, 2)).answer("used_by Wallet.currency"));
+        for (int line : List.of(15, 16, 17, 18, 19, 20)) {
+            assertTrue(used.contains("code.ts:" + line), line + "\n" + used);
+        }
+    }
+
+    @Test
+    void theExtraSelectorsOfAFeatureCarryTheirTypes(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(
+                root,
+                "web/src/code.ts",
+                """
+                import { createFeature, createReducer, createSelector, Store } from '@ngrx/store';
+                export interface Wallet { currency: string; }
+                export interface S { wallets: Wallet[]; }
+                const a: S = { wallets: [] };
+                export const f = createFeature({
+                  name: 'w',
+                  reducer: createReducer(a),
+                  extraSelectors: ({ selectWallets }) => {
+                    const selectSecond = createSelector(selectWallets, w => w[1]);
+                    return { selectFirst: createSelector(selectWallets, w => w[0]), selectSecond };
+                  },
+                });
+                export const g = createFeature({
+                  name: 'g',
+                  reducer: createReducer(a),
+                  extraSelectors: (base) => ({ selectLast: createSelector(base.selectWallets, w => w[2]) }),
+                });
+                export class R {
+                  constructor(private store: Store) {}
+                  one(s: any) { return f.selectFirst(s).currency; }
+                  two() { return this.store.select(f.selectFirst).subscribe(x => x.currency); }
+                  three() { return this.store.selectSignal(f.selectSecond)().currency; }
+                  four(s: any) { return g.selectLast(s).currency; }
+                  five(s: any) { return f.selectWallets(s)[0].currency; }
+                }
+                """);
+        String used =
+                FlatRows.of(
+                        new Grammar(SourceIndex.build(root, 2)).answer("used_by Wallet.currency"));
+        for (int line : List.of(20, 21, 22, 23, 24)) {
+            assertTrue(used.contains("code.ts:" + line), line + "\n" + used);
+        }
+    }
+
+    @Test
     void everyCaseUsesTheMemberOfTheTypeThatFlows(@TempDir Path root) throws Exception {
         Grammar g = cases(root, HEAD, CASES);
         assertEquals("", missed(g, CASES, "Line.t"));
