@@ -128,4 +128,28 @@ class ClientsTest {
                         "POST /api/users src/use.ts:2 usersApi.add"),
                 rows("src/make.ts", "src/use.ts"));
     }
+
+    @Test
+    void aClientAFunctionInjectsSends() throws Exception {
+        write(
+                "src/resolvers.ts",
+                """
+                import { inject } from '@angular/core';
+                import { HttpClient } from '@angular/common/http';
+                export const usersResolver = () => {
+                  const http = inject(HttpClient);
+                  return http.get('/api/users');
+                };
+                export function authGuard() {
+                  const http = inject(HttpClient);
+                  return http.get('/api/me');
+                }
+                export const other = (http: Map<string, string>) => http.get('/api/no');
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/me src/resolvers.ts:9 authGuard",
+                        "GET /api/users src/resolvers.ts:5 usersResolver"),
+                rows("src/resolvers.ts"));
+    }
 }
