@@ -147,8 +147,9 @@ final class Requests {
             wrapper(file, around, new Wrappers.Sink(recv.base(), rel, verb, -1, null, true));
             return null;
         }
-        if (lead >= 0) {
-            int opts = afterUrl(params, lead, verb);
+        int slot = lead >= 0 ? lead : Slots.glued(rel);
+        if (slot >= 0) {
+            int opts = afterUrl(params, slot, verb);
             String omitted = omittedVerb(around, opts);
             wrapper(file, around, new Wrappers.Sink(recv.base(), rel, verb, opts, omitted, false));
             return null;

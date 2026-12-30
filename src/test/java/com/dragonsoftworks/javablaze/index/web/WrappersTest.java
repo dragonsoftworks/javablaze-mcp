@@ -333,4 +333,27 @@ class WrappersTest {
                         "PUT /api/put src/use.ts:6 e"),
                 rows("src/http.ts", "src/use.ts"));
     }
+
+    @Test
+    void aPathGluedToAPrefixIsAWrapper() throws Exception {
+        write(
+                "src/http.ts",
+                """
+                export function call(path: string, init?: RequestInit) {
+                  return fetch('/api' + path, init);
+                }
+                export function read(path: string) { return fetch(`/api${path}`); }
+                export function again(path: string) { return read(path); }
+                """);
+        write(
+                "src/use.ts",
+                """
+                import { call, again } from './http';
+                export function load() { return call('/orders'); }
+                export function other() { return again('/users'); }
+                """);
+        assertEquals(
+                List.of("GET /api/orders src/use.ts:2 load", "GET /api/users src/use.ts:3 other"),
+                rows("src/http.ts", "src/use.ts"));
+    }
 }
