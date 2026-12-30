@@ -195,7 +195,7 @@ record Changed(Lookup lookup, Source source, UsedBy usedBy) {
         } else if (t.file.test) {
             found.helpers().add(m);
         } else {
-            String name = t.simple + "." + (m.name.equals(t.simple) ? "<init>" : m.name);
+            String name = t.simple + "." + m.name;
             add(found, name, file, m.firstLine, m.lastLine, Brief.java(m));
         }
     }

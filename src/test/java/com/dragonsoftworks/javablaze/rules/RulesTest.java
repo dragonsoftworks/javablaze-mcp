@@ -19,7 +19,7 @@ class RulesTest {
     @Test
     void oneFqnInTwoRuleFilesFails() {
         List<Rule> one = List.of(Rule.base(List.of("a.b.Path"), List.of("value")));
-        List<Rule> two = List.of(Rule.subPath(List.of("a.b.Path"), List.of("value")));
+        List<Rule> two = List.of(Rule.subPath(List.of("a.b.Path"), List.of("value"), false));
         assertThrows(IllegalStateException.class, () -> Rules.checked(List.of(one, two)));
         assertDoesNotThrow(() -> Rules.checked(List.of(List.of(one.get(0), two.get(0)))));
     }
