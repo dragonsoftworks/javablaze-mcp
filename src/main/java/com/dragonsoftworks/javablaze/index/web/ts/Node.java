@@ -70,6 +70,26 @@ public final class Node {
         return "";
     }
 
+    /** The kind of the child under a field name, "" when there is none. */
+    String kindAt(String name) {
+        for (Node c : children) {
+            if (c.field.equals(name)) {
+                return c.kind;
+            }
+        }
+        return "";
+    }
+
+    /** The first part of the child under a field name, or null. */
+    @Nullable Node firstAt(String name) {
+        for (Node c : children) {
+            if (c.field.equals(name)) {
+                return c.first();
+            }
+        }
+        return null;
+    }
+
     /** The string literal under a field name, or null when there is none. */
     @Nullable String stringAt(String name) {
         for (Node c : children) {

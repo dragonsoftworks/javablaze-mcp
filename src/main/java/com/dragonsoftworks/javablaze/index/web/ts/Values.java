@@ -187,7 +187,7 @@ final class Values {
     private @Nullable Value binary(Node e, Map<String, Value> env) {
         Value a = of(e.get("left"), env);
         Value b = of(e.get("right"), env);
-        String op = e.get("operator") == null ? "" : e.get("operator").kind;
+        String op = e.kindAt("operator");
         if ("&&".equals(op) && a instanceof Bool x) {
             return x.is() ? b : a;
         }
