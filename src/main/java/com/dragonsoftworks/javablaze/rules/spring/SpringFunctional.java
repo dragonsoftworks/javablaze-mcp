@@ -299,7 +299,7 @@ public final class SpringFunctional {
             if (lhs instanceof TypeReference tr) {
                 return Names.typeName(tr);
             }
-            return "(unknown)";
+            return lhs.toString();
         }
     }
 }

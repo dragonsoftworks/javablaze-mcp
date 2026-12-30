@@ -294,7 +294,7 @@ record Search(Lookup lookup) {
     private List<Reply.Row> routes(boolean glob, Pattern exact, String needle) {
         List<Reply.Row> rows = new ArrayList<>();
         for (Route r : lookup.routesMatching("")) {
-            String handler = Lookup.handlerText(r);
+            String handler = lookup.handlerText(r);
             String full = r.verb() + " " + r.path();
             boolean hit =
                     glob
@@ -308,7 +308,7 @@ record Search(Lookup lookup) {
                                     || (handler != null
                                             && handler.toLowerCase(Locale.ROOT).contains(needle));
             if (hit) {
-                rows.add(EntryPoints.routeRow(r));
+                rows.add(EntryPoints.routeRow(lookup, r));
             }
         }
         return rows;

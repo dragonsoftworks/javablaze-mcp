@@ -273,4 +273,19 @@ class FunctionalTest {
         assertTrue(out.contains("PUT / -> "), out);
         assertTrue(out.contains("GET /n/z -> "), out);
     }
+
+    @Test
+    void aRouteNamesTheMethodItsReferenceResolvesTo(@TempDir Path root) throws Exception {
+        Grammar g =
+                handlerRoutes(
+                        root,
+                        "    route(GET(\"/users\"), h::one);\n"
+                                + "    route(GET(\"/lost\"), mystery::list);\n"
+                                + "    return null;\n");
+        String out = g.answer("entry_points");
+        assertTrue(out.contains("GET /users -> UserHandler.one"), out);
+        assertTrue(out.contains("GET /lost -> mystery::list"), out);
+        String found = g.answer("search UserHandler.one");
+        assertTrue(found.contains("GET /users -> UserHandler.one"), found);
+    }
 }
