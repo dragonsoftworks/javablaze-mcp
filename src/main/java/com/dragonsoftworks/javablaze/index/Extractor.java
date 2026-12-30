@@ -199,6 +199,10 @@ final class Extractor extends TypeVisitor {
         if (!returned.isEmpty()) {
             calls.want(r.expression, returned.peek());
         }
+        FMethod m = cursor.ctx().method;
+        if (m != null && r.expression instanceof AllocationExpression a && a.type != null) {
+            m.returnsNew.add(Names.typePath(a.type));
+        }
         return true;
     }
 

@@ -78,8 +78,8 @@ public final class FType {
     /** Fields a constructor or injector method fills from its parameters. */
     public final Set<String> injectedFields = new HashSet<>();
 
-    /** Method name to the bean name a {@code @Bean} method declares. */
-    public final Map<String, String> beanMethods = new HashMap<>();
+    /** Method name to the bean names a {@code @Bean} method declares. */
+    public final Map<String, List<String>> beanMethods = new HashMap<>();
 
     /** The literal prefix of a {@code @ConfigurationProperties} on the type, or null. */
     public String configPrefix;

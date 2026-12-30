@@ -418,9 +418,10 @@ final class DeclarationReader {
         m.annotations.addAll(Names.annotationNames(md.annotations));
         addAnnotations(m.annotationLines, md.annotations);
         if (m.annotations.contains("Bean")) {
-            String bean =
-                    SpringRules.writtenName(md.annotations, SpringRules.BEAN_METHODS, cursor.src);
-            t.beanMethods.put(m.name, bean != null ? bean : m.name);
+            t.beanMethods.put(
+                    m.name,
+                    BeanNames.methodBeanNames(
+                            md.annotations, cursor.src, cursor.consts::get, m.name));
         }
         m.mappings.addAll(MapStruct.mappings(md.annotations, cursor.consts::get, cursor.src));
         m.inheritInverse = MapStruct.inheritInverse(md.annotations, cursor.consts::get, cursor.src);

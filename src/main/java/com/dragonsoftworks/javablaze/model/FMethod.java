@@ -100,6 +100,9 @@ public final class FMethod {
     /** The bean name written on each annotated parameter, by parameter name. */
     public final Map<String, String> paramWires = new HashMap<>();
 
+    /** The concrete types returned as {@code new X()} from this method's body. */
+    public final Set<String> returnsNew = new LinkedHashSet<>();
+
     /** The property mappings a mapper annotation on the method names. */
     public final List<FieldMapping> mappings = new ArrayList<>();
 

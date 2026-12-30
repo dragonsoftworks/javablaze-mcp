@@ -6,6 +6,7 @@ import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -80,13 +81,32 @@ final class Beans {
             out.add(bean(t, names, t.annotations, false));
         }
         for (FMethod m : t.methods) {
-            String name = t.beanMethods.get(m.name);
-            List<FType> made =
-                    name == null || m.ret == null ? List.of() : scope.named(m.ret, t.file, t);
-            if (made.size() == 1) {
-                out.add(bean(made.get(0), Set.of(name), m.annotations, optional(t.annotations)));
+            List<String> names = t.beanMethods.get(m.name);
+            if (names == null || m.ret == null) {
+                continue;
+            }
+            FType made = madeBy(t, m);
+            if (made != null) {
+                out.add(
+                        bean(
+                                made,
+                                new LinkedHashSet<>(names),
+                                m.annotations,
+                                optional(t.annotations)));
             }
         }
+    }
+
+    /** The class a {@code @Bean} method makes: a returned {@code new X()}, else its return type. */
+    private FType madeBy(FType owner, FMethod m) {
+        if (m.returnsNew.size() == 1) {
+            List<FType> made = scope.named(m.returnsNew.iterator().next(), owner.file, owner);
+            if (made.size() == 1) {
+                return made.get(0);
+            }
+        }
+        List<FType> declared = scope.named(m.ret, owner.file, owner);
+        return declared.size() == 1 ? declared.get(0) : null;
     }
 
     private static Bean bean(

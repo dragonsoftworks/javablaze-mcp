@@ -338,6 +338,128 @@ class WiredBeanTest {
         assertFalse(out.contains("SameNameClient.run"), out);
     }
 
+    private static Grammar gateways(Path root) throws Exception {
+        Fixtures.write(
+                root, "p/Gateway.java", "package p; public interface Gateway { void send(); }");
+        Fixtures.write(
+                root,
+                "p/PrimaryGateway.java",
+                "package p; public class PrimaryGateway implements Gateway {"
+                        + " public void send() {} }");
+        Fixtures.write(
+                root,
+                "p/AltGateway.java",
+                "package p; public class AltGateway implements Gateway { public void send() {} }");
+        Fixtures.write(
+                root,
+                "p/GwConfig.java",
+                "package p; import org.springframework.context.annotation.*;\n"
+                        + "@Configuration public class GwConfig {\n"
+                        + "  @Bean(\"primaryGw\") @Primary Gateway primaryGateway() { return new"
+                        + " PrimaryGateway(); }\n"
+                        + "  @Bean(name={\"altGw\",\"backupGw\"}) Gateway altGateway() {"
+                        + " return new AltGateway(); }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/DefaultSender.java",
+                "package p; import org.springframework.beans.factory.annotation.Autowired;\n"
+                        + "@Service public class DefaultSender {\n"
+                        + "  @Autowired Gateway gw;\n"
+                        + "  void sendDefault() { gw.send(); }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/PrimarySender.java",
+                "package p; import org.springframework.beans.factory.annotation.Qualifier;\n"
+                        + "@Service public class PrimarySender {\n"
+                        + "  @Qualifier(\"primaryGw\") Gateway gw;\n"
+                        + "  void sendPrimary() { gw.send(); }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/AltSender.java",
+                "package p; import org.springframework.beans.factory.annotation.Qualifier;\n"
+                        + "@Service public class AltSender {\n"
+                        + "  @Qualifier(\"altGw\") Gateway gw;\n"
+                        + "  void sendAlt() { gw.send(); }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/BackupSender.java",
+                "package p; import org.springframework.beans.factory.annotation.Qualifier;\n"
+                        + "@Service public class BackupSender {\n"
+                        + "  @Qualifier(\"backupGw\") Gateway gw;\n"
+                        + "  void sendBackup() { gw.send(); }\n"
+                        + "}");
+        return new Grammar(SourceIndex.build(root, 2));
+    }
+
+    @Test
+    void aBeanFactoryReturningNewKeepsItsConcreteTypeAndAllNames(@TempDir Path root)
+            throws Exception {
+        Grammar g = gateways(root);
+        String primary = g.answer("used_by PrimaryGateway.send");
+        assertTrue(primary.contains("DefaultSender.sendDefault"), primary);
+        assertTrue(primary.contains("PrimarySender.sendPrimary"), primary);
+        assertFalse(primary.contains("AltSender.sendAlt"), primary);
+        assertFalse(primary.contains("BackupSender.sendBackup"), primary);
+        String alt = g.answer("used_by AltGateway.send");
+        assertTrue(alt.contains("AltSender.sendAlt"), alt);
+        assertTrue(alt.contains("BackupSender.sendBackup"), alt);
+        assertFalse(alt.contains("DefaultSender.sendDefault"), alt);
+        assertFalse(alt.contains("PrimarySender.sendPrimary"), alt);
+    }
+
+    private static Grammar stores(Path root) throws Exception {
+        Fixtures.write(root, "p/Store.java", "package p; public interface Store { void get(); }");
+        Fixtures.write(
+                root,
+                "p/MemStore.java",
+                "package p; public class MemStore implements Store { public void get() {} }");
+        Fixtures.write(
+                root,
+                "p/RedisStore.java",
+                "package p; public class RedisStore implements Store { public void get() {} }");
+        Fixtures.write(
+                root,
+                "p/StoreConfig.java",
+                "package p; import org.springframework.context.annotation.*;\n"
+                        + "@Configuration public class StoreConfig {\n"
+                        + "  @Bean @Primary Store memStore() { return new MemStore(); }\n"
+                        + "  @Bean Store redisStore() { return new RedisStore(); }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/CacheReader.java",
+                "package p; import org.springframework.beans.factory.annotation.Autowired;\n"
+                        + "@Service public class CacheReader {\n"
+                        + "  @Autowired Store store;\n"
+                        + "  void read() { store.get(); }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/RedisReader.java",
+                "package p; import org.springframework.beans.factory.annotation.Qualifier;\n"
+                        + "@Service public class RedisReader {\n"
+                        + "  @Qualifier(\"redisStore\") Store store;\n"
+                        + "  void readRedis() { store.get(); }\n"
+                        + "}");
+        return new Grammar(SourceIndex.build(root, 2));
+    }
+
+    @Test
+    void aBeanFactoryReturningNewSeparatesThePrimaryAndQualifiedStores(@TempDir Path root)
+            throws Exception {
+        Grammar g = stores(root);
+        String mem = g.answer("used_by MemStore.get");
+        assertTrue(mem.contains("CacheReader.read"), mem);
+        assertFalse(mem.contains("RedisReader.readRedis"), mem);
+        String redis = g.answer("used_by RedisStore.get");
+        assertTrue(redis.contains("RedisReader.readRedis"), redis);
+        assertFalse(redis.contains("CacheReader.read"), redis);
+    }
+
     @Test
     void aPrimaryBeanOfOneProfileLeavesTheOthersReachable(@TempDir Path root) throws Exception {
         twoBeans(root);
