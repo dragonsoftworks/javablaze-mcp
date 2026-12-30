@@ -306,9 +306,7 @@ record Source(Lookup lookup) {
 
     /** How many members the outline of a type lists. */
     private static String size(FType t) {
-        long count =
-                t.members.size()
-                        + t.methods.stream().filter(m -> !m.implicit && !m.recordAccessor).count();
+        int count = t.memberCount();
         return count == 1 ? "1 member" : count + " members";
     }
 

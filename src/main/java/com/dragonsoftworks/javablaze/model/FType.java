@@ -96,6 +96,13 @@ public final class FType {
         return null;
     }
 
+    /** How many members the outline of the type lists. */
+    public int memberCount() {
+        return Math.toIntExact(
+                        methods.stream().filter(m -> !m.implicit && !m.recordAccessor).count())
+                + members.size();
+    }
+
     public String display() {
         return outer == null ? simple : outer.display() + "." + simple;
     }
