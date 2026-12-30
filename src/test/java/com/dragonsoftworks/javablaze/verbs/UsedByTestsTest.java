@@ -34,6 +34,26 @@ class UsedByTestsTest {
     }
 
     @Test
+    void aMemberUsedByASubclassStillShowsTheSpecsOfItsClass(@TempDir Path root) throws Exception {
+        TestsTest.project(root);
+        Fixtures.write(
+                root,
+                "web/src/sub.component.ts",
+                "import { PageComponent } from './page.component';\n"
+                        + "export class SubComponent extends PageComponent {\n"
+                        + "  run(): void { this.go(); }\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "web/src/sub.spec.ts",
+                "import { SubComponent } from './sub.component';\n"
+                        + "it('runs', () => { new SubComponent().run(); });\n");
+        String r = answer(root, "used_by PageComponent.go");
+        assertTrue(r.contains("web/src/sub.spec.ts:2"), r);
+        assertTrue(r.contains("web/src/page.spec.ts:2"), r);
+    }
+
+    @Test
     void testCodeAndLaterPagesHaveNoSection(@TempDir Path root) throws Exception {
         assertFalse(answer(root, "used_by ShipTest.send").contains("tests ("));
         assertFalse(answer(root, "used_by renderPage").contains("tests ("));
