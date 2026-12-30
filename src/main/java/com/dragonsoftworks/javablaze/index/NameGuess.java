@@ -174,25 +174,10 @@ final class NameGuess {
         };
     }
 
-    /** True when a site in {@code s} can access the type itself. */
-    private boolean typeAccessible(FType t, Site s) {
-        Access access = t.access;
-        if (access == null || access == Access.PUBLIC) {
-            return true;
-        }
-        return switch (access) {
-            case PUBLIC -> true;
-            case PRIVATE -> sameOutermost(s.ctx.type, t);
-            case PACKAGE -> samePackage(t, s.ctx.file);
-            case PROTECTED ->
-                    samePackage(t, s.ctx.file) || (t.outer != null && subtype(s.ctx.type, t.outer));
-        };
-    }
-
     /** True when every type enclosing the declaration is accessible from the site. */
     private boolean typeReachable(FType type, Site s) {
         for (FType t = type; t != null; t = t.outer) {
-            if (!typeAccessible(t, s)) {
+            if (!memberReachable(t.access, t.outer == null ? t : t.outer, s)) {
                 return false;
             }
         }

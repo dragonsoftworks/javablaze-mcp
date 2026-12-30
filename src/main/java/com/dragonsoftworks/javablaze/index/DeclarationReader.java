@@ -100,9 +100,7 @@ final class DeclarationReader {
         t.isInterface = TypeDeclaration.kind(td.modifiers) == TypeDeclaration.INTERFACE_DECL;
         t.isAnnotation = TypeDeclaration.kind(td.modifiers) == TypeDeclaration.ANNOTATION_TYPE_DECL;
         t.isEnum = TypeDeclaration.kind(td.modifiers) == TypeDeclaration.ENUM_DECL;
-        t.access =
-                typeAccess(
-                        td.modifiers, outer != null && (outer.isInterface || outer.isAnnotation));
+        t.access = access(td.modifiers, unwritten(outer));
         if (anon && td.allocation != null && td.allocation.type != null) {
             addSuper(t, td.allocation.type);
         }
@@ -122,34 +120,26 @@ final class DeclarationReader {
         t.superPaths.add(Names.typePath(ref));
     }
 
-    private static Access typeAccess(int modifiers, boolean inInterface) {
+    /** The access the modifiers state, else the one the language gives there. */
+    private static Access access(int modifiers, Access unwritten) {
         if ((modifiers & ClassFileConstants.AccPrivate) != 0) {
             return Access.PRIVATE;
         }
         if ((modifiers & ClassFileConstants.AccProtected) != 0) {
             return Access.PROTECTED;
         }
-        if ((modifiers & ClassFileConstants.AccPublic) != 0) {
-            return Access.PUBLIC;
-        }
-        return inInterface ? Access.PUBLIC : Access.PACKAGE;
+        return (modifiers & ClassFileConstants.AccPublic) == 0 ? unwritten : Access.PUBLIC;
+    }
+
+    /** The access of a member of that type written without a modifier; top level: null owner. */
+    private static Access unwritten(FType owner) {
+        boolean open = owner != null && (owner.isInterface || owner.isAnnotation);
+        return open ? Access.PUBLIC : Access.PACKAGE;
     }
 
     private static Access methodAccess(FType owner, AbstractMethodDeclaration md) {
-        int modifiers = md.modifiers;
-        if ((modifiers & ClassFileConstants.AccPrivate) != 0) {
-            return Access.PRIVATE;
-        }
-        if ((modifiers & ClassFileConstants.AccProtected) != 0) {
-            return Access.PROTECTED;
-        }
-        if ((modifiers & ClassFileConstants.AccPublic) != 0) {
-            return Access.PUBLIC;
-        }
-        if (md instanceof ConstructorDeclaration && owner.isEnum) {
-            return Access.PRIVATE;
-        }
-        return owner.isInterface || owner.isAnnotation ? Access.PUBLIC : Access.PACKAGE;
+        boolean enumConstructor = md instanceof ConstructorDeclaration && owner.isEnum;
+        return enumConstructor ? Access.PRIVATE : access(md.modifiers, unwritten(owner));
     }
 
     private void addFields(FType t, TypeDeclaration td) {
