@@ -11,6 +11,7 @@ import com.dragonsoftworks.javablaze.model.TExpr.Super;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /** Whether a resolved call can reach a given method: overrides, overloads and bean wiring. */
 final class Dispatch {
@@ -46,21 +47,16 @@ final class Dispatch {
         if (owner == null) {
             return false;
         }
-        String wire = wireOf(owner, n.id());
-        if (wire == null) {
+        Optional<String> wire = wireOf(owner, n.id());
+        if (wire.isEmpty()) {
             return false;
         }
-        List<FType> named = beansNamed(wire);
+        List<FType> named = beansNamed(wire.orElseThrow());
         return !named.isEmpty() && named.stream().noneMatch(t -> scope.isSubtype(t, target.owner));
     }
 
-    private String wireOf(FType owner, String field) {
-        for (FType a : scope.ancestry(owner)) {
-            if (a.member(field) != null) {
-                return a.wires.get(field);
-            }
-        }
-        return null;
+    private Optional<String> wireOf(FType owner, String field) {
+        return scope.declarer(owner, field).map(a -> a.wires.get(field));
     }
 
     private List<FType> beansNamed(String wire) {

@@ -174,6 +174,11 @@ final class TypeScope {
         return out.size() <= 1 ? out : typeInScope(simple, ctx.file, ctx.type);
     }
 
+    /** The nearest of the type and its source ancestors that declares the member. */
+    Optional<FType> declarer(FType t, String member) {
+        return ancestry(t).stream().filter(a -> a.member(member) != null).findFirst();
+    }
+
     /** Type and all its source ancestors, nearest first. */
     List<FType> ancestry(FType t) {
         List<FType> out = new ArrayList<>();

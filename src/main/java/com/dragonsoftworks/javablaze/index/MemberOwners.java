@@ -56,13 +56,6 @@ final class MemberOwners {
         if (t == null) {
             return;
         }
-        for (FType a : scope.ancestry(t)) {
-            if (a.member(name) != null) {
-                if (!out.contains(a)) {
-                    out.add(a);
-                }
-                return;
-            }
-        }
+        scope.declarer(t, name).filter(a -> !out.contains(a)).ifPresent(out::add);
     }
 }
