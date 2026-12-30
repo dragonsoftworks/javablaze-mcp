@@ -139,4 +139,18 @@ class TestsTest {
         String r = section(new Lookup(project(root)), "PageComponent.go");
         assertEquals("tests (1)\n  web/src/page.spec.ts:2  [through renderPage]\n", r);
     }
+
+    @Test
+    void aConstructorOnTheWayIsNamedAsItIsWritten(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/Van.java",
+                "package p; public class Van { Van() { new Ship().ship(); } }");
+        Fixtures.write(
+                root,
+                "src/test/java/p/VanTest.java",
+                "package p; class VanTest { @org.junit.jupiter.api.Test void t() { new Van(); } }");
+        String r = new Grammar(project(root)).answer("used_by Ship.ship");
+        assertTrue(r.contains("VanTest.java:1  t  [through new Van]"), r);
+    }
 }

@@ -205,7 +205,7 @@ record JavaTests(
 
     private static String name(Node step, FType from) {
         FMethod m = step.method();
-        if (m.name.equals(m.owner.simple)) {
+        if ("<init>".equals(m.name)) {
             return "new " + m.owner.simple;
         }
         return step.helper() && m.owner == from ? m.name : m.owner.simple + "." + m.name;
