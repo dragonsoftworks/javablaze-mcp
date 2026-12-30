@@ -116,6 +116,7 @@ public final class Grammar {
     private final Source source;
     private final EntryPoints entries;
     private final Unused unused;
+    private final WrittenTarget writtenTarget;
 
     public Grammar(SourceIndex index) {
         Lookup lookup = new Lookup(index);
@@ -123,6 +124,7 @@ public final class Grammar {
         this.calls = new Calls(lookup);
         this.search = new Search(lookup);
         this.source = new Source(lookup);
+        this.writtenTarget = new WrittenTarget(source, lookup);
         this.unused = new Unused(lookup);
         this.entries = new EntryPoints(lookup);
     }
@@ -176,12 +178,22 @@ public final class Grammar {
             target = names.get(0);
         }
         if (call.tool() == Tool.SOURCE) {
-            return source.alone(target, budget);
+            WrittenTarget.Read read = writtenTarget.read(target);
+            return read.problem() != null ? read.problem() : source.alone(read.target(), budget);
         }
         return answerOne(call, target, budget);
     }
 
-    private String answerOne(Call call, String target, int[] budget) {
+    private String answerOne(Call call, String written, int[] budget) {
+        WrittenTarget.Read read =
+                switch (call.tool()) {
+                    case USED_BY, CALLS, SOURCE -> writtenTarget.read(written);
+                    case SEARCH, ENTRY_POINTS -> new WrittenTarget.Read(written, null);
+                };
+        if (read.problem() != null) {
+            return read.problem();
+        }
+        String target = read.target();
         return switch (call.tool()) {
             case USED_BY -> usedBy.of(target, call.depth(), call.page());
             case CALLS -> calls.of(target, call.depth(), call.page());

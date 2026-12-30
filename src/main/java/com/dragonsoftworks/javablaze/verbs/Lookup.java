@@ -48,7 +48,7 @@ final class Lookup {
         this.typing = new ReceiverTyping(index);
         this.config = new ConfigKeys(index, typing);
         this.listeners = new SpringListeners(index);
-        this.named = new NamedMembers(typing, this::calledOnLibrary);
+        this.named = new NamedMembers(index, typing, this::calledOnLibrary);
     }
 
     private List<Join.Edge> edges;
