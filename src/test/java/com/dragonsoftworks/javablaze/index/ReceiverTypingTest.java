@@ -318,6 +318,24 @@ class ReceiverTypingTest {
     }
 
     @Test
+    void aVarTypedAsAnAnonymousClassKeepsItsOwnMethods() throws Exception {
+        List<String> got =
+                targets(
+                        "extra",
+                        "class Beta { void onlyBeta() {} }",
+                        "class Box<T> {\n"
+                                + " T get() { return null; }\n"
+                                + " void use() {\n"
+                                + "  var b2 = new Box<Beta>(new Beta()) {\n"
+                                + "   void extra() { get().onlyBeta(); }\n"
+                                + "  };\n"
+                                + "  b2.extra();\n"
+                                + " }\n"
+                                + "}");
+        assertEquals(List.of("Box.<anon@5>.extra()"), got);
+    }
+
+    @Test
     void anElementOfAnArrayIsTypedAsItsElementType() throws Exception {
         List<String> got =
                 targets(

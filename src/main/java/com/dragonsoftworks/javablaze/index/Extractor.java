@@ -73,13 +73,14 @@ import java.util.Set;
 final class Extractor extends TypeVisitor {
     private final Cursor cursor;
     private final DeclarationReader declarations;
-    private final ExpressionReader expressions = new ExpressionReader();
+    private final ExpressionReader expressions;
     private final CallSites calls;
     private final NameUses names;
 
     private Extractor(Cursor cursor) {
         this.cursor = Objects.requireNonNull(cursor);
         this.declarations = new DeclarationReader(cursor);
+        this.expressions = new ExpressionReader(cursor);
         this.calls = new CallSites(cursor, expressions);
         this.names = new NameUses(cursor, expressions);
     }

@@ -66,12 +66,18 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /** Turns the compiler's expressions into the model's, one call site per written call. */
 final class ExpressionReader {
+    private final Cursor cursor;
     private final Map<MessageSend, Site> calls = new IdentityHashMap<>();
     private final Map<AllocationExpression, Site> allocations = new IdentityHashMap<>();
     private final Map<ReferenceExpression, Site> references = new IdentityHashMap<>();
+
+    ExpressionReader(Cursor cursor) {
+        this.cursor = Objects.requireNonNull(cursor);
+    }
 
     Site site(MessageSend ms) {
         return calls.computeIfAbsent(ms, k -> new Site());
@@ -126,9 +132,14 @@ final class ExpressionReader {
         if (e instanceof ConditionalExpression c) {
             return choice(c);
         }
-        if (e instanceof QualifiedAllocationExpression q && q.enclosingInstance != null) {
-            return new Nested(
-                    read(q.enclosingInstance), Names.typePath(q.type), Names.typeArgs(q.type));
+        if (e instanceof QualifiedAllocationExpression q) {
+            if (q.enclosingInstance != null) {
+                return new Nested(
+                        read(q.enclosingInstance), Names.typePath(q.type), Names.typeArgs(q.type));
+            }
+            if (q.anonymousType != null) {
+                return new Named("<anon@" + cursor.line(q.anonymousType.sourceStart) + ">");
+            }
         }
         if (e instanceof AllocationExpression a && diamond(a)) {
             return new Diamond(site(a));
