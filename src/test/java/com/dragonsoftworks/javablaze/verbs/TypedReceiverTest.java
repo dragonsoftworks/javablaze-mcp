@@ -91,4 +91,18 @@ class TypedReceiverTest {
         String calls = g.answer("calls Order.of");
         assertTrue(calls.contains("Order.<init>(String)"), calls);
     }
+
+    @Test
+    void aNameOfAFieldAndAMethodAnswersForBoth(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/shop/Notes.java",
+                "package shop;\npublic class Notes {\n  private final int drafts = 1;\n"
+                        + "  int drafts(int n) { return drafts; }\n  int both() { return drafts(2); }\n}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String all = g.answer("used_by Notes.drafts");
+        assertTrue(all.contains("Notes.java:4  Notes.drafts(int)"), all);
+        assertTrue(all.contains("Notes.java:5  Notes.both()"), all);
+        assertFalse(g.answer("used_by Notes.drafts(int)").contains("Notes.java:4  Notes.drafts(int)\n  "), all);
+    }
 }

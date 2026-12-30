@@ -53,7 +53,9 @@ become `WebNode`s and the native tree is closed before return. `Requests`, `Rout
 `baseUrl`, barrels to a fixed depth) without types. Where tree-sitter has no native library the frontend is off and
 Java answers do not change.
 
-Config keys (`ConfigKeys`) are read from the files on the first question that names a key.
+Config keys (`ConfigKeys`) are read from the files on the first question that names a key. A key is bound by
+`@ConfigurationProperties` (nested project types included), `@Value` on a field or parameter, `@Scheduled` and
+`@ConditionalOnProperty`.
 
 ### Freshness
 

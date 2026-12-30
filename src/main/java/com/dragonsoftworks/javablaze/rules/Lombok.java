@@ -154,7 +154,10 @@ public record Lombok(FFile file, IntUnaryOperator line) {
             String ty =
                     Names.written(rc.type);
             int at = line.applyAsInt(rc.sourceStart);
-            t.addMember(name, ty, at, Names.typeArgs(rc.type), at, at);
+            t.addMember(
+                    name, ty, at, Names.typeArgs(rc.type),
+                    line.applyAsInt(rc.declarationSourceStart),
+                    line.applyAsInt(rc.declarationSourceEnd));
             FMethod acc = synth(t, name, List.of(), ty, line.applyAsInt(rc.sourceStart), taken);
             if (acc != null) {
                 acc.recordAccessor = true;

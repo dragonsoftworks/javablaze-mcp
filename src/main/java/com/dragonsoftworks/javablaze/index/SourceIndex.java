@@ -670,6 +670,9 @@ public final class SourceIndex implements Corpus {
                 if (constant) {
                     continue;
                 }
+                if (f.isStatic()) {
+                    t.statics.add(name);
+                }
                 binder.field(t, f);
                 String wire = SpringRules.writtenName(f.annotations, SpringRules.WIRE_NAMERS, src);
                 if (wire != null) {
@@ -777,8 +780,8 @@ public final class SourceIndex implements Corpus {
                 }
             }
             m.listens.addAll(SpringRules.listenedClasses(md.annotations));
+            binder.methodKeys(t, md, m.name);
             if (md instanceof MethodDeclaration) {
-                binder.methodKeys(t, md, m.name);
                 m.schedule = SpringRules.schedule(md.annotations, binder.src(), binder.consts());
             }
             m.mount = m.params.isEmpty() ? SpringFunctional.returnedLiteralCall(md) : null;

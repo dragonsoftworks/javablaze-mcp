@@ -122,12 +122,7 @@ record Source(Lookup lookup) {
         if (fieldName != null) {
             Lookup.Member field = fieldOf(m, fieldName);
             if (field != null) {
-                out.append(
-                                Lookup.row(
-                                        field.owner().file.path,
-                                        field.member().line(),
-                                        field.display()))
-                        .append('\n');
+                appendMember(out, field, budget);
                 return;
             }
         }
@@ -135,25 +130,26 @@ record Source(Lookup lookup) {
             out.append(Lookup.row(m.owner.file.path, m.line, m.display())).append('\n');
             return;
         }
-        int count = m.lastLine - m.firstLine + 1;
-        String header = methodHeader(m);
+        int first = codeStart(m.owner.file.path, m.firstLine, m.lastLine);
+        int count = m.lastLine - first + 1;
+        String header = methodHeader(m, first);
         if (count > budget[0]) {
             out.append(header).append("  [not shown: ").append(count).append(" lines]\n");
             return;
         }
         budget[0] -= count;
         out.append(header).append('\n');
-        appendCodeLines(out, m.owner.file.path, m.firstLine, m.lastLine);
+        appendCodeLines(out, m.owner.file.path, first, m.lastLine);
         appendUses(out, m);
         if (m.owner.isInterface) {
             appendImplementations(out, m);
         }
     }
 
-    private static String methodHeader(FMethod m) {
+    private static String methodHeader(FMethod m, int first) {
         return Lookup.rel(m.owner.file.path)
                 + ":"
-                + m.firstLine
+                + first
                 + "-"
                 + m.lastLine
                 + "  "
@@ -243,6 +239,7 @@ record Source(Lookup lookup) {
         FMember f = m.member();
         int first = f.firstLine() > 0 ? f.firstLine() : f.line();
         int last = f.lastLine() >= first ? f.lastLine() : f.line();
+        first = codeStart(owner.file.path, first, last);
         int count = last - first + 1;
         String header =
                 Lookup.rel(owner.file.path)
@@ -261,6 +258,21 @@ record Source(Lookup lookup) {
         budget[0] -= count;
         out.append(header).append('\n');
         appendCodeLines(out, owner.file.path, first, last);
+    }
+
+    /** The first line without the line comments a blank line sets apart: a section banner. */
+    private int codeStart(String path, int first, int last) {
+        List<String> lines = readLines(path);
+        int start = first;
+        for (int line = first; line <= Math.min(last, lines.size()); line++) {
+            String text = lines.get(line - 1).strip();
+            if (text.isEmpty()) {
+                start = line + 1;
+            } else if (!text.startsWith("//")) {
+                return start;
+            }
+        }
+        return first;
     }
 
     private void appendCodeLines(StringBuilder out, String path, int first, int last) {

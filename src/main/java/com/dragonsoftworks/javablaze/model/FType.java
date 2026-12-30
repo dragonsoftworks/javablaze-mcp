@@ -2,6 +2,7 @@ package com.dragonsoftworks.javablaze.model;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -46,6 +47,9 @@ public final class FType {
 
     /** Fields bound to a config key, by {@code @Value} or by the type's prefix. */
     public final List<Bind> binds = new ArrayList<>();
+
+    /** The names of the static fields. */
+    public final Set<String> statics = new HashSet<>();
 
     /** Adds a member unless one of that name is there. */
     public void addMember(String name, String type, int line) {

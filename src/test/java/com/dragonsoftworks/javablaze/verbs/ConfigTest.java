@@ -77,4 +77,45 @@ class ConfigTest {
         String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by app.name");
         assertTrue(out.contains("src/main/resources/application.yml:3"), out);
     }
+
+    private static Grammar nested(Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Mail.java",
+                "package p;\n@ConfigurationProperties(value = \"app.mail\", ignoreUnknownFields = false)\n"
+                        + "record Mail(\n  String provider,\n  Bulk bulk,\n  java.util.List<Bulk> more) {\n"
+                        + "  static final int MAX = 3;\n  record Bulk(int batchSize) {}\n}\n");
+        Fixtures.write(
+                root,
+                "p/Smtp.java",
+                "package p;\n@ConditionalOnProperty(name = \"app.mail.provider\", havingValue = \"smtp\")\n"
+                        + "class Smtp {\n  int size(Mail m) { return m.bulk().batchSize(); }\n"
+                        + "  Smtp(@Value(\"${app.mail.host}\") String host) {}\n}\n");
+        Fixtures.write(root, "src/main/resources/application.yaml", "app:\n  mail:\n    provider: smtp\n");
+        return new Grammar(SourceIndex.build(root, 2));
+    }
+
+    @Test
+    void aKeyReachesRecordsNestedTypesConditionsAndParameters(@TempDir Path root) throws Exception {
+        Grammar g = nested(root);
+        String provider = g.answer("used_by app.mail.provider");
+        assertTrue(provider.contains("p/Mail.java:4  Mail.provider\n"), provider);
+        assertTrue(provider.contains("  Smtp\n"), provider);
+        String size = g.answer("used_by app.mail.bulk.batch-size");
+        assertTrue(size.contains("Mail.Bulk.batchSize"), size);
+        assertTrue(size.contains("Smtp.size(Mail)"), size);
+        assertTrue(g.answer("used_by app.mail.more[0].batch-size").contains("Mail.Bulk.batchSize"));
+        assertTrue(g.answer("used_by app.mail.host").contains("Smtp.<init>"));
+        assertTrue(g.answer("used_by app.mail.max").startsWith("Not found"));
+    }
+
+    @Test
+    void aGlobFindsKeysAndAWrongKeyNamesNearOnes(@TempDir Path root) throws Exception {
+        Grammar g = nested(root);
+        String found = g.answer("search app.mail.p*");
+        assertTrue(found.contains("app.mail.provider -> Mail.provider"), found);
+        assertTrue(found.contains("application.yaml:3  app.mail.provider"), found);
+        String near = g.answer("used_by app.mail.providers");
+        assertTrue(near.contains("did you mean  src/main/resources/application.yaml:3  app.mail.provider"), near);
+    }
 }

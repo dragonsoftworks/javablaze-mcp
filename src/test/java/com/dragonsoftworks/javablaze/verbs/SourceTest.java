@@ -137,15 +137,15 @@ class SourceTest {
     }
 
     @Test
-    void generatedRecordAccessorAndLombokGetterShowTheFieldRowOnly(@TempDir Path root) throws Exception {
+    void generatedRecordAccessorAndLombokGetterShowTheFieldLines(@TempDir Path root) throws Exception {
         Grammar g = project(root);
         String record = g.answer("source Rec.hour");
-        assertTrue(record.contains("p/Rec.java:1  Rec.hour"), record);
-        assertFalse(record.contains("int hour"), record);
+        assertTrue(record.contains("p/Rec.java:1-1  Rec.hour"), record);
+        assertTrue(record.contains("int hour"), record);
         String recordCall = g.answer("source Rec.hour()");
-        assertTrue(recordCall.contains("p/Rec.java:1  Rec.hour"), recordCall);
+        assertTrue(recordCall.contains("p/Rec.java:1-1  Rec.hour"), recordCall);
         String lombok = g.answer("source Customer.getName()");
-        assertTrue(lombok.contains("p/Customer.java:1  Customer.name"), lombok);
+        assertTrue(lombok.contains("p/Customer.java:1-1  Customer.name"), lombok);
         assertFalse(lombok.contains("return"), lombok);
     }
 

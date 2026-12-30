@@ -43,7 +43,7 @@ final class Lookup {
     Lookup(SourceIndex index) {
         this.index = index;
         this.typing = new ReceiverTyping(index);
-        this.config = new ConfigKeys(index);
+        this.config = new ConfigKeys(index, typing);
         this.listeners = new SpringListeners(index);
     }
 
@@ -410,8 +410,51 @@ final class Lookup {
         return out.toString();
     }
 
+    /** The keys that share the most leading parts with a dotted lower-case name; none for other names. */
+    private List<Pick> nearKeys(String asked) {
+        // regex: tells a config key from a Java name
+        if (!asked.matches("[a-z][a-z0-9-]*(\\.[A-Za-z0-9_\\[\\]-]+)+")) {
+            return List.of();
+        }
+        String[] want = asked.split("\\.");
+        List<Pick> picks = new ArrayList<>();
+        for (String key : config.keys()) {
+            String[] is = key.split("\\.");
+            int shared = 0;
+            while (shared < Math.min(want.length, is.length)
+                    && ConfigKeys.norm(want[shared]).equals(ConfigKeys.norm(is[shared]))) {
+                shared++;
+            }
+            if (shared == 0 || (shared < 2 && want.length > 2)) {
+                continue;
+            }
+            String file;
+            int line;
+            List<ConfigKeys.Line> lines = config.linesOf(key);
+            if (lines.isEmpty()) {
+                ConfigKeys.Bound b = config.boundTo(key).get(0);
+                file = b.owner().file.path;
+                line = b.bind().line();
+            } else {
+                file = lines.get(0).file();
+                line = lines.get(0).line();
+            }
+            Suggestion s = new Suggestion(key, file, line, false, "", null, null, null);
+            picks.add(new Pick(s, want.length + is.length - 2 * shared, 0, distance(asked, key), shared));
+        }
+        picks.sort(
+                Comparator.comparingInt(Pick::tier)
+                        .thenComparingInt(Pick::distance)
+                        .thenComparing(p -> p.s().name()));
+        return picks.size() > 5 ? List.copyOf(picks.subList(0, 5)) : picks;
+    }
+
     private List<Pick> suggestions(String target) {
         String asked = target.strip();
+        List<Pick> keys = nearKeys(asked);
+        if (!keys.isEmpty()) {
+            return keys;
+        }
         int space = asked.indexOf(' ');
         if (space > 0 && asked.startsWith("/", space + 1)) {
             return nearRoutes(asked.substring(0, space), asked.substring(space + 1));
@@ -932,14 +975,24 @@ final class Lookup {
     List<String> configRows(String key) {
         List<String> rows = new ArrayList<>();
         for (ConfigKeys.Bound b : config.boundTo(key)) {
-            rows.add(
-                    row(
-                            b.owner().file.path,
-                            b.bind().line(),
-                            b.owner().display() + "." + b.bind().field()));
+            rows.add(row(b.owner().file.path, b.bind().line(), boundName(b)));
         }
         config.linesOf(key).forEach(l -> rows.add(row(l.file(), l.line(), key)));
         return rows;
+    }
+
+    /** What a key is bound to: a field, a method that reads it, or the type its condition is on. */
+    static String boundName(ConfigKeys.Bound b) {
+        String owner = b.owner().display();
+        return b.bind().field().equals(b.owner().simple) ? owner : owner + "." + b.bind().field();
+    }
+
+    /** The fields bound to a key. */
+    List<Member> boundMembers(String key) {
+        return config.boundTo(key).stream()
+                .filter(b -> b.owner().member(b.bind().field()) != null)
+                .map(b -> new Member(b.owner(), b.owner().member(b.bind().field())))
+                .toList();
     }
 
     /** The accessors of the fields bound to a key. */

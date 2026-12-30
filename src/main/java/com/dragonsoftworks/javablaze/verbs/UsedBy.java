@@ -1,5 +1,6 @@
 package com.dragonsoftworks.javablaze.verbs;
 
+import com.dragonsoftworks.javablaze.index.ConfigKeys;
 import com.dragonsoftworks.javablaze.index.web.Join;
 import com.dragonsoftworks.javablaze.index.web.ts.Symbols;
 import com.dragonsoftworks.javablaze.model.FMethod;
@@ -105,18 +106,21 @@ record UsedBy(Lookup lookup) {
         List<Lookup.Hit> inherited = bare ? lookup.inheritedHits(target) : List.of();
         boolean key = bare && inherited.isEmpty() && lookup.config.known(target);
         return new Resolved(
-                routes, key ? lookup.accessors(target) : methods, types, inherited, members, key);
+                routes,
+                key ? lookup.accessors(target) : methods,
+                types,
+                inherited,
+                key ? lookup.boundMembers(target) : members,
+                key);
     }
 
     /**
-     * Members a target names; a method of the same name wins unless it is the record's own
-     * accessor.
+     * Members a target names. A name without parameters stands for a field and a method alike.
      */
     private List<Lookup.Member> memberTargets(
             String target, List<Route> routes, List<FMethod> methods, List<FType> types) {
         boolean free = routes.isEmpty() && types.isEmpty();
-        boolean accessors = methods.stream().allMatch(m -> m.recordAccessor);
-        return free && accessors ? lookup.findMembers(target) : List.of();
+        return free && target.indexOf('(') < 0 ? lookup.findMembers(target) : List.of();
     }
 
     String of(String target, int depth, int page) {
@@ -135,7 +139,7 @@ record UsedBy(Lookup lookup) {
         } else if (!r.methods().isEmpty() && !r.key()) {
             out.append(Lookup.methodTargets(target, r.methods()));
         }
-        if (r.members().size() > 1) {
+        if (r.members().size() > 1 && !r.key()) {
             r.members()
                     .forEach(m ->
                             out.append(
@@ -155,9 +159,13 @@ record UsedBy(Lookup lookup) {
         r.inherited().forEach(h -> seed(w, h.site(), Lookup.LIBRARY_SUPERTYPE));
         r.types().forEach(t -> typeSeeds(t, w));
         r.types().forEach(t -> listenerRows(t, w));
+        // what goes on from a field beside a method of its name would drown the method's own callers
+        boolean onward = r.key() || r.methods().stream().allMatch(m -> m.recordAccessor);
         for (MemberUse u : lookup.memberUses(r.members(), false)) {
             w.rows.add(Reach.at(u, null));
-            later(w, u.ctx().method);
+            if (onward) {
+                later(w, u.ctx().method);
+            }
         }
         w.seen.addAll(w.frontier);
         walkUp(w, max);
@@ -168,6 +176,9 @@ record UsedBy(Lookup lookup) {
         r.methods().forEach(m -> handlerRequests(m, 1, max, w));
         webUses(web, webTypes, max, w);
         if (r.key()) {
+            for (ConfigKeys.Bound b : lookup.config.boundTo(target)) {
+                w.rows.add(new Reach(Lookup.rel(b.owner().file.path), b.bind().line(), Lookup.boundName(b), 1, null));
+            }
             lookup.config
                     .linesOf(target)
                     .forEach(l ->

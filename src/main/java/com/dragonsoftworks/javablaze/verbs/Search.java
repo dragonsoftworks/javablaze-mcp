@@ -1,5 +1,6 @@
 package com.dragonsoftworks.javablaze.verbs;
 
+import com.dragonsoftworks.javablaze.index.ConfigKeys;
 import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.FMember;
 import com.dragonsoftworks.javablaze.model.FMethod;
@@ -48,7 +49,8 @@ record Search(Lookup lookup) {
         List<String> members = members(exact, pattern.contains("."));
         members.addAll(webMembers(exact, pattern.contains(".")));
         List<String> routes = routes(glob, exact, needle);
-        boolean nothing = types.isEmpty() && members.isEmpty() && routes.isEmpty();
+        List<String> config = glob ? configRows(exact) : List.of();
+        boolean nothing = types.isEmpty() && members.isEmpty() && routes.isEmpty() && config.isEmpty();
         StringBuilder out = new StringBuilder();
         if (nothing && !glob && lookup.config.known(pattern)) {
             Reply.section(out, "config", lookup.configRows(pattern), page);
@@ -61,6 +63,7 @@ record Search(Lookup lookup) {
         membersLine(found, named, out);
         Reply.section(out, "members", sortedUnique(members), page);
         Reply.section(out, "routes", routes, page);
+        Reply.section(out, "config", config, page);
         return out.toString();
     }
 
@@ -169,6 +172,27 @@ record Search(Lookup lookup) {
             }
         }
         return rows;
+    }
+
+    /** The config keys a glob matches: where Java binds them, then the lines that set them. */
+    private List<String> configRows(Pattern exact) {
+        List<String> rows = new ArrayList<>();
+        for (String key : lookup.config.keys()) {
+            if (matches(exact, key)) {
+                lookup.config
+                        .boundTo(key)
+                        .forEach(b ->
+                                rows.add(
+                                        Lookup.row(
+                                                b.owner().file.path,
+                                                b.bind().line(),
+                                                key + " -> " + Lookup.boundName(b))));
+                lookup.config.linesOf(key).stream()
+                        .filter(ConfigKeys.Line::set)
+                        .forEach(l -> rows.add(Lookup.row(l.file(), l.line(), key)));
+            }
+        }
+        return new ArrayList<>(new LinkedHashSet<>(rows));
     }
 
     private static Pattern glob(String pattern) {

@@ -190,7 +190,7 @@ caps a reply at 400 code lines).
 
 | Tool | When to use it | Example |
 |---|---|---|
-| `search` | Where is it: types, members, routes and config keys by name. `*` and `?` match, case-blind; `Type.*` lists members. Up to 10 patterns may be comma-separated. | `search("Order*")` |
+| `search` | Where is it: types, members, routes and config keys by name. `*` and `?` match, case-blind; `Type.*` lists members, `app.mail.*` lists config keys and the fields they bind. Up to 10 patterns may be comma-separated. | `search("Order*")` |
 | `used_by` | Before changing a type, method, constructor, field, constant, route or config key: who uses it, level by level up to routes and listeners (`depth` 1 to 5). A constructor is `Type(A,B)`, `Type()` or `Type::new`; up to 10 names may be comma-separated. | `used_by("Order.status")` |
 | `calls` | What a method, constructor or route handler calls, down to repositories (`depth` 1 to 3). An interface method lists its implementations. A TypeScript function or class member works too, up to the Java routes its requests reach. A constructor is `Type(A,B)`, `Type()` or `Type::new`; up to 10 names may be comma-separated. | `calls("OrderController.create(Order)")` |
 | `source` | Read the source of a method, constructor, field or type: declaration lines with annotations and Javadoc, a `uses` section for fields of its own type it reads or writes, interface implementations, or a type's member rows; the same for TypeScript declarations. Up to 10 names may be comma-separated; no `page` or `depth`. | `source("OrderService.place(Order)")` |

@@ -33,6 +33,8 @@ public final class Audit {
     static final Map<Element, Set<Use>> uses = new HashMap<>();
     static final Map<Element, Set<Element>> callees = new HashMap<>();
     static final Map<Element, Integer> typeStart = new HashMap<>();
+    /** The first and last line of a declaration, its Javadoc and annotations included. */
+    static final Map<Element, String> wholes = new HashMap<>();
     static Types types;
     static Elements elements;
     static Path root;
@@ -97,6 +99,8 @@ public final class Audit {
         fields(known);
         typesUsed(known);
         calls();
+        source();
+        config(known);
         search();
         entryPoints(known);
     }
@@ -185,6 +189,14 @@ public final class Audit {
             }
             Decl d = new Decl(file, nameLine(tree, mods, word), line(end), name, e);
             decls.putIfAbsent(e, d);
+            long first = trees.getDocComment(getCurrentPath()) == null ? start : text.toString().lastIndexOf("/**", (int) start);
+            int top = line(first);
+            String[] rows = text.toString().split("\n", -1);
+            // line comments right above belong to it
+            while (top > 1 && rows[top - 2].strip().startsWith("//")) {
+                top--;
+            }
+            wholes.putIfAbsent(e, top + "-" + line(end));
             if (span) {
                 spans.computeIfAbsent(file, k -> new TreeMap<>()).computeIfAbsent(line(start), k -> new ArrayList<>()).add(d);
             }
@@ -475,7 +487,10 @@ public final class Audit {
             for (Element e : all) {
                 want.addAll(usesOf(e));
                 related((ExecutableElement) e).forEach(r -> allowed.addAll(usesOf(r)));
-                accessorsField(e).forEach(f -> allowed.addAll(usesOf(f)));
+                // a field of the same name is asked by the same words
+                e.getEnclosingElement().getEnclosedElements().stream()
+                        .filter(f -> f.getKind().isField() && f.getSimpleName().equals(e.getSimpleName()))
+                        .forEach(f -> allowed.addAll(usesOf(f)));
             }
             String q = "used_by " + name;
             (isCtor ? ctor : plain).add(q, keys(want), keys(allowed), rowKeys(q, known));
@@ -537,7 +552,7 @@ public final class Audit {
                     if (!record && accessorOf(m, e)) {
                         want.addAll(usesOf(m));
                         related(m).forEach(r -> allowed.addAll(usesOf(r)));
-                    } else if (m.getSimpleName().equals(e.getSimpleName()) && m.getParameters().isEmpty()) {
+                    } else if (m.getSimpleName().equals(e.getSimpleName())) {
                         (record ? want : allowed).addAll(usesOf(m));
                         related(m).forEach(r -> allowed.addAll(usesOf(r)));
                     }
@@ -677,6 +692,110 @@ public final class Audit {
             return text(place.substring(0, colon), Integer.parseInt(place.substring(colon + 1))).strip().startsWith("@");
         } catch (IOException e) {
             throw new UncheckedIOException(e);
+        }
+    }
+
+    /** The lines {@code source} shows of a method, a constructor or a field. */
+    static void source() {
+        Score all = new Score("source");
+        Pattern header = Pattern.compile("^(\\S+\\.java:\\d+-\\d+)  ");
+        for (String kind : List.of("method", "constructor", "field")) {
+            byName(e -> !(e instanceof TypeElement) && !testCode(e) && !decls.get(e).name.contains("Builder.") && kind.equals(kindOf(e))).forEach((name, es) -> {
+                Set<String> want = new TreeSet<>();
+                es.forEach(e -> want.add(decls.get(e).file + ":" + wholes.get(e)));
+                Set<String> got = new TreeSet<>();
+                grammar.answer("source " + name).lines().map(header::matcher).filter(Matcher::find).forEach(m -> got.add(m.group(1)));
+                Set<String> fine = new HashSet<>();
+                // a method and a field can share a name, and so can types of two packages
+                decls.forEach((e, d) -> {
+                    if (("." + d.name).endsWith("." + name)) {
+                        fine.add(d.file + ":" + wholes.get(e));
+                    }
+                });
+                all.add("source " + name, want, fine, got);
+            });
+        }
+        all.print();
+    }
+
+    static String kindOf(Element e) {
+        return e.getKind().isField() ? "field" : e.getKind() == ElementKind.CONSTRUCTOR ? "constructor" : "method";
+    }
+
+    /** Users of a config key: the fields, conditions and parameters bound to it, and the uses of those fields. */
+    static void config(Set<String> known) {
+        Map<String, Set<String>> want = new TreeMap<>();
+        Map<String, Set<String>> fine = new TreeMap<>();
+        Pattern holder = Pattern.compile("\\$\\{([^:}]+)");
+        decls.forEach((e, d) -> {
+            if (testCode(e)) {
+                return;
+            }
+            List<AnnotationMirror> marks = new ArrayList<>(e.getAnnotationMirrors());
+            if (e instanceof ExecutableElement m) {
+                m.getParameters().forEach(p -> marks.addAll(p.getAnnotationMirrors()));
+            }
+            for (AnnotationMirror a : marks) {
+                String n = ((TypeElement) a.getAnnotationType().asElement()).getSimpleName().toString();
+                Map<String, String> at = new HashMap<>();
+                a.getElementValues().forEach((k, v) -> at.put(k.getSimpleName().toString(), v.getValue() instanceof List<?> l && !l.isEmpty()
+                        ? String.valueOf(((AnnotationValue) l.get(0)).getValue()) : String.valueOf(v.getValue())));
+                if (n.equals("ConfigurationProperties") && e instanceof TypeElement t) {
+                    bind(t, at.getOrDefault("prefix", at.getOrDefault("value", "")), List.of(t), want, fine);
+                } else if (n.equals("ConditionalOnProperty")) {
+                    String prefix = at.containsKey("prefix") ? at.get("prefix") + "." : "";
+                    want.computeIfAbsent(prefix + at.getOrDefault("name", at.get("value")), k -> new TreeSet<>()).add(around(d.file, d.line));
+                } else if (n.equals("Value") || n.equals("Scheduled")) {
+                    at.values().forEach(v -> {
+                        Matcher m = holder.matcher(v);
+                        if (m.find()) {
+                            reach(e, m.group(1), want, fine);
+                        }
+                    });
+                }
+            }
+        });
+        Score s = new Score("used_by config key");
+        want.forEach((key, w) -> s.add("used_by " + key, w, fine.getOrDefault(key, Set.of()), rowKeys("used_by " + key, known)));
+        s.print();
+    }
+
+    static void bind(TypeElement t, String prefix, List<TypeElement> path, Map<String, Set<String>> want, Map<String, Set<String>> fine) {
+        for (Element f : t.getEnclosedElements()) {
+            if (f.getKind() != ElementKind.FIELD || f.getModifiers().contains(Modifier.STATIC) || !decls.containsKey(f)) {
+                continue;
+            }
+            String key = prefix + "." + f.getSimpleName().toString().replaceAll("([A-Z])", "-$1").toLowerCase(Locale.ROOT);
+            reach(f, key, want, fine);
+            TypeMirror of = f.asType();
+            if (of instanceof DeclaredType l && l.getTypeArguments().size() == 1 && l.asElement().toString().startsWith("java.util.")) {
+                of = l.getTypeArguments().get(0);
+            }
+            if (of instanceof DeclaredType x && x.asElement() instanceof TypeElement inner && decls.containsKey(inner)
+                    && inner.getKind() != ElementKind.ENUM && !path.contains(inner)) {
+                List<TypeElement> on = new ArrayList<>(path);
+                on.add(inner);
+                bind(inner, key, on, want, fine);
+            }
+        }
+    }
+
+    static void reach(Element e, String key, Map<String, Set<String>> want, Map<String, Set<String>> fine) {
+        Set<String> w = want.computeIfAbsent(key, k -> new TreeSet<>());
+        w.add(around(decls.get(e).file, decls.get(e).line));
+        if (!e.getKind().isField()) {
+            return;
+        }
+        w.addAll(keys(usesOf(e)));
+        for (ExecutableElement m : ElementFilter.methodsIn(e.getEnclosingElement().getEnclosedElements())) {
+            if (accessorOf(m, e) || m.getSimpleName().equals(e.getSimpleName()) && m.getParameters().isEmpty()) {
+                w.addAll(keys(usesOf(m)));
+            }
+        }
+        for (Element c : ElementFilter.constructorsIn(e.getEnclosingElement().getEnclosedElements())) {
+            if (decls.containsKey(c)) {
+                fine.computeIfAbsent(key, k -> new TreeSet<>()).add(around(decls.get(c).file, decls.get(c).line));
+            }
         }
     }
 

@@ -13,7 +13,8 @@ public enum Tool {
                     + "Examples: `Order*Service`, `Order.*`, `POST /orders`. Send it as the argument `pattern`.",
             null,
             "Where is it: find a type, member, route or config key by name when you do "
-                    + "not know the exact name. `Type.*` lists the members of a type. "
+                    + "not know the exact name. `Type.*` lists the members of a type, "
+                    + "`app.mail.*` the config keys and the fields they bind. "
                     + "Each row is `file:line  name`: read those lines. Ask this before grep "
                     + "for where-is questions; use `source` for a known declaration and grep or "
                     + "Read for other source text and string literals. Arguments: `pattern` "

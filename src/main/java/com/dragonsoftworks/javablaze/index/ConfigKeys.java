@@ -2,6 +2,7 @@ package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.model.Bind;
 import com.dragonsoftworks.javablaze.model.FFile;
+import com.dragonsoftworks.javablaze.model.FMember;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
@@ -10,8 +11,10 @@ import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.Annotation;
+import org.eclipse.jdt.internal.compiler.ast.Argument;
 import org.eclipse.jdt.internal.compiler.ast.Expression;
 import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.MemberValuePair;
 import org.eclipse.jdt.internal.compiler.ast.NormalAnnotation;
 import org.eclipse.jdt.internal.compiler.ast.SingleMemberAnnotation;
 import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
@@ -24,7 +27,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.IntUnaryOperator;
+import java.util.stream.Stream;
 
 /**
  * Config keys by name: the Java fields bound to a key and the lines of the application files that
@@ -62,11 +67,13 @@ public final class ConfigKeys {
             Expression first = null;
             if (a instanceof SingleMemberAnnotation sm) {
                 first = sm.memberValue;
-            } else if (a instanceof NormalAnnotation na
-                    && na.memberValuePairs != null
-                    && na.memberValuePairs.length > 0
-                    && "prefix".equals(new String(na.memberValuePairs[0].name))) {
-                first = na.memberValuePairs[0].value;
+            } else if (a instanceof NormalAnnotation na && na.memberValuePairs != null) {
+                for (MemberValuePair p : na.memberValuePairs) {
+                    String attribute = new String(p.name);
+                    if (attribute.equals("prefix") || attribute.equals("value")) {
+                        first = p.value;
+                    }
+                }
             }
             String prefix = Literals.literal(first, src);
             if (prefix == null
@@ -90,8 +97,17 @@ public final class ConfigKeys {
             }
         }
 
-        /** Keys a method's annotations read (schedules), bound to the method's name. */
+        /** Keys a method's annotations (schedules) and parameters read, bound to the method's name. */
         public void methodKeys(FType t, AbstractMethodDeclaration md, String name) {
+            if (md.arguments != null) {
+                for (Argument p : md.arguments) {
+                    for (Annotation a : p.annotations == null ? new Annotation[0] : p.annotations) {
+                        for (String key : SpringRules.valueKeys(a, src, consts)) {
+                            t.binds.add(new Bind(name, key, line.applyAsInt(a.sourceStart)));
+                        }
+                    }
+                }
+            }
             if (md.annotations != null) {
                 for (Annotation a : md.annotations) {
                     String simple = Names.typeName(a.type);
@@ -106,7 +122,7 @@ public final class ConfigKeys {
             }
         }
 
-        /** A field is bound by its own @Value key, else by the type's prefix and its kebab name. */
+        /** A field is bound by its own @Value key; the type's prefix binds it in {@link #bound}. */
         public void field(FType t, FieldDeclaration f) {
             String name = new String(f.name);
             int at = line.applyAsInt(f.sourceStart);
@@ -119,12 +135,9 @@ public final class ConfigKeys {
                     }
                 }
             }
-            if (t.configPrefix != null && !f.isStatic()) {
-                t.binds.add(new Bind(name, t.configPrefix + "." + kebab(name), at));
-            }
         }
 
-        private static String kebab(String camel) {
+        static String kebab(String camel) {
             StringBuilder b = new StringBuilder();
             for (char c : camel.toCharArray()) {
                 if (Character.isUpperCase(c)) {
@@ -137,29 +150,24 @@ public final class ConfigKeys {
         }
     }
 
+    private static final Set<String> LISTS = Set.of("List", "Set", "Collection");
+
     private final SourceIndex index;
+    private final ReceiverTyping typing;
     private List<Line> lines;
+    private List<Bound> bound;
 
     /** Config files that could not be read; they list nothing. */
     public int unreadable;
 
-    public ConfigKeys(SourceIndex index) {
+    public ConfigKeys(SourceIndex index, ReceiverTyping typing) {
         this.index = index;
+        this.typing = typing;
     }
 
     /** Key spelling as Spring binds it: case, dashes and underscores do not count. */
     public static String norm(String key) {
-        return key.toLowerCase(Locale.ROOT).replace("-", "").replace("_", "");
-    }
-
-    /** The field a getter, setter or record accessor of the type reads or writes, or null. */
-    public Bound boundBy(FMethod m) {
-        for (Bind b : m.owner.binds) {
-            if (accessor(m, b.field())) {
-                return new Bound(m.owner, b);
-            }
-        }
-        return null;
+        return key.toLowerCase(Locale.ROOT).replace("-", "").replace("_", "").replaceAll("\\[\\d*]", "");
     }
 
     private static boolean accessor(FMethod m, String field) {
@@ -175,17 +183,56 @@ public final class ConfigKeys {
 
     /** Every field bound to the key, in file order. */
     public List<Bound> boundTo(String key) {
-        List<Bound> out = new ArrayList<>();
-        for (FFile f : index.files()) {
-            for (FType t : f.types) {
-                for (Bind b : t.binds) {
-                    if (norm(b.key()).equals(norm(key))) {
-                        out.add(new Bound(t, b));
+        String want = norm(key);
+        return bound().stream().filter(b -> norm(b.bind().key()).equals(want)).toList();
+    }
+
+    /** Every binding, those of the types nested in a bound type included. */
+    public synchronized List<Bound> bound() {
+        if (bound == null) {
+            List<Bound> out = new ArrayList<>();
+            for (FFile f : index.files()) {
+                for (FType t : f.types) {
+                    t.binds.forEach(b -> out.add(new Bound(t, b)));
+                    if (t.configPrefix != null) {
+                        nested(t, t.configPrefix, List.of(t), out);
                     }
                 }
             }
+            bound = out;
         }
-        return out;
+        return bound;
+    }
+
+    /** A type's fields under a prefix, and those of the project types they have. */
+    private void nested(FType t, String prefix, List<FType> path, List<Bound> out) {
+        for (FMember m : t.members) {
+            if (t.statics.contains(m.name()) || t.binds.stream().anyMatch(b -> b.field().equals(m.name()))) {
+                continue;
+            }
+            String key = prefix + "." + Binder.kebab(m.name());
+            out.add(new Bound(t, new Bind(m.name(), key, m.line())));
+            String type = m.type();
+            if (type != null && LISTS.contains(Names.simple(type)) && m.args().size() == 1) {
+                type = m.args().get(0);
+            }
+            List<FType> of = type == null ? List.of() : typing.named(type, t.file, t);
+            if (of.size() != 1 || of.get(0).isEnum || of.get(0).isInterface || path.contains(of.get(0))) {
+                continue;
+            }
+            FType inner = of.get(0);
+            nested(inner, key, Stream.concat(path.stream(), Stream.of(inner)).toList(), out);
+        }
+    }
+
+    /** Every key a file sets or a field is bound to, sorted. */
+    public List<String> keys() {
+        return Stream.concat(
+                        all().stream().filter(Line::set).map(Line::key),
+                        bound().stream().map(b -> b.bind().key()))
+                .distinct()
+                .sorted()
+                .toList();
     }
 
     /** The getters and setters of a bound field. */
@@ -210,7 +257,7 @@ public final class ConfigKeys {
         return !boundTo(key).isEmpty() || !linesOf(key).isEmpty();
     }
 
-    private List<Line> all() {
+    private synchronized List<Line> all() {
         if (lines == null) {
             List<Line> out = new ArrayList<>();
             for (String file : index.configFiles()) {

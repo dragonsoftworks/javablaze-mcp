@@ -291,7 +291,7 @@ public final class ReceiverTyping {
     }
 
     /** The types a written name stands for there, dotted or not. */
-    private List<FType> named(String name, FFile file, FType from) {
+    List<FType> named(String name, FFile file, FType from) {
         return name.indexOf('.') < 0
                 ? typeInScope(name, file, from)
                 // regex: splits a written dotted type name
