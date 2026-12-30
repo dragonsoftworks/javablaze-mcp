@@ -53,7 +53,7 @@ record Source(Lookup lookup) {
         if (lines != null) {
             return lines;
         }
-        String outline = ofPath(asked);
+        String outline = ofPath(asked, budget);
         if (outline != null) {
             return outline;
         }
@@ -307,7 +307,7 @@ record Source(Lookup lookup) {
     }
 
     /** A web declaration's row, and for a class or interface one row per member. */
-    private List<Reply.Row> webRows(WebSymbol d) {
+    List<Reply.Row> webRows(WebSymbol d) {
         Symbols symbols = lookup.index.symbols();
         List<WebSymbol> members = webMembers(d);
         List<Reply.Row> rows = new ArrayList<>();
@@ -356,7 +356,7 @@ record Source(Lookup lookup) {
     }
 
     /** The outline of the file a path names; null when the text is no path to answer. */
-    private String ofPath(String asked) {
+    private String ofPath(String asked, int[] budget) {
         // regex: tells a file path from a declared name
         boolean path =
                 asked.indexOf(' ') < 0
@@ -370,7 +370,7 @@ record Source(Lookup lookup) {
         if (files.size() > 1) {
             return several(asked, files);
         }
-        String outline = files.isEmpty() ? "" : outline(files.get(0));
+        String outline = files.isEmpty() ? "" : outline(files.get(0), budget);
         if (!outline.isEmpty()) {
             return outline;
         }
@@ -413,7 +413,10 @@ record Source(Lookup lookup) {
     }
 
     /** One file's top-level types and functions; "" when it declares none. */
-    private String outline(String file) {
+    private String outline(String file, int[] budget) {
+        if (file.endsWith(".html")) {
+            return new TemplateDocument(this).outline(file, budget);
+        }
         List<Reply.Row> rows = new ArrayList<>();
         if (file.endsWith(".java")) {
             Stream.concat(
@@ -424,14 +427,9 @@ record Source(Lookup lookup) {
                     .forEach(t -> rows.addAll(typeRows(t, rows.isEmpty())));
         } else {
             Symbols symbols = lookup.index.symbols();
-            List<WebSymbol> top =
-                    file.endsWith(".html")
-                            ? symbols.templateOwners(file)
-                            : symbols.declared().stream()
-                                    .filter(d ->
-                                            d.file().equals(file) && !"member".equals(d.kind()))
-                                    .toList();
-            top.forEach(d -> rows.addAll(webRows(d)));
+            symbols.declared().stream()
+                    .filter(d -> d.file().equals(file) && !"member".equals(d.kind()))
+                    .forEach(d -> rows.addAll(webRows(d)));
         }
         StringBuilder out = new StringBuilder();
         Reply.rows(out, rows);

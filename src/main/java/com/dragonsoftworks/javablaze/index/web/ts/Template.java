@@ -64,12 +64,15 @@ final class Template {
 
     private final Deque<Open> scopes = new ArrayDeque<>();
     private final Deque<Boolean> braces = new ArrayDeque<>();
+    final TemplateTree tree = new TemplateTree();
 
     Template(String text, int line) {
         this.text = text;
         this.line = line;
+        tree.start(line);
         emit("{", line);
         read();
+        tree.end(text);
         while (!scopes.isEmpty()) {
             leave(scopes.pop());
         }
@@ -178,6 +181,7 @@ final class Template {
     private void closeBrace() {
         if (!braces.isEmpty() && braces.pop()) {
             emit("}", line);
+            tree.closeBlock(at, line);
         }
         to(at + 1);
     }
@@ -254,6 +258,7 @@ final class Template {
             return false;
         }
         open(b.group(1), head, from);
+        tree.openBlock(b.group(1), head, from, next + 1);
         braces.push(true);
         to(next + 1);
         return true;
@@ -357,6 +362,8 @@ final class Template {
         String name = text.substring(start, i);
         if (close) {
             int end = text.indexOf('>', i);
+            int until = end < 0 ? text.length() : end;
+            tree.closeElement(name, from + TemplateTree.newlines(text, at, until), at);
             closed(name);
             to(end < 0 ? text.length() : end + 1);
             return;
@@ -364,10 +371,12 @@ final class Template {
         to(i);
         List<Attribute> attributes = new ArrayList<>();
         boolean self = attributes(attributes);
+        Element element = new Element(name, attributes, from);
+        int openEnd = line;
         to(at + 1);
-        opened(
-                new Element(name, attributes, from),
-                self || (" " + VOID + " ").contains(" " + name + " "));
+        boolean empty = self || (" " + VOID + " ").contains(" " + name + " ");
+        tree.openElement(name, element, from, at, openEnd, empty);
+        opened(element, empty);
         if (!self && ("script".equals(name) || "style".equals(name))) {
             int end = text.indexOf("</" + name, at);
             to(end < 0 ? text.length() : end);
