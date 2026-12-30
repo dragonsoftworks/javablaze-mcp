@@ -247,16 +247,13 @@ record Calls(Lookup lookup) {
     }
 
     private List<Called> calls(List<FMethod> methods) {
-        Set<FMethod> wanted = new HashSet<>(methods);
         List<Called> rows = new ArrayList<>();
-        // a site outside any method (field initialiser) has a null method: not a row
-        lookup.index
-                .allSites()
-                .filter(s -> wanted.contains(s.ctx.method))
-                .forEach(s -> {
-                    ReceiverTyping.Res r = lookup.typing.resolve(s);
-                    rows.add(new Called(s, r, what(r)));
-                });
+        for (FMethod m : new LinkedHashSet<>(methods)) {
+            for (Site s : lookup.sitesOf(m)) {
+                ReceiverTyping.Res r = lookup.typing.resolve(s);
+                rows.add(new Called(s, r, what(r)));
+            }
+        }
         rows.sort(
                 Comparator.comparing((Called c) -> c.site().ctx.file.path)
                         .thenComparingInt(c -> c.site().line)

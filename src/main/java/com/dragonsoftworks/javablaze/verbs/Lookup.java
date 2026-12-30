@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
@@ -47,6 +48,7 @@ final class Lookup {
     }
 
     private List<Join.Edge> edges;
+    private Map<FMethod, List<Site>> sitesByMethod;
 
     /** The web requests that reach a Java route, joined once on the first ask. */
     synchronized List<Join.Edge> webEdges() {
@@ -54,6 +56,16 @@ final class Lookup {
             edges = Join.join(index.web().requests(), index.routes());
         }
         return edges;
+    }
+
+    synchronized List<Site> sitesOf(FMethod method) {
+        if (sitesByMethod == null) {
+            sitesByMethod =
+                    index.allSites()
+                            .filter(s -> s.ctx.method != null)
+                            .collect(Collectors.groupingBy(s -> s.ctx.method));
+        }
+        return sitesByMethod.getOrDefault(method, List.of());
     }
 
     /** The routes the request named by {@code VERB url} or {@code file:line} reaches. */
@@ -572,59 +584,47 @@ final class Lookup {
         if (r.handler() == null) {
             return List.of();
         }
-        if (r.functional() && r.recv() != null) {
-            return receiverMethods(r);
-        }
-        List<FMethod> out = new ArrayList<>();
-        for (FType t : index.types(Names.simple(r.owner()))) {
-            if (routeOwner(r, t)) {
-                t.methods.stream().filter(m -> m.name.equals(r.handler())).forEach(out::add);
-            }
-        }
-        return out;
+        return r.functional() && r.recv() != null
+                ? receiverMethods(r)
+                : index.types(Names.simple(r.owner())).stream()
+                        .filter(t -> routeOwner(r, t))
+                        .flatMap(t -> t.methods.stream())
+                        .filter(m -> m.name.equals(r.handler()))
+                        .toList();
     }
 
-    /** A functional route's external receiver handler, when the receiver type is sure. */
     private List<FMethod> receiverMethods(Route r) {
-        FMethod found = null;
-        for (Site s : index.sites(r.handler())) {
-            if (!s.methodRef
-                    || !rel(s.ctx.file.path).equals(rel(r.file()))
-                    || !sameEnclosing(r, s)
-                    || !matchesReceiver(r.recv(), s.recv)) {
-                continue;
-            }
+        List<Site> sites =
+                index.sites(r.handler()).stream()
+                        .filter(s ->
+                                s.methodRef
+                                        && rel(s.ctx.file.path).equals(rel(r.file()))
+                                        && ("(initializer)".equals(r.enclosing())
+                                                ? s.ctx.method == null
+                                                : s.ctx.method != null
+                                                        && r.enclosing().equals(s.ctx.method.name))
+                                        && matchesReceiver(r.recv(), s.recv))
+                        .toList();
+        List<FMethod> found = new ArrayList<>();
+        for (Site s : sites) {
             ReceiverTyping.Res res = typing.resolve(s);
             if (typing.receiverTypes(s).isEmpty() || !sure(res)) {
                 return List.of();
             }
-            FMethod m = res.candidates().get(0);
-            if (found != null && found != m) {
-                return List.of();
-            }
-            found = m;
+            found.add(res.candidates().get(0));
         }
-        return found == null ? List.of() : List.of(found);
-    }
-
-    private static boolean sameEnclosing(Route r, Site s) {
-        return "(initializer)".equals(r.enclosing())
-                ? s.ctx.method == null
-                : s.ctx.method != null && r.enclosing().equals(s.ctx.method.name);
+        found = found.stream().distinct().toList();
+        return found.size() == 1 ? found : List.of();
     }
 
     private static boolean matchesReceiver(String wanted, TExpr recv) {
-        if ("(unknown)".equals(wanted)) {
-            return false;
-        }
-        String written =
+        return wanted.equals(
                 switch (recv) {
                     case TExpr.Name n -> n.id();
                     case TExpr.QName q -> q.ids().get(q.ids().size() - 1);
                     case TExpr.Named n -> Names.simple(n.simple());
                     default -> null;
-                };
-        return wanted.equals(written);
+                });
     }
 
     /** Whether the route's handler is the method, or its lambda holds the line in the method. */
@@ -632,10 +632,10 @@ final class Lookup {
         if (r.handler() != null) {
             return handlerMethods(r).contains(by);
         }
-        if (!routeOwner(r, by.owner)) {
-            return false;
-        }
-        return r.enclosing().equals(by.name) && line >= r.line() && line <= r.endLine();
+        return routeOwner(r, by.owner)
+                && r.enclosing().equals(by.name)
+                && line >= r.line()
+                && line <= r.endLine();
     }
 
     /** The route rows a {@code VERB /path} target names. */
