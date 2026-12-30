@@ -166,6 +166,7 @@ record SourceLines(Source source, Lookup lookup) {
     private boolean holds(Asked asked, int start, int end) {
         return start > 0
                 && end >= asked.last()
+                && start <= asked.first()
                 && source.codeStart(asked.file(), start, end) <= asked.first();
     }
 
