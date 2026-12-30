@@ -181,6 +181,118 @@ final class Members {
         return new Member(m.owner(), m.decls(), env);
     }
 
+    /** Stands before the name of a parameter of the target in a type being matched. */
+    private static final String PARAM = "@type:";
+
+    /** What a name proved by {@code instanceof} is, from its known type and the class tested. */
+    @Nullable Ty narrowed(@Nullable Ty known, Node tested) {
+        Ty target = types.of(tested);
+        Node decl = target instanceof Ty.Stat s ? s.decl() : null;
+        if (decl == null) {
+            return known != null ? known : Types.instance(target);
+        }
+        if (known == null) {
+            return new Ty.Inst(decl, List.of());
+        }
+        if (known instanceof Ty.Union u) {
+            Ty out = null;
+            for (Ty one : u.of()) {
+                Ty.Inst sub = one instanceof Ty.Inst i ? narrow(i, decl) : null;
+                if (sub != null) {
+                    out = Types.union(out, sub);
+                }
+            }
+            return out != null ? out : new Ty.Inst(decl, List.of());
+        }
+        if (known instanceof Ty.Inst i) {
+            Ty.Inst sub = narrow(i, decl);
+            return sub != null ? sub : known;
+        }
+        return known;
+    }
+
+    /**
+     * A value known as {@code known} once an {@code instanceof} proves it to be a {@code target},
+     * with the target's type parameters read from the base; null when it is no subtype.
+     */
+    Ty.@Nullable Inst narrow(Ty.Inst known, Node target) {
+        return narrow(known, target, 0);
+    }
+
+    private Ty.@Nullable Inst narrow(Ty.Inst known, Node target, int depth) {
+        if (depth > Types.DEPTH) {
+            return null;
+        }
+        if (known.decl() == target) {
+            return known;
+        }
+        List<String> names = new ArrayList<>();
+        Node params = target.get("type_parameters");
+        if (params != null) {
+            params.parts().forEach(p -> names.add(p.get("name").text));
+        }
+        Map<String, Ty> env = new HashMap<>();
+        for (String name : names) {
+            env.put(name, new Ty.Ext(PARAM + name, List.of()));
+        }
+        for (Base b : bases(target, env, true)) {
+            Ty.Inst up = b.decl() == known.decl() ? known : narrow(known, b.decl(), depth + 1);
+            if (up == null) {
+                continue;
+            }
+            Map<String, Ty> found = new HashMap<>();
+            if (matches(new Ty.Inst(b.decl(), b.args()), up, found)) {
+                if (names.isEmpty()) {
+                    return new Ty.Inst(target, List.of());
+                }
+                List<Ty> args =
+                        names.stream()
+                                .map(n -> found.getOrDefault(n, new Ty.Ext(PARAM + n, List.of())))
+                                .toList();
+                return new Ty.Inst(target, args);
+            }
+        }
+        return null;
+    }
+
+    /** Whether a pattern type with parameter markers matches a concrete type. */
+    private static boolean matches(Ty pattern, Ty actual, Map<String, Ty> found) {
+        if (pattern instanceof Ty.Ext e && e.name().startsWith(PARAM)) {
+            String name = e.name().substring(PARAM.length());
+            Ty before = found.get(name);
+            if (before == null) {
+                found.put(name, actual);
+                return true;
+            }
+            return before.equals(actual);
+        }
+        if (pattern instanceof Ty.Inst p && actual instanceof Ty.Inst a) {
+            return p.decl() == a.decl() && matchesAll(p.args(), a.args(), found);
+        }
+        if (pattern instanceof Ty.Ext p && actual instanceof Ty.Ext a) {
+            return p.name().equals(a.name()) && matchesAll(p.args(), a.args(), found);
+        }
+        if (pattern instanceof Ty.Union p && actual instanceof Ty.Union a) {
+            return p.of().size() == a.of().size() && matchesAll(p.of(), a.of(), found);
+        }
+        if (pattern instanceof Ty.Tuple p && actual instanceof Ty.Tuple a) {
+            return matchesAll(p.of(), a.of(), found);
+        }
+        return pattern.equals(actual);
+    }
+
+    private static boolean matchesAll(List<Ty> pattern, List<Ty> actual, Map<String, Ty> found) {
+        if (pattern.size() != actual.size()) {
+            return false;
+        }
+        for (int i = 0; i < pattern.size(); i++) {
+            if (!matches(pattern.get(i), actual.get(i), found)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /** A value as the class or interface it is or extends, with its arguments, or null. */
     Ty.@Nullable Inst as(@Nullable Ty t, Node declaration, int depth) {
         if (!(t instanceof Ty.Inst i) || depth > Types.DEPTH) {

@@ -277,11 +277,8 @@ final class Types {
         Node local = Scopes.local(at, name);
         if (local != null) {
             Ty known = declared(local, NO_ENV);
-            Node narrowed =
-                    known == null || known instanceof Ty.Union
-                            ? Narrowing.narrowed(at, name)
-                            : null;
-            return narrowed == null ? known : instance(of(narrowed));
+            Node narrowed = Narrowing.narrowed(at, name);
+            return narrowed == null ? known : memberTable.narrowed(known, narrowed);
         }
         Source s = at.source;
         if (s.component != null) {
