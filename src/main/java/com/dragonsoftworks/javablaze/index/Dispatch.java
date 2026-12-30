@@ -1,6 +1,7 @@
 package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.index.ReceiverTyping.Bound;
+import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
 import com.dragonsoftworks.javablaze.model.Access;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
@@ -22,6 +23,7 @@ final class Dispatch {
     private final FieldTypes fields;
     private final ExpressionTypes values;
     private final MethodSearch methods;
+    private final TypeArguments arguments;
     private final Beans beans;
 
     Dispatch(
@@ -29,12 +31,14 @@ final class Dispatch {
             TypeScope scope,
             FieldTypes fields,
             ExpressionTypes values,
-            MethodSearch methods) {
+            MethodSearch methods,
+            TypeArguments arguments) {
         this.index = Objects.requireNonNull(index);
         this.scope = Objects.requireNonNull(scope);
         this.fields = Objects.requireNonNull(fields);
         this.values = Objects.requireNonNull(values);
         this.methods = Objects.requireNonNull(methods);
+        this.arguments = Objects.requireNonNull(arguments);
         this.beans = new Beans(index, scope);
     }
 
@@ -153,6 +157,9 @@ final class Dispatch {
         if (c == target || c.owner == target.owner) {
             return true;
         }
+        if (!receiverFitsOwner(s, c.owner, target.owner)) {
+            return false;
+        }
         // the nearest declaration on the receiver's ancestry is the one credited, not the
         // ancestor it overrides
         if (scope.isSubtype(c.owner, target.owner)
@@ -233,7 +240,7 @@ final class Dispatch {
         if (!target.isAbstract) {
             out.add(target);
         }
-        out.addAll(overrides(target));
+        out.addAll(overrides(target, site));
         return out;
     }
 
@@ -252,19 +259,86 @@ final class Dispatch {
     }
 
     /** Project methods below the target's owner that override it, by place. */
-    private List<FMethod> overrides(FMethod target) {
+    private List<FMethod> overrides(FMethod target, Site site) {
         return index.methods(target.name).stream()
                 .filter(m -> m.owner != target.owner && reaches(m, target))
                 .filter(m ->
                         target.owner.isInterface
                                 || target.isAbstract
                                 || scope.isSubtype(m.owner, target.owner))
+                .filter(m ->
+                        site == null
+                                || !wiredElsewhere(site, m)
+                                        && receiverFitsOwner(site, target.owner, m.owner))
                 .distinct()
                 .sorted(
                         Comparator.comparing((FMethod m) -> m.owner.file.path)
                                 .thenComparingInt(m -> m.line)
                                 .thenComparing(FMethod::display))
                 .toList();
+    }
+
+    /**
+     * Whether the site's receiver can be an instance of {@code candidate} seen as {@code owner}:
+     * false only when both side's type arguments are known and differ.
+     */
+    private boolean receiverFitsOwner(Site site, FType owner, FType candidate) {
+        if (site == null || owner == null || candidate == null || owner == candidate) {
+            return true;
+        }
+        if (owner.typeParams.isEmpty()) {
+            return true;
+        }
+        List<T> recv = values.typeOf(site.recv, site.ctx);
+        if (recv.size() != 1) {
+            return true;
+        }
+        T asOwner = arguments.viewed(recv.get(0), owner);
+        if (asOwner == null || asOwner.args().isEmpty()) {
+            return true;
+        }
+        T asCandidate = arguments.viewed(arguments.self(candidate, Substitution.NONE), owner);
+        if (asCandidate == null || asCandidate.args().size() != asOwner.args().size()) {
+            return true;
+        }
+        for (int i = 0; i < asOwner.args().size(); i++) {
+            if (certainlyDifferent(asOwner.args().get(i), asCandidate.args().get(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** True only when both types are known and cannot be the same. */
+    private static boolean certainlyDifferent(T a, T b) {
+        if (a == null || b == null) {
+            return false;
+        }
+        if (headDifferent(a, b)) {
+            return true;
+        }
+        if (a.args().size() != b.args().size()) {
+            return false;
+        }
+        for (int i = 0; i < a.args().size(); i++) {
+            if (certainlyDifferent(a.args().get(i), b.args().get(i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean headDifferent(T a, T b) {
+        if (a.decl() != null && b.decl() != null) {
+            return !a.decl().fqn.equals(b.decl().fqn);
+        }
+        if (a.decl() != null || b.decl() != null) {
+            return false;
+        }
+        if (a.simple() == null || b.simple() == null) {
+            return false;
+        }
+        return !a.simple().equals(b.simple());
     }
 
     /**

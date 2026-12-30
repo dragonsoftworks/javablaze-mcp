@@ -461,6 +461,19 @@ class WiredBeanTest {
     }
 
     @Test
+    void callsThroughWiredFieldsReachOnlyTheirBean(@TempDir Path root) throws Exception {
+        Grammar qual = qualifiers(root);
+        String same = qual.answer("calls SameNameClient.run");
+        assertTrue(same.contains("JsonCodec.encode()"), same);
+        assertFalse(same.contains("XmlCodec.encode"), same);
+        Path gatewaysRoot = root.resolve("gateways");
+        Grammar gate = gateways(gatewaysRoot);
+        String direct = gate.answer("calls DefaultSender.sendDefault");
+        assertTrue(direct.contains("PrimaryGateway.send()"), direct);
+        assertFalse(direct.contains("AltGateway.send"), direct);
+    }
+
+    @Test
     void aPrimaryBeanOfOneProfileLeavesTheOthersReachable(@TempDir Path root) throws Exception {
         twoBeans(root);
         Fixtures.write(

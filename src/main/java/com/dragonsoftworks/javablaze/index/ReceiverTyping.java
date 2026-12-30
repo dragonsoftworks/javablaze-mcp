@@ -76,7 +76,7 @@ public final class ReceiverTyping {
         owners = new MemberOwners(scope, values);
         MethodSearch methods = new MethodSearch(index, scope, fields, arguments, values);
         targets = new CallTargets(index, scope, values, methods, depth);
-        dispatch = new Dispatch(index, scope, fields, values, methods);
+        dispatch = new Dispatch(index, scope, fields, values, methods, arguments);
     }
 
     /** The types a type use names; none when the written name is a value there. */

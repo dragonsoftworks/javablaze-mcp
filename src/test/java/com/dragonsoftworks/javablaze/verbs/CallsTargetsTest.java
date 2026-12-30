@@ -439,6 +439,44 @@ class CallsTargetsTest {
     }
 
     @Test
+    void genericReceiverTypeArgumentsPickTheImplementation(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/EventHandler.java",
+                "package p; interface EventHandler<T> { void handle(T event); }");
+        Fixtures.write(root, "src/main/java/p/OrderEvent.java", "package p; class OrderEvent {}");
+        Fixtures.write(root, "src/main/java/p/AuditEvent.java", "package p; class AuditEvent {}");
+        Fixtures.write(
+                root,
+                "src/main/java/p/OrderEventHandler.java",
+                "package p; class OrderEventHandler implements EventHandler<OrderEvent> {\n"
+                        + "  public void handle(OrderEvent event) { orderDone(); }\n"
+                        + "  void orderDone() {}\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "src/main/java/p/AuditEventHandler.java",
+                "package p; class AuditEventHandler implements EventHandler<AuditEvent> {\n"
+                        + "  public void handle(AuditEvent event) { auditDone(); }\n"
+                        + "  void auditDone() {}\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "src/main/java/p/OrderService.java",
+                "package p; class OrderService {\n"
+                        + "  EventHandler<OrderEvent> handler;\n"
+                        + "  void pay(OrderEvent event) { handler.handle(event); }\n"
+                        + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String out = g.answer("calls OrderService.pay depth 3");
+        assertTrue(out.contains("OrderEventHandler.handle(OrderEvent)"), out);
+        assertTrue(out.contains("orderDone()"), out);
+        assertFalse(out.contains("AuditEventHandler"), out);
+        String audit = g.answer("used_by AuditEventHandler.handle(AuditEvent)");
+        assertFalse(audit.contains("OrderService.pay"), audit);
+    }
+
+    @Test
     void theImplementationsStandBeforeWhatTheyCall(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root, "src/main/java/p/Step.java", "package p; interface Step { void run(); }");
