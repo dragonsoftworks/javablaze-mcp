@@ -478,6 +478,9 @@ final class Extractor extends TypeVisitor {
     @Override
     public boolean visit(RecordPattern r, BlockScope s) {
         TExpr type = ExpressionReader.declared(r.type);
+        String written = Names.typePath(r.type);
+        calls.recordPattern(
+                new TExpr.Named(written), r.patterns.length, cursor.line(r.sourceStart));
         for (int i = 0; i < r.patterns.length; i++) {
             if (r.patterns[i] instanceof TypePattern p && p.local != null) {
                 componentOf.put(p.local, new Component(type, i));

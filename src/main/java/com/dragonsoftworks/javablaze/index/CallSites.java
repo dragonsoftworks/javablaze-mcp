@@ -100,6 +100,20 @@ final class CallSites {
         sites.add(site);
     }
 
+    /** A record pattern calls the accessor of the component at each position. */
+    void recordPattern(TExpr record, int positions, int line) {
+        for (int i = 0; i < positions; i++) {
+            Site site = new Site();
+            site.ctx = cursor.ctx();
+            site.line = line;
+            site.name = "";
+            site.component = i;
+            site.recv = record;
+            site.unwritten = true; // the pattern's written type already names the record
+            sites.add(site);
+        }
+    }
+
     void messageSend(MessageSend ms) {
         Site site = expressions.site(ms);
         site.ctx = cursor.ctx();

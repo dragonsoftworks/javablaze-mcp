@@ -22,6 +22,12 @@ public final class Site {
     /** True for the {@code super()} the compiler adds: no text names the type there. */
     public boolean unwritten;
 
+    /**
+     * The position a record pattern matches, for the accessor call it makes: the name is the
+     * component's. -1 for every other site.
+     */
+    public int component = -1;
+
     /** The type expected where the call is written; null when nothing says. */
     public TExpr wanted;
 }
