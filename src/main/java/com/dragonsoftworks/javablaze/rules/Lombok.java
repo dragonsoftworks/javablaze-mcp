@@ -255,12 +255,12 @@ public record Lombok(FFile file, IntUnaryOperator line) {
                 if (f.type == null || f.name == null || f.isStatic()) {
                     continue;
                 }
-                builderMethod(b, new String(f.name), Names.typeName(f.type), bt);
+                builderMethod(b, new String(f.name), simpleType(f.type), bt);
             }
         }
         if (td.recordComponents != null) {
             for (RecordComponent rc : td.recordComponents) {
-                builderMethod(b, new String(rc.name), Names.typeName(rc.type), bt);
+                builderMethod(b, new String(rc.name), simpleType(rc.type), bt);
             }
         }
         synth(b, "build", List.of(), b.outer.simple, b.line, bt);
@@ -298,12 +298,12 @@ public record Lombok(FFile file, IntUnaryOperator line) {
                     f,
                     getterName(name, cap, bool, isStyle),
                     List.of(),
-                    Names.typeName(f.type),
+                    simpleType(f.type),
                     taken);
         }
         if ((setter || fa.contains("Setter")) && !fin) {
             String base = isStyle ? name.substring(2) : cap;
-            accessor(t, f, "set" + base, List.of(Names.typeName(f.type)), null, taken);
+            accessor(t, f, "set" + base, List.of(simpleType(f.type)), null, taken);
         }
     }
 
