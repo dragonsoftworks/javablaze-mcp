@@ -102,6 +102,19 @@ class EndpointRulesTest {
                         + "  @org.springframework.web.bind.annotation.PostMapping(\"/qualified\")"
                         + " String m() { return \"\"; }\n"
                         + "}\n");
+        source(
+                "sp/SpConstants.java",
+                "package sp;\nimport "
+                        + SPRING_PKG
+                        + "*;\n"
+                        + "class SpConstA {\n"
+                        + "  static final String P = \"/pa\";\n"
+                        + "  @GetMapping(P) String a() { return \"\"; }\n"
+                        + "}\n"
+                        + "class SpConstB {\n"
+                        + "  static final String P = \"/pb\";\n"
+                        + "  @GetMapping(P) String b() { return \"\"; }\n"
+                        + "}\n");
     }
 
     /** Annotations that are no routes: another import, none, or a client. */
@@ -216,6 +229,14 @@ class EndpointRulesTest {
     @Test
     void aQualifiedAnnotationNeedsNoImport() {
         has("POST /qualified -> SpQualified.m");
+    }
+
+    @Test
+    void constantsResolveInTheirOwnType() {
+        has("GET /pa -> SpConstA.a");
+        has("GET /pb -> SpConstB.b");
+        lacks("GET /pa -> SpConstB.b");
+        lacks("GET /pb -> SpConstA.a");
     }
 
     @Test
