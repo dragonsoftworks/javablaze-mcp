@@ -7,7 +7,10 @@ route or edge it cannot settle is left out, never guessed.
 ## Layers
 
 `model` <- `rules` <- `index` <- `verbs` <- `server`. A layer imports only the ones to its left. Only
-`index/web/Syntax` imports `org.treesitter`; only `index` and `rules` import ECJ.
+`index/web/Syntax` imports `org.treesitter`; only `index` and `rules` import ECJ. ECJ is used through its
+`org.eclipse.jdt.internal.compiler` classes, an approved exception to public-API-only: the public API has no
+syntax-only parse that gives what the index needs. The ECJ version is pinned; raise it only with the golden answers
+unchanged.
 
 - `model`: plain data. `FFile`, `FType`, `FMethod`, `FMember`, `Site` (a call site), `MemberUse`, `TypeUse`, `Route`,
   `Bind` (a field bound to a config key), `TExpr` (a written type expression, unresolved), `Rule`, and the `Corpus`
