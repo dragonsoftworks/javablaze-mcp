@@ -4,6 +4,7 @@ used_by (4)
   src/main/java/app/Page.java:8  Page.pick(boolean) x2  [also :10]
   src/main/java/app/UiSection.java:8  UiSection.isStats()
   src/test/java/app/PageTest.java:5  PageTest.picks()  [test]
+tests (0)
 
 ### used_by UiSection.STATS depth 2
 used_by (5)
@@ -12,18 +13,22 @@ used_by (5)
   src/main/java/app/UiSection.java:8  UiSection.isStats()
   src/main/java/app/Desk.java:10  Desk.show(Page)  [depth 2]
   src/test/java/app/PageTest.java:5  PageTest.picks()  [test]
+tests (0)
 
 ### used_by Booking.guestName
 used_by (1)
   src/main/java/app/Desk.java:5  Desk.check(Booking) x2  [also :6]
+tests (0)
 
 ### used_by Limits.MAX
 used_by (1)
   src/main/java/app/Page.java:14  Page.cap()
+tests (0)
 
 ### used_by Slot.hour
 used_by (1)
   src/main/java/app/Slot.java:5  Slot.late()
+tests (0)
 
 ### search STATS
 members (1)

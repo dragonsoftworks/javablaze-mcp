@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -34,6 +35,7 @@ import java.util.stream.Stream;
 record UsedBy(Lookup lookup) {
 
     static final int DEPTH = 5;
+    private static final int TEST_ROWS = 20;
     static final int ROW_BUDGET = 1200;
 
     private static final String PATH_REF = "path reference";
@@ -174,7 +176,47 @@ record UsedBy(Lookup lookup) {
             unusedTarget(out, r, shown ? List.of() : web);
         }
         Reply.sectionOrZero(out, "used_by", rows.stream().map(UsedBy::text).toList(), page);
+        appendTests(out, page, r, generated, w, web, webTypes);
         return out.toString();
+    }
+
+    /** The tests of the target on the first page; none for a config key or test code. */
+    private void appendTests(
+            StringBuilder out,
+            int page,
+            Resolved r,
+            List<FMethod> generated,
+            Walk w,
+            List<WebSymbol> web,
+            List<WebDecl> types) {
+        boolean testOnly =
+                r.none()
+                        && types.isEmpty()
+                        && web.stream().allMatch(d -> lookup.index.symbols().test(d));
+        if (page <= 1 && !r.key() && !testOnly) {
+            Tests.Target target = testsTarget(r, generated, w, web, types);
+            new Tests(lookup).section(out, target, TEST_ROWS);
+        }
+    }
+
+    private Tests.Target testsTarget(
+            Resolved r, List<FMethod> generated, Walk w, List<WebSymbol> web, List<WebDecl> types) {
+        List<FMethod> methods = new ArrayList<>(r.methods());
+        methods.addAll(generated);
+        List<FMethod> users =
+                r.inherited().stream()
+                        .map(h -> h.site().ctx.method)
+                        .filter(Objects::nonNull)
+                        .toList();
+        Set<WebSymbol> declared = new LinkedHashSet<>(web);
+        types.forEach(t -> declared.addAll(lookup.index.symbols().find(t.name())));
+        return new Tests.Target(
+                methods, r.types(), r.members(), w.named, users, onward(r), List.copyOf(declared));
+    }
+
+    /** What goes on from a field beside a method of its name would drown that method's callers. */
+    private static boolean onward(Resolved r) {
+        return r.key() || r.methods().stream().allMatch(m -> m.recordAccessor);
     }
 
     /** As #resolve, among the test types; a route or a config key is never one. */
@@ -260,9 +302,7 @@ record UsedBy(Lookup lookup) {
         if (!w.tests) {
             r.types().forEach(t -> listenerRows(t, w));
         }
-        // what goes on from a field beside a method of its name would drown the method's own
-        // callers
-        boolean onward = r.key() || r.methods().stream().allMatch(m -> m.recordAccessor);
+        boolean onward = onward(r);
         for (MemberUse u : lookup.memberUses(r.members(), w.tests)) {
             w.rows.add(Reach.at(u, w.how()));
             if (onward) {

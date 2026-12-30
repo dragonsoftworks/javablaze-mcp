@@ -29,14 +29,17 @@ tests (1)
 ### used_by Customer.getName()
 used_by (1)
   src/main/java/app/CustomerService.java:7  CustomerService.describe(Customer)
+tests (0)
 
 ### used_by Address.getCity()
 used_by (1)
   src/main/java/app/Registry.java:10  Registry.run()
+tests (0)
 
 ### used_by Customer.setName(String)
 used_by (1)
   src/main/java/app/CustomerService.java:10  CustomerService.rename(Customer,String)
+tests (0)
 
 ### calls Registry.run()
 calls (10)
@@ -63,4 +66,5 @@ calls (2)
 used_by (2)
   src/main/java/app/CustomerService.java:7  CustomerService.describe(Customer)
   src/main/java/app/Registry.java:11  Registry.run()  [depth 2]
+tests (0)
 

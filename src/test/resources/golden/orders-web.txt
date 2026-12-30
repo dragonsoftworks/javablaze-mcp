@@ -25,9 +25,11 @@ routes (2)
 target  OrderController.get(Long)  src/main/java/shop/OrderController.java:13
 used_by (1)
   web/src/api/orders.ts:11  GET /api/orders/{}
+tests (0)
 
 ### used_by POST /api/orders
 target  OrderController.create(Customer)  src/main/java/shop/OrderController.java:16
 used_by (1)
   web/src/api/orders.ts:16  POST /api/orders
+tests (0)
 

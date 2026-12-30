@@ -15,15 +15,18 @@ ui routes (1)
 target  OrderController.get(Long)  src/main/java/shop/OrderController.java:9
 used_by (1)
   web/src/App.tsx:5  GET /api/orders/{}
+tests (0)
 
 ### used_by POST /api/orders
 target  OrderController.create(String)  src/main/java/shop/OrderController.java:11
 used_by (1)
   web/src/App.tsx:8  POST /api/orders
+tests (0)
 
 ### used_by DELETE /api/orders/{id}
 target  OrderController.remove(Long)  src/main/java/shop/OrderController.java:13
 used_by (0)
+tests (0)
 
 ### calls GET /api/orders/{}
 target  OrderController.get(Long)  src/main/java/shop/OrderController.java:9
@@ -44,4 +47,5 @@ used_by (4)
   web/src/App.tsx
     :5  GET /api/orders/{}  [depth 3]
     :18  App  [depth 4]
+tests (0)
 
