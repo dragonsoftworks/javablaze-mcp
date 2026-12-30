@@ -167,4 +167,50 @@ class TestsTest {
         String r = section(new Lookup(SourceIndex.build(root, 2)), "CartComponent.go");
         assertEquals("tests (1)\n  web/src/cart.go.spec.ts:2\n", r);
     }
+
+    @Test
+    void whatOnlyTemplatesUseShowsTheSpecsOfTheComponentThatRendersIt(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(
+                root,
+                "web/src/item.ts",
+                "import { Directive, input } from '@angular/core';\n"
+                        + "@Directive({ selector: '[appItem]' })\n"
+                        + "export class ItemDirective { readonly rank = input(0); }\n");
+        Fixtures.write(
+                root,
+                "web/src/bar.ts",
+                "import { Component } from '@angular/core';\n"
+                        + "import { ItemDirective } from './item';\n"
+                        + "@Component({ selector: 'app-bar', imports: [ItemDirective],"
+                        + " template: '<b appItem [rank]=\"1\"></b>' })\n"
+                        + "export class BarComponent {}\n");
+        Fixtures.write(
+                root,
+                "web/src/page.ts",
+                "import { Component } from '@angular/core';\n"
+                        + "import { BarComponent } from './bar';\n"
+                        + "@Component({ selector: 'app-page', imports: [BarComponent],"
+                        + " template: '<app-bar />' })\n"
+                        + "export class PageComponent {}\n");
+        Fixtures.write(
+                root,
+                "web/src/page.spec.ts",
+                "import { PageComponent } from './page';\n"
+                        + "it('creates', () => { expect(PageComponent).toBeTruthy(); });\n");
+        String far = "tests (1)\n  web/src/page.spec.ts:2  [through PageComponent]\n";
+        Lookup lookup = new Lookup(SourceIndex.build(root, 2));
+        assertEquals(far, section(lookup, "ItemDirective.rank"));
+        assertEquals(far, section(lookup, "ItemDirective"));
+        Fixtures.write(
+                root,
+                "web/src/bar.spec.ts",
+                "import { BarComponent } from './bar';\n"
+                        + "it('creates', () => { expect(BarComponent).toBeTruthy(); });\n");
+        lookup = new Lookup(SourceIndex.build(root, 2));
+        String near = "tests (1)\n  web/src/bar.spec.ts:2  [through BarComponent]\n";
+        assertEquals(near, section(lookup, "ItemDirective.rank"));
+        // its own specs are enough
+        assertEquals("tests (1)\n  web/src/bar.spec.ts:2\n", section(lookup, "BarComponent"));
+    }
 }

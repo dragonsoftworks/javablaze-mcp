@@ -7,8 +7,10 @@ import com.dragonsoftworks.javablaze.model.web.WebUse;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /** The spec files that reach web declarations: themselves, through test helpers and main code. */
@@ -47,18 +49,42 @@ record WebTests(Lookup lookup) {
             if (symbols.test(t)) {
                 continue;
             }
-            found.addAll(walk(new Node(t, false, 0, null, true), true, symbols, own));
+            List<Tests.Found> of = walk(new Node(t, false, 0, null, true), 1, true, symbols, own);
+            found.addAll(of.isEmpty() ? rendered(t, symbols, own) : of);
+        }
+        return found;
+    }
+
+    /** The specs of the nearest components that have some and whose templates use the symbol. */
+    private List<Tests.Found> rendered(
+            WebSymbol target, Symbols symbols, Map<WebSymbol, Boolean> own) {
+        List<Tests.Found> found = new ArrayList<>();
+        Set<WebSymbol> seen = new HashSet<>(Set.of(target));
+        List<WebSymbol> level = List.of(target);
+        for (int steps = 2; found.isEmpty() && !level.isEmpty(); steps++) {
+            List<WebSymbol> next = new ArrayList<>();
+            for (WebSymbol symbol : level) {
+                for (WebUse u : symbols.uses(symbol)) {
+                    WebSymbol by = u.template() ? symbols.around(u) : null;
+                    if (by != null && seen.size() < UsedBy.ROW_BUDGET && seen.add(by)) {
+                        Node from = new Node(by, false, 0, by.name(), false);
+                        found.addAll(walk(from, steps, false, symbols, own));
+                        next.add(by);
+                    }
+                }
+            }
+            level = next;
         }
         return found;
     }
 
     private List<Tests.Found> walk(
-            Node from, boolean expand, Symbols symbols, Map<WebSymbol, Boolean> own) {
+            Node from, int first, boolean expand, Symbols symbols, Map<WebSymbol, Boolean> own) {
         List<Tests.Found> found = new ArrayList<>();
         Map<WebSymbol, Boolean> seen = new HashMap<>();
         admit(from.symbol(), from.main(), seen);
         List<Node> level = List.of(from);
-        for (int steps = 1; !level.isEmpty() && seen.size() < UsedBy.ROW_BUDGET; steps++) {
+        for (int steps = first; !level.isEmpty() && seen.size() < UsedBy.ROW_BUDGET; steps++) {
             List<Node> next = new ArrayList<>();
             for (Node n : level) {
                 uses(symbols, n, steps, found, seen, next);
@@ -94,7 +120,7 @@ record WebTests(Lookup lookup) {
     private boolean hasOwn(Symbols symbols, WebSymbol member, Map<WebSymbol, Boolean> own) {
         Boolean known = own.get(member);
         if (known == null) {
-            known = !walk(new Node(member, false, 0, null, true), false, symbols, own).isEmpty();
+            known = !walk(new Node(member, false, 0, null, true), 1, false, symbols, own).isEmpty();
             own.put(member, known);
         }
         return known;

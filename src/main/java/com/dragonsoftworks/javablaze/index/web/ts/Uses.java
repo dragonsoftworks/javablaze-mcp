@@ -475,6 +475,7 @@ final class Uses {
                 || p.is("subscript_expression") && "index".equals(n.field) && n.is("string")
                 || p.is("nested_type_identifier") && "name".equals(n.field)
                 || lookedUp(n)
+                || spiedOn(n)
                 || n.is("shorthand_property_identifier_pattern")
                 || p.is("pair_pattern") && "key".equals(n.field);
     }
@@ -488,6 +489,18 @@ final class Uses {
                 && literal.parent.first() != literal;
     }
 
+    /** Whether a string names the method in {@code spyOn(value, 'method')}. */
+    private static boolean spiedOn(Node n) {
+        Node p = n.parent;
+        if (!n.is("string") || !p.is("arguments") || p.parts().indexOf(n) != 1) {
+            return false;
+        }
+        Node called = p.parent.get("function");
+        Node name =
+                called != null && called.is("member_expression") ? called.get("property") : called;
+        return name != null && "spyOn".equals(name.text);
+    }
+
     /** The type of the value such a name is read off. */
     private @Nullable Ty readFrom(Node n) {
         Node p = n.parent;
@@ -496,6 +509,9 @@ final class Uses {
         }
         if (p.is("nested_type_identifier")) {
             return types.of(p.get("module"));
+        }
+        if (p.is("arguments")) {
+            return types.of(p.first());
         }
         if (p.is("literal_type")) {
             return types.type(p.parent.first(), Types.NO_ENV);

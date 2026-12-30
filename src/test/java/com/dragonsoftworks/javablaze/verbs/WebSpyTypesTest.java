@@ -91,6 +91,30 @@ class WebSpyTypesTest {
         assertEquals(Set.of(7, 10, 12), lines(g, "OrderService.list", "use.spec.ts"));
     }
 
+    @Test
+    void aSpyOnAMethodNamesTheMethod(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/src/a.ts", SERVICE + "export class Other { list() {} }");
+        Fixtures.write(
+                root,
+                "web/src/on.spec.ts",
+                """
+                import { TestBed } from '@angular/core/testing';
+                import { OrderService, Other } from './a';
+                it('spies', () => {
+                  const service = TestBed.inject(OrderService);
+                  spyOn(service, 'list');
+                  vi.spyOn(service, 'list');
+                  jest.spyOn(OrderService.prototype, 'list');
+                  vi.spyOn(new Other(), 'list');
+                  vi.spyOn(service, 'other', 'list');
+                  watch(service, 'list');
+                });
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertEquals(Set.of(5, 6, 7), lines(g, "OrderService.list", "on.spec.ts"));
+        assertEquals(Set.of(8), lines(g, "Other.list", "on.spec.ts"));
+    }
+
     private static Set<Integer> lines(Grammar g, String member, String file) {
         Set<Integer> out = new TreeSet<>();
         for (String row : FlatRows.of(g.answer("used_by " + member)).split("\n")) {

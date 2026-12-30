@@ -156,6 +156,9 @@ final class Members {
             // an observer object takes in its next what a plain callback takes
             return "next".equals(name) ? t : null;
         }
+        if (t instanceof Ty.Stat c && "prototype".equals(name) && c.decl().is(Scopes.CLASSES)) {
+            return new Ty.Inst(c.decl(), List.of());
+        }
         if (t instanceof Ty.Tuple) {
             return member(TyValues.widened(t), name);
         }
