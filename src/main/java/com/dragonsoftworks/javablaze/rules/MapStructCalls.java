@@ -226,7 +226,7 @@ public final class MapStructCalls {
         private boolean fits(Bean.Declared callback, List<T> sources, T target) {
             FMethod method = callback.method();
             for (int i = 0; i < method.params.size(); i++) {
-                Set<String> annotations = method.paramAnnotations.get(i).keySet();
+                Set<String> annotations = method.annotationsOf(i).keySet();
                 List<T> given = annotations.contains(MapStruct.TARGET) ? List.of(target) : sources;
                 boolean other = given == sources && !MapStruct.source(method, i);
                 Optional<T> param = only(typing.parameterTypes(callback, i));
@@ -261,7 +261,7 @@ public final class MapStructCalls {
     private static int converted(FMethod method) {
         int found = -1;
         for (int i = 0; i < method.params.size(); i++) {
-            if (method.paramAnnotations.get(i).containsKey(MapStruct.TARGET)) {
+            if (method.annotationsOf(i).containsKey(MapStruct.TARGET)) {
                 return -1;
             }
             if (MapStruct.source(method, i)) {

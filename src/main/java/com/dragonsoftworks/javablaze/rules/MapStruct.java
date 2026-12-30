@@ -374,7 +374,7 @@ public final class MapStruct {
     /** What the method fills: its target parameter, else the object it returns. */
     static Optional<Bean> target(Bean mapper, FMethod method) {
         for (int i = 0; i < method.params.size(); i++) {
-            if (method.paramAnnotations.get(i).containsKey(TARGET)) {
+            if (method.annotationsOf(i).containsKey(TARGET)) {
                 return mapper.parameter(method, i);
             }
         }
@@ -383,7 +383,7 @@ public final class MapStruct {
 
     /** Whether a parameter is mapped from: no target, context or name of what is mapped. */
     static boolean source(FMethod method, int at) {
-        return Collections.disjoint(method.paramAnnotations.get(at).keySet(), NO_SOURCE);
+        return Collections.disjoint(method.annotationsOf(at).keySet(), NO_SOURCE);
     }
 
     static List<Source> sources(Bean mapper, FMethod method) {

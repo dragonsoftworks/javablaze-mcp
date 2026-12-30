@@ -365,4 +365,33 @@ class MapStructCallsTest {
         String both = FlatRows.of(g.answer("calls Names.both"));
         assertTrue(both.contains("Names.up") && both.contains("Names.down"), both);
     }
+
+    /** A setter Lombok generates has parameters nothing annotates. */
+    @Test
+    void aHelperWithGeneratedMethodsIsReadLikeAnyOther(@TempDir Path root) throws Exception {
+        Grammar g =
+                project(
+                        root,
+                        """
+                        package app;
+                        import lombok.*;
+                        import org.mapstruct.*;
+                        record Form(String tag) {}
+                        class Entity { public Integer tag; }
+                        @Data class Tags {
+                            private String prefix;
+                            public Integer number(String tag) { return 1; }
+                        }
+                        @Mapper(uses = Tags.class)
+                        interface FormMapper {
+                            @Mapping(target = "tag", source = "tag")
+                            Entity toEntity(Form form);
+                            @AfterMapping
+                            default void after(Form form, @MappingTarget Entity entity) {}
+                        }
+                        """);
+        String calls = FlatRows.of(g.answer("calls FormMapper.toEntity"));
+        assertTrue(calls.contains("Tags.number") && calls.contains("FormMapper.after"), calls);
+        assertFalse(calls.contains("setPrefix"), calls);
+    }
 }

@@ -42,6 +42,11 @@ public final class FMethod {
         return param < paramArgs.size() ? paramArgs.get(param) : List.of();
     }
 
+    /** The annotations of one parameter by simple name; none for a generated parameter. */
+    public Map<String, Integer> annotationsOf(int param) {
+        return param < paramAnnotations.size() ? paramAnnotations.get(param) : Map.of();
+    }
+
     /** One parameter type as written, dotted when qualified, less what varargs adds to it. */
     public String pathOf(int param) {
         if (param >= paramPaths.size() || paramPaths.get(param) == null) {
