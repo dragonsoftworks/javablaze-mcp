@@ -384,6 +384,56 @@ class ConfigTest {
     }
 
     @Test
+    void aBeanMethodConfigurationPrefixBindsItsReturnTypeFields(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(
+                root,
+                "p/GatewayConfig.java",
+                "package p;\n"
+                        + "class GatewayConfig {\n"
+                        + "  @Bean\n"
+                        + "  @ConfigurationProperties(prefix = \"acme.gateway\")\n"
+                        + "  public GatewayProps gatewayProps() { return new GatewayProps(); }\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "p/GatewayProps.java",
+                "package p;\n"
+                        + "class GatewayProps {\n"
+                        + "  private int connectTimeoutMs;\n"
+                        + "  private Retry retry;\n"
+                        + "  public int getConnectTimeoutMs() { return connectTimeoutMs; }\n"
+                        + "  public void setConnectTimeoutMs(int v) { connectTimeoutMs = v; }\n"
+                        + "  public Retry getRetry() { return retry; }\n"
+                        + "  public void setRetry(Retry v) { retry = v; }\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "p/Retry.java",
+                "package p;\n"
+                        + "class Retry {\n"
+                        + "  private int maxAttempts;\n"
+                        + "  public int getMaxAttempts() { return maxAttempts; }\n"
+                        + "  public void setMaxAttempts(int v) { maxAttempts = v; }\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "src/main/resources/application.yml",
+                "acme:\n"
+                        + "  gateway:\n"
+                        + "    connect-timeout-ms: 1500\n"
+                        + "    retry:\n"
+                        + "      max-attempts: 3\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String timeout = FlatRows.of(g.answer("used_by acme.gateway.connect-timeout-ms"));
+        assertTrue(timeout.contains("GatewayProps.connectTimeoutMs"), timeout);
+        assertTrue(timeout.contains("application.yml:3"), timeout);
+        String attempts = FlatRows.of(g.answer("used_by acme.gateway.retry.max-attempts"));
+        assertTrue(attempts.contains("Retry.maxAttempts"), attempts);
+        assertTrue(attempts.contains("application.yml:5"), attempts);
+    }
+
+    @Test
     void aValueFindsEveryPlaceholderInItsText(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,

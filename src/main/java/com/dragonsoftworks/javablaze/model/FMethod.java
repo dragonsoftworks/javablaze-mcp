@@ -120,6 +120,9 @@ public final class FMethod {
     /** The literal of a method's {@code @Value} annotation, else null. */
     public String valueLiteral;
 
+    /** The literal prefix of a {@code @Bean} method's {@code @ConfigurationProperties}, or null. */
+    public String configPrefix;
+
     /** The event classes a listener annotation names ({@code @EventListener(X.class)}). */
     public final List<String> listens = new ArrayList<>();
 

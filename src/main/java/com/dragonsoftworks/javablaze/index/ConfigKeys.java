@@ -51,8 +51,13 @@ public final class ConfigKeys {
 
         /** The literal prefix of a type's {@code @ConfigurationProperties}, or null. */
         public String prefix(TypeDeclaration td) {
-            if (td.annotations != null) {
-                for (Annotation a : td.annotations) {
+            return prefix(td.annotations);
+        }
+
+        /** The literal prefix of the first {@code @ConfigurationProperties}, or null. */
+        public String prefix(Annotation[] anns) {
+            if (anns != null) {
+                for (Annotation a : anns) {
                     String prefix = prefix(a);
                     if (prefix != null) {
                         return prefix;
@@ -235,11 +240,30 @@ public final class ConfigKeys {
                     if (t.configPrefix != null) {
                         nested(t, t.configPrefix, List.of(t), out);
                     }
+                    for (FMethod m : t.methods) {
+                        bindBean(m, t, out);
+                    }
                 }
             }
             bound = out;
         }
         return bound;
+    }
+
+    /** A {@code @Bean} method's {@code @ConfigurationProperties} binds its return type's fields. */
+    private void bindBean(FMethod m, FType owner, List<Bound> out) {
+        if (m.configPrefix == null || m.ret == null) {
+            return;
+        }
+        List<FType> of = typing.named(m.ret, owner.file, owner);
+        if (of.size() != 1) {
+            return;
+        }
+        FType value = of.get(0);
+        if (value.isEnum || value.isInterface || value.isAnnotation) {
+            return;
+        }
+        nested(value, m.configPrefix, List.of(value), out);
     }
 
     private record Child(String type, String prefix, boolean map) {}

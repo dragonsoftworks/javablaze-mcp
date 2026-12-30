@@ -423,6 +423,7 @@ final class DeclarationReader {
                     m.name,
                     BeanNames.methodBeanNames(
                             md.annotations, cursor.src, cursor.consts::get, m.name));
+            m.configPrefix = binder.prefix(md.annotations);
         }
         m.mappings.addAll(MapStruct.mappings(md.annotations, cursor.consts::get, cursor.src));
         m.inheritInverse = MapStruct.inheritInverse(md.annotations, cursor.consts::get, cursor.src);
