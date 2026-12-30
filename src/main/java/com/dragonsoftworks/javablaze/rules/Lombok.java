@@ -5,16 +5,19 @@ import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
+import com.dragonsoftworks.javablaze.rules.support.Literals;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
-import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.Annotation;
-import org.eclipse.jdt.internal.compiler.ast.Argument;
-import org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.Expression;
 import org.eclipse.jdt.internal.compiler.ast.FalseLiteral;
 import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.MemberValuePair;
+import org.eclipse.jdt.internal.compiler.ast.NormalAnnotation;
+import org.eclipse.jdt.internal.compiler.ast.QualifiedNameReference;
 import org.eclipse.jdt.internal.compiler.ast.RecordComponent;
+import org.eclipse.jdt.internal.compiler.ast.SingleMemberAnnotation;
+import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
 import org.eclipse.jdt.internal.compiler.ast.TrueLiteral;
 import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.TypeReference;
@@ -25,10 +28,11 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.IntUnaryOperator;
 
 /** The members Lombok annotations and record components generate, added to a type as facts. */
-public record Lombok(FFile file, IntUnaryOperator line) {
+public record Lombok(FFile file, char[] src, IntUnaryOperator line) {
 
     private static final Set<String> ALL = Set.of("Data", "Value");
 
@@ -53,8 +57,17 @@ public record Lombok(FFile file, IntUnaryOperator line) {
                     "Flogger",
                     "CustomLog");
 
-    public static void synthesize(TypeDeclaration td, FType t, FFile file, IntUnaryOperator line) {
-        new Lombok(file, line).run(td, t);
+    public static void synthesize(
+            TypeDeclaration td, FType t, FFile file, char[] src, IntUnaryOperator line) {
+        new Lombok(file, src, line).run(td, t);
+    }
+
+    /**
+     * Adds the builder methods of inherited {@code @SuperBuilder} fields to each subclass builder.
+     */
+    public static void inheritSuperBuilders(
+            List<FFile> files, Function<FType, List<FType>> ancestry) {
+        LombokBuilder.inheritSuperBuilders(files, ancestry);
     }
 
     void run(TypeDeclaration td, FType t) {
@@ -62,22 +75,42 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         for (FMethod m : t.methods) {
             taken.add(m.name + "/" + m.params.size());
         }
+        collectSingular(td, t);
         // record members and Lombok class-level methods
         record(td, t, taken);
         enumImplicit(td, t, taken);
         classLevel(td, t, taken);
         constructors(td, t);
-        constructorBuilder(td, t, taken);
+        LombokBuilder.constructorBuilder(td, t, taken, file, src, line);
         if (td.fields == null) {
             return;
         }
         boolean getter = t.annotations.stream().anyMatch(ALL::contains);
         getter |= t.annotations.contains("Getter");
         boolean setter = t.annotations.contains("Data") || t.annotations.contains("Setter");
+        boolean withClass = t.annotations.contains("With");
         for (FieldDeclaration f : td.fields) {
             if (f.type != null && f.name != null && !f.isStatic()) {
                 field(td, t, f, getter, setter, taken);
+                withField(td, t, f, withClass, taken);
             }
+        }
+    }
+
+    /** Records the fields that carry {@code @Singular}, with an explicit singular name if any. */
+    private void collectSingular(TypeDeclaration td, FType t) {
+        if (td.fields == null) {
+            return;
+        }
+        for (FieldDeclaration f : td.fields) {
+            if (f.type == null || f.name == null || f.isStatic()) {
+                continue;
+            }
+            if (!Names.annotationNames(f.annotations).contains("Singular")) {
+                continue;
+            }
+            String explicit = text(src, f.annotations, "Singular", "value");
+            t.lombokSingular.put(new String(f.name), explicit == null ? "" : explicit);
         }
     }
 
@@ -196,10 +229,7 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         boolean value = t.annotations.contains("Value");
         boolean data = t.annotations.contains("Data");
         if (t.annotations.stream().anyMatch(BUILDERS::contains)) {
-            FType b = builder(td, t, taken, nameLine, td.annotations);
-            if (b != null) {
-                fieldMethods(td, b);
-            }
+            LombokBuilder.classBuilder(td, t, taken, file, src, line);
         }
         if (t.member("log") == null && t.annotations.stream().anyMatch(LOGGED::contains)) {
             int at = annotationLine(td, td.annotations, LOGGED);
@@ -214,80 +244,6 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         }
     }
 
-    /** A {@code @Builder} on a constructor: the builder has a method per parameter of it. */
-    private void constructorBuilder(TypeDeclaration td, FType t, Set<String> taken) {
-        if (td.methods == null || t.annotations.stream().anyMatch(BUILDERS::contains)) {
-            return;
-        }
-        for (AbstractMethodDeclaration md : td.methods) {
-            if (md instanceof ConstructorDeclaration
-                    && Names.annotationNames(md.annotations).contains("Builder")) {
-                int nameLine = line.applyAsInt(md.sourceStart);
-                FType b = builder(td, t, taken, nameLine, md.annotations);
-                if (b != null) {
-                    parameterMethods(td, md, b, constructorAt(t, nameLine));
-                }
-                return;
-            }
-        }
-    }
-
-    private static FMethod constructorAt(FType t, int nameLine) {
-        return t.methods.stream()
-                .filter(m -> "<init>".equals(m.name) && m.line == nameLine)
-                .findFirst()
-                .orElseThrow();
-    }
-
-    private void parameterMethods(
-            TypeDeclaration td, AbstractMethodDeclaration md, FType b, FMethod constructor) {
-        Set<String> bt = new HashSet<>();
-        // a compact constructor writes no parameters: they are the components of the record
-        if (md.arguments == null && !constructor.params.isEmpty()) {
-            componentMethods(td, b, bt);
-        }
-        if (md.arguments != null) {
-            for (Argument a : md.arguments) {
-                builderMethod(b, new String(a.name), simpleType(a.type), bt);
-            }
-        }
-        constructor.builtBy = synth(b, "build", List.of(), b.outer.simple, b.line, bt);
-    }
-
-    /**
-     * The static builder(), and the nested XBuilder type the caller fills; null when the type
-     * declares it.
-     */
-    private FType builder(
-            TypeDeclaration td, FType t, Set<String> taken, int nameLine, Annotation[] written) {
-        String bn = t.simple + "Builder";
-        FMethod entry = synth(t, "builder", List.of(), bn, nameLine, taken);
-        if (entry != null) {
-            entry.isStatic = true;
-        }
-        if (td.memberTypes != null) {
-            for (TypeDeclaration m : td.memberTypes) {
-                if (bn.equals(new String(m.name))) {
-                    return null;
-                }
-            }
-        }
-        FType b = new FType();
-        b.simple = bn;
-        b.synthetic = true;
-        b.outer = t;
-        b.file = file;
-        b.fqn = t.fqn + "." + bn;
-        b.line = annotationLine(td, written, BUILDERS);
-        b.firstLine = t.firstLine;
-        b.lastLine = t.lastLine;
-        file.types.add(b);
-        if (toBuilder(written)) {
-            synth(t, "toBuilder", List.of(), bn, nameLine, taken);
-        }
-        return b;
-    }
-
     private int annotationLine(TypeDeclaration td, Annotation[] written, Set<String> names) {
         for (Annotation a : written) {
             if (names.contains(Names.annotationName(a))) {
@@ -297,53 +253,62 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         return line.applyAsInt(td.sourceStart);
     }
 
-    private void builderMethod(FType b, String field, String type, Set<String> taken) {
-        FMethod made = synth(b, field, List.of(type), b.simple, b.line, taken);
-        if (made != null) {
-            made.lombokField = field;
-        }
-    }
-
-    private void fieldMethods(TypeDeclaration td, FType b) {
-        Set<String> bt = new HashSet<>();
-        if (td.fields != null) {
-            for (FieldDeclaration f : td.fields) {
-                if (f.type == null || f.name == null || f.isStatic()) {
-                    continue;
-                }
-                builderMethod(b, new String(f.name), simpleType(f.type), bt);
-            }
-        }
-        componentMethods(td, b, bt);
-        synth(b, "build", List.of(), b.outer.simple, b.line, bt);
-    }
-
-    private void componentMethods(TypeDeclaration td, FType b, Set<String> taken) {
-        if (td.recordComponents != null) {
-            for (RecordComponent rc : td.recordComponents) {
-                builderMethod(b, new String(rc.name), simpleType(rc.type), taken);
-            }
-        }
-    }
-
-    private static boolean toBuilder(Annotation[] written) {
-        return Boolean.TRUE.equals(flag(written, "Builder", "toBuilder"));
-    }
-
     /** The boolean an annotation writes for an attribute; null when it writes none. */
-    private static Boolean flag(Annotation[] written, String annotation, String attribute) {
+    static Boolean flag(Annotation[] written, String annotation, String attribute) {
         if (written == null) {
             return null;
         }
         for (Annotation a : written) {
-            if (!annotation.equals(Names.annotationName(a)) || a.memberValuePairs() == null) {
+            Boolean found = flag(a, annotation, attribute);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    private static Boolean flag(Annotation a, String annotation, String attribute) {
+        if (!annotation.equals(Names.annotationName(a)) || a.memberValuePairs() == null) {
+            return null;
+        }
+        for (MemberValuePair p : a.memberValuePairs()) {
+            if (attribute.equals(new String(p.name))
+                    && (p.value instanceof TrueLiteral || p.value instanceof FalseLiteral)) {
+                return p.value instanceof TrueLiteral;
+            }
+        }
+        return null;
+    }
+
+    /** A string attribute of an annotation, as a literal or a same-file constant. */
+    static String text(char[] src, Annotation[] written, String annotation, String attribute) {
+        if (written == null) {
+            return null;
+        }
+        for (Annotation a : written) {
+            if (!annotation.equals(Names.annotationName(a))) {
                 continue;
             }
-            for (MemberValuePair p : a.memberValuePairs()) {
-                if (attribute.equals(new String(p.name))
-                        && (p.value instanceof TrueLiteral || p.value instanceof FalseLiteral)) {
-                    return p.value instanceof TrueLiteral;
-                }
+            String found = text(src, a, attribute);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    private static String text(char[] src, Annotation a, String attribute) {
+        if (a instanceof SingleMemberAnnotation sm) {
+            return "value".equals(attribute)
+                    ? Literals.concat(sm.memberValue, k -> null, src)
+                    : null;
+        }
+        if (!(a instanceof NormalAnnotation na) || na.memberValuePairs == null) {
+            return null;
+        }
+        for (MemberValuePair p : na.memberValuePairs) {
+            if (attribute.equals(new String(p.name))) {
+                return Literals.concat(p.value, k -> null, src);
             }
         }
         return null;
@@ -374,6 +339,52 @@ public record Lombok(FFile file, IntUnaryOperator line) {
             String set = fluent ? name : "set" + (isStyle ? name.substring(2) : cap);
             setter(td, t, f, set, chained(style, fluent), taken);
         }
+    }
+
+    private void withField(
+            TypeDeclaration td, FType t, FieldDeclaration f, boolean withClass, Set<String> taken) {
+        boolean asked = withClass || Names.annotationNames(f.annotations).contains("With");
+        if (!asked || withNone(f.annotations)) {
+            return;
+        }
+        String name = new String(f.name);
+        String cap = Character.toUpperCase(name.charAt(0)) + name.substring(1);
+        FMethod m = accessor(t, f, "with" + cap, List.of(simpleType(f.type)), t.simple, taken);
+        if (m != null) {
+            m.retArgs = List.copyOf(Names.typeParams(td.typeParameters).keySet());
+        }
+    }
+
+    /** The annotation element that turns an inherited or field-level generation off. */
+    private static boolean withNone(Annotation[] anns) {
+        for (Annotation a : anns == null ? new Annotation[0] : anns) {
+            if ("With".equals(Names.annotationName(a)) && withNoneValue(a)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean withNoneValue(Annotation a) {
+        if (a instanceof SingleMemberAnnotation sm) {
+            return isNone(sm.memberValue);
+        }
+        if (!(a instanceof NormalAnnotation na) || na.memberValuePairs == null) {
+            return false;
+        }
+        for (MemberValuePair p : na.memberValuePairs) {
+            if ("value".equals(new String(p.name)) && isNone(p.value)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isNone(Expression e) {
+        if (e instanceof QualifiedNameReference q && q.tokens != null && q.tokens.length > 0) {
+            return "NONE".equals(new String(q.tokens[q.tokens.length - 1]));
+        }
+        return e instanceof SingleNameReference s && "NONE".equals(new String(s.token));
     }
 
     private static String getterName(
@@ -431,6 +442,17 @@ public record Lombok(FFile file, IntUnaryOperator line) {
 
     FMethod synth(
             FType t, String name, List<String> params, String ret, int line, Set<String> taken) {
+        return synth(file, t, name, params, ret, line, taken);
+    }
+
+    static FMethod synth(
+            FFile file,
+            FType t,
+            String name,
+            List<String> params,
+            String ret,
+            int line,
+            Set<String> taken) {
         if (!taken.add(name + "/" + params.size())) {
             return null;
         }

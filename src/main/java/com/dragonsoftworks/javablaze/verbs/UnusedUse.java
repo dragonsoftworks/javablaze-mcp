@@ -31,6 +31,8 @@ final class UnusedUse {
     private final Map<FMethod, Boolean> testDirect = new IdentityHashMap<>();
     private final Map<FType, List<Integer>> functionalMain = new IdentityHashMap<>();
     private final Map<FType, List<Integer>> functionalTest = new IdentityHashMap<>();
+    private final Set<FType> fragmentMain = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<FType> fragmentTest = Collections.newSetFromMap(new IdentityHashMap<>());
 
     UnusedUse(Lookup lookup) {
         this.lookup = Objects.requireNonNull(lookup);
@@ -53,14 +55,23 @@ final class UnusedUse {
     /** Marks the implementations a used Spring Data repository brings by naming convention. */
     void markFragmentImpls(Set<FType> project, Set<FType> main, Set<FType> test) {
         List<FType> named = project.stream().filter(t -> t.simple.endsWith("Impl")).toList();
-        for (Set<FType> used : List.of(main, test)) {
-            List<FType> repositories = used.stream().filter(t -> t.isInterface).toList();
-            for (FType impl : named) {
-                if (repositories.stream().anyMatch(r -> lookup.typing.fragmentOf(impl, r))) {
-                    used.add(impl);
-                }
+        markFragments(named, main, fragmentMain);
+        markFragments(named, test, fragmentTest);
+    }
+
+    private void markFragments(List<FType> named, Set<FType> used, Set<FType> constructed) {
+        List<FType> repositories = used.stream().filter(t -> t.isInterface).toList();
+        for (FType impl : named) {
+            if (repositories.stream().anyMatch(r -> lookup.typing.fragmentOf(impl, r))) {
+                used.add(impl);
+                constructed.add(impl);
             }
         }
+    }
+
+    /** Spring Data constructs a fragment implementation reflectively. */
+    private static boolean fragmentConstructor(FMethod m, Set<FType> owners) {
+        return "<init>".equals(m.name) && owners.contains(m.owner);
     }
 
     /** A constructor called with a lambda or method reference may fit several overloads. */
@@ -107,7 +118,11 @@ final class UnusedUse {
     boolean mainMethodUsed(FMethod m) {
         Boolean hit = mainMethods.get(m);
         if (hit == null) {
-            hit = mainDirect(m) || functionalCtorUsed(m, functionalMain) || siblingUsed(m, true);
+            hit =
+                    mainDirect(m)
+                            || functionalCtorUsed(m, functionalMain)
+                            || fragmentConstructor(m, fragmentMain)
+                            || siblingUsed(m, true);
             mainMethods.put(m, hit);
         }
         return hit;
@@ -116,7 +131,11 @@ final class UnusedUse {
     boolean testMethodUsed(FMethod m) {
         Boolean hit = testMethods.get(m);
         if (hit == null) {
-            hit = testDirect(m) || functionalCtorUsed(m, functionalTest) || siblingUsed(m, false);
+            hit =
+                    testDirect(m)
+                            || functionalCtorUsed(m, functionalTest)
+                            || fragmentConstructor(m, fragmentTest)
+                            || siblingUsed(m, false);
             testMethods.put(m, hit);
         }
         return hit;

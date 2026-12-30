@@ -115,6 +115,9 @@ public final class FMethod {
     /** The method named by {@code @InheritInverseConfiguration}, or null when absent. */
     public String inheritInverse;
 
+    /** The method named by {@code @InheritConfiguration}, or null when absent. */
+    public String inheritForward;
+
     /** The line of the named annotation, else the method line. */
     public int annotationLine(String simple) {
         return annotationLines.getOrDefault(simple, line);

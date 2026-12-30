@@ -171,4 +171,87 @@ class LombokBuilderTest {
         String out = FlatRows.of(g.answer("used_by Item.toBuilder"));
         assertTrue(out.contains("Use.java:3") && out.contains("Use.java:4"), out);
     }
+
+    @Test
+    void superBuilderSingularAndWithFieldsListTheirFieldsAsUsed(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(
+                root,
+                "p/BaseEvent.java",
+                "package p; @lombok.experimental.SuperBuilder public class BaseEvent {"
+                        + " String eventId; }");
+        Fixtures.write(
+                root,
+                "p/OrderEvent.java",
+                "package p; import java.util.List;\n"
+                        + "@lombok.experimental.SuperBuilder public class OrderEvent extends"
+                        + " BaseEvent { @lombok.Singular List<String> lines; }");
+        Fixtures.write(
+                root,
+                "p/Money.java",
+                "package p; @lombok.Value @lombok.With public class Money { String currency; }");
+        Fixtures.write(
+                root,
+                "p/LombokConsumer.java",
+                "package p;\n"
+                        + "class LombokConsumer {\n"
+                        + "  OrderEvent order(String line) {\n"
+                        + "    return OrderEvent.builder().eventId(\"e1\").line(line).build();\n"
+                        + "  }\n"
+                        + "  Money money(Money m, String c) { return m.withCurrency(c); }\n"
+                        + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String event = FlatRows.of(g.answer("used_by BaseEvent.eventId"));
+        assertTrue(event.contains("LombokConsumer.order"), event);
+        String lines = FlatRows.of(g.answer("used_by OrderEvent.lines"));
+        assertTrue(lines.contains("LombokConsumer.order"), lines);
+        String currency = FlatRows.of(g.answer("used_by Money.currency"));
+        assertTrue(currency.contains("LombokConsumer.money"), currency);
+        String builder = FlatRows.of(g.answer("used_by OrderEventBuilder.line"));
+        assertTrue(builder.contains("LombokConsumer.order"), builder);
+    }
+
+    @Test
+    void builderAttributesStaticMethodAndFieldWithAreRead(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Tag.java",
+                "package p; @lombok.Builder(setterPrefix = \"with\", builderMethodName ="
+                        + " \"create\") public class Tag { String name; }");
+        Fixtures.write(
+                root,
+                "p/Thing.java",
+                "package p; public class Thing { Thing(String label, int size) {} }");
+        Fixtures.write(
+                root,
+                "p/Factory.java",
+                "package p;\n"
+                        + "public class Factory {\n"
+                        + "  @lombok.Builder public static Thing make(String label, int size) {\n"
+                        + "    return new Thing(label, size);\n"
+                        + "  }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/Point.java",
+                "package p; public class Point { @lombok.With int x; int y; }");
+        Fixtures.write(
+                root,
+                "p/Use.java",
+                "package p;\n"
+                    + "class Use {\n"
+                    + "  Tag tag() { return Tag.create().withName(\"n\").build(); }\n"
+                    + "  Thing thing() { return Factory.builder().label(\"l\").size(1).build(); }\n"
+                    + "  Point point(Point p) { return p.withX(2); }\n"
+                    + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertTrue(FlatRows.of(g.answer("used_by Tag.name")).contains("Use.tag"), "Tag.name");
+        assertTrue(FlatRows.of(g.answer("used_by TagBuilder.withName")).contains("Use.tag"));
+        assertTrue(FlatRows.of(g.answer("used_by Tag.create")).contains("Use.tag"));
+        assertTrue(FlatRows.of(g.answer("used_by ThingBuilder.label")).contains("Use.thing"));
+        assertTrue(FlatRows.of(g.answer("used_by Factory.make")).contains("Use.thing"));
+        assertTrue(FlatRows.of(g.answer("used_by Point.x")).contains("Use.point"));
+        String withY = FlatRows.of(g.answer("used_by Point.withY"));
+        assertTrue(withY.contains("Not found"), withY);
+    }
 }

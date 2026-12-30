@@ -23,6 +23,7 @@ import com.dragonsoftworks.javablaze.model.web.PathRef;
 import com.dragonsoftworks.javablaze.model.web.WebDecl;
 import com.dragonsoftworks.javablaze.model.web.WebNode;
 import com.dragonsoftworks.javablaze.rules.Endpoint;
+import com.dragonsoftworks.javablaze.rules.Lombok;
 import com.dragonsoftworks.javablaze.rules.spring.SpringMounts;
 import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
 import com.dragonsoftworks.javablaze.rules.support.GeneratedSources;
@@ -334,7 +335,23 @@ public final class SourceIndex implements Corpus {
             add(p, memberNames);
             keepTypeUses(p, typeNames, p.file().test ? testTypeUses : typeUses);
         }
+        inheritLombokBuilders(parsed);
         readRoutes(parsed, generated, pool);
+    }
+
+    /** Gives each {@code @SuperBuilder} subclass the builder methods of its superclasses. */
+    private void inheritLombokBuilders(List<Parsed> parsed) {
+        List<FFile> files = parsed.stream().map(Parsed::file).toList();
+        TypeScope scope = new TypeScope(this);
+        Lombok.inheritSuperBuilders(files, scope::ancestry);
+        methodsByName.clear();
+        for (FFile f : files) {
+            for (FType t : f.types) {
+                for (FMethod m : t.methods) {
+                    methodsByName.computeIfAbsent(m.name, k -> new ArrayList<>()).add(m);
+                }
+            }
+        }
     }
 
     private void readRoutes(List<Parsed> parsed, List<Parsed> generated, ExecutorService pool)
