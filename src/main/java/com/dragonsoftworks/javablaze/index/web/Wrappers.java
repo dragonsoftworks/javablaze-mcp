@@ -32,8 +32,15 @@ final class Wrappers {
     private static final int DEPTH = 6;
 
     private static final Pattern IMPORT =
-            // regex: finds an import statement before the parse; its length is bounded
-            Pattern.compile("\\bimport\\b[^;]{0,2000}?\\bfrom\\s*['\"]");
+            // regex: the names and the module of an import, before the parse; length bounded
+            Pattern.compile("\\bimport\\b([\\s\\S]{0,4000}?)\\bfrom\\s*['\"]([^'\"\\n]*)['\"]");
+
+    // regex: a name, and a name that may be called: followed by a bracket, ?. or a comment
+    private static final String NAME = "[\\p{L}_$][\\p{L}\\p{N}_$]*";
+
+    private static final Pattern WORD = Pattern.compile(NAME);
+    private static final Pattern CALLED =
+            Pattern.compile("(?<![\\p{L}\\p{N}_$])(" + NAME + ")\\s*[(<?/]");
 
     /**
      * A wrapper's request: the URL it sends with its parameters as slots, and where the verb is. A
@@ -101,17 +108,12 @@ final class Wrappers {
     private final class Pass {
         private final Map<Resolve.Binding, Set<Sink>> frontier;
         private final boolean grow;
-        private final Pattern called;
-        private final Pattern declared;
-        private final Pattern word;
+        private final Set<String> plain;
+        private final Set<String> methods;
+        private final Pattern member;
         // one query text per round and kind: the compiled query is shared by every file
         private final String query;
         private final String queryWithMembers;
-
-        private final Pattern member;
-        private final Pattern own;
-        private final Set<String> declaring;
-        private final Set<String> methods;
 
         Pass(Map<Resolve.Binding, Set<Sink>> frontier, boolean grow) {
             this.frontier = frontier;
@@ -122,42 +124,40 @@ final class Wrappers {
                             .filter(n -> n.indexOf('.') > 0)
                             .map(n -> n.substring(n.indexOf('.') + 1))
                             .collect(Collectors.toCollection(TreeSet::new));
-            List<String> names = plainNames(frontier).stream().sorted().toList();
-            this.query = HttpRules.wrapperCalls(names, Set.of());
-            this.queryWithMembers = HttpRules.wrapperCalls(names, methods);
-            String alternatives = alternatives(plainNames(frontier));
+            this.plain = plainNames(frontier);
+            this.query = HttpRules.wrapperCalls(plain, Set.of());
+            this.queryWithMembers = HttpRules.wrapperCalls(plain, methods);
             // regex: text test before the parse for a call of a wrapper method on any receiver
-            this.member = Pattern.compile("\\.(" + alternatives(methods) + ")\\s*\\(");
-            // regex: the same, on this: the only call that counts in the file of the class
-            this.own = Pattern.compile("\\bthis\\.(" + alternatives(methods) + ")\\s*\\(");
-            this.declaring =
-                    frontier.keySet().stream()
-                            .map(Resolve.Binding::file)
-                            .collect(Collectors.toSet());
-            // regex: text tests before the parse, not code reading
-            this.called = Pattern.compile("(?<![\\w$.])(" + alternatives + ")\\s*\\(");
-            this.declared =
-                    // regex: the same, for a declaration
-                    Pattern.compile(
-                            "\\b(?:function|const|let|var|class)\\s+(" + alternatives + ")\\b");
-            // regex: the same, for a name inside an import
-            this.word = Pattern.compile("\\b(" + alternatives + ")\\b");
+            this.member = Pattern.compile("\\.\\s*(" + alternatives(methods) + ")\\s*[(<?/]");
         }
 
-        String query(boolean withMembers) {
-            return withMembers ? queryWithMembers : query;
+        /** The query for a file that calls these names: an import may rename a wrapper. */
+        String query(boolean withMembers, Set<String> wanted) {
+            if (plain.containsAll(wanted)) {
+                return withMembers ? queryWithMembers : query;
+            }
+            Set<String> names = new TreeSet<>(plain);
+            names.addAll(wanted);
+            return HttpRules.wrapperCalls(names, withMembers ? methods : Set.of());
         }
 
-        /** A file that declares a wrapper method calls it elsewhere than on this only rarely. */
-        private Pattern callsOf(String file) {
-            return declaring.contains(file) ? own : member;
+        /** The names a file imports from a file of the project. */
+        private Set<String> imported(String file, String text) {
+            Set<String> out = new HashSet<>();
+            Matcher m = IMPORT.matcher(text);
+            while (m.find()) {
+                if (resolve.module(file, m.group(2)) != null) {
+                    out.addAll(matches(WORD, m.group(1), 0));
+                }
+            }
+            return out;
         }
 
-        private Set<String> matches(Pattern pattern, String text) {
+        private Set<String> matches(Pattern pattern, String text, int group) {
             Set<String> out = new HashSet<>();
             Matcher m = pattern.matcher(text);
             while (m.find()) {
-                out.add(m.group(1));
+                out.add(m.group(group));
             }
             return out;
         }
@@ -168,14 +168,11 @@ final class Wrappers {
             if (text == null) {
                 return Found.NONE;
             }
-            boolean plain = !plainNames(frontier).isEmpty();
-            boolean members = !methods.isEmpty() && callsOf(file).matcher(text).find();
-            Set<String> mentioned = plain ? matches(declared, text) : new HashSet<>();
-            Matcher imports = IMPORT.matcher(text);
-            while (plain && imports.find()) {
-                mentioned.addAll(matches(word, imports.group()));
-            }
-            mentioned.retainAll(plain ? matches(called, text) : Set.of());
+            boolean members = !methods.isEmpty() && member.matcher(text).find();
+            // the text test only skips a file that has no call; the names are bound below
+            Set<String> mentioned = imported(file, text);
+            mentioned.addAll(plain);
+            mentioned.retainAll(matches(CALLED, text, 1));
             Map<String, Resolve.Binding> wanted = new TreeMap<>();
             for (String name : mentioned) {
                 Resolve.Binding b = resolve.bind(file, name);
@@ -241,7 +238,7 @@ final class Wrappers {
         Found read() {
             List<Map<String, WebNode>> calls = new ArrayList<>();
             List<Map<String, WebNode>> found =
-                    new ArrayList<>(syntax.query(file, text, pass.query(members)));
+                    new ArrayList<>(syntax.query(file, text, pass.query(members, wanted.keySet())));
             found.addAll(syntax.query(file, text, HttpRules.wrapperContext()));
             if (members) {
                 found.addAll(syntax.query(file, text, HttpRules.wrapperTypes()));
