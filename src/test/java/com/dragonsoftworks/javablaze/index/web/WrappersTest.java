@@ -282,6 +282,25 @@ class WrappersTest {
     }
 
     @Test
+    void aConfigCallTakesALowerCaseDefaultMethod() throws Exception {
+        write(
+                "src/hooks.ts",
+                """
+                export function useSend({ url, method = 'post' }: Conf) {
+                  return run(() => fetch(url, { method }));
+                }
+                """);
+        write(
+                "src/page.ts",
+                """
+                import { useSend } from './hooks';
+                export function Page() { useSend({ url: '/api/a' }); }
+                """);
+        assertEquals(
+                List.of("POST /api/a src/page.ts:2 Page"), rows("src/hooks.ts", "src/page.ts"));
+    }
+
+    @Test
     void anOmittedOptionsArgumentTakesTheVerbOfTheParameterDefault() throws Exception {
         write(
                 "src/http.ts",
