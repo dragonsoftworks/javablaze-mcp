@@ -357,14 +357,7 @@ record UsedBy(Lookup lookup) {
     private static List<FMethod> generatedFor(List<Lookup.Member> members) {
         List<FMethod> out = new ArrayList<>();
         for (Lookup.Member m : members) {
-            FType o = m.owner();
-            Stream.concat(
-                            o.methods.stream(),
-                            o.file.types.stream()
-                                    .filter(b -> b.outer == o)
-                                    .flatMap(b -> b.methods.stream()))
-                    .filter(g -> m.member().name().equals(g.lombokField))
-                    .forEach(out::add);
+            out.addAll(m.owner().lombokMethods(m.member().name()));
         }
         return out;
     }
