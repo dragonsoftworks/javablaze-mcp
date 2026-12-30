@@ -93,6 +93,10 @@ final class CallSites {
         site.line = cursor.line(Math.toIntExact(ms.nameSourcePosition >>> 32));
         site.name = new String(ms.selector);
         site.recv = expressions.read(ms.receiver);
+        site.exactReceiver =
+                ms.receiver instanceof AllocationExpression a
+                        && a.type != null
+                        && !ExpressionReader.diamond(a);
         if (ms.typeArguments != null) {
             site.typeArgs = Arrays.stream(ms.typeArguments).map(Names::writtenInFull).toList();
         }

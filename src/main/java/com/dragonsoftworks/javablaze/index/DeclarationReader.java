@@ -404,6 +404,7 @@ final class DeclarationReader {
         }
         m.typeParams.putAll(Names.typeParams(md.typeParameters()));
         m.isStatic = md.isStatic();
+        m.isFinal = (md.modifiers & ClassFileConstants.AccFinal) != 0;
         m.isAbstract =
                 md instanceof MethodDeclaration
                         && (md.modifiers & ExtraCompilerModifiers.AccSemicolonBody) != 0;

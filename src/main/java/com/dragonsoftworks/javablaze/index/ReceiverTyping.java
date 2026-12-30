@@ -175,7 +175,15 @@ public final class ReceiverTyping {
         return dispatch.reaches(c, target);
     }
 
-    /** The methods of other types that implement the interface methods, by place. */
+    /**
+     * The methods whose bodies run for a call at {@code site} (null for a bare query) reaching
+     * {@code target}: the target if it has a body, and its overrides.
+     */
+    public List<FMethod> runs(Site site, FMethod target) {
+        return dispatch.runs(site, target);
+    }
+
+    /** The methods of other types that implement or override the targets, by place. */
     public List<FMethod> implementations(List<FMethod> targets) {
         return dispatch.implementations(targets);
     }

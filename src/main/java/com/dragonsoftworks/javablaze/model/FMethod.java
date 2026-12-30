@@ -68,6 +68,9 @@ public final class FMethod {
     /** Written without a body; a generated member has one. */
     public boolean isAbstract;
 
+    /** Declared final, so no subtype overrides it. */
+    public boolean isFinal;
+
     public boolean recordAccessor;
 
     /** The field a Lombok-generated getter, setter or builder method stands for; else null. */

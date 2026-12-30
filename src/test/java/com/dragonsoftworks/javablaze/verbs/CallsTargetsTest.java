@@ -411,6 +411,34 @@ class CallsTargetsTest {
     }
 
     @Test
+    void aDefaultMethodCallWalksIntoItsOverridesAndTheirBody(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/Task.java",
+                "package p; interface Task { default void runTwice() { execute(); } void execute();"
+                        + " }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/DirectTask.java",
+                "package p; class DirectTask implements Task {\n"
+                        + "  public void runTwice() { directTwiceHelper(); }\n"
+                        + "  public void execute() {}\n"
+                        + "  void directTwiceHelper() {}\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "src/main/java/p/Runner.java",
+                "package p; class Runner { void runDefault(Task t) { t.runTwice(); } }");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String task = g.answer("calls Task.runTwice depth 3");
+        assertTrue(task.contains("DirectTask.runTwice()"), task);
+        assertTrue(task.contains("directTwiceHelper()"), task);
+        String runner = g.answer("calls Runner.runDefault depth 3");
+        assertTrue(runner.contains("DirectTask.runTwice()"), runner);
+        assertTrue(runner.contains("directTwiceHelper()"), runner);
+    }
+
+    @Test
     void theImplementationsStandBeforeWhatTheyCall(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root, "src/main/java/p/Step.java", "package p; interface Step { void run(); }");

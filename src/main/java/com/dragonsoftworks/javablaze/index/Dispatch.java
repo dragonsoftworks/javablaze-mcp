@@ -1,6 +1,7 @@
 package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.index.ReceiverTyping.Bound;
+import com.dragonsoftworks.javablaze.model.Access;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Site;
@@ -8,6 +9,7 @@ import com.dragonsoftworks.javablaze.model.TExpr.Name;
 import com.dragonsoftworks.javablaze.model.TExpr.Super;
 import com.dragonsoftworks.javablaze.rules.spring.SpringData;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
@@ -211,15 +213,74 @@ final class Dispatch {
     }
 
     /**
-     * The methods of other types that implement a target without a body or override a default one,
-     * by place.
+     * The methods whose bodies run when a call at {@code site} (null for a bare query) reaches
+     * {@code target}: the target itself when it has a body, and the overrides project types write.
+     */
+    List<FMethod> runs(Site site, FMethod target) {
+        List<FMethod> out = new ArrayList<>();
+        if (!dispatchable(target)) {
+            if (!target.isAbstract) {
+                out.add(target);
+            }
+            return out;
+        }
+        if (site != null && !dispatchesAt(site)) {
+            if (!target.isAbstract) {
+                out.add(target);
+            }
+            return out;
+        }
+        if (!target.isAbstract) {
+            out.add(target);
+        }
+        out.addAll(overrides(target));
+        return out;
+    }
+
+    /** Whether a call to target may reach an override below it. */
+    private static boolean dispatchable(FMethod target) {
+        return !target.isStatic
+                && !target.isFinal
+                && target.access != Access.PRIVATE
+                && !"<init>".equals(target.name)
+                && (target.isAbstract || target.owner.isInterface);
+    }
+
+    /** Whether this call site lets dispatch reach an override. */
+    private static boolean dispatchesAt(Site site) {
+        return !(site.recv instanceof Super) && !site.exactReceiver;
+    }
+
+    /** Project methods below the target's owner that override it, by place. */
+    private List<FMethod> overrides(FMethod target) {
+        return index.methods(target.name).stream()
+                .filter(m -> m.owner != target.owner && reaches(m, target))
+                .filter(m ->
+                        target.owner.isInterface
+                                || target.isAbstract
+                                || scope.isSubtype(m.owner, target.owner))
+                .distinct()
+                .sorted(
+                        Comparator.comparing((FMethod m) -> m.owner.file.path)
+                                .thenComparingInt(m -> m.line)
+                                .thenComparing(FMethod::display))
+                .toList();
+    }
+
+    /**
+     * The methods of other types that implement a target without a body, override a default one, or
+     * override a concrete one, by place.
      */
     List<FMethod> implementations(List<FMethod> targets) {
-        return targets.stream()
-                .filter(t -> t.isAbstract || t.owner.isInterface)
-                .flatMap(t ->
-                        index.methods(t.name).stream()
-                                .filter(m -> m.owner != t.owner && reaches(m, t)))
+        List<FMethod> out = new ArrayList<>();
+        for (FMethod t : targets) {
+            for (FMethod m : runs(null, t)) {
+                if (m.owner != t.owner) {
+                    out.add(m);
+                }
+            }
+        }
+        return out.stream()
                 .distinct()
                 .sorted(
                         Comparator.comparing((FMethod m) -> m.owner.file.path)
