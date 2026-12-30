@@ -35,7 +35,8 @@ final class JavaTests {
                     "Property",
                     "ArchTest");
 
-    private static final Set<String> SET_UP = Set.of("BeforeEach", "BeforeAll");
+    private static final Set<String> SET_UP =
+            Set.of("BeforeEach", "BeforeAll", "AfterEach", "AfterAll");
 
     /** Main methods one walk may go up from. */
     private static final int BUDGET = UsedBy.ROW_BUDGET;

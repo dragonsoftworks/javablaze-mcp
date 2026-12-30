@@ -217,6 +217,81 @@ class TestsToolTest {
     }
 
     @Test
+    void anOverrideThatCallsSuperStillRunsTheSetUp(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "pom.xml", "<project/>");
+        Fixtures.write(
+                root,
+                "src/main/java/p/Ship.java",
+                "package p; public class Ship { public void ship() {} }");
+        Fixtures.write(
+                root,
+                "src/test/java/p/BaseSetupTest.java",
+                "package p;\n"
+                        + "import org.junit.jupiter.api.BeforeEach;\n"
+                        + "class BaseSetupTest {\n"
+                        + "  @BeforeEach void setUp() { new Ship().ship(); }\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "src/test/java/p/KeepTest.java",
+                "package p;\n"
+                        + "import org.junit.jupiter.api.BeforeEach;\n"
+                        + "import org.junit.jupiter.api.Test;\n"
+                        + "class KeepTest extends BaseSetupTest {\n"
+                        + "  @Override @BeforeEach void setUp() { super.setUp(); }\n"
+                        + "  @Test void kept() {}\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "src/test/java/p/DropTest.java",
+                "package p;\n"
+                        + "import org.junit.jupiter.api.BeforeEach;\n"
+                        + "import org.junit.jupiter.api.Test;\n"
+                        + "class DropTest extends BaseSetupTest {\n"
+                        + "  @Override @BeforeEach void setUp() {}\n"
+                        + "  @Test void dropped() {}\n"
+                        + "}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String r = g.answer("tests Ship.ship");
+        assertTrue(r.startsWith("tests (1)\n"), r);
+        assertTrue(r.contains("KeepTest.java:6  kept  [through setUp]"), r);
+        assertFalse(r.contains("DropTest"), r);
+    }
+
+    @Test
+    void afterEachAndAfterAllRunTheCodeToo(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "pom.xml", "<project/>");
+        Fixtures.write(
+                root,
+                "src/main/java/p/Ship.java",
+                "package p; public class Ship { public void ship() {} }");
+        Fixtures.write(
+                root,
+                "src/test/java/p/AfterEachTest.java",
+                "package p;\n"
+                        + "import org.junit.jupiter.api.AfterEach;\n"
+                        + "import org.junit.jupiter.api.Test;\n"
+                        + "class AfterEachTest {\n"
+                        + "  @AfterEach void after() { new Ship().ship(); }\n"
+                        + "  @Test void t() {}\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "src/test/java/p/AfterAllTest.java",
+                "package p;\n"
+                        + "import org.junit.jupiter.api.AfterAll;\n"
+                        + "import org.junit.jupiter.api.Test;\n"
+                        + "class AfterAllTest {\n"
+                        + "  @AfterAll static void afterAll() { new Ship().ship(); }\n"
+                        + "  @Test void t() {}\n"
+                        + "}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String r = g.answer("tests Ship.ship");
+        assertTrue(r.contains("AfterEachTest.java:6  t  [through after]"), r);
+        assertTrue(r.contains("AfterAllTest.java:6  t  [through afterAll]"), r);
+    }
+
+    @Test
     void aModuleRunsFromTheBuildItBelongsTo(@TempDir Path root) throws Exception {
         String test =
                 "package p; class ATest { @org.junit.jupiter.api.Test void a() { new A().a(); } }";
