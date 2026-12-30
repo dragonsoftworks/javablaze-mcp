@@ -28,4 +28,28 @@ class AnonymousMemberTest {
         assertFalse(r.contains("Not found"), r);
         assertTrue(r.contains("Owner.java:3"), r);
     }
+
+    @Test
+    void anOuterMethodHidesAnAnonymousMethodOfTheSameName(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Outer.java",
+                "package p;\n"
+                        + "public class Outer {\n"
+                        + "  void run() {}\n"
+                        + "  void go() {\n"
+                        + "    Runnable r = new Runnable() {\n"
+                        + "      public void run() {}\n"
+                        + "    };\n"
+                        + "    r.run();\n"
+                        + "  }\n"
+                        + "}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String calls = g.answer("calls Outer.run");
+        assertTrue(calls.contains("calls (0)"), calls);
+        assertFalse(calls.contains("<anon"), calls);
+        String used = g.answer("used_by Outer.run");
+        assertTrue(used.contains("used_by (0)"), used);
+        assertFalse(used.contains("<anon"), used);
+    }
 }

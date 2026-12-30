@@ -155,10 +155,13 @@ record Calls(Lookup lookup) {
         return row.toString();
     }
 
-    /** Level by level: a called is listed once; only a sure single target is walked on. */
+    /**
+     * Level by level: a called is listed once; a sure single target is walked on, and a target
+     * without a body walks on into its implementations.
+     */
     private void walk(List<FMethod> targets, int max, Map<String, Callee> rows) {
-        Set<FMethod> seen = new LinkedHashSet<>(targets);
-        List<FMethod> level = targets;
+        Set<FMethod> seen = new LinkedHashSet<>();
+        List<FMethod> level = startingLevel(targets, seen);
         for (int depth = 1; depth <= max && !level.isEmpty(); depth++) {
             List<FMethod> next = new ArrayList<>();
             for (Called c : calls(level)) {
@@ -168,11 +171,31 @@ record Calls(Lookup lookup) {
                             rowKey(depth, c.what()),
                             new Callee(c, depth, List.of(c.site().line)),
                             Calls::mergeRows);
-                    walkOn(c, seen, next);
+                    walkOn(c, seen, next, depth, rows);
                 }
             }
             level = next;
         }
+    }
+
+    /** The bodies to walk first: the targets, or the implementations of a bodyless target. */
+    private List<FMethod> startingLevel(List<FMethod> targets, Set<FMethod> seen) {
+        List<FMethod> level = new ArrayList<>();
+        for (FMethod t : targets) {
+            if (!seen.add(t)) {
+                continue;
+            }
+            if (t.isAbstract) {
+                for (FMethod impl : lookup.typing.implementations(List.of(t))) {
+                    if (seen.add(impl)) {
+                        level.add(impl);
+                    }
+                }
+            } else {
+                level.add(t);
+            }
+        }
+        return level;
     }
 
     /** What web code calls: its own declarations, and the routes its requests reach. */
@@ -258,10 +281,43 @@ record Calls(Lookup lookup) {
         return new Callee(old.first(), old.depth(), List.copyOf(lines));
     }
 
-    private static void walkOn(Called c, Set<FMethod> seen, List<FMethod> next) {
-        if (Lookup.sure(c.res()) && seen.add(c.res().candidates().get(0))) {
-            next.add(c.res().candidates().get(0));
+    private void walkOn(
+            Called c, Set<FMethod> seen, List<FMethod> next, int depth, Map<String, Callee> rows) {
+        if (!Lookup.sure(c.res())) {
+            return;
         }
+        FMethod called = c.res().candidates().get(0);
+        if (called.isAbstract) {
+            for (FMethod impl : lookup.typing.implementations(List.of(called))) {
+                addImplementationRow(rows, depth, impl);
+                if (seen.add(impl)) {
+                    next.add(impl);
+                }
+            }
+            return;
+        }
+        if (seen.add(called)) {
+            next.add(called);
+        }
+    }
+
+    /** A no-body call runs its implementation: list it at the call's depth, once. */
+    private static void addImplementationRow(
+            Map<String, Callee> rows, int depth, FMethod implementation) {
+        String key = depth + "|dispatch|" + implementation.display();
+        if (rows.containsKey(key)) {
+            return;
+        }
+        Site site = new Site();
+        site.ctx = implementation.ctx;
+        site.line = implementation.line;
+        site.name = implementation.name;
+        Called called =
+                new Called(
+                        site,
+                        new ReceiverTyping.Res(List.of(implementation), "dispatch"),
+                        implementation.display());
+        rows.put(key, new Callee(called, depth, List.of(implementation.line)));
     }
 
     private List<Called> calls(List<FMethod> methods) {
@@ -293,7 +349,7 @@ record Calls(Lookup lookup) {
         return String.join(", ", r.candidates().stream().map(FMethod::display).toList());
     }
 
-    /** An interface method has no body: its implementations are what runs, listed as rows. */
+    /** A method without a body: its implementations are what runs, listed as rows. */
     private List<Reply.Row> implementations(List<FMethod> targets) {
         return lookup.typing.implementations(targets).stream()
                 .map(m -> Lookup.row(m.owner.file.path, m.line, m.display()))

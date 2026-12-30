@@ -184,9 +184,16 @@ final class Lookup {
         return out;
     }
 
-    /** The type's methods of the target's name; anonymous classes answer under the named type. */
+    /**
+     * The type's methods of the target's name; anonymous classes answer under the named type only
+     * when it declares no such method itself.
+     */
     private static void addDeclared(List<FMethod> out, FType type, TargetText t) {
+        int before = out.size();
         addNamed(out, type, t);
+        if (out.size() > before) {
+            return;
+        }
         for (FType anon : type.file.types) {
             if (anon.simple.startsWith("<anon") && enclosingNamed(anon) == type) {
                 addNamed(out, anon, t);

@@ -180,6 +180,32 @@ class UnusedTest {
     }
 
     @Test
+    void anUnusedOverloadIsListedWhenASiblingIsCalled(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Un.java",
+                "package p; class Un { void a(int i) {} void a(String s) {} void b() { a(1); }"
+                        + " void c() { b(); } }");
+        Fixtures.write(root, "p/Use.java", "package p; @Entity class Use { Un ref; }");
+        String out = project(root).answer("unused");
+        assertTrue(out.contains("Un.a(String)"), out);
+        assertFalse(out.contains("Un.a(int)"), out);
+        assertTrue(out.contains("Un.c()"), out);
+    }
+
+    @Test
+    void anOverloadLeftOpenIsNotListedAsUnused(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Ov.java",
+                "package p; class Ov { void a(int i) {} void a(String s) {} void use(ext.Foreign"
+                        + " f) { a(f.x()); } }");
+        Fixtures.write(root, "p/Use.java", "package p; @Entity class Use { Ov ref; }");
+        String out = project(root).answer("unused");
+        assertFalse(out.contains("Ov.a("), out);
+    }
+
+    @Test
     void aRouteMainCodeBuildsLinksToHasACaller(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,

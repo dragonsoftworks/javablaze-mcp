@@ -306,4 +306,91 @@ class CallsTargetsTest {
         String out = project(root).answer("calls Twin");
         assertEquals(1, out.split("Both.area\\(\\)", -1).length - 1, out);
     }
+
+    private static void workers(Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/BaseWorker.java",
+                "package p;\n"
+                        + "public abstract class BaseWorker<T> {\n"
+                        + "  public void work() { prepare(); execute(); }\n"
+                        + "  protected abstract void prepare();\n"
+                        + "  protected abstract void execute();\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "p/OrderWorker.java",
+                "package p;\n"
+                        + "import org.springframework.stereotype.Service;\n"
+                        + "@Service\n"
+                        + "public class OrderWorker extends BaseWorker<String> {\n"
+                        + "  @Override protected void prepare() { audit(); }\n"
+                        + "  @Override protected void execute() { save(); }\n"
+                        + "  void audit() {}\n"
+                        + "  void save() {}\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "p/Ctl.java",
+                "package p;\n"
+                        + "import org.springframework.web.bind.annotation.*;\n"
+                        + "@RestController class Ctl {\n"
+                        + "  private final OrderWorker w;\n"
+                        + "  Ctl(OrderWorker w) { this.w = w; }\n"
+                        + "  @GetMapping(\"/go\") void go() { w.work(); }\n"
+                        + "}\n");
+    }
+
+    @Test
+    void anAbstractClassMethodListsItsImplementationsAndCallsWalkIntoThem(@TempDir Path root)
+            throws Exception {
+        workers(root);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String base = g.answer("calls BaseWorker.prepare");
+        assertTrue(base.contains("OrderWorker.prepare()"), base);
+        assertTrue(base.contains("OrderWorker.audit()"), base);
+        String work = g.answer("calls OrderWorker.work");
+        assertTrue(work.contains("OrderWorker.prepare()"), work);
+        assertTrue(work.contains("OrderWorker.execute()"), work);
+        assertTrue(work.contains("OrderWorker.audit()"), work);
+        assertTrue(work.contains("OrderWorker.save()"), work);
+        String route = g.answer("calls GET /go");
+        assertTrue(route.contains("OrderWorker.prepare()"), route);
+        assertTrue(route.contains("OrderWorker.audit()"), route);
+    }
+
+    @Test
+    void anOverriddenMethodWithABodyStaysTheRowAndIsNotWalkedInto(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(
+                root,
+                "p/Base.java",
+                "package p; class Base { void run() { step(); } void step() { baseOnly(); } void"
+                        + " baseOnly() {} }");
+        Fixtures.write(
+                root,
+                "p/Sub.java",
+                "package p; class Sub extends Base { @Override void step() { subOnly(); } void"
+                        + " subOnly() {} }");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("calls Base.run");
+        assertTrue(out.contains("Base.step()") && out.contains("Base.baseOnly()"), out);
+        assertFalse(out.contains("Sub.step") || out.contains("Sub.subOnly"), out);
+    }
+
+    @Test
+    void enumConstantBodiesAreImplementationsOfTheirInterface(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root, "p/Calc.java", "package p; interface Calc { int apply(int a, int b); }");
+        Fixtures.write(
+                root,
+                "p/Op.java",
+                "package p;\n"
+                        + "enum Op implements Calc {\n"
+                        + "  ADD { public int apply(int a, int b) { return a + b; } },\n"
+                        + "  MUL { public int apply(int a, int b) { return a * b; } }\n"
+                        + "}\n");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("calls Calc.apply");
+        assertTrue(out.contains("Op.<anon@3>.apply"), out);
+        assertTrue(out.contains("Op.<anon@4>.apply"), out);
+    }
 }
