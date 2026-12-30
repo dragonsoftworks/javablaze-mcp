@@ -45,7 +45,7 @@ class SourceTestsTest {
                         + "  @org.junit.jupiter.api.Test void runs() { Things.make().run(); }\n"
                         + "}\n");
         String r = new Grammar(SourceIndex.build(root, 2)).answer("source Thing");
-        assertTrue(r.contains("ThingsTest  runs"), r);
+        assertTrue(r.contains("ThingsTest.java:2  runs"), r);
     }
 
     @Test

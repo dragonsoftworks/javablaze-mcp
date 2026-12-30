@@ -35,7 +35,6 @@ import java.util.stream.Stream;
 record UsedBy(Lookup lookup) {
 
     static final int DEPTH = 5;
-    private static final int TEST_ROWS = 20;
     static final int ROW_BUDGET = 1200;
 
     private static final String PATH_REF = "path reference";
@@ -149,14 +148,7 @@ record UsedBy(Lookup lookup) {
         }
         StringBuilder out = new StringBuilder();
         targetLines(out, target, r);
-        // several web declarations, or one the name only selects: say which answer
-        boolean shown =
-                r.none()
-                        && webTypes.isEmpty()
-                        && (web.size() > 1 || web.stream().anyMatch(d -> !d.name().equals(target)));
-        if (shown) {
-            web.forEach(d -> out.append(Lookup.targetRow(d.name(), d.file(), d.line())));
-        }
+        boolean shown = r.none() && webTypes.isEmpty() && webTargetLines(out, target, web);
         List<FMethod> generated = generatedFor(r.members());
         Walk w = new Walk();
         seeds(target, r, generated, w);
@@ -176,26 +168,36 @@ record UsedBy(Lookup lookup) {
             unusedTarget(out, r, shown ? List.of() : web);
         }
         Reply.sectionOrZero(out, "used_by", rows.stream().map(UsedBy::text).toList(), page);
-        appendTests(out, page, r, generated, w, web, webTypes);
+        if (page <= 1) {
+            Tests.Target reached = testsTarget(r, generated, w, web, webTypes);
+            appendTests(out, r, reached, testFiles(rows));
+        }
         return out.toString();
     }
 
-    /** The tests of the target on the first page; none for a config key or test code. */
+    /** Several web declarations, or one the name only selects: says which answer. */
+    private static boolean webTargetLines(StringBuilder out, String target, List<WebSymbol> web) {
+        boolean open = web.size() > 1 || web.stream().anyMatch(d -> !d.name().equals(target));
+        if (open) {
+            web.forEach(d -> out.append(Lookup.targetRow(d.name(), d.file(), d.line())));
+        }
+        return open;
+    }
+
+    private static Set<String> testFiles(List<Reach> rows) {
+        return rows.stream()
+                .filter(u -> u.how() != null && u.how().endsWith("test"))
+                .map(Reach::file)
+                .collect(Collectors.toSet());
+    }
+
+    /** The tests of the target; a config key and test code have none. */
     private void appendTests(
-            StringBuilder out,
-            int page,
-            Resolved r,
-            List<FMethod> generated,
-            Walk w,
-            List<WebSymbol> web,
-            List<WebDecl> types) {
+            StringBuilder out, Resolved r, Tests.Target target, Set<String> shown) {
         boolean testOnly =
-                r.none()
-                        && types.isEmpty()
-                        && web.stream().allMatch(d -> lookup.index.symbols().test(d));
-        if (page <= 1 && !r.key() && !testOnly) {
-            Tests.Target target = testsTarget(r, generated, w, web, types);
-            new Tests(lookup).section(out, target, TEST_ROWS);
+                r.none() && target.web().stream().allMatch(d -> lookup.index.symbols().test(d));
+        if (!r.key() && !testOnly) {
+            new Tests(lookup).section(out, target, shown);
         }
     }
 

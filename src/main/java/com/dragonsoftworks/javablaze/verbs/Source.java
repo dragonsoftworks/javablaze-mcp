@@ -32,9 +32,6 @@ record Source(Lookup lookup) {
     /** Code lines one reply may show. */
     static final int CODE_LINES = 400;
 
-    /** Test classes shown beside the code. */
-    private static final int TEST_ROWS = 5;
-
     /** A type no longer than this is shown as code, not as an outline. */
     private static final int SHORT_TYPE = 60;
 
@@ -210,7 +207,7 @@ record Source(Lookup lookup) {
                             List.of(),
                             false,
                             List.of());
-            new Tests(lookup).section(out, target, TEST_ROWS);
+            new Tests(lookup).section(out, target, Set.of());
         }
     }
 
@@ -242,7 +239,7 @@ record Source(Lookup lookup) {
             Tests.Target target =
                     new Tests.Target(
                             List.of(), List.of(), List.of(), List.of(), List.of(), false, web);
-            new Tests(lookup).section(out, target, TEST_ROWS);
+            new Tests(lookup).section(out, target, Set.of());
         }
     }
 
