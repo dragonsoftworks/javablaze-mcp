@@ -168,6 +168,28 @@ class WebTypeTest {
         assertTrue(route.contains("guard.ts:2"), route);
     }
 
+    @Test
+    void defaultExportsUsedUnderAnotherNameThroughBarrelsAreFound(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"react\": \"18.0.0\" } }");
+        Fixtures.write(root, "web/src/home.ts", "export default function buildHome() {}\n");
+        Fixtures.write(root, "web/src/use.ts", "import home from './home';\nhome();\n");
+        Fixtures.write(root, "web/src/impl.ts", "export default function buildThing() {}\n");
+        Fixtures.write(root, "web/src/barrel.ts", "export { default as Fancy } from './impl';\n");
+        Fixtures.write(
+                root,
+                "web/src/view.tsx",
+                "import { Fancy } from './barrel';\nexport const v = Fancy;\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String home = g.answer("used_by buildHome");
+        assertTrue(home.contains("web/src/use.ts:2"), home);
+        String thing = g.answer("used_by buildThing");
+        assertTrue(thing.contains("web/src/view.tsx:2"), thing);
+    }
+
     private static Grammar aliasProject(Path root) throws Exception {
         Fixtures.write(
                 root,
