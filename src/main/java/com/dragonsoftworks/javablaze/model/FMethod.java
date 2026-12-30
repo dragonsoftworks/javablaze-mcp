@@ -17,6 +17,9 @@ public final class FMethod {
     public final List<String> params = new ArrayList<>();
     public String ret;
 
+    /** How the method is declared; null when not known, which counts as reachable. */
+    public Access access;
+
     /** The return type as written, type arguments included; null when none is written. */
     public String writtenReturn;
 

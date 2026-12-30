@@ -35,6 +35,10 @@ public final class FType {
     private final Map<String, FMember> memberByName = new HashMap<>();
     public final List<FMethod> methods = new ArrayList<>();
     public final Set<String> annotations = new LinkedHashSet<>();
+
+    /** How the type is declared; null when not known, which counts as reachable. */
+    public Access access;
+
     public boolean isInterface;
     public boolean isAbstract;
     public boolean isAnnotation;

@@ -1,5 +1,6 @@
 package com.dragonsoftworks.javablaze.index;
 
+import com.dragonsoftworks.javablaze.model.Access;
 import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
@@ -99,6 +100,7 @@ final class DeclarationReader {
         t.isInterface = TypeDeclaration.kind(td.modifiers) == TypeDeclaration.INTERFACE_DECL;
         t.isAnnotation = TypeDeclaration.kind(td.modifiers) == TypeDeclaration.ANNOTATION_TYPE_DECL;
         t.isEnum = TypeDeclaration.kind(td.modifiers) == TypeDeclaration.ENUM_DECL;
+        t.access = access(td.modifiers, unwritten(outer));
         if (anon && td.allocation != null && td.allocation.type != null) {
             addSuper(t, td.allocation.type);
         }
@@ -116,6 +118,28 @@ final class DeclarationReader {
     private static void addSuper(FType t, TypeReference ref) {
         t.supers.add(Names.typeName(ref));
         t.superPaths.add(Names.typePath(ref));
+    }
+
+    /** The access the modifiers state, else the one the language gives there. */
+    private static Access access(int modifiers, Access unwritten) {
+        if ((modifiers & ClassFileConstants.AccPrivate) != 0) {
+            return Access.PRIVATE;
+        }
+        if ((modifiers & ClassFileConstants.AccProtected) != 0) {
+            return Access.PROTECTED;
+        }
+        return (modifiers & ClassFileConstants.AccPublic) == 0 ? unwritten : Access.PUBLIC;
+    }
+
+    /** The access of a member of that type written without a modifier; top level: null owner. */
+    private static Access unwritten(FType owner) {
+        boolean open = owner != null && (owner.isInterface || owner.isAnnotation);
+        return open ? Access.PUBLIC : Access.PACKAGE;
+    }
+
+    private static Access methodAccess(FType owner, AbstractMethodDeclaration md) {
+        boolean enumConstructor = md instanceof ConstructorDeclaration && owner.isEnum;
+        return enumConstructor ? Access.PRIVATE : access(md.modifiers, unwritten(owner));
     }
 
     private void addFields(FType t, TypeDeclaration td) {
@@ -215,6 +239,7 @@ final class DeclarationReader {
         m.firstLine = t.line;
         m.lastLine = t.line;
         m.implicit = true;
+        m.access = t.access;
         m.ctx = new Ctx(cursor.file, t, m, cursor.ctx());
         t.methods.add(m);
     }
@@ -239,6 +264,7 @@ final class DeclarationReader {
         }
         m.typeParams.putAll(Names.typeParams(md.typeParameters()));
         m.isStatic = md.isStatic();
+        m.access = methodAccess(t, md);
         m.line = cursor.line(md.sourceStart);
         m.firstLine = cursor.line(md.declarationSourceStart);
         m.lastLine = cursor.line(md.declarationSourceEnd);

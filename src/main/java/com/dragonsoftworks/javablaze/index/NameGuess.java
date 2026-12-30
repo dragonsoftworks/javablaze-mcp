@@ -1,6 +1,7 @@
 package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.index.ReceiverTyping.Res;
+import com.dragonsoftworks.javablaze.model.Access;
 import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
@@ -26,10 +27,12 @@ final class NameGuess {
 
     private final SourceIndex index;
     private final MethodSearch methods;
+    private final TypeScope scope;
 
-    NameGuess(SourceIndex index, MethodSearch methods) {
+    NameGuess(SourceIndex index, MethodSearch methods, TypeScope scope) {
         this.index = Objects.requireNonNull(index);
         this.methods = Objects.requireNonNull(methods);
+        this.scope = Objects.requireNonNull(scope);
     }
 
     private static final Set<String> JAVA_STD_METHODS =
@@ -135,6 +138,56 @@ final class NameGuess {
         return false;
     }
 
+    private static FType outermost(FType t) {
+        if (t == null) {
+            return null;
+        }
+        while (t.outer != null) {
+            t = t.outer;
+        }
+        return t;
+    }
+
+    private static boolean sameOutermost(FType site, FType owner) {
+        return outermost(site) != null && outermost(site) == outermost(owner);
+    }
+
+    private static boolean samePackage(FType owner, FFile file) {
+        return owner != null && owner.file != null && owner.file.pkg.equals(file.pkg);
+    }
+
+    private boolean subtype(FType site, FType owner) {
+        return site != null && owner != null && scope.isSubtype(site, owner);
+    }
+
+    /** True when a site in {@code s} can access a member declared with {@code access} in owner. */
+    private boolean memberReachable(Access access, FType owner, Site s) {
+        if (access == null) {
+            return true;
+        }
+        FType site = s.ctx.type;
+        return switch (access) {
+            case PUBLIC -> true;
+            case PRIVATE -> sameOutermost(site, owner);
+            case PACKAGE -> samePackage(owner, s.ctx.file);
+            case PROTECTED -> samePackage(owner, s.ctx.file) || subtype(site, owner);
+        };
+    }
+
+    /** True when every type enclosing the declaration is accessible from the site. */
+    private boolean typeReachable(FType type, Site s) {
+        for (FType t = type; t != null; t = t.outer) {
+            if (!memberReachable(t.access, t.outer == null ? t : t.outer, s)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean reachable(FMethod m, Site s) {
+        return memberReachable(m.access, m.owner, s) && typeReachable(m.owner, s);
+    }
+
     /**
      * Receiver not typed: a class named like the receiver, else the one reachable method of that
      * name.
@@ -152,6 +205,7 @@ final class NameGuess {
         if (!testFile(s.ctx.file)) {
             all = all.stream().filter(m -> !testFile(m.owner.file)).toList();
         }
+        all = all.stream().filter(m -> reachable(m, s)).toList();
         if (all.size() != 1) {
             return none;
         }
@@ -178,14 +232,22 @@ final class NameGuess {
         List<FType> named = index.types(cap);
         // several types of that name: the receiver's name does not tell which
         for (FType t : named.size() == 1 ? named : List.<FType>of()) {
-            if ((anon(t) && t.file != s.ctx.file) || (prod && testFile(t.file))) {
-                continue;
-            }
-            FMethod m = methods.onType(t, s, 0);
+            FMethod m = reachableOnNamedType(t, s, prod);
             if (m != null) {
                 return m;
             }
         }
         return null;
+    }
+
+    private FMethod reachableOnNamedType(FType t, Site s, boolean prod) {
+        if ((anon(t) && t.file != s.ctx.file) || (prod && testFile(t.file))) {
+            return null;
+        }
+        if (!typeReachable(t, s)) {
+            return null;
+        }
+        FMethod m = methods.onType(t, s, 0);
+        return m != null && reachable(m, s) ? m : null;
     }
 }
