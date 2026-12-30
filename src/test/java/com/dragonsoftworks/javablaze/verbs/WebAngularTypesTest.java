@@ -128,6 +128,30 @@ class WebAngularTypesTest {
         assertEquals(Set.of(4), lines(g, "New.moved"));
     }
 
+    @Test
+    void aLazyRouteThatNamesTheDefaultExportUsesIt(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(
+                root,
+                "web/src/lazy.component.ts",
+                "export default class LazyComponent {}\nexport class Other {}\n");
+        Fixtures.write(
+                root,
+                "web/src/app.routes.ts",
+                """
+                export const routes = [
+                  { loadComponent: () => import('./lazy.component').then(m => m.default) },
+                  { loadComponent: () => import('./lazy.component').then(({ default: d }) => d) },
+                  { loadComponent: async () => (await import('./lazy.component')).default },
+                  { loadComponent: () => import('./lazy.component') },
+                  { loadComponent: () => import('./lazy.component').then(m => m.Other) },
+                ];
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String got = FlatRows.of(g.answer("used_by LazyComponent"));
+        assertTrue(got.contains("app.routes.ts:2  routes x4  [also :3, :4, :5]"), got);
+    }
+
     /** The lines of the page's template that use a member. */
     private static Set<Integer> lines(Grammar g, String member) {
         Set<Integer> out = new TreeSet<>();

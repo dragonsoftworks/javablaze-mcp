@@ -131,10 +131,9 @@ final class Uses {
         }
         for (Source s : files) {
             useLeaves(s, localNames(s, target, wanted), out);
-            for (Node n : s.leaves(target.name())) {
-                if (wanted.equals(viaModule(n))) {
-                    add(n, out);
-                }
+            moduleUses(s, target.name(), wanted, out);
+            if (byDefault) {
+                moduleUses(s, "default", wanted, out);
             }
         }
         if (byDefault) {
@@ -144,6 +143,15 @@ final class Uses {
             Component c = d.is(Scopes.CLASSES) ? components.all().get(d) : null;
             if (c != null) {
                 templateUses(c, out);
+            }
+        }
+    }
+
+    /** Where a file reads the wanted declaration off a whole module by this name. */
+    private void moduleUses(Source s, String name, Symbol wanted, Set<WebUse> out) {
+        for (Node n : s.leaves(name)) {
+            if (wanted.equals(viaModule(n))) {
+                add(n, out);
             }
         }
     }
