@@ -2,6 +2,7 @@ package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.model.Access;
 import com.dragonsoftworks.javablaze.model.Ctx;
+import com.dragonsoftworks.javablaze.model.FMember;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.rules.Lombok;
@@ -23,6 +24,7 @@ import org.eclipse.jdt.internal.compiler.ast.TypeReference;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +46,7 @@ final class DeclarationReader {
     void enterType(TypeDeclaration td) {
         FType t = header(td);
         t.annotations.addAll(Names.annotationNames(td.annotations));
+        addAnnotations(t.annotationLines, td.annotations);
         t.isAbstract = (td.modifiers & ClassFileConstants.AccAbstract) != 0;
         t.configPrefix = binder.prefix(td);
         cursor.consts.putAll(Literals.consts(td, cursor.src));
@@ -56,6 +59,40 @@ final class DeclarationReader {
         cursor.contexts.add(new Ctx(cursor.file, t, null, enclosing));
         addMethods(t, td);
         Lombok.synthesize(td, t, cursor.file, cursor::line);
+        addRecordComponentAnnotations(t, td);
+    }
+
+    /** Adds the written annotations of a declaration, by simple and qualified written name. */
+    private void addAnnotations(Map<String, Integer> lines, Annotation[] anns) {
+        if (anns == null) {
+            return;
+        }
+        for (Annotation a : anns) {
+            String simple = Names.annotationName(a);
+            int at = cursor.line(a.sourceStart);
+            if (simple != null) {
+                lines.putIfAbsent(simple, at);
+            }
+            String path = Names.typePath(a.type);
+            if (path != null) {
+                lines.putIfAbsent(path, at);
+            }
+        }
+    }
+
+    private void addRecordComponentAnnotations(FType t, TypeDeclaration td) {
+        if (td.recordComponents == null) {
+            return;
+        }
+        for (RecordComponent rc : td.recordComponents) {
+            if (rc.name == null) {
+                continue;
+            }
+            FMember m = t.member(new String(rc.name));
+            if (m != null) {
+                addAnnotations(m.annotationLines(), rc.annotations);
+            }
+        }
     }
 
     /** Makes a method's context the current one, its parameters declared. */
@@ -161,6 +198,10 @@ final class DeclarationReader {
                     Names.typeArgs(f.type),
                     cursor.line(f.declarationSourceStart),
                     cursor.line(f.declarationSourceEnd));
+            FMember member = t.member(name);
+            if (member != null) {
+                addAnnotations(member.annotationLines(), f.annotations);
+            }
             if (constant) {
                 continue;
             }
@@ -271,14 +312,7 @@ final class DeclarationReader {
         m.firstLine = cursor.line(md.declarationSourceStart);
         m.lastLine = cursor.line(md.declarationSourceEnd);
         m.annotations.addAll(Names.annotationNames(md.annotations));
-        if (md.annotations != null) {
-            for (Annotation a : md.annotations) {
-                String name = Names.annotationName(a);
-                if (name != null) {
-                    m.annotationLines.putIfAbsent(name, cursor.line(a.sourceStart));
-                }
-            }
-        }
+        addAnnotations(m.annotationLines, md.annotations);
         m.listens.addAll(SpringRules.listenedClasses(md.annotations));
         binder.methodKeys(t, md, m.name);
         if (md instanceof MethodDeclaration) {
@@ -302,6 +336,9 @@ final class DeclarationReader {
             boolean array = a.type.dimensions() > 0 && !a.isVarArgs();
             m.params.add(Names.typeName(a.type) + (array ? "[]" : ""));
             m.paramArgs.add(Names.typeArgs(a.type));
+            Map<String, Integer> annotations = new HashMap<>();
+            addAnnotations(annotations, a.annotations);
+            m.paramAnnotations.add(annotations);
             observed(m, a);
         }
         m.varargs = md.arguments[md.arguments.length - 1].isVarArgs();
