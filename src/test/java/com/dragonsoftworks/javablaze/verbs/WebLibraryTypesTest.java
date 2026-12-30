@@ -1,0 +1,171 @@
+package com.dragonsoftworks.javablaze.verbs;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import com.dragonsoftworks.javablaze.FlatRows;
+import com.dragonsoftworks.javablaze.index.SourceIndex;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.IntStream;
+
+/** Types that flow through the functions and classes of web libraries. */
+class WebLibraryTypesTest {
+
+    private static final String HEAD =
+            """
+            import { Observable, BehaviorSubject, of, from, zip, forkJoin, combineLatest, map,
+            filter, tap, switchMap, shareReplay, withLatestFrom, scan, toArray, catchError,
+            startWith, distinctUntilChanged, debounceTime, takeUntil, first } from 'rxjs';
+            import { signal, computed, WritableSignal } from '@angular/core';
+            import { toSignal } from '@angular/core/rxjs-interop';
+            import { useMemo, useRef, useState, useCallback, useReducer } from 'react';
+            import { useQuery, useMutation, useInfiniteQuery, useSuspenseQuery, QueryClient } from
+            '@tanstack/react-query';
+            import { createSelector, Store } from '@ngrx/store';
+            import axios from 'axios';
+            export interface Line { id: number; t: number }
+            export interface Noise { id: number; t: number }
+            declare const ls: Line[];
+            declare const one: Line;
+            declare const rec: Record<string, Line>;
+            declare const mp: Map<string, Line>;
+            declare const p: Promise<Line>;
+            declare const pn: Promise<Noise>;
+            declare const o$: Observable<Line>;
+            declare const n$: Observable<Noise>;
+            declare const qc: QueryClient;
+            declare const store: Store<Noise>;
+            declare const sg: WritableSignal<Line>;
+            export const sel = (s: Noise): Line => one;
+            function Optional<T>(x: T): T | null { return x; }
+            """;
+
+    /** Each reads {@code Line.t} once at least, and never {@code Noise.t}. */
+    private static final String CASES =
+            """
+            ls.filter(l => l.t).map(l => l.t);
+            ls.reduce((a, l) => a + l.t, 0);
+            ls.reduce((a, l) => l, one).t;
+            ls.slice().sort((a, b) => a.t - b.t);
+            [...ls].sort((a, b) => b.t - a.t);
+            [...ls, one][0].t;
+            ls.concat(ls)[0].t;
+            ls.find(l => l.id === 1)?.t;
+            ls.at(-1)!.t;
+            ls[0].t;
+            ls.flatMap(l => [l]).forEach(l => l.t);
+            ls.map((l, i) => ({ l, i })).forEach(x => x.l.t);
+            ls.map(l => [l.id, l] as const).forEach(([, l]) => l.t);
+            for (const l of ls) l.t;
+            for (const [i, l] of ls.entries()) l.t;
+            Object.values(rec).forEach(l => l.t);
+            Object.entries(rec).forEach(([k, l]) => l.t);
+            Object.entries(rec).map(([, l]) => l).filter(l => l.t);
+            Object.keys(rec).map(k => rec[k].t);
+            Object.fromEntries(ls.map(l => [l.id, l]))['a'].t;
+            Object.assign({}, one).t;
+            ({ ...one }).t;
+            structuredClone(one).t;
+            Array.from(new Set(ls)).forEach(l => l.t);
+            Array.from(mp.values()).forEach(l => l.t);
+            Array.from({ length: 3 }, () => one).forEach(l => l.t);
+            [...mp.values()].map(l => l.t);
+            [...mp.entries()].map(([k, l]) => l.t);
+            for (const [k, l] of mp) l.t;
+            mp.forEach(l => l.t);
+            mp.get('a')!.t;
+            new Map(ls.map(l => [l.id, l])).get(1)!.t;
+            new Set(ls).forEach(l => l.t);
+            new Map<string, Line>().get('a')?.t;
+            Object.groupBy(ls, l => l.id)[1]!.map(l => l.t);
+            p.then(l => l.t);
+            (await p).t;
+            Promise.all([p, pn]).then(([l, n]) => l.t);
+            const [l, n] = await Promise.all([p, pn]); l.t;
+            (await Promise.all(ls.map(async l => l)))[0].t;
+            Promise.all(ls.map(l => Promise.resolve(l))).then(xs => xs.map(x => x.t));
+            Promise.race([p]).then(l => l.t);
+            Promise.resolve(one).then(l => l.t);
+            Promise.allSettled([p]).then(rs => rs.forEach(r => r.status === 'fulfilled' && r.value.t));
+            new Promise<Line>(r => r(one)).then(l => l.t);
+            p.catch(() => one).then(l => l.t);
+            (JSON.parse('') as Line).t;
+            o$.pipe(map(l => l.t)).subscribe();
+            o$.pipe(filter(l => !!l), tap(l => l.t)).subscribe();
+            o$.pipe(switchMap(l => of(l))).subscribe(l => l.t);
+            o$.pipe(map(l => ({ l })), shareReplay(1)).subscribe(x => x.l.t);
+            combineLatest([o$, n$]).subscribe(([l, n]) => l.t);
+            combineLatest({ l: o$ }).subscribe(x => x.l.t);
+            forkJoin({ l: o$ }).subscribe(({ l }) => l.t);
+            forkJoin([o$]).pipe(map(([l]) => l.t)).subscribe();
+            o$.pipe(withLatestFrom(n$)).subscribe(([l, n]) => l.t);
+            n$.pipe(withLatestFrom(o$), map(([n, l]) => l.t)).subscribe();
+            o$.pipe(scan((a, l) => a + l.t, 0)).subscribe();
+            o$.pipe(toArray()).subscribe(ls => ls[0].t);
+            o$.pipe(catchError(() => of(one)), startWith(one)).subscribe(l => l.t);
+            o$.subscribe({ next: l => l.t });
+            zip(o$, n$).subscribe(([l]) => l.t);
+            o$.pipe(distinctUntilChanged((a, b) => a.t === b.t)).subscribe();
+            o$.pipe(debounceTime(1), takeUntil(n$), first()).subscribe(l => l.t);
+            from(ls).subscribe(l => l.t);
+            from(p).subscribe(l => l.t);
+            new BehaviorSubject(one).value.t;
+            new BehaviorSubject<Line>(one).getValue().t;
+            useMemo(() => ls.filter(Boolean), [])[0].t;
+            useRef<Line>(one).current.t;
+            useState<Line>(one)[0].t;
+            useCallback((l: Line) => l, [])(one).t;
+            useReducer((s: Line, a: string) => s, one)[0].t;
+            useQuery({ queryKey: ['a'], queryFn: () => p }).data?.t;
+            useQuery({ queryKey: ['a'], queryFn: () => p, select: l => l.t });
+            useMutation({ mutationFn: (x: number) => p, onSuccess: l => l.t });
+            useInfiniteQuery({ queryKey: ['a'], queryFn: () => p }).data?.pages.map(l => l.t);
+            qc.setQueryData<Line>(['a'], old => { old!.t; return old; });
+            qc.getQueryData<Line>(['a'])!.t;
+            qc.fetchQuery({ queryKey: ['a'], queryFn: () => p }).then(l => l.t);
+            useSuspenseQuery({ queryKey: ['a'], queryFn: () => p }).data.t;
+            axios.get<Line>('/a').then(r => r.data.t);
+            (await axios.get<Line>('/a')).data.t;
+            createSelector(sel, l => l.t);
+            store.select(sel).subscribe(l => l.t);
+            signal(one)().t;
+            computed(() => one)().t;
+            sg.update(l => { l.t; return l; });
+            toSignal(o$)()!.t;
+            Optional(one)!.t;
+            """;
+
+    @Test
+    void everyCaseUsesTheMemberOfTheTypeThatFlows(@TempDir Path root) throws Exception {
+        Grammar g = cases(root, HEAD, CASES);
+        assertEquals("", missed(g, CASES, "Line.t"));
+        assertEquals(CASES, missed(g, CASES, "Noise.t"));
+    }
+
+    /** A project with one function for each line, {@code c0}, {@code c1} and so on. */
+    private static Grammar cases(Path root, String head, String cases) throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        List<String> lines = cases.lines().toList();
+        StringBuilder text = new StringBuilder(head);
+        for (int i = 0; i < lines.size(); i++) {
+            text.append("export async function c%d() { %s }\n".formatted(i, lines.get(i)));
+        }
+        Fixtures.write(root, "web/src/u.ts", text.toString());
+        return new Grammar(SourceIndex.build(root, 2));
+    }
+
+    /** The cases that {@code used_by} does not list for a member. */
+    private static String missed(Grammar g, String cases, String member) {
+        String rows = FlatRows.of(g.answer("used_by " + member)) + "\n";
+        List<String> lines = cases.lines().toList();
+        StringBuilder out = new StringBuilder();
+        IntStream.range(0, lines.size())
+                .filter(i -> !rows.matches("(?s).*\\bc" + i + "\\b.*"))
+                .forEach(i -> out.append(lines.get(i)).append('\n'));
+        return out.toString();
+    }
+}

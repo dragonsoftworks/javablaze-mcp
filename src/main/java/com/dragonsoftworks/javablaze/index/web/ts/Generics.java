@@ -2,11 +2,13 @@ package com.dragonsoftworks.javablaze.index.web.ts;
 
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /** Which overload a call takes and what its type parameters stand for. */
@@ -19,113 +21,129 @@ final class Generics {
     }
 
     /**
-     * A called function at its fitting overload, with its type parameters bound by the call; the
-     * argument to skip is the one being typed.
+     * A called function at its fitting overload, with its type parameters bound by the call: by the
+     * types it writes, else by its arguments, else by what its place asks for. The asking node
+     * stands in an argument and is the one being typed.
      */
-    Ty.Fn instantiate(Ty.Fn g, Node call, List<Node> args, @Nullable Node skip) {
-        Node best = overload(g.node(), args.size());
-        return new Ty.Fn(best, bind(best, g.env(), call, args, skip));
-    }
-
-    /** The overload whose return is written and whose parameters fit the count. */
-    private static Node overload(Node f, int count) {
-        if (f.parent == null || f.get("name") == null) {
-            return f;
-        }
-        Node fallback = f;
-        Node owner = f.parent.is("export_statement") ? f.parent.parent : f.parent;
-        for (Node s : owner.children) {
-            Node c = s.is("export_statement") ? s.get("declaration") : s;
-            if (c == null
-                    || c.get("name") == null
-                    || !c.get("name").text.equals(f.get("name").text)
-                    || !c.is(
-                            "method_signature",
-                            "function_signature",
-                            "abstract_method_signature")) {
-                continue;
-            }
-            if (Scopes.parameters(c).size() >= count) {
-                return c;
-            }
-            fallback = c;
-        }
-        return fallback;
-    }
-
-    private Map<String, Ty> bind(
-            Node f, Map<String, Ty> env, Node call, List<Node> args, @Nullable Node skip) {
-        Node params = f.get("type_parameters");
-        if (params == null) {
-            return env;
-        }
-        Map<String, Ty> out = new HashMap<>(env);
-        List<Node> names = params.parts();
+    Ty.Fn instantiate(Ty.Fn g, Node call, List<Node> args, @Nullable Node asking) {
         List<Ty> given = types.typeArguments(call);
-        if (!given.isEmpty()) {
-            for (int i = 0; i < names.size() && i < given.size(); i++) {
-                out.put(names.get(i).get("name").text, given.get(i));
-            }
-            return out;
+        Node best = overload(g.node(), args.size(), given.size());
+        Node params = best.get("type_parameters");
+        if (params == null) {
+            return new Ty.Fn(best, g.env());
         }
-        Set<String> open = new LinkedHashSet<>();
-        names.forEach(n -> open.add(n.get("name").text));
+        Map<String, Ty> env = new HashMap<>(g.env());
+        Set<String> open = names(params);
+        env.keySet().removeAll(open);
+        if (!given.isEmpty()) {
+            env.putAll(environment(params, given));
+            return new Ty.Fn(best, env);
+        }
+        Unifier u = new Unifier(types, open, env, asking);
+        arguments(u, best, args);
+        Node returned = Types.returnType(best);
+        if (call.is("call_expression") && u.waits(returned) && !types.apart()) {
+            u.unify(returned, types.expected(call));
+        }
+        return new Ty.Fn(best, env);
+    }
+
+    /** The type arguments of a class that its constructor's arguments give, or none. */
+    List<Ty> made(Node decl, List<Node> args) {
+        Node params = decl.get("type_parameters");
+        List<Node> constructors = Scopes.members(decl, "constructor");
+        if (params == null || constructors.isEmpty() || args.isEmpty()) {
+            return List.of();
+        }
+        Map<String, Ty> env = new HashMap<>();
+        Set<String> open = names(params);
+        arguments(new Unifier(types, open, env, null), constructors.get(0), args);
+        if (env.isEmpty()) {
+            return List.of();
+        }
+        List<Ty> out = new ArrayList<>();
+        open.forEach(n -> out.add(env.get(n)));
+        return out;
+    }
+
+    private static Set<String> names(Node params) {
+        Set<String> out = new LinkedHashSet<>();
+        params.parts().forEach(p -> out.add(p.get("name").text));
+        return out;
+    }
+
+    private static Map<String, Ty> environment(Node params, List<Ty> given) {
+        Map<String, Ty> out = new HashMap<>();
+        List<Node> names = params.parts();
+        for (int i = 0; i < names.size() && i < given.size(); i++) {
+            out.put(names.get(i).get("name").text, given.get(i));
+        }
+        return out;
+    }
+
+    private static void arguments(Unifier u, Node f, List<Node> args) {
         List<Node> ps = Scopes.parameters(f);
         for (int i = 0; i < ps.size() && i < args.size(); i++) {
             Node t = ps.get(i).get("type");
-            if (t != null && args.get(i) != skip) {
-                unify(t, types.of(args.get(i)), open, out, 0);
+            if (Scopes.pattern(ps.get(i)).is("rest_pattern")) {
+                u.rest(t, args.subList(i, args.size()));
+            } else {
+                u.argument(t, args.get(i));
+            }
+        }
+    }
+
+    /**
+     * The overload whose return is written and whose parameters fit the count, of those that fit
+     * the first that has as many type parameters as the call writes.
+     */
+    private static Node overload(Node f, int count, int given) {
+        if (f.parent == null || f.get("name") == null) {
+            return f;
+        }
+        List<Node> all = signatures(f);
+        List<Node> fitting =
+                all.stream().filter(c -> Scopes.parameters(c).size() >= count).toList();
+        if (fitting.isEmpty()) {
+            return all.isEmpty() ? f : all.get(all.size() - 1);
+        }
+        return fitting.stream()
+                .filter(c -> given == 0 || parameterCount(c) == given)
+                .findFirst()
+                .orElseGet(() -> fitting.get(0));
+    }
+
+    /** The signatures written beside a function under its name. */
+    private static List<Node> signatures(Node f) {
+        Node owner = f.parent;
+        while (owner.is("export_statement", "ambient_declaration")) {
+            owner = owner.parent;
+        }
+        List<Node> out = new ArrayList<>();
+        for (Node s : owner.children) {
+            Node c = declared(s);
+            if (c != null && overloads(c, f)) {
+                out.add(c);
             }
         }
         return out;
     }
 
-    private void unify(
-            @Nullable Node t, @Nullable Ty a, Set<String> open, Map<String, Ty> env, int depth) {
-        if (t == null || a == null || depth > Types.DEPTH) {
-            return;
-        }
-        switch (t.kind) {
-            case "type_annotation", "parenthesized_type", "readonly_type" ->
-                    unify(t.first(), a, open, env, depth + 1);
-            case "type_identifier" -> {
-                if (open.contains(t.text)) {
-                    env.putIfAbsent(t.text, a);
-                }
-            }
-            case "union_type" -> t.parts().forEach(p -> unify(p, a, open, env, depth + 1));
-            case "array_type" -> {
-                if (a instanceof Ty.Ext e && "Array".equals(e.name())) {
-                    unify(t.first(), e.arg(0), open, env, depth + 1);
-                }
-            }
-            case "generic_type" -> unifyArguments(t, a, open, env, depth);
-            case "function_type" -> unifyReturn(t, a, open, env, depth);
-            default -> {}
-        }
+    private static boolean overloads(Node c, Node f) {
+        return c.is("method_signature", "function_signature", "abstract_method_signature")
+                && c.get("name") != null
+                && c.get("name").text.equals(f.get("name").text);
     }
 
-    private void unifyArguments(Node t, Ty a, Set<String> open, Map<String, Ty> env, int depth) {
-        String name = Library.family(t.get("name").text);
-        List<Node> given = t.get("type_arguments").parts();
-        List<Ty> have = argumentsOf(a, name);
-        for (int i = 0; i < given.size() && i < have.size(); i++) {
-            unify(given.get(i), have.get(i), open, env, depth + 1);
-        }
+    private static int parameterCount(Node f) {
+        return Optional.ofNullable(f.get("type_parameters")).map(p -> p.parts().size()).orElse(0);
     }
 
-    private static List<Ty> argumentsOf(Ty a, String name) {
-        if (a instanceof Ty.Ext e && e.name().equals(name)) {
-            return e.args();
+    private static @Nullable Node declared(Node statement) {
+        Node c = statement;
+        while (c != null && c.is("export_statement", "ambient_declaration")) {
+            c = c.is("export_statement") ? c.get("declaration") : c.first();
         }
-        return a instanceof Ty.Inst i ? i.args() : List.of();
-    }
-
-    private void unifyReturn(Node t, Ty a, Set<String> open, Map<String, Ty> env, int depth) {
-        if (a instanceof Ty.Fn f) {
-            unify(t.get("return_type"), types.returned(f), open, env, depth + 1);
-        } else if (a instanceof Ty.Ext e && "Signal".equals(e.name())) {
-            unify(t.get("return_type"), e.arg(0), open, env, depth + 1);
-        }
+        return c;
     }
 }

@@ -10,9 +10,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The library calls whose result the source does not spell out: Angular's {@code inject}, signals,
- * queries and resources, RxJS operators, arrays, maps and promises. A new library is a new row
- * here.
+ * The library calls no declaration in {@link Declarations} can spell out: Angular's {@code inject},
+ * signals and queries, the features of a signal store, and the methods of arrays, maps and
+ * promises.
  */
 final class Library {
 
@@ -26,15 +26,6 @@ final class Library {
                     Map.entry("ReadonlyArray", "Array"),
                     Map.entry("QueryList", "Array"),
                     Map.entry("FormArray", "Array"),
-                    Map.entry("Subject", "Observable"),
-                    Map.entry("BehaviorSubject", "Observable"),
-                    Map.entry("ReplaySubject", "Observable"),
-                    Map.entry("EventEmitter", "Observable"),
-                    Map.entry("OutputEmitterRef", "Observable"),
-                    Map.entry("OutputRef", "Observable"),
-                    Map.entry("ResourceRef", "Resource"),
-                    Map.entry("WritableResource", "Resource"),
-                    Map.entry("HttpResourceRef", "Resource"),
                     Map.entry("ReadonlyMap", "Map"),
                     Map.entry("WeakMap", "Map"),
                     Map.entry("ReadonlySet", "Set"),
@@ -84,15 +75,16 @@ final class Library {
     private static final Set<String> ITEM_TAKERS = Set.of("push", "unshift", "includes", "indexOf");
     private static final Set<String> SORTS = Set.of("sort", "toSorted");
     private static final Set<String> SAME_SIGNAL = Set.of("asReadonly");
-    private static final Set<String> FLATTENING =
-            Set.of("switchMap", "concatMap", "mergeMap", "exhaustMap");
-    private static final Set<String> HTTP =
-            Set.of("get", "post", "put", "patch", "delete", "head", "options", "request", "jsonp");
 
     private Library() {}
 
     static String family(String name) {
         return FAMILIES.getOrDefault(name, name);
+    }
+
+    /** Whether a type stands for what it wraps. */
+    static boolean transparent(String name) {
+        return TRANSPARENT.contains(name);
     }
 
     /** A library type as written, with its arguments. */
@@ -101,28 +93,6 @@ final class Library {
             return args.isEmpty() ? null : args.get(0);
         }
         return new Ty.Ext(family(name), args);
-    }
-
-    static @Nullable Ty created(Types types, String name, List<Ty> given, List<Node> args) {
-        List<Ty> of = given;
-        String family = family(name);
-        if (given.isEmpty() && !args.isEmpty()) {
-            Ty first = types.of(args.get(0));
-            if ("Set".equals(family)) {
-                of = one(types.element(first, null));
-            } else if ("Map".equals(family) && types.element(first, null) instanceof Ty.Tuple t) {
-                of = t.of();
-            } else if ("BehaviorSubject".equals(name)) {
-                of = one(first);
-            }
-        }
-        return new Ty.Ext(family, of);
-    }
-
-    private static List<Ty> one(@Nullable Ty t) {
-        List<Ty> out = new ArrayList<>(1);
-        out.add(t);
-        return out;
     }
 
     private static Ty signal(@Nullable Ty t) {
@@ -150,15 +120,6 @@ final class Library {
         return null;
     }
 
-    private static @Nullable Ty returned(Types types, @Nullable Node f) {
-        if (f == null) {
-            return null;
-        }
-        return f.is("method_definition")
-                ? types.returned(new Ty.Fn(f, Map.of()))
-                : types.of(f) instanceof Ty.Fn g ? types.returned(g) : null;
-    }
-
     // ---- functions a file imports from a library
 
     static @Nullable Ty library(Types types, String name, Node call, List<Node> args) {
@@ -170,25 +131,9 @@ final class Library {
                     injected(types, name, args, typed, first);
             case "signal", "input", "model" -> signal(typed != null ? typed : first);
             case "computed" -> signal(typed != null ? typed : types.returnedBy(args, 0));
-            case "linkedSignal" -> linked(types, given, args);
-            case "output", "outputFromObservable" ->
-                    Types.ext(
-                            "Observable",
-                            typed != null ? typed : Types.unwrap(first, "Observable"));
-            case "resource", "rxResource" -> resource(types, typed, args);
-            case "httpResource" -> Types.ext("Resource", typed);
-            case "toSignal" -> signal(typed != null ? typed : Types.unwrap(first, "Observable"));
-            case "toObservable" -> Types.ext("Observable", Types.unwrap(first, "Signal"));
-            case "firstValueFrom", "lastValueFrom" ->
-                    Types.ext("Promise", Types.unwrap(first, "Observable"));
-            case "of" -> Types.ext("Observable", typed != null ? typed : first);
-            case "from" -> from(first);
-            case "defer" ->
-                    Types.ext("Observable", Types.unwrap(types.returnedBy(args, 0), "Observable"));
-            case "merge", "concat", "race" -> observable(first);
             case "untracked", "runInInjectionContext" -> ran(types, args, first);
             case SignalStore.STORE -> store(types, call);
-            default -> react(types, name, args, typed, first);
+            default -> null;
         };
     }
 
@@ -324,27 +269,6 @@ final class Library {
         return n;
     }
 
-    private static @Nullable Ty react(
-            Types types, String name, List<Node> args, @Nullable Ty typed, @Nullable Ty first) {
-        return switch (name) {
-            case "useState" -> Types.tuple(state(types, args, typed, first), null);
-            case "useMemo" -> typed != null ? typed : types.returnedBy(args, 0);
-            case "createContext" -> Types.ext("Context", typed != null ? typed : first);
-            case "useContext" ->
-                    first instanceof Ty.Ext e && "Context".equals(e.name()) ? e.arg(0) : null;
-            default -> null;
-        };
-    }
-
-    /** What useState holds: as written, else the initial value or what its initializer gives. */
-    private static @Nullable Ty state(
-            Types types, List<Node> args, @Nullable Ty typed, @Nullable Ty first) {
-        if (typed != null) {
-            return typed;
-        }
-        return first instanceof Ty.Fn ? types.returnedBy(args, 0) : first;
-    }
-
     /** What {@code inject} and the queries give: the instance, in a signal for a query. */
     private static @Nullable Ty injected(
             Types types, String name, List<Node> args, @Nullable Ty typed, @Nullable Ty first) {
@@ -357,33 +281,6 @@ final class Library {
             return one;
         }
         return signal(name.endsWith("ren") ? Types.ext("Array", one) : one);
-    }
-
-    private static Ty linked(Types types, List<Ty> given, List<Node> args) {
-        if (given.size() == 1) {
-            return signal(given.get(0));
-        }
-        Node from = option(args, "computation");
-        return signal(from != null ? returned(types, from) : types.returnedBy(args, 0));
-    }
-
-    private static Ty resource(Types types, @Nullable Ty typed, List<Node> args) {
-        Node load =
-                option(args, "stream") != null ? option(args, "stream") : option(args, "loader");
-        Ty loaded = typed != null ? typed : returned(types, load);
-        return Types.ext("Resource", Types.unwrap(Types.unwrap(loaded, "Observable"), "Promise"));
-    }
-
-    private static Ty from(@Nullable Ty first) {
-        return Types.ext(
-                "Observable",
-                first instanceof Ty.Ext e && "Array".equals(e.name())
-                        ? e.arg(0)
-                        : Types.unwrap(Types.unwrap(first, "Promise"), "Observable"));
-    }
-
-    private static @Nullable Ty observable(@Nullable Ty t) {
-        return t instanceof Ty.Ext e && "Observable".equals(e.name()) ? t : null;
     }
 
     /** What a function that runs its last argument gives. */
@@ -402,10 +299,6 @@ final class Library {
         List<Ty> given = types.typeArguments(call);
         return switch (name) {
             case "signal", "input", "model" -> at == 0 && !given.isEmpty() ? given.get(0) : null;
-            case "resource", "rxResource" ->
-                    Types.ext("ResourceOptions", returned(types, option(args, "params")));
-            case "linkedSignal" -> linkedOptions(types, args);
-            case "of" -> given.isEmpty() ? null : given.get(0);
             default -> null;
         };
     }
@@ -431,25 +324,11 @@ final class Library {
         return members.isEmpty() ? null : callback(new Ty.Group(ownerOf(owner), members));
     }
 
-    private static Ty linkedOptions(Types types, List<Node> args) {
-        Ty source = types.of(option(args, "source"));
-        return Types.ext(
-                "LinkedOptions",
-                source instanceof Ty.Fn f ? types.returned(f) : Types.unwrap(source, "Signal"));
-    }
-
     // ---- members and methods of library values
 
     static @Nullable Ty member(Types types, Ty.Ext e, String name) {
         Ty a = e.arg(0);
         return switch (e.name()) {
-            case "Resource" -> resourceMember(a, name);
-            case "ResourceOptions" ->
-                    "stream".equals(name) || "loader".equals(name)
-                            ? callback(Types.ext("ResourceParams", a))
-                            : null;
-            case "ResourceParams" -> "params".equals(name) || "request".equals(name) ? a : null;
-            case "LinkedOptions" -> when("computation", name, callback(a));
             case "Record" -> e.arg(1);
             case "ElementRef" -> when("nativeElement", name, a);
             case "ComponentFixture" -> fixtureMember(a, name);
@@ -463,13 +342,6 @@ final class Library {
     /** The type, when the name is the one a value answers to. */
     private static @Nullable Ty when(String wanted, String name, @Nullable Ty type) {
         return wanted.equals(name) ? type : null;
-    }
-
-    private static @Nullable Ty resourceMember(@Nullable Ty a, String name) {
-        if ("value".equals(name)) {
-            return signal(a);
-        }
-        return Set.of("isLoading", "error", "status").contains(name) ? signal(null) : null;
     }
 
     private static @Nullable Ty fixtureMember(@Nullable Ty a, String name) {
@@ -489,23 +361,16 @@ final class Library {
             }
             return out;
         }
-        if (on == null) {
-            return global(types, call, name, args);
-        }
-        if (!(on instanceof Ty.Ext e)) {
+        if (!(Types.widened(on) instanceof Ty.Ext e)) {
             return null;
         }
         Ty a = e.arg(0);
-        List<Ty> given = types.typeArguments(call);
         return switch (e.name()) {
             case "Array" -> list(types, e, name, args);
             case "Map" -> mapCall(e, name);
             case "Set" -> when("values", name, Types.ext("Array", a));
             case "Signal" -> SAME_SIGNAL.contains(name) ? e : null;
-            case "Resource" -> when("asReadonly", name, e);
             case "Promise" -> promiseCall(types, e, name, args);
-            case "Observable" -> when("asObservable", name, e);
-            case "HttpClient" -> request(name, given);
             case "Injector", "EnvironmentInjector", "library:TestBed", "TestBed" ->
                     injectorCall(types, e, name, args);
             default -> null;
@@ -527,12 +392,6 @@ final class Library {
             return Types.ext("Promise", Types.unwrap(types.returnedBy(args, 0), "Promise"));
         }
         return "catch".equals(name) || "finally".equals(name) ? e : null;
-    }
-
-    private static @Nullable Ty request(String name, List<Ty> given) {
-        return HTTP.contains(name)
-                ? Types.ext("Observable", given.isEmpty() ? null : given.get(0))
-                : null;
     }
 
     private static @Nullable Ty injectorCall(Types types, Ty.Ext e, String name, List<Node> args) {
@@ -573,39 +432,6 @@ final class Library {
         };
     }
 
-    /** {@code Object.values(x)}, {@code Array.from(x, f)}, {@code Promise.all([...])}. */
-    private static @Nullable Ty global(Types types, Node call, String name, List<Node> args) {
-        Node on = call.get("function").get("object");
-        if (on == null || !on.is("identifier") || args.isEmpty()) {
-            return null;
-        }
-        Ty first = types.of(args.get(0));
-        return switch (on.text + "." + name) {
-            case "Object.values" -> Types.ext("Array", types.element(first, null));
-            case "Object.entries" ->
-                    Types.ext(
-                            "Array", Types.tuple(Types.ext("string"), types.element(first, null)));
-            case "Object.freeze", "Object.assign" -> first;
-            case "Array.from" -> {
-                Ty made = types.returnedBy(args, 1);
-                yield Types.ext("Array", made != null ? made : types.element(first, null));
-            }
-            case "Array.of" -> Types.ext("Array", first);
-            case "Promise.resolve" -> Types.ext("Promise", Types.unwrap(first, "Promise"));
-            case "Promise.all" -> {
-                List<Ty> of = new ArrayList<>();
-                if (args.get(0).is("array")) {
-                    args.get(0).parts().forEach(p -> of.add(Types.unwrap(types.of(p), "Promise")));
-                    yield Types.ext("Promise", new Ty.Tuple(of));
-                }
-                yield Types.ext(
-                        "Promise",
-                        Types.ext("Array", Types.unwrap(types.element(first, null), "Promise")));
-            }
-            default -> null;
-        };
-    }
-
     /** What a method of a library value hands to the callback at a place. */
     static @Nullable Ty argument(
             Types types, @Nullable Ty on, String name, Node call, List<Node> args, int at) {
@@ -616,10 +442,7 @@ final class Library {
             }
             return out;
         }
-        if (on == null && at == 1 && "from".equals(name)) {
-            return callback(types.element(types.of(args.get(0)), null));
-        }
-        if (!(on instanceof Ty.Ext e)) {
+        if (!(Types.widened(on) instanceof Ty.Ext e)) {
             return null;
         }
         Ty a = e.arg(0);
@@ -628,9 +451,7 @@ final class Library {
             case "Set" -> "forEach".equals(name) ? callback(a, a) : when("add", name, a);
             case "Map" -> mapArgument(e, name, at);
             case "Signal" -> signalArgument(a, name);
-            case "Resource" -> "set".equals(name) ? a : when("update", name, callback(a));
             case "Promise" -> at == 0 ? when("then", name, callback(a)) : null;
-            case "Observable" -> observableArgument(a, name);
             default -> null;
         };
     }
@@ -664,36 +485,5 @@ final class Library {
             return a;
         }
         return "update".equals(name) || "subscribe".equals(name) ? callback(a) : null;
-    }
-
-    private static @Nullable Ty observableArgument(@Nullable Ty a, String name) {
-        if ("subscribe".equals(name)) {
-            return callback(a);
-        }
-        return "next".equals(name) || "emit".equals(name) ? a : null;
-    }
-
-    // ---- operators
-
-    /** What an observable is after one operator. */
-    static Ty operator(Types types, Ty in, String name, List<Node> args) {
-        Ty a = in instanceof Ty.Ext e ? e.arg(0) : null;
-        if ("map".equals(name)) {
-            return Types.ext("Observable", types.returnedBy(args, 0));
-        }
-        if (FLATTENING.contains(name)) {
-            return Types.ext(
-                    "Observable",
-                    Types.unwrap(Types.unwrap(types.returnedBy(args, 0), "Observable"), "Promise"));
-        }
-        if ("toArray".equals(name) || "pairwise".equals(name) || "bufferCount".equals(name)) {
-            return Types.ext("Observable", Types.ext("Array", a));
-        }
-        if ("catchError".equals(name)) {
-            return Types.ext(
-                    "Observable",
-                    Types.union(a, Types.unwrap(types.returnedBy(args, 0), "Observable")));
-        }
-        return in;
     }
 }
