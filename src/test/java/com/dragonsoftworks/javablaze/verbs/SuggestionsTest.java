@@ -25,6 +25,12 @@ class SuggestionsTest {
                         + "}");
         Fixtures.write(
                 root,
+                "p/OrderService.java",
+                "package p; class OrderService {\n"
+                        + "  void place(int n) {}\n"
+                        + "}");
+        Fixtures.write(
+                root,
                 "p/Invoice.java",
                 "package p; class Invoice {\n"
                         + "  void place(int n) {}\n"
@@ -39,8 +45,64 @@ class SuggestionsTest {
         assertTrue(out.startsWith("Not found: Order.place(long)\ndid you mean  "), out);
         assertTrue(out.contains("p/Order.java:3  Order.place(int)"), out);
         assertTrue(out.contains("p/Order.java:4  Order.place(String)"), out);
-        assertTrue(out.contains("p/Invoice.java:2  Invoice.place(int)"), out);
-        assertTrue(out.indexOf("Order.place") < out.indexOf("Invoice.place"), out);
+        assertTrue(out.contains("p/OrderService.java:2  OrderService.place(int)"), out);
+        assertFalse(out.contains("Invoice.place"), out);
+        assertTrue(out.indexOf("Order.place") < out.indexOf("OrderService.place"), out);
+    }
+
+    @Test
+    void anotherTypeWithNothingInCommonIsLeftOut(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "p/Foo.java", "package p; class Foo { int id; }");
+        Fixtures.write(root, "p/FooService.java", "package p; class FooService { String getId() {} }");
+        Fixtures.write(root, "p/Invoice.java", "package p; class Invoice { String getId() {} }");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by Foo.getId");
+        assertTrue(out.contains("p/FooService.java:1  FooService.getId()"), out);
+        assertFalse(out.contains("Invoice.getId"), out);
+        assertFalse(out.contains("p/Foo.java:1  p.Foo"), out);
+    }
+
+    @Test
+    void closestTypeComesFirst(@TempDir Path root) throws Exception {
+        project(root);
+        Fixtures.write(
+                root,
+                "p/PreOrder.java",
+                "package p; class PreOrder {\n"
+                        + "  void place(int n) {}\n"
+                        + "}");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by Order.place(long)");
+        assertTrue(out.contains("OrderService.place"), out);
+        assertTrue(out.contains("PreOrder.place"), out);
+        assertTrue(out.indexOf("PreOrder.place") < out.indexOf("OrderService.place"), out);
+        assertTrue(out.indexOf("Order.place") < out.indexOf("PreOrder.place"), out);
+    }
+
+    @Test
+    void typeWhoseNameContainsTheAskedTypeComesAfterOtherSuggestions(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "p/OrderService.java", "package p; class OrderService { void run() {} }");
+        Fixtures.write(root, "p/Ordre.java", "package p; class Ordre { void run() {} }");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("calls Order");
+        assertTrue(out.contains("did you mean  p/Ordre.java:1  p.Ordre"), out);
+        assertTrue(out.contains("did you mean  p/OrderService.java:1  p.OrderService"), out);
+        assertTrue(out.indexOf("p.Ordre") < out.indexOf("p.OrderService"), out);
+    }
+
+    @Test
+    void ownSimilarMemberComesBeforeTypesAndNotTheTypeItself(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/ConnectionService.java",
+                "package p; class ConnectionService {\n"
+                        + "  void verify() {}\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/ConnectionServiceFactory.java",
+                "package p; class ConnectionServiceFactory {}");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by ConnectionService.verfy");
+        assertTrue(out.contains("p/ConnectionService.java:2  ConnectionService.verify()"), out);
+        assertTrue(out.indexOf("ConnectionService.verify") < out.indexOf("ConnectionServiceFactory"), out);
+        assertFalse(out.contains("did you mean  p/ConnectionService.java:1  p.ConnectionService"), out);
     }
 
     @Test
