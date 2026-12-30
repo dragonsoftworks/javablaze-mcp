@@ -22,7 +22,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/** The last resort for an untyped receiver: a guess from names alone. */
+/**
+ * GUESS: the last resort for an untyped receiver, from names alone. A kind of guess stays only when
+ * javac confirms about nine in ten of its answers. Answers do not mark a guess: the reader would
+ * doubt rows that are right.
+ */
 final class NameGuess {
 
     private final SourceIndex index;
@@ -196,8 +200,8 @@ final class NameGuess {
     }
 
     /**
-     * Receiver not typed: a class named like the receiver, else the one reachable method of that
-     * name.
+     * GUESS: receiver not typed: a class named like the receiver, else the one reachable method of
+     * that name.
      */
     Res byNameOnly(Site s, String recv) {
         FMethod viaType = recvNamedType(s, recv);
@@ -226,7 +230,9 @@ final class NameGuess {
                 : CallTargets.one(only, ReceiverTyping.GUESS);
     }
 
-    /** A class named like the receiver (its first letter upper-cased) that has the method. */
+    /**
+     * GUESS: a class named like the receiver (its first letter upper-cased) that has the method.
+     */
     private FMethod recvNamedType(Site s, String recv) {
         if (recv == null || recv.isEmpty() || recv.contains(".")) {
             return null;

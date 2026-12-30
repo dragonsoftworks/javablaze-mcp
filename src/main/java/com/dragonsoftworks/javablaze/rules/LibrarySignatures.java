@@ -9,9 +9,9 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * The generic signatures of the types of Spring, Reactor, Jackson, JPA and Mockito that hold or
- * make a value of the project's types, written as their sources write them, less what tells nothing
- * of a type.
+ * The generic signatures of the types of Spring, Reactor, Jackson, JPA, AssertJ and Mockito that
+ * hold or make a value of the project's types, written as their sources write them, less what tells
+ * nothing of a type. The larger libraries have a file of their own beside this one.
  */
 public final class LibrarySignatures {
 
@@ -482,15 +482,27 @@ public final class LibrarySignatures {
             jakarta.persistence.EntityManager
               <E> E find(Class<E>, Object, Object...)
               <E> E getReference(Class<E>, Object)
+              <E> E merge(E)
+              <E> jakarta.persistence.TypedQuery<E> createQuery(String, Class<E>)
+              <E> jakarta.persistence.TypedQuery<E> createNamedQuery(String, Class<E>)
 
             javax.persistence.EntityManager
               <E> E find(Class<E>, Object, Object...)
               <E> E getReference(Class<E>, Object)
+              <E> E merge(E)
+              <E> javax.persistence.TypedQuery<E> createQuery(String, Class<E>)
+              <E> javax.persistence.TypedQuery<E> createNamedQuery(String, Class<E>)
             """;
 
     /** Each type's text by its full name. */
     private static final Map<String, String> TYPES =
-            Stream.of(REACTOR, SPRING, CLIENTS)
+            Stream.of(
+                            REACTOR,
+                            SPRING,
+                            CLIENTS,
+                            DataSignatures.REPOSITORIES,
+                            AssertSignatures.ASSERTJ,
+                            PersistenceSignatures.JDBC)
                     .flatMap(text -> Arrays.stream(text.split("\n\n")))
                     .map(String::strip)
                     .collect(

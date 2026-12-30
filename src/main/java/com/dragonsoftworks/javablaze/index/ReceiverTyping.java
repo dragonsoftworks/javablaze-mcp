@@ -167,6 +167,11 @@ public final class ReceiverTyping {
         return dispatch.bindOverload(s, target, targets);
     }
 
+    /** Whether the expected functional type tells the arguments a reference hands its method. */
+    public boolean hasReferenceArgs(Site s) {
+        return dispatch.hasReferenceArgs(s);
+    }
+
     /**
      * False when the site's candidate is an inherited declaration above the target and the known
      * receiver types are unknown or unrelated to the target's owner: dispatch cannot be shown.

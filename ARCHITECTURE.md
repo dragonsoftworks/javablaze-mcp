@@ -57,7 +57,7 @@ types through it. A lambda and a static generic call also take the type expected
 `TExpr.LambdaParam`): of a variable, field, return, cast or assignment, or of the parameter they are passed to. A library
 type takes the same path as one of the sources: `LibraryTypes` reads the JDK's generic signatures by reflection from the
 JVM that runs, a type when a question first meets it, and those of Spring, Reactor, Jackson, JPA and Mockito from
-`rules/LibrarySignatures`. `LibraryMethods` picks the overload; when those left disagree there is no type.
+`rules/LibrarySignatures` and the files it gathers. `LibraryMethods` picks the overload; when those left disagree there is no type.
 Fields a framework reads by name (`rules/spring/SpringData`, `rules/MapStruct`) use the same typing: a rule gets a
 `Bean`, a type with its type arguments that knows its properties, inherited ones included; `index/TypedBean` answers it.
 A site with no single target stays unresolved and gives no row. A name declared in a supertype resolves up the
@@ -169,10 +169,7 @@ a doc sentence as their characters.
 test helpers, and through the routes that `TestRequests` finds Java tests to request; `WebTests` finds spec files. A test
 that mocks a service in between is still listed for the code behind it.
 
-`changed` is a question of `ask` only, not an MCP tool. `GitChanges` reads the diff since the merge base; `Changed` maps its lines to
-declarations, asks `UsedBy` for their users and `Tests` for the tests, forty declarations a walk.
-
-`unused` is a question of `ask` only too. `Unused` lists what has no use: `UnusedUse` finds the resolved uses,
+`unused` is a question of `ask` only. `Unused` lists what has no use: `UnusedUse` finds the resolved uses,
 `UnusedRules` holds what is left out because a framework reaches it, and `UnusedText` the names and paths written in
 strings, templates and resources. In doubt a declaration is left out.
 
