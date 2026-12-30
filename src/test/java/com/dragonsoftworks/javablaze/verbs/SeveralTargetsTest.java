@@ -11,6 +11,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -173,5 +174,14 @@ class SeveralTargetsTest {
         String out = g.answer("used_by A.{one}");
         assertFalse(out.contains("=="), out);
         assertEquals(g.answer("used_by A.one"), out);
+    }
+
+    @Test
+    void aNameOfAFieldAndAMethodHasNoEmptyHeader(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "p/B.java", "package p; class B { int n; int n() { return n; } }");
+        String out = project(root).answer("used_by A.one, B.n");
+        assertFalse(Pattern.compile("(?m)^== .*\n+== ").matcher(out).find(), out);
+        assertEquals(1, out.split("(?m)^== B\\.n\n", -1).length - 1, out);
+        assertEquals(1, out.split("(?m)^== B\\.n\\(\\)\n", -1).length - 1, out);
     }
 }

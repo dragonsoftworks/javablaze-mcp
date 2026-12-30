@@ -320,8 +320,11 @@ public final class Grammar {
         StringBuilder out = new StringBuilder();
         List<String> names = first(out, asked);
         for (String name : names) {
-            out.append("== ").append(name).append('\n');
             String reply = answerOne(call, name, budget);
+            // an answer in sections names each itself
+            if (!reply.startsWith("== ")) {
+                out.append("== ").append(name).append('\n');
+            }
             out.append(reply);
             if (!reply.endsWith("\n")) {
                 out.append('\n');
