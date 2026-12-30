@@ -116,15 +116,20 @@ final class CallSites {
     }
 
     void methodReference(ReferenceExpression re) {
+        Expression lhs = re.lhs;
+        boolean array = lhs instanceof TypeReference t && t.dimensions() > 0;
+        if (array && re.isConstructorReference()) {
+            return; // {@code T[]::new} makes an array and calls no constructor
+        }
         Site site = expressions.site(re);
         site.ctx = cursor.ctx();
         site.line = cursor.line(re.sourceStart);
         site.name = re.isConstructorReference() ? "<init>" : new String(re.selector);
         site.argc = -1;
         site.methodRef = true;
-        Expression lhs = re.lhs;
         if (lhs instanceof TypeReference tr) {
-            site.recv = new Named(Names.typePath(tr));
+            site.recv =
+                    array ? ExpressionReader.declaredOrArray(tr) : new Named(Names.typePath(tr));
         } else {
             site.recv = expressions.read(lhs);
             site.exactReceiver = lhs instanceof AllocationExpression a && a.type != null;
