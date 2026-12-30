@@ -320,6 +320,19 @@ record UsedBy(Lookup lookup) {
                 later(w, u.ctx().method);
             }
         }
+        if (!w.tests) {
+            for (FMethod m : new NamedUses(lookup).users(r.members())) {
+                w.rows.add(
+                        new Reach(
+                                Lookup.rel(m.owner.file.path),
+                                m.line,
+                                m.display(),
+                                1,
+                                NamedUses.TAG,
+                                true));
+                later(w, m);
+            }
+        }
         w.seen.addAll(w.frontier);
     }
 

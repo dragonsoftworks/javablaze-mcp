@@ -96,4 +96,121 @@ class UsedByTestsTest {
         Grammar g = new Grammar(SourceIndex.build(root, 2));
         assertEquals(g.answer("used_by OrderDto"), g.answer("used_by shop.OrderDto"));
     }
+
+    @Test
+    void aDerivedQueryUsesTheEntityFieldByName(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/Person.java",
+                "package p; class Person { Long id; String email; String nick; Address address; }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/Address.java",
+                "package p; class Address { String city; String country; }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/BaseRepo.java",
+                "package p; import org.springframework.data.jpa.repository.*;\n"
+                        + "interface BaseRepo<T, ID> extends JpaRepository<T, ID> {}");
+        Fixtures.write(
+                root,
+                "src/main/java/p/PersonRepo.java",
+                "package p; import org.springframework.data.jpa.repository.*;\n"
+                    + "interface PersonRepo extends BaseRepo<Person, Long> {\n"
+                    + "  java.util.Optional<Person> findByEmail(String e);\n"
+                    + "  java.util.List<Person> findByAddressCity(String c);\n"
+                    + "  long deleteByEmailAndAddressCountryOrderByEmailDesc(String e, String c);\n"
+                    + "  @Query(\"select p from Person p where p.nick = :n\")"
+                    + " java.util.List<Person> findByNick(String n);\n"
+                    + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String email = g.answer("used_by Person.email");
+        assertTrue(email.contains("PersonRepo.findByEmail(String)"), email);
+        assertTrue(email.contains("[by name]"), email);
+        assertTrue(
+                email.contains("PersonRepo.deleteByEmailAndAddressCountryOrderByEmailDesc"), email);
+        assertFalse(email.contains("findByNick"), email);
+        String nick = g.answer("used_by Person.nick");
+        assertFalse(nick.contains("findByNick"), nick);
+        String address = g.answer("used_by Person.address");
+        assertTrue(address.contains("PersonRepo.findByAddressCity(String)"), address);
+        String city = g.answer("used_by Address.city");
+        assertTrue(city.contains("PersonRepo.findByAddressCity(String)"), city);
+        String country = g.answer("used_by Address.country");
+        assertTrue(
+                country.contains("PersonRepo.deleteByEmailAndAddressCountryOrderByEmailDesc"),
+                country);
+    }
+
+    @Test
+    void mappingAnnotationsNameTheFieldsTheyMap(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/Person.java",
+                "package p; class Person { String nick; Address address; }");
+        Fixtures.write(
+                root, "src/main/java/p/Address.java", "package p; class Address { String city; }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/PersonDto.java",
+                "package p; class PersonDto { String alias; String city; }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/PersonMapper.java",
+                "package p; import org.mapstruct.*;\n"
+                        + "@Mapper interface PersonMapper {\n"
+                        + "  @Mapping(source = \"nick\", target = \"alias\")\n"
+                        + "  @Mapping(source = \"address.city\", target = \"city\")\n"
+                        + "  PersonDto toDto(Person p);\n"
+                        + "  @Mappings({@Mapping(source = \"nick\", target = \"alias\")})\n"
+                        + "  PersonDto viaMappings(Person p);\n"
+                        + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String nick = g.answer("used_by Person.nick");
+        assertTrue(nick.contains("PersonMapper.toDto(Person)"), nick);
+        assertTrue(nick.contains("PersonMapper.viaMappings(Person)"), nick);
+        assertTrue(nick.contains("[by name]"), nick);
+        String alias = g.answer("used_by PersonDto.alias");
+        assertTrue(alias.contains("PersonMapper.toDto(Person)"), alias);
+        assertTrue(alias.contains("PersonMapper.viaMappings(Person)"), alias);
+        assertTrue(g.answer("used_by Person.address").contains("PersonMapper.toDto(Person)"));
+        assertTrue(g.answer("used_by Address.city").contains("PersonMapper.toDto(Person)"));
+        assertTrue(g.answer("used_by PersonDto.city").contains("PersonMapper.toDto(Person)"));
+    }
+
+    @Test
+    void equalPropertyNamesMapWithoutAnAnnotation(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/Person.java",
+                "package p; class Person { String email; String login; String secret; }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/PersonDto.java",
+                "package p; class PersonDto { String email; String secret; }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/PersonMapper.java",
+                "package p; import org.mapstruct.*;\n"
+                        + "@Mapper interface PersonMapper {\n"
+                        + "  @Mapping(source = \"login\", target = \"email\")\n"
+                        + "  @Mapping(target = \"secret\", ignore = true)\n"
+                        + "  PersonDto toDto(Person p);\n"
+                        + "  PersonDto plain(Person p);\n"
+                        + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String plainEmail = g.answer("used_by Person.email");
+        assertTrue(plainEmail.contains("PersonMapper.plain(Person)"), plainEmail);
+        assertFalse(plainEmail.contains("PersonMapper.toDto(Person)"), plainEmail);
+        String plainDto = g.answer("used_by PersonDto.email");
+        assertTrue(plainDto.contains("PersonMapper.plain(Person)"), plainDto);
+        assertTrue(plainDto.contains("PersonMapper.toDto(Person)"), plainDto);
+        assertTrue(g.answer("used_by Person.login").contains("PersonMapper.toDto(Person)"));
+        String secret = g.answer("used_by Person.secret");
+        assertTrue(secret.contains("PersonMapper.plain(Person)"), secret);
+        assertFalse(secret.contains("PersonMapper.toDto(Person)"), secret);
+        String dtoSecret = g.answer("used_by PersonDto.secret");
+        assertTrue(dtoSecret.contains("PersonMapper.plain(Person)"), dtoSecret);
+        assertFalse(dtoSecret.contains("PersonMapper.toDto(Person)"), dtoSecret);
+    }
 }

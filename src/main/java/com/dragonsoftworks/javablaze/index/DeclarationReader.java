@@ -6,6 +6,7 @@ import com.dragonsoftworks.javablaze.model.FMember;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.rules.Lombok;
+import com.dragonsoftworks.javablaze.rules.MapStruct;
 import com.dragonsoftworks.javablaze.rules.spring.SpringFunctional;
 import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
 import com.dragonsoftworks.javablaze.rules.support.Literals;
@@ -377,6 +378,7 @@ final class DeclarationReader {
         m.lastLine = cursor.line(md.declarationSourceEnd);
         m.annotations.addAll(Names.annotationNames(md.annotations));
         addAnnotations(m.annotationLines, md.annotations);
+        m.mappings.addAll(MapStruct.mappings(md.annotations, cursor.consts::get, cursor.src));
         m.listens.addAll(SpringRules.listenedClasses(md.annotations));
         binder.methodKeys(t, md, m.name);
         m.runs.addAll(
