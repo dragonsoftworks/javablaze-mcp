@@ -12,8 +12,10 @@ import org.eclipse.jdt.internal.compiler.ast.MemberValuePair;
 import org.eclipse.jdt.internal.compiler.ast.RecordComponent;
 import org.eclipse.jdt.internal.compiler.ast.TrueLiteral;
 import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.TypeReference;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -24,6 +26,9 @@ import java.util.function.IntUnaryOperator;
 public record Lombok(FFile file, IntUnaryOperator line) {
 
     private static final Set<String> ALL = Set.of("Data", "Value");
+
+    private static final Set<String> CONSTRUCTORS =
+            Set.of("NoArgsConstructor", "RequiredArgsConstructor", "AllArgsConstructor");
 
     /**
      * Adds Lombok and record members to the type; {@code line} maps a source offset to its line.
@@ -49,6 +54,7 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         record(td, t, taken);
         enumImplicit(td, t, taken);
         classLevel(td, t, taken);
+        constructors(td, t);
         if (td.fields == null) {
             return;
         }
@@ -60,6 +66,68 @@ public record Lombok(FFile file, IntUnaryOperator line) {
                 field(t, f, getter, setter, taken);
             }
         }
+    }
+
+    /** The constructors Lombok writes, in place of the default one. */
+    private void constructors(TypeDeclaration td, FType t) {
+        if (TypeDeclaration.kind(td.modifiers) == TypeDeclaration.RECORD_DECL) {
+            return;
+        }
+        boolean asked = t.annotations.stream().anyMatch(CONSTRUCTORS::contains);
+        boolean written = t.methods.stream().anyMatch(m -> m.name.equals("<init>") && !m.implicit);
+        boolean byDefault = !asked && !written && t.annotations.stream().anyMatch(ALL::contains);
+        if (!asked && !byDefault) {
+            return;
+        }
+        t.methods.removeIf(m -> m.name.equals("<init>") && m.implicit);
+        if (t.annotations.contains("NoArgsConstructor")) {
+            constructor(t, List.of());
+        }
+        if (t.annotations.contains("RequiredArgsConstructor") || (byDefault && !t.annotations.contains("Value"))) {
+            constructor(t, fields(td, t, true));
+        }
+        if (t.annotations.contains("AllArgsConstructor") || (byDefault && t.annotations.contains("Value"))) {
+            constructor(t, fields(td, t, false));
+        }
+    }
+
+    /** The fields a constructor takes: those without a value, and for a required one only the final or non-null. */
+    private static List<FieldDeclaration> fields(TypeDeclaration td, FType t, boolean required) {
+        List<FieldDeclaration> out = new ArrayList<>();
+        for (FieldDeclaration f : td.fields == null ? new FieldDeclaration[0] : td.fields) {
+            if (f.type == null || f.name == null || f.isStatic()) {
+                continue;
+            }
+            boolean fin = (f.modifiers & ClassFileConstants.AccFinal) != 0 || t.annotations.contains("Value");
+            boolean open = f.initialization == null;
+            boolean must = open && (fin || Names.annotationNames(f.annotations).contains("NonNull"));
+            if (required ? must : open || !fin) {
+                out.add(f);
+            }
+        }
+        return out;
+    }
+
+    private void constructor(FType t, List<FieldDeclaration> from) {
+        List<String> params = from.stream().map(f -> simpleType(f.type)).toList();
+        if (t.methods.stream().anyMatch(m -> m.name.equals("<init>") && m.params.equals(params))) {
+            return;
+        }
+        FMethod m = new FMethod();
+        m.owner = t;
+        m.name = "<init>";
+        m.params.addAll(params);
+        from.forEach(f -> m.paramArgs.add(Names.typeArgs(f.type)));
+        m.line = t.line;
+        m.firstLine = t.line;
+        m.lastLine = t.line;
+        m.implicit = true;
+        m.ctx = new Ctx(file, t, m);
+        t.methods.add(m);
+    }
+
+    private static String simpleType(TypeReference type) {
+        return Names.typeName(type) + "[]".repeat(type.dimensions());
     }
 
     /** The static values() and valueOf(String) every enum has, owned by the enum type. */
@@ -84,8 +152,9 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         for (RecordComponent rc : td.recordComponents) {
             String name = new String(rc.name);
             String ty =
-                    rc.type == null || rc.type.dimensions() > 0 ? null : Names.typeName(rc.type);
-            t.addMember(name, ty, line.applyAsInt(rc.sourceStart));
+                    Names.written(rc.type);
+            int at = line.applyAsInt(rc.sourceStart);
+            t.addMember(name, ty, at, Names.typeArgs(rc.type), at, at);
             FMethod acc = synth(t, name, List.of(), ty, line.applyAsInt(rc.sourceStart), taken);
             if (acc != null) {
                 acc.recordAccessor = true;

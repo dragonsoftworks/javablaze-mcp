@@ -14,10 +14,10 @@ public sealed interface TExpr {
     /** {@code super}. */
     record Super() implements TExpr {}
 
-    /** A declared type's simple name. */
+    /** A declared type's name as written, without its type arguments. */
     record Named(String simple) implements TExpr {}
 
-    /** A declared type with the simple names of its type arguments (null = none named). */
+    /** A declared type with its type arguments as written (null = none named). */
     record Applied(String simple, List<String> args) implements TExpr {}
 
     /**
@@ -41,8 +41,14 @@ public sealed interface TExpr {
     /** An array whose elements are of the type {@code elem} (nested for more dimensions). */
     record Array(TExpr elem) implements TExpr {}
 
-    /** An element read off an array expression. */
+    /** An element of an array, or of the collection a for-each goes over. */
     record Element(TExpr array) implements TExpr {}
+
+    /** A lambda or a method reference that gives back {@code result}. */
+    record Function(TExpr result) implements TExpr {}
+
+    /** One of two expressions ({@code c ? a : b}). */
+    record Either(TExpr a, TExpr b) implements TExpr {}
 
     /** A type that cannot be told. */
     record Unknown() implements TExpr {}

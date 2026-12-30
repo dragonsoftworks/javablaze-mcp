@@ -16,8 +16,10 @@ import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TExpr.Applied;
 import com.dragonsoftworks.javablaze.model.TExpr.Array;
 import com.dragonsoftworks.javablaze.model.TExpr.CallOf;
+import com.dragonsoftworks.javablaze.model.TExpr.Either;
 import com.dragonsoftworks.javablaze.model.TExpr.Element;
 import com.dragonsoftworks.javablaze.model.TExpr.FieldOf;
+import com.dragonsoftworks.javablaze.model.TExpr.Function;
 import com.dragonsoftworks.javablaze.model.TExpr.Implicit;
 import com.dragonsoftworks.javablaze.model.TExpr.LambdaParam;
 import com.dragonsoftworks.javablaze.model.TExpr.Name;
@@ -278,17 +280,29 @@ public final class ReceiverTyping {
         if (bound != null) {
             return resolveName(bound, ctx);
         }
-        List<FType> decls =
-                simple.indexOf('.') < 0
-                        ? typeInScope(simple, ctx.file, ctx.type)
-                        // regex: splits a written dotted type name
-                        : qualified(simple.split("\\."), ctx.file, ctx.type);
-        if (decls.isEmpty()) {
-            String last = Names.simple(simple);
-            return simple.equals(last) ? List.of(new T(simple, null)) : resolveName(last, ctx);
+        if (simple.endsWith("[]")) {
+            List<T> elem = resolveName(simple.substring(0, simple.length() - 2), ctx);
+            return List.of(arrayOf(elem));
         }
-        return decls.stream().map(d -> new T(simple, d)).toList();
+        List<FType> decls = named(simple, ctx.file, ctx.type);
+        return decls.isEmpty()
+                ? List.of(new T(Names.simple(simple), null))
+                : decls.stream().map(d -> new T(d.simple, d)).toList();
     }
+
+    /** The types a written name stands for there, dotted or not. */
+    private List<FType> named(String name, FFile file, FType from) {
+        return name.indexOf('.') < 0
+                ? typeInScope(name, file, from)
+                // regex: splits a written dotted type name
+                : qualified(name.split("\\."), file, from);
+    }
+
+    private static T arrayOf(List<T> elem) {
+        return new T(ARRAY, null, Collections.singletonList(elem.size() == 1 ? elem.get(0) : null));
+    }
+
+    private static final String ARRAY = "[]";
 
     /**
      * The bound written on a type variable in scope (the method's, then the enclosing types'), else
@@ -335,22 +349,27 @@ public final class ReceiverTyping {
         if (e instanceof CallOf c) {
             return callResultType(c.site());
         }
-        if (e instanceof Element) {
-            TExpr elem = arrayShape(e, ctx);
-            return elem == null || elem instanceof Array ? List.of() : typeOf(elem, ctx);
+        if (e instanceof Element el) {
+            return elementOf(typeOf(el.array(), ctx));
+        }
+        if (e instanceof Array a) {
+            return List.of(arrayOf(typeOf(a.elem(), ctx)));
+        }
+        if (e instanceof Either x) {
+            List<T> a = typeOf(x.a(), ctx);
+            return a.equals(typeOf(x.b(), ctx)) ? a : List.of();
         }
         return List.of();
     }
 
-    /** The declared type of a local or an element of a local array; null when not known. */
-    private TExpr arrayShape(TExpr e, Ctx ctx) {
-        if (e instanceof Name n) {
-            return ctx.localAt(n.id(), n.pos());
+    /** What an array or a JDK collection holds. */
+    private static List<T> elementOf(List<T> of) {
+        if (of.size() != 1 || of.get(0).decl() != null) {
+            return List.of();
         }
-        if (e instanceof Element el && arrayShape(el.array(), ctx) instanceof Array a) {
-            return a.elem();
-        }
-        return null;
+        T t = of.get(0);
+        T held = ARRAY.equals(t.simple()) ? typeArg(t, 0) : typeArg(t, JdkLambdas.element(t.simple()));
+        return held == null ? List.of() : List.of(held);
     }
 
     /** The types with their written type arguments resolved in the declaring scope. */
@@ -360,11 +379,37 @@ public final class ReceiverTyping {
         }
         List<T> resolved = new ArrayList<>();
         for (String name : args) {
-            List<FType> d = name == null ? List.of() : typeInScope(name, file, from);
-            // an argument that names no single source type is unknown, never guessed
-            resolved.add(d.size() == 1 ? new T(name, d.get(0)) : null);
+            resolved.add(argument(name, null, file, from));
         }
         return types.stream().map(t -> new T(t.simple(), t.decl(), resolved)).toList();
+    }
+
+    /** A type argument as written, its own arguments included; null when it names no one type. */
+    private T argument(String written, FMethod method, FFile file, FType from) {
+        if (written == null || written.equals("?")) {
+            return null;
+        }
+        if (written.endsWith("[]")) {
+            T elem = argument(written.substring(0, written.length() - 2), method, file, from);
+            return new T(ARRAY, null, Collections.singletonList(elem));
+        }
+        int open = written.indexOf('<');
+        T head = onlyType(open < 0 ? written : written.substring(0, open), method, file, from);
+        if (head == null || open < 0) {
+            return head;
+        }
+        List<T> inner = new ArrayList<>();
+        int depth = 0;
+        int start = open + 1;
+        for (int i = start; i < written.length(); i++) {
+            char c = written.charAt(i);
+            if (depth == 0 && (c == ',' || i == written.length() - 1)) {
+                inner.add(argument(written.substring(start, i), method, file, from));
+                start = i + 1;
+            }
+            depth += c == '<' ? 1 : c == '>' ? -1 : 0;
+        }
+        return new T(head.simple(), head.decl(), inner);
     }
 
     /**
@@ -373,15 +418,12 @@ public final class ReceiverTyping {
      */
     private List<T> lambdaParamType(LambdaParam p) {
         Site call = p.call();
-        Set<FType> hit = new LinkedHashSet<>();
+        Set<T> hit = new LinkedHashSet<>();
         for (T r : typeOf(call.recv, call.ctx)) {
             int[] idx =
                     r.decl() == null ? JdkLambdas.argIndexes(r.simple(), call.name) : new int[0];
             if (p.param() < idx.length && idx[p.param()] < r.args().size()) {
-                hit.add(
-                        Optional.ofNullable(r.args().get(idx[p.param()]))
-                                .map(T::decl)
-                                .orElse(null));
+                hit.add(r.args().get(idx[p.param()]));
             }
         }
         if (hit.isEmpty()) {
@@ -396,8 +438,7 @@ public final class ReceiverTyping {
         if (hit.size() != 1 || hit.contains(null)) {
             return List.of();
         }
-        FType d = hit.iterator().next();
-        return List.of(new T(d.simple, d));
+        return new ArrayList<>(hit);
     }
 
     /**
@@ -417,7 +458,7 @@ public final class ReceiverTyping {
             if (p.param() >= idx.length || idx[p.param()] >= args.size()) {
                 return null;
             }
-            return onlyType(args.get(idx[p.param()]), m, m.ctx.file, m.owner);
+            return argument(args.get(idx[p.param()]), m, m.ctx.file, m.owner);
         }
         if (own.size() != 1 || !own.get(0).isInterface) {
             return null;
@@ -435,11 +476,11 @@ public final class ReceiverTyping {
         if (name == null || boundOf(name, method, from) != null) {
             return null;
         }
-        List<FType> d = typeInScope(name, file, from);
+        List<FType> d = named(name, file, from);
         if (d.size() == 1) {
-            return new T(name, d.get(0));
+            return new T(d.get(0).simple, d.get(0));
         }
-        return d.isEmpty() && name.length() > 2 ? new T(name, null) : null;
+        return d.isEmpty() && name.length() > 2 ? new T(Names.simple(name), null) : null;
     }
 
     private List<T> qualifiedType(QName q, Ctx ctx) {
@@ -539,6 +580,10 @@ public final class ReceiverTyping {
         }
         T r = recv.get(0);
         boolean typed = !r.args().isEmpty();
+        List<T> made = typed ? lambdaResult(r, site) : List.of();
+        if (!made.isEmpty()) {
+            return made;
+        }
         JdkLambdas.Result ret =
                 typed
                         ? JdkLambdas.result(r.simple(), site.name)
@@ -561,8 +606,26 @@ public final class ReceiverTyping {
         return List.of(new T(ret.wrap(), null, parts));
     }
 
+    /** A stream or an optional of what a lambda gives back, and the entries of a map. */
+    private List<T> lambdaResult(T r, Site site) {
+        if ("entrySet".equals(site.name) && JdkLambdas.result(r.simple(), "values") != null) {
+            return List.of(new T("Set", null, List.of(new T("Entry", null, r.args()))));
+        }
+        boolean holder = "Stream".equals(r.simple()) || "Optional".equals(r.simple());
+        boolean flat = "flatMap".equals(site.name);
+        if (!holder || !(flat || "map".equals(site.name)) || site.args.isEmpty()
+                || !(site.args.get(0) instanceof Function f)) {
+            return List.of();
+        }
+        List<T> back = typeOf(f.result(), site.ctx);
+        if (back.size() != 1) {
+            return List.of(new T(r.simple(), null));
+        }
+        return List.of(flat ? back.get(0) : new T(r.simple(), null, List.of(back.get(0))));
+    }
+
     private static T typeArg(T r, int i) {
-        return i < r.args().size() ? r.args().get(i) : null;
+        return i >= 0 && i < r.args().size() ? r.args().get(i) : null;
     }
 
     private T valueType(Site site, int i) {
@@ -602,17 +665,8 @@ public final class ReceiverTyping {
                 if (ty == null) {
                     return Optional.of(enumConstantType(a));
                 }
-                String bound = boundOf(ty, null, a);
-                List<FType> d = typeInScope(bound != null ? bound : ty, a.file, a);
-                List<String> args = a.member(field).args();
-                return Optional.of(
-                        withArgs(
-                                d.isEmpty()
-                                        ? List.of(new T(ty, null))
-                                        : d.stream().map(x -> new T(x.simple, x)).toList(),
-                                args,
-                                a.file,
-                                a));
+                List<T> held = resolveName(ty, new Ctx(a.file, a, null));
+                return Optional.of(withArgs(held, a.member(field).args(), a.file, a));
             }
         }
         return Optional.empty();
@@ -759,11 +813,45 @@ public final class ReceiverTyping {
         List<T> types = typeOf(s.recv, ctx);
         if (types.isEmpty()) {
             // a lambda parameter typed by a library type argument: no by-name guess
-            return s.recv instanceof Name n && untypedLocal(n, ctx)
+            return (s.recv instanceof Name n && untypedLocal(n, ctx)) || fromLibrary(s.recv, ctx, 0)
                     ? new Res(List.of(), GUESS)
                     : byNameOnly(s, recvText(s.recv));
         }
         return computeTyped(s, types);
+    }
+
+    /**
+     * A value a chain of calls without arguments takes out of a library type that holds no source
+     * type ({@code ex.getBindingResult().getFieldErrors().stream()}): it is no source type either.
+     */
+    private boolean fromLibrary(TExpr e, Ctx ctx, int depth) {
+        if (depth > 12) {
+            return false;
+        }
+        if (e instanceof CallOf c) {
+            Site s = c.site();
+            return s.argc == 0 && !s.methodRef && libraryValue(s.recv, s.ctx, depth + 1);
+        }
+        return e instanceof Name n
+                && ctx.localAt(n.id(), n.pos()) instanceof LambdaParam p
+                && JdkLambdas.handsElements(p.call().name)
+                && p.call().argc == 1
+                && libraryValue(p.call().recv, p.call().ctx, depth + 1);
+    }
+
+    private boolean libraryValue(TExpr e, Ctx ctx, int depth) {
+        if (e instanceof Implicit || e instanceof This || e instanceof Super || e instanceof Unknown) {
+            return false;
+        }
+        List<T> types = typeOf(e, ctx);
+        return types.isEmpty()
+                ? fromLibrary(e, ctx, depth)
+                : types.stream()
+                        .allMatch(t -> t.decl() == null
+                                && t.args().isEmpty()
+                                && t.simple() != null
+                                && t.simple().length() > 2
+                                && !JdkLambdas.holds(t.simple()));
     }
 
     /**
@@ -781,7 +869,7 @@ public final class ReceiverTyping {
         List<String> args = called.get(0).paramArgs.get(p.arg());
         String arg = p.param() < args.size() ? args.get(p.param()) : null;
         return arg != null
-                && !allTypeVariables(List.of(new T(arg, null)))
+                && !allTypeVariables(List.of(new T(arg, null)), ctx.file)
                 && typeInScope(arg, ctx.file, ctx.type).isEmpty();
     }
 
@@ -835,17 +923,9 @@ public final class ReceiverTyping {
                 .anyMatch(t -> t.decl() != null && librarySupertypeCall(t.decl(), s.name))) {
             return new Res(List.of(), "library");
         }
-        boolean declared =
-                types.stream()
-                        .anyMatch(t -> t.decl() != null || !index.types(t.simple()).isEmpty());
-        if (declared && s.methodRef) {
-            // x::name has a known receiver type; a source type without the method is no by-name
-            // guess
-            return new Res(List.of(), "outside sources");
-        }
-        // a source type without the method falls through to the by-name strategies, like codegraph;
-        // a type variable (E, T2, ID) is no type codegraph knows: the by-name strategies decide
-        return declared || allTypeVariables(types)
+        // a source type without the method says so (an enum's name()): another type's is no answer;
+        // a type variable (E, T2, ID) is no known type: the by-name strategies decide
+        return allTypeVariables(types, s.ctx.file)
                 ? byNameOnly(s, recvText(s.recv))
                 : new Res(List.of(), "outside sources");
     }
@@ -855,18 +935,20 @@ public final class ReceiverTyping {
         if (t.decl() != null) {
             return onType(t.decl(), s, 0);
         }
-        if (!index.types(t.simple()).isEmpty()) {
+        if (index.types(t.simple()).size() == 1 && !s.ctx.file.single.containsKey(t.simple())) {
             return onName(t.simple(), s, 0, new HashSet<>());
         }
         return null;
     }
 
-    private static boolean allTypeVariables(List<T> types) {
+    private static boolean allTypeVariables(List<T> types, FFile file) {
         // regex: matches a Java type-variable name read from the index, not code text.
         return types.stream()
                 .allMatch(t ->
                         t.decl() == null
                                 && t.simple() != null
+                                // an imported one is a class: URI
+                                && !file.single.containsKey(t.simple())
                                 && t.simple().matches("[A-Z][A-Z0-9]{0,2}"));
     }
 
@@ -1162,7 +1244,9 @@ public final class ReceiverTyping {
             return null;
         }
         boolean prod = !testFile(s.ctx.file);
-        for (FType t : preferFile(index.types(cap), s.ctx.file)) {
+        List<FType> named = index.types(cap);
+        // several types of that name: the receiver's name does not tell which
+        for (FType t : named.size() == 1 ? named : List.<FType>of()) {
             if ((anon(t) && t.file != s.ctx.file) || (prod && testFile(t.file))) {
                 continue;
             }
@@ -1172,12 +1256,6 @@ public final class ReceiverTyping {
             }
         }
         return null;
-    }
-
-    private static List<FType> preferFile(List<FType> ts, FFile f) {
-        List<FType> out = new ArrayList<>(ts.stream().filter(t -> t.file == f).toList());
-        out.addAll(ts.stream().filter(t -> t.file != f).toList());
-        return out;
     }
 
     private static boolean fits(FMethod m, List<List<String>> args) {
@@ -1270,7 +1348,7 @@ public final class ReceiverTyping {
             Set<String> names = new LinkedHashSet<>();
             for (T t : typeOf(a, s.ctx)) {
                 // a type variable says nothing about the argument
-                if (allTypeVariables(List.of(t))) {
+                if (allTypeVariables(List.of(t), s.ctx.file)) {
                     continue;
                 }
                 names.add(t.simple());

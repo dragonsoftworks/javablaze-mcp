@@ -397,6 +397,48 @@ if (angular) {
     const got = (await ask('search', { pattern: n.name.text })).filter((r) => !/test\]/.test(r.text) && /\.tsx?$/.test(r.file) && r.text.replace(/ {2}\[.*| \(.*/g, '') === n.name.text).map((r) => `${r.file}:${r.line}`);
     search.add(`search ${n.name.text}`, new Set([place]), new Set(), new Set(got));
   }
-  [type, klass, template, fn, member, search].forEach((x) => x.print());
+  const calls = new Score('web calls');
+  const source = new Score('web source');
+  const nameOf = (d) => {
+    if (!d.name && !ts.isClassDeclaration(d) && !ts.isFunctionDeclaration(d)) return undefined;
+    const own = d.name?.getText(d.getSourceFile()) ?? 'default';
+    const owners = [];
+    for (let p = d.parent; p; p = p.parent) {
+      if (ts.isFunctionLike(p) && !ts.isConstructorDeclaration(p)) return undefined;
+      if (p.name && !ts.isSourceFile(p) && !ts.isPropertyAssignment(p)) owners.push(p);
+    }
+    const owner = owners.find((p) => ts.isClassLike(p) || ts.isInterfaceDeclaration(p) || ts.isEnumDeclaration(p)) ?? owners.at(-1);
+    return owner ? `${owner.name.getText(owner.getSourceFile())}.${own}` : own;
+  };
+  const ask1 = async (name, args) => (await rpc('tools/call', { name, arguments: { ...args, root } })).content?.map((c) => c.text).join('\n') ?? '';
+  const bodies = [...jobs.fn.filter(once).map(([s, n]) => [s, n, n.name.text]), ...jobs.member.filter(([, , c]) => count.get(c.name.text) === 1).map(([s, m, c]) => [s, m, `${c.name.text}.${m.name.text}`])];
+  for (const [s, n, q] of sample(bodies)) {
+    const want = new Set();
+    const maybe = new Set();
+    const visit = (x) => {
+      let f = ts.isCallExpression(x) || ts.isNewExpression(x) ? x.expression : ts.isJsxOpeningElement(x) || ts.isJsxSelfClosingElement(x) ? x.tagName : undefined;
+      while (f && (ts.isParenthesizedExpression(f) || ts.isNonNullExpression(f))) f = f.expression;
+      const at = f && (ts.isPropertyAccessExpression(f) ? f.name : ts.isIdentifier(f) ? f : undefined);
+      let sym = at && checker.getSymbolAtLocation(at);
+      if (sym && sym.flags & ts.SymbolFlags.Alias) sym = checker.getAliasedSymbol(sym);
+      for (const d of sym?.declarations ?? []) {
+        const file = d.getSourceFile().fileName;
+        if (!file.startsWith(path.join(front, 'src'))) continue;
+        const name = nameOf(d);
+        // a member of the object a function returns: named after the function, and not asked for
+        for (let p = d.parent; !name && p; p = p.parent) if (ts.isFunctionDeclaration(p) && p.name && d.name) maybe.add(`${p.name.text}.${d.name.getText()}`);
+        if (name) (generated(file) ? maybe : want).add((ts.isNewExpression(x) ? 'new ' : '') + name);
+      }
+      ts.forEachChild(x, visit);
+    };
+    visit(n);
+    const got = (await ask('calls', { target: q, depth: 1 })).filter((r) => !/^[A-Z]+ \//.test(r.text)).map((r) => r.text.replace(/ {2}\[.*/, '').replace(/ x\d+$/, ''));
+    if (want.size || got.length) calls.add(`calls ${q}`, want, maybe, new Set(got));
+    const whole = ts.isVariableDeclaration(n) ? n.parent.parent : n;
+    const m = new RegExp(`^${rel(s.fileName).replace(/[.\\[\\]()+$]/g, '\\$&')}:(\\d+)-(\\d+)  `, 'm').exec(await ask1('source', { target: q }));
+    const starts = line(s, whole.getStart(s, true)) >= Number(m?.[1]) && Number(m?.[1]) >= line(s, whole.getFullStart());
+    source.add(`source ${q}`, new Set([`ends ${line(s, whole.end)}, starts right`]), new Set(), new Set(m ? [`ends ${m[2]}, starts ${starts ? 'right' : m[1]}`] : []));
+  }
+  [type, klass, template, fn, member, search, calls, source].forEach((x) => x.print());
 }
 server.kill();

@@ -77,6 +77,12 @@ public final class JdkLambdas {
                                     Map.entry("allMatch", new int[] {0}),
                                     Map.entry("noneMatch", new int[] {0}),
                                     Map.entry("mapToInt", new int[] {0}),
+                                    Map.entry("mapToLong", new int[] {0}),
+                                    Map.entry("mapToDouble", new int[] {0}),
+                                    Map.entry("mapToObj", new int[] {0}),
+                                    Map.entry("sorted", new int[] {0, 0}),
+                                    Map.entry("max", new int[] {0, 0}),
+                                    Map.entry("min", new int[] {0, 0}),
                                     Map.entry("takeWhile", new int[] {0}),
                                     Map.entry("dropWhile", new int[] {0})));
 
@@ -124,9 +130,20 @@ public final class JdkLambdas {
                     "collection",
                             Map.of(
                                     "stream", new Result("Stream", new int[] {0}),
+                                    "parallelStream", new Result("Stream", new int[] {0}),
+                                    "iterator", new Result("Iterator", new int[] {0}),
+                                    "subList", new Result("List", new int[] {0}),
+                                    "reversed", new Result("List", new int[] {0}),
+                                    "removeFirst", new Result(null, new int[] {0}),
+                                    "removeLast", new Result(null, new int[] {0}),
                                     "get", new Result(null, new int[] {0}),
                                     "getFirst", new Result(null, new int[] {0}),
                                     "getLast", new Result(null, new int[] {0})),
+                    "Iterator", Map.of("next", new Result(null, new int[] {0})),
+                    "Entry",
+                            Map.of(
+                                    "getKey", new Result(null, new int[] {0}),
+                                    "getValue", new Result(null, new int[] {1})),
                     "Page", Map.of("getContent", new Result("List", new int[] {0})),
                     "Slice", Map.of("getContent", new Result("List", new int[] {0})),
                     "Future",
@@ -137,6 +154,9 @@ public final class JdkLambdas {
                     "map",
                             Map.of(
                                     "get", new Result(null, new int[] {1}),
+                                    "remove", new Result(null, new int[] {1}),
+                                    "values", new Result("Collection", new int[] {1}),
+                                    "keySet", new Result("Set", new int[] {0}),
                                     "getOrDefault", new Result(null, new int[] {1})),
                     "Optional",
                             Map.ofEntries(
@@ -155,6 +175,8 @@ public final class JdkLambdas {
                                     Map.entry("takeWhile", new Result("Stream", new int[] {0})),
                                     Map.entry("dropWhile", new Result("Stream", new int[] {0})),
                                     Map.entry("findFirst", new Result("Optional", new int[] {0})),
+                                    Map.entry("max", new Result("Optional", new int[] {0})),
+                                    Map.entry("min", new Result("Optional", new int[] {0})),
                                     Map.entry("findAny", new Result("Optional", new int[] {0})),
                                     Map.entry("toList", new Result("List", new int[] {0}))));
 
@@ -175,6 +197,25 @@ public final class JdkLambdas {
                                     "ofNullable", new Result("Optional", new int[] {0})),
                     "Stream", Map.of("of", new Result("Stream", new int[] {0})));
 
+    private static final Set<String> ELEMENT_LAMBDAS =
+            Set.of("map", "filter", "forEach", "anyMatch", "allMatch", "noneMatch", "flatMap", "mapToInt",
+                    "mapToLong", "peek", "ifPresent", "removeIf");
+
+    /** Whether a method of a stream, a collection or an optional hands its lambda what it holds. */
+    public static boolean handsElements(String method) {
+        return ELEMENT_LAMBDAS.contains(method);
+    }
+
+    /** Whether a JDK type holds values of a type its bare name does not tell. */
+    public static boolean holds(String type) {
+        return COLLECTIONS.contains(type)
+                || MAPS.contains(type)
+                || FUTURES.contains(type)
+                || Set.of("Object", "Optional", "Stream", "Page", "Slice", "Supplier", "Class", "Entry", "Iterator",
+                                "ResponseEntity", "AtomicReference", "ThreadLocal", "ObjectProvider")
+                        .contains(type);
+    }
+
     /** The type-argument source of a method's result on an instance of a JDK generic type. */
     public static Result result(String type, String method) {
         return RESULTS.getOrDefault(family(type), Map.of()).get(method);
@@ -183,6 +224,11 @@ public final class JdkLambdas {
     /** The argument source of a static JDK generic method's result. */
     public static Result staticResult(String owner, String method) {
         return STATIC_RESULTS.getOrDefault(owner, Map.of()).get(method);
+    }
+
+    /** What a for-each over a value of a JDK type hands out: the index of the type argument, or -1. */
+    public static int element(String type) {
+        return COLLECTIONS.contains(type) || type.equals("Page") || type.equals("Slice") ? 0 : -1;
     }
 
     private static String family(String type) {

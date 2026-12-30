@@ -4,6 +4,8 @@ import com.dragonsoftworks.javablaze.model.FMember;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.MemberUse;
+import com.dragonsoftworks.javablaze.model.web.WebSpan;
+import com.dragonsoftworks.javablaze.model.web.WebSymbol;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -32,7 +34,10 @@ record Source(Lookup lookup) {
                         ? new ArrayList<>(lookup.findMembers(asked))
                         : new ArrayList<>();
         if (methods.isEmpty() && types.isEmpty() && members.isEmpty()) {
-            return lookup.notFound(asked);
+            List<WebSymbol> web = lookup.webSymbols(asked);
+            StringBuilder out = new StringBuilder();
+            web.forEach(d -> appendWeb(out, d, budget));
+            return web.isEmpty() ? lookup.notFound(asked) : out.toString();
         }
         methods.sort(
                 Comparator.comparing((FMethod m) -> m.owner.file.path)
@@ -56,7 +61,33 @@ record Source(Lookup lookup) {
         for (Lookup.Member m : members) {
             appendMember(out, m, budget);
         }
+        // the web code can have the same name; a generated copy of the Java type says nothing new
+        lookup.webSymbols(asked).stream()
+                .filter(d -> !lookup.index.symbols().generated(d))
+                .forEach(d -> appendWeb(out, d, budget));
         return out.toString();
+    }
+
+    /** A web declaration: its code; a class by its members' rows, as a Java type. */
+    private void appendWeb(StringBuilder out, WebSymbol d, int[] budget) {
+        if (d.kind().equals("class")) {
+            out.append(Lookup.row(d.file(), d.line(), d.name())).append('\n');
+            lookup.index.symbols().declared().stream()
+                    .filter(m -> m.file().equals(d.file()) && m.name().startsWith(d.name() + "."))
+                    .forEach(m -> out.append(Lookup.row(m.file(), m.line(), m.name())).append('\n'));
+            return;
+        }
+        for (WebSpan s : lookup.index.symbols().spans(d)) {
+            int count = s.last() - s.first() + 1;
+            out.append(s.file()).append(':').append(s.first()).append('-').append(s.last()).append("  ").append(d.name());
+            if (count > budget[0]) {
+                out.append("  [not shown: ").append(count).append(" lines]\n");
+                continue;
+            }
+            budget[0] -= count;
+            out.append('\n');
+            appendCodeLines(out, s.file(), s.first(), s.last());
+        }
     }
 
     private static List<FMethod> distinctMethods(List<FMethod> methods) {

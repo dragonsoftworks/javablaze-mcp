@@ -1,12 +1,20 @@
 package com.dragonsoftworks.javablaze.verbs;
 
 import com.dragonsoftworks.javablaze.index.ReceiverTyping;
+import com.dragonsoftworks.javablaze.index.web.Join;
+import com.dragonsoftworks.javablaze.index.web.ts.Symbols;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.model.Site;
+import com.dragonsoftworks.javablaze.model.web.Request;
+import com.dragonsoftworks.javablaze.model.web.WebCall;
+import com.dragonsoftworks.javablaze.model.web.WebSymbol;
+import com.dragonsoftworks.javablaze.rules.support.Names;
+
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -40,6 +48,18 @@ record Calls(Lookup lookup) {
 
     String of(String target, int depth, int page) {
         int max = Math.max(1, Math.min(depth == 0 ? DEPTH : depth, DEPTH));
+        List<WebSymbol> web = Grammar.isRoute(target) ? List.of() : lookup.webSymbols(target);
+        if (!web.isEmpty() && !lookup.inJava(target)) {
+            return webCalls("calls", web, max, page);
+        }
+        String java = javaCalls(target, max, page);
+        // a name both sides have: the web code has a section of its own when it calls anything
+        List<WebSymbol> written = web.stream().filter(d -> !lookup.index.symbols().generated(d)).toList();
+        String more = written.isEmpty() ? "" : webCalls("web calls", written, max, page);
+        return more.contains("web calls (0)") ? java : java + more;
+    }
+
+    private String javaCalls(String target, int max, int page) {
         List<Route> routes = routesOf(target);
         List<FType> types = typesOf(target, routes);
         List<FMethod> targets = targetsOf(target, routes, types);
@@ -140,7 +160,62 @@ record Calls(Lookup lookup) {
         }
     }
 
+    /** What web code calls: its own declarations, and the routes its requests reach. */
+    private String webCalls(String title, List<WebSymbol> targets, int max, int page) {
+        Symbols symbols = lookup.index.symbols();
+        StringBuilder out = new StringBuilder();
+        if (targets.size() > 1 || !title.equals("calls")) {
+            targets.forEach(d -> out.append(Lookup.targetRow(d.name(), d.file(), d.line())));
+        }
+        List<WebCall> found = new ArrayList<>();
+        Set<String> sent = new HashSet<>();
+        symbols.entered(targets, max).forEach((span, depth) -> {
+            for (Join.Edge e : lookup.webEdges()) {
+                Request q = e.request();
+                if (q.file().equals(span.file()) && span.first() <= q.line() && q.line() <= span.last()) {
+                    Route r = e.route();
+                    String to = r.verb() + " " + r.path() + (r.handler() == null ? "" : " -> " + Names.simple(r.owner()) + "." + r.handler());
+                    found.add(new WebCall(q.file(), q.line(), to, depth, false));
+                    sent.add(q.file() + ":" + q.line());
+                }
+            }
+        });
+        // the route stands for the call of the generated client that sends it
+        symbols.calls(targets, max).stream()
+                .filter(c -> !(c.generated() && sent.contains(c.file() + ":" + c.line())))
+                .forEach(found::add);
+        found.sort(
+                Comparator.comparingInt(WebCall::depth)
+                        .thenComparing(WebCall::file)
+                        .thenComparingInt(WebCall::line)
+                        .thenComparing(WebCall::callee));
+        Map<String, WebCall> first = new LinkedHashMap<>();
+        Map<String, java.util.TreeSet<Integer>> lines = new HashMap<>();
+        for (WebCall c : found) {
+            WebCall one = first.computeIfAbsent(c.callee(), k -> c);
+            if (one.file().equals(c.file())) {
+                lines.computeIfAbsent(c.callee(), k -> new java.util.TreeSet<>()).add(c.line());
+            }
+        }
+        List<String> rows = new ArrayList<>();
+        first.forEach((callee, c) -> {
+            List<Integer> also = lines.get(callee).stream().filter(l -> l != c.line()).toList();
+            rows.add(
+                    Lookup.row(
+                            c.file(),
+                            c.line(),
+                            callee + (also.isEmpty() ? "" : " x" + (also.size() + 1)),
+                            c.depth() > 1 ? "depth " + c.depth() : null,
+                            Lookup.also(also)));
+        });
+        Reply.sectionOrZero(out, title, rows, page);
+        return out.toString();
+    }
+
     private static Row mergeRows(Row old, Row one) {
+        if (!old.first().site().ctx.file.path.equals(one.first().site().ctx.file.path)) {
+            return old;
+        }
         java.util.TreeSet<Integer> lines = new java.util.TreeSet<>(old.lines());
         lines.addAll(one.lines());
         return new Row(old.first(), old.depth(), List.copyOf(lines));

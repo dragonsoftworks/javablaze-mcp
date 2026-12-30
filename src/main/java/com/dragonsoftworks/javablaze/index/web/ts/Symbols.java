@@ -5,7 +5,9 @@ import com.dragonsoftworks.javablaze.index.web.Syntax;
 import com.dragonsoftworks.javablaze.index.web.ts.Components.Component;
 import com.dragonsoftworks.javablaze.index.web.ts.Project.Symbol;
 import com.dragonsoftworks.javablaze.model.web.UiRoute;
+import com.dragonsoftworks.javablaze.model.web.WebCall;
 import com.dragonsoftworks.javablaze.model.web.WebNode;
+import com.dragonsoftworks.javablaze.model.web.WebSpan;
 import com.dragonsoftworks.javablaze.model.web.WebSymbol;
 import com.dragonsoftworks.javablaze.model.web.WebUse;
 
@@ -15,8 +17,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -204,6 +206,44 @@ public final class Symbols {
                             ? new Ty.Inst(d, List.of())
                             : d.is("type_alias_declaration") ? types.type(d.get("value"), Map.of()) : types.pattern(d);
             out.addAll(types.members(t, member));
+        }
+        return out;
+    }
+
+    /** What the code of declarations calls, and what that calls, down to a depth. */
+    public synchronized List<WebCall> calls(List<WebSymbol> targets, int max) {
+        return new Callees(project, types).walk(nodes(targets), max).calls();
+    }
+
+    /** The lines of the declarations a walk of calls enters, by depth. */
+    public synchronized Map<WebSpan, Integer> entered(List<WebSymbol> targets, int max) {
+        Map<WebSpan, Integer> out = new LinkedHashMap<>();
+        new Callees(project, types).walk(nodes(targets), max).reached().forEach(r -> out.putIfAbsent(r.span(), r.depth()));
+        return out;
+    }
+
+    /** The lines of each declaration, its comment and decorators included. */
+    public synchronized List<WebSpan> spans(WebSymbol target) {
+        Callees c = new Callees(project, types);
+        return nodes(List.of(target)).stream().map(n -> c.span(target.name(), n)).toList();
+    }
+
+    private List<Node> nodes(List<WebSymbol> targets) {
+        List<Node> out = new ArrayList<>();
+        for (WebSymbol t : targets) {
+            int dot = t.name().indexOf('.');
+            if (dot < 0) {
+                project.decls(new Symbol(t.file(), t.name(), false)).stream().map(Callees::declaration).forEach(out::add);
+                continue;
+            }
+            String member = t.name().substring(dot + 1);
+            for (WebSymbol o : declared()) {
+                if (o.name().equals(t.name().substring(0, dot))) {
+                    for (Types.Member m : membersOf(o, member)) {
+                        m.decls().stream().filter(d -> d.source.path.equals(t.file()) && !out.contains(d)).forEach(out::add);
+                    }
+                }
+            }
         }
         return out;
     }

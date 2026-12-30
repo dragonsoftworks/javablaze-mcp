@@ -1,0 +1,76 @@
+package com.dragonsoftworks.javablaze.verbs;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.dragonsoftworks.javablaze.index.SourceIndex;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+
+/** {@code calls} and {@code source} on web declarations. */
+class WebCallsTest {
+
+    private static Grammar project(Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/shop/Orders.java",
+                "package shop;\n"
+                        + "import org.springframework.web.bind.annotation.*;\n"
+                        + "@RestController @RequestMapping(\"/api/orders\") public class Orders {\n"
+                        + "  @GetMapping public String all() { return \"\"; }\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "src/main/java/shop/Cart.java",
+                "package shop;\npublic class Cart {\n  int total() { return 1; }\n}\n");
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(
+                root,
+                "web/src/cart.ts",
+                "/** Rounds a price. */\n"
+                        + "\n"
+                        + "export function round(n: number) { return n; }\n"
+                        + "export const load = async () => {\n"
+                        + "  const res = await fetch('/api/orders');\n"
+                        + "  return round(await res.json());\n"
+                        + "};\n"
+                        + "export class Cart {\n"
+                        + "  /** The sum. */\n"
+                        + "  total() { return round(this.tax()); }\n"
+                        + "  private tax() { return round(2); }\n"
+                        + "}\n"
+                        + "export function show() { return load(); }\n");
+        return new Grammar(SourceIndex.build(root, 2));
+    }
+
+    @Test
+    void callsFollowsWebCodeIntoTheRouteItRequests(@TempDir Path root) throws Exception {
+        String reply = project(root).answer("calls show");
+        assertTrue(reply.contains("web/src/cart.ts:13  load\n"), reply);
+        assertTrue(reply.contains("web/src/cart.ts:5  GET /api/orders -> Orders.all  [depth 2]"), reply);
+        assertTrue(reply.contains("web/src/cart.ts:6  round  [depth 2]"), reply);
+    }
+
+    @Test
+    void sourceShowsAWebDeclarationWithItsComment(@TempDir Path root) throws Exception {
+        Grammar g = project(root);
+        String round = g.answer("source round");
+        assertTrue(round.contains("web/src/cart.ts:1-3  round\n1: /** Rounds a price. */"), round);
+        assertTrue(g.answer("source load").contains("web/src/cart.ts:4-7  load"));
+    }
+
+    @Test
+    void aNameOfBothSidesAnswersForBoth(@TempDir Path root) throws Exception {
+        Grammar g = project(root);
+        String source = g.answer("source Cart.total");
+        assertTrue(source.contains("Cart.java:3-3"), source);
+        assertTrue(source.contains("web/src/cart.ts:9-10  Cart.total"), source);
+        String calls = g.answer("calls Cart.total");
+        assertTrue(calls.contains("web calls (2)"), calls);
+        assertTrue(calls.contains("web/src/cart.ts:10  Cart.tax"), calls);
+        assertFalse(g.answer("calls Orders.all").contains("web calls"));
+    }
+}

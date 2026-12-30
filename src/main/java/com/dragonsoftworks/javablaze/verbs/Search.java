@@ -55,7 +55,7 @@ record Search(Lookup lookup) {
             return out.toString();
         }
         if (nothing) {
-            return "Not found: " + pattern;
+            return glob ? "Not found: " + pattern : lookup.notFound(pattern);
         }
         Reply.section(out, "declarations", types, page);
         membersLine(found, named, out);

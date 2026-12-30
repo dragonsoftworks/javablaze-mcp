@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /** Names read off compiler AST nodes. */
 public final class Names {
@@ -60,9 +61,15 @@ public final class Names {
         return String.join(".", parts);
     }
 
+    /** A written type without type arguments: its path, with {@code []} behind it for an array. */
+    public static String written(TypeReference tr) {
+        String path = typePath(tr);
+        return path == null || tr.dimensions() == 0 ? path : path + "[]".repeat(tr.dimensions());
+    }
+
     /**
-     * The simple names of a type reference's type arguments, one per argument; null for an
-     * unbounded wildcard or a nameless one. Empty when it has none or a diamond.
+     * A type reference's type arguments as written, one per argument, their own arguments
+     * included; null for an unbounded wildcard. Empty when it has none or a diamond.
      */
     public static List<String> typeArgs(TypeReference tr) {
         TypeReference[] args = null;
@@ -75,7 +82,9 @@ public final class Names {
         if (args != null) {
             for (TypeReference a : args) {
                 TypeReference t = a instanceof Wildcard w ? w.bound : a;
-                out.add(t == null || t.dimensions() > 0 ? null : typeName(t));
+                List<String> inner = typeArgs(t);
+                String head = t == null ? null : written(t);
+                out.add(head == null || inner.isEmpty() ? head : head + "<" + inner.stream().map(i -> i == null ? "?" : i).collect(Collectors.joining(",")) + ">");
             }
         }
         return out;

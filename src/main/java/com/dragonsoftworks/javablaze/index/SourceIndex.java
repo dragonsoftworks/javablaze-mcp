@@ -27,7 +27,9 @@ import com.dragonsoftworks.javablaze.model.TExpr.CallOf;
 import com.dragonsoftworks.javablaze.model.TExpr.FieldOf;
 import com.dragonsoftworks.javablaze.model.TExpr.Implicit;
 import com.dragonsoftworks.javablaze.model.TExpr.Array;
+import com.dragonsoftworks.javablaze.model.TExpr.Either;
 import com.dragonsoftworks.javablaze.model.TExpr.Element;
+import com.dragonsoftworks.javablaze.model.TExpr.Function;
 import com.dragonsoftworks.javablaze.model.TExpr.LambdaParam;
 import com.dragonsoftworks.javablaze.model.TExpr.Name;
 import com.dragonsoftworks.javablaze.model.TExpr.Named;
@@ -62,6 +64,7 @@ import org.eclipse.jdt.internal.compiler.ast.Block;
 import org.eclipse.jdt.internal.compiler.ast.CastExpression;
 import org.eclipse.jdt.internal.compiler.ast.ClassLiteralAccess;
 import org.eclipse.jdt.internal.compiler.ast.CompilationUnitDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.ConditionalExpression;
 import org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.CaseStatement;
 import org.eclipse.jdt.internal.compiler.ast.Expression;
@@ -76,14 +79,17 @@ import org.eclipse.jdt.internal.compiler.ast.LocalDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.MessageSend;
 import org.eclipse.jdt.internal.compiler.ast.OperatorIds;
 import org.eclipse.jdt.internal.compiler.ast.MethodDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.NullLiteral;
 import org.eclipse.jdt.internal.compiler.ast.ParameterizedQualifiedTypeReference;
 import org.eclipse.jdt.internal.compiler.ast.ParameterizedSingleTypeReference;
 import org.eclipse.jdt.internal.compiler.ast.QualifiedNameReference;
 import org.eclipse.jdt.internal.compiler.ast.QualifiedTypeReference;
 import org.eclipse.jdt.internal.compiler.ast.RecordComponent;
 import org.eclipse.jdt.internal.compiler.ast.ReferenceExpression;
+import org.eclipse.jdt.internal.compiler.ast.ReturnStatement;
 import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
 import org.eclipse.jdt.internal.compiler.ast.SingleTypeReference;
+import org.eclipse.jdt.internal.compiler.ast.Statement;
 import org.eclipse.jdt.internal.compiler.ast.StringLiteral;
 import org.eclipse.jdt.internal.compiler.ast.SuperReference;
 import org.eclipse.jdt.internal.compiler.ast.SwitchExpression;
@@ -654,12 +660,11 @@ public final class SourceIndex implements Corpus {
                 }
                 String name = new String(f.name);
                 boolean constant = f.type == null;
-                boolean plain = !constant && f.type.dimensions() == 0;
                 t.addMember(
                         name,
-                        plain ? Names.typeName(f.type) : null,
+                        constant ? null : Names.written(f.type),
                         line(f.sourceStart),
-                        plain ? Names.typeArgs(f.type) : List.of(),
+                        Names.typeArgs(f.type),
                         line(f.declarationSourceStart),
                         line(f.declarationSourceEnd));
                 if (constant) {
@@ -783,9 +788,7 @@ public final class SourceIndex implements Corpus {
         }
 
         private static String returnType(MethodDeclaration mdd) {
-            return mdd.returnType == null || mdd.returnType.dimensions() > 0
-                    ? null
-                    : Names.typeName(mdd.returnType);
+            return Names.written(mdd.returnType);
         }
 
         private void addParams(FMethod m, AbstractMethodDeclaration md) {
@@ -959,6 +962,7 @@ public final class SourceIndex implements Corpus {
 
         @Override
         public boolean visit(ForeachStatement f, BlockScope s) {
+            eachOf.put(f.elementVariable, f.collection);
             return open(f);
         }
 
@@ -1036,7 +1040,8 @@ public final class SourceIndex implements Corpus {
             } else if (ld.type.dimensions() > 0) {
                 te = declaredOrArray(ld.type);
             } else if ("var".equals(t)) {
-                te = expr(ld.initialization);
+                Expression over = eachOf.get(ld);
+                te = over == null ? expr(ld.initialization) : new Element(expr(over));
             } else {
                 te = declared(ld.type);
             }
@@ -1069,9 +1074,12 @@ public final class SourceIndex implements Corpus {
         /** A written type, with its type arguments when it has any. */
         private static TExpr declared(TypeReference tr) {
             List<String> args = Names.typeArgs(tr);
-            String name = Names.typeName(tr);
+            String name = Names.typePath(tr);
             return args.isEmpty() ? new Named(name) : new Applied(name, args);
         }
+
+        /** What a for-each goes over, by its variable. */
+        private final Map<LocalDeclaration, Expression> eachOf = new IdentityHashMap<>();
 
         Site site(MessageSend ms) {
             return siteOf.computeIfAbsent(ms, k -> new Site());
@@ -1090,8 +1098,36 @@ public final class SourceIndex implements Corpus {
             if (e instanceof FieldReference f) {
                 return new FieldOf(expr(f.receiver), new String(f.token));
             }
+            if (e instanceof ReferenceExpression r) {
+                return new Function(
+                        r.isConstructorReference() && r.lhs instanceof TypeReference made
+                                ? declaredOrArray(made)
+                                : new CallOf(refSite.computeIfAbsent(r, k -> new Site())));
+            }
+            if (e instanceof LambdaExpression l) {
+                Expression body = result(l);
+                return body == null ? new Unknown() : new Function(expr(body));
+            }
+            if (e instanceof ConditionalExpression c) {
+                TExpr a = expr(c.valueIfTrue);
+                TExpr b = expr(c.valueIfFalse);
+                return c.valueIfTrue instanceof NullLiteral
+                        ? b
+                        : c.valueIfFalse instanceof NullLiteral ? a : new Either(a, b);
+            }
             TExpr ref = reference(e);
             return ref != null ? ref : typed(e);
+        }
+
+        private final Map<ReferenceExpression, Site> refSite = new IdentityHashMap<>();
+
+        /** What a lambda gives back: its expression, or that of the one return that ends its block. */
+        private static Expression result(LambdaExpression l) {
+            if (l.body instanceof Expression e) {
+                return e;
+            }
+            Statement[] in = l.body instanceof Block b ? b.statements : null;
+            return in != null && in.length > 0 && in[in.length - 1] instanceof ReturnStatement r ? r.expression : null;
         }
 
         /** A this, super or name; null when {@code e} is none of them. */
@@ -1128,16 +1164,16 @@ public final class SourceIndex implements Corpus {
         /** The type an expression builds or is written as, else unknown. */
         private static TExpr typed(Expression e) {
             if (e instanceof AllocationExpression a && a.type != null) {
-                return new Named(Names.typeName(a.type));
+                return declaredOrArray(a.type);
             }
             if (e instanceof CastExpression c && c.type != null) {
-                return new Named(Names.typeName(c.type));
+                return declaredOrArray(c.type);
             }
             if (e instanceof StringLiteral || concatenation(e)) {
                 return new Named("String");
             }
             if (e instanceof ClassLiteralAccess c) {
-                return new Applied("Class", Collections.singletonList(Names.typeName(c.type)));
+                return new Applied("Class", Collections.singletonList(Names.written(c.type)));
             }
             return new Unknown();
         }
@@ -1208,7 +1244,7 @@ public final class SourceIndex implements Corpus {
 
         @Override
         public boolean visit(ReferenceExpression re, BlockScope s) {
-            Site site = new Site();
+            Site site = refSite.computeIfAbsent(re, k -> new Site());
             site.ctx = ctx();
             site.line = line(re.sourceStart);
             site.name = re.isConstructorReference() ? "<init>" : new String(re.selector);
@@ -1216,7 +1252,7 @@ public final class SourceIndex implements Corpus {
             site.methodRef = true;
             Expression lhs = re.lhs;
             if (lhs instanceof TypeReference tr) {
-                site.recv = new Named(Names.typeName(tr));
+                site.recv = new Named(Names.typePath(tr));
             } else {
                 site.recv = expr(lhs);
             }

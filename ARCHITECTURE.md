@@ -105,8 +105,8 @@ bracket as `also :a, :b`, at most five then `+N`; `xN` counts lines.
 |---|---|---|
 | `search` | pattern, up to 10 comma-separated | types, members, routes, config keys by name |
 | `used_by` | method, constructor, type, member, route or key, up to 10 comma-separated; `depth` 1 to 5 | who uses it, level by level, up to routes and listeners |
-| `calls` | method, constructor, type or route, up to 10 comma-separated; `depth` 1 to 3 | what it calls; an interface method lists its implementations |
-| `source` | method, constructor, field or type, up to 10 comma-separated; no `page` or `depth` | code lines of a method or constructor with its `uses` section, a type's member rows, or a field's declaration lines; at most 400 code lines per reply |
+| `calls` | method, constructor, type, route or web declaration, up to 10 comma-separated; `depth` 1 to 3 | what it calls; an interface method lists its implementations; web code is followed up to the routes it requests |
+| `source` | method, constructor, field, type or web declaration, up to 10 comma-separated; no `page` or `depth` | code lines of a method or constructor with its `uses` section, a type's member rows, or a field's declaration lines; at most 400 code lines per reply |
 | `entry_points` | optional word or group | routes, listeners, scheduled methods, UI routes |
 
 A field's users include the call sites of its Lombok getter, setter and builder method.
@@ -149,8 +149,9 @@ recorded in `corpus/LIMITS.md`. Plain `mvn verify` never runs it.
 
 ## Limits
 
-- No types beyond what is written: a receiver is typed from locals, fields, parameters, imports and supertypes, with
-  no inference through generic chains.
+- A receiver is typed from locals, fields, parameters, imports, supertypes and written type arguments. Of generic
+  library code only the common `java.util` collections, streams, optionals and futures are followed (`JdkLambdas`); a
+  receiver of a known type that lacks the method gives no row.
 - Types outside the sources are known by simple name only.
 - Overloads are told apart by argument count and argument types known by name.
 - A path or constant that is neither a literal nor a same-file or imported constant gives no route.

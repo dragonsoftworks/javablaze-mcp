@@ -4,6 +4,7 @@ import com.sun.source.tree.*;
 import com.sun.source.util.*;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.*;
 import java.util.*;
 import java.util.regex.*;
@@ -34,6 +35,7 @@ public final class Audit {
     static final Map<Element, Integer> typeStart = new HashMap<>();
     static Types types;
     static Elements elements;
+    static Path root;
     static Grammar grammar;
     static int show;
     static String only;
@@ -82,7 +84,7 @@ public final class Audit {
     }
 
     public static void main(String[] args) throws Exception {
-        Path root = Path.of(args[0]).toRealPath();
+        root = Path.of(args[0]).toRealPath();
         show = args.length > 2 ? Integer.parseInt(args[2]) : 0;
         only = args.length > 3 ? args[3] : null;
         List<String> files = tracked(root);
@@ -656,6 +658,28 @@ public final class Audit {
         return out;
     }
 
+    static String lineOf(String file, int line) {
+        try {
+            return text(file, line);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    static String text(String file, int line) throws IOException {
+        return Files.readAllLines(root.resolve(file)).get(line - 1);
+    }
+
+    /** Whether a {@code file:line} place is a line that starts with an annotation. */
+    static boolean annotation(String place) {
+        try {
+            int colon = place.lastIndexOf(':');
+            return text(place.substring(0, colon), Integer.parseInt(place.substring(colon + 1))).strip().startsWith("@");
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     static void search() {
         Score type = new Score("search type");
         Score member = new Score("search member");
@@ -685,7 +709,10 @@ public final class Audit {
             }
             Set<String> want = new TreeSet<>();
             for (Element m : all.get(0).getEnclosedElements()) {
-                if (!(m instanceof TypeElement) && decls.containsKey(m)) {
+                // javac puts Lombok's log at its first use
+                boolean log = m.getSimpleName().contentEquals("log") && decls.containsKey(m)
+                        && !lineOf(decls.get(m).file, decls.get(m).line).contains("Logger");
+                if (!(m instanceof TypeElement) && decls.containsKey(m) && !log) {
                     want.add(place(m));
                 }
             }
@@ -695,6 +722,8 @@ public final class Audit {
             Set<String> fine = new HashSet<>();
             String file = decls.get(all.get(0)).file;
             decls.values().stream().filter(d -> d.file.equals(file)).forEach(d -> fine.add(d.file + ":" + d.line));
+            // Lombok's own members sit on an annotation line; web code of the same name is scored by the web judge
+            got.stream().filter(r -> !r.contains(".java:") || r.startsWith(file + ":") && annotation(r)).forEach(fine::add);
             member.add(q, want, fine, got);
         });
         type.print();

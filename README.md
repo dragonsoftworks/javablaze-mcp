@@ -49,7 +49,8 @@ We asked Claude Sonnet the same question twice per row: once with javablaze, onc
 **Well-supported & tested**
 - **Java backends (no build required):** Spring Web (MVC, functional routes), JAX-RS, Spring and Kafka listeners,
   `@Scheduled`, `@Value` and configuration keys, Lombok-generated members, multi-module Maven and Gradle layouts.
-- **Web frontends (TypeScript, JavaScript, TSX, JSX):** read only to join browser requests to Java routes.
+- **Web frontends (TypeScript, JavaScript, TSX, JSX):** who uses a type, class, function, member or component, templates
+  included; what a declaration calls; its source; and the browser requests joined to Java routes.
   `fetch`, `axios`, Angular `HttpClient`, the wrappers and generated clients around them, React Router and Angular
   route tables, and the types and schemas a request names (zod, yup, joi, valibot).
 
@@ -191,8 +192,8 @@ caps a reply at 400 code lines).
 |---|---|---|
 | `search` | Where is it: types, members, routes and config keys by name. `*` and `?` match, case-blind; `Type.*` lists members. Up to 10 patterns may be comma-separated. | `search("Order*")` |
 | `used_by` | Before changing a type, method, constructor, field, constant, route or config key: who uses it, level by level up to routes and listeners (`depth` 1 to 5). A constructor is `Type(A,B)`, `Type()` or `Type::new`; up to 10 names may be comma-separated. | `used_by("Order.status")` |
-| `calls` | What a method, constructor or route handler calls, down to repositories (`depth` 1 to 3). An interface method lists its implementations. A constructor is `Type(A,B)`, `Type()` or `Type::new`; up to 10 names may be comma-separated. | `calls("OrderController.create(Order)")` |
-| `source` | Read the source of a method, constructor, field or type: declaration lines with annotations and Javadoc, a `uses` section for fields of its own type it reads or writes, interface implementations, or a type's member rows. Up to 10 names may be comma-separated; no `page` or `depth`. | `source("OrderService.place(Order)")` |
+| `calls` | What a method, constructor or route handler calls, down to repositories (`depth` 1 to 3). An interface method lists its implementations. A TypeScript function or class member works too, up to the Java routes its requests reach. A constructor is `Type(A,B)`, `Type()` or `Type::new`; up to 10 names may be comma-separated. | `calls("OrderController.create(Order)")` |
+| `source` | Read the source of a method, constructor, field or type: declaration lines with annotations and Javadoc, a `uses` section for fields of its own type it reads or writes, interface implementations, or a type's member rows; the same for TypeScript declarations. Up to 10 names may be comma-separated; no `page` or `depth`. | `source("OrderService.place(Order)")` |
 | `entry_points` | What runs on its own: routes, listeners, scheduled jobs, UI routes. Takes an optional filter word. | `entry_points("scheduled")` |
 
 All tools take `root` (another repository to query). All except `source` take `page`. A tag prints only where it
@@ -202,7 +203,8 @@ on `used_by`, `calls`, `search` or `source` (up to 10, commas inside (), <> or {
 `== name`; one target answers as before. A name not found prints `Not found: X` and up to five
 `did you mean  file:line  name` rows of real names from the index: same member name with other parameters or on a
 related type (sharing a camel-case word or a small edit away, closest first), same type or member ignoring case,
-then a small edit distance, then a type whose name contains the asked type name. A suggestion never answers for the
+then a small edit distance, then a type whose name contains the asked type name; for a route, the routes that share
+most of its path. A suggestion never answers for the
 name asked.
 
 Ask these before `grep` for who-uses and where-is questions, and use `source` for a known method, field or type.

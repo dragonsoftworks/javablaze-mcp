@@ -56,7 +56,7 @@ class CallsRequestTest {
     @Test
     void aTieBetweenTwoRoutesGivesNoEdge(@TempDir Path root) throws Exception {
         Grammar g = project(root);
-        assertEquals("Not found: GET /api/a/{}", g.answer("calls GET /api/a/{}"));
+        assertTrue(g.answer("calls GET /api/a/{}").startsWith("Not found: GET /api/a/{}"));
         String one = g.answer("calls GET /api/a/one");
         assertTrue(one.contains("A.one"), one);
         assertFalse(one.contains("B.get"), one);

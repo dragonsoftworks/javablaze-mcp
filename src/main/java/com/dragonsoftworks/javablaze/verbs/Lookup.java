@@ -10,6 +10,7 @@ import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.MemberUse;
 import com.dragonsoftworks.javablaze.model.Route;
+import com.dragonsoftworks.javablaze.model.web.WebSymbol;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TypeUse;
 import com.dragonsoftworks.javablaze.rules.spring.SpringListeners;
@@ -73,6 +74,16 @@ final class Lookup {
                 .toList();
     }
 
+    /** The declarations of web code a name stands for. */
+    List<WebSymbol> webSymbols(String name) {
+        return index.webFiles().isEmpty() ? List.of() : index.symbols().find(name);
+    }
+
+    /** Whether a name stands for a method, a type or a member of the Java code. */
+    boolean inJava(String name) {
+        return !findMethods(name).isEmpty() || !findTypes(name).isEmpty() || !findMembers(name).isEmpty();
+    }
+
     /** A call site that reaches a target; the tag says which overload it binds to. */
     record Hit(Site site, ReceiverTyping.Res res, String tag) {}
 
@@ -96,7 +107,9 @@ final class Lookup {
         String simple = Names.simple(name);
         return index.types(simple).stream()
                 .filter(t ->
-                        !name.contains(".") || t.fqn.endsWith(name) || t.display().endsWith(name))
+                        !name.contains(".")
+                                || ("." + t.fqn).endsWith("." + name)
+                                || ("." + t.display()).endsWith("." + name))
                 .toList();
     }
 
@@ -399,13 +412,19 @@ final class Lookup {
 
     private List<Pick> suggestions(String target) {
         String asked = target.strip();
+        int space = asked.indexOf(' ');
+        if (space > 0 && asked.startsWith("/", space + 1)) {
+            return nearRoutes(asked.substring(0, space), asked.substring(space + 1));
+        }
         if (asked.endsWith("::new")) {
             asked = asked.substring(0, asked.length() - "::new".length()) + "()";
         }
         int paren = asked.indexOf('(');
         String head = paren >= 0 ? asked.substring(0, paren) : asked;
         int dot = head.lastIndexOf('.');
-        boolean constructor = paren >= 0 && dot < 0;
+        // a method or field asked without its type
+        String bare = dot < 0 && !head.isEmpty() && !asked.endsWith("::new") ? head : null;
+        boolean constructor = paren > 0 && dot < 0 && Character.isUpperCase(head.charAt(0));
         String askedOwnerRaw = dot > 0 ? head.substring(0, dot) : (constructor ? head : null);
         String askedMember =
                 constructor ? "<init>" : (dot > 0 ? head.substring(dot + 1) : null);
@@ -454,6 +473,27 @@ final class Lookup {
                                 t.fqn));
             }
         }
+        Set<String> webTypes = new HashSet<>();
+        for (WebSymbol d : index.symbols().declared()) {
+            if (index.symbols().test(d) || index.symbols().generated(d)) {
+                continue;
+            }
+            int at = d.name().lastIndexOf('.');
+            if (at < 0) {
+                webTypes.add(d.name());
+                all.add(new Suggestion(d.name(), d.file(), d.line(), true, d.name(), null, null, null));
+            } else {
+                String owner = d.name().substring(0, at);
+                all.add(
+                        new Suggestion(
+                                d.name(), d.file(), d.line(), false, owner,
+                                d.name().substring(at + 1), owner, owner));
+            }
+        }
+        if (askedOwnerRaw != null && webTypes.contains(askedOwnerRaw)) {
+            askedTypeExists = true;
+            askedTypeFqns.add(askedOwnerRaw);
+        }
         List<Pick> picks = new ArrayList<>();
         for (Suggestion s : all) {
             if (s.name().equals(asked)) {
@@ -493,6 +533,8 @@ final class Lookup {
                     shared = sharedWords(askedOwnerSimple, s.simple());
                     dist = distance(askedOwnerLow, s.simple().toLowerCase(Locale.ROOT));
                 }
+            } else if (!s.type() && bare != null && s.member().equalsIgnoreCase(bare)) {
+                tier = s.member().equals(bare) ? 1 : 4;
             } else if (!s.type() && ctor && paren >= 0 && ownerMatches(s, head)) {
                 tier = 1;
                 rank = 0;
@@ -556,6 +598,44 @@ final class Lookup {
             }
         }
         return out;
+    }
+
+    /** The routes closest to a path that is none: the same path first, then those that share its first segments. */
+    private List<Pick> nearRoutes(String verb, String path) {
+        String[] asked = segments(path);
+        List<Pick> picks = new ArrayList<>();
+        for (Route r : index.routes()) {
+            String[] is = segments(r.path());
+            int shared = 0;
+            while (shared < Math.min(asked.length, is.length) && sameSegment(asked[shared], is[shared])) {
+                shared++;
+            }
+            if (shared < Math.min(2, asked.length)) {
+                continue;
+            }
+            int apart = asked.length + is.length - 2 * shared;
+            Suggestion s =
+                    new Suggestion(
+                            r.verb() + " " + r.path(), r.file(), r.line(), false, "", null, null, null);
+            picks.add(new Pick(s, apart, r.verb().equals(verb) ? 0 : 1, distance(path, r.path()), shared));
+        }
+        picks.sort(
+                Comparator.comparingInt(Pick::tier)
+                        .thenComparingInt(Pick::distance)
+                        .thenComparingInt(Pick::rank)
+                        .thenComparing(p -> p.s().name())
+                        .thenComparing(p -> p.s().file()));
+        return picks.size() > 5 ? List.copyOf(picks.subList(0, 5)) : picks;
+    }
+
+    private static String[] segments(String path) {
+        String bare = path.startsWith("/") ? path.substring(1) : path;
+        // regex: splits a route path
+        return bare.split("/");
+    }
+
+    private static boolean sameSegment(String asked, String is) {
+        return is.startsWith("{") || asked.startsWith("{") || smallDistance(asked.toLowerCase(Locale.ROOT), is);
     }
 
     private static boolean ownerMatches(Suggestion s, String owner) {

@@ -55,7 +55,9 @@ public enum Tool {
             "How many levels of calls to follow, 1 to 3; default 3. A larger number is cut to 3.",
             "What it reaches: what a method or route handler calls in the source, then what "
                     + "those call, 3 levels by default. A route starts at its handler; an interface method lists "
-                    + "its implementations. Each row is a call with its first line; calls to "
+                    + "its implementations. A web name such as `CartPage.save` starts in TypeScript, up "
+                    + "to the routes its requests reach; a name both sides have adds a "
+                    + "`web calls` section. Each row is a call with its first line; calls to "
                     + "library code are not listed. A row more than one level down is tagged "
                     + "`[depth N]`; an `xN` row names its other lines as `also :a, :b`. "
                     + "Arguments: `target` (required), `depth`, `root`, `page`. "
@@ -73,7 +75,8 @@ public enum Tool {
                     + "reads or writes; an overloaded name without parameters gives every overload; "
                     + "a generated Lombok or record member gives its field row; an interface method "
                     + "adds its implementation rows; a type gives its declaration line then one row "
-                    + "per field and method; a field gives its declaration lines. At most 400 code "
+                    + "per field and method; a field gives its declaration lines. TypeScript functions, "
+                    + "constants, classes and class members work the same. At most 400 code "
                     + "lines per reply. Arguments: `target` (required), `root`. Examples: `source` "
                     + "with `target`=`Order.place(Order)`; `target`=`Order`; `target`=`Order.status`."),
     ENTRY_POINTS(
