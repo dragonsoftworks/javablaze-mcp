@@ -176,6 +176,9 @@ final class Values {
         if (op.equals("||") && a instanceof Bool x) {
             return x.is() ? a : b;
         }
+        if (op.equals("??")) {
+            return a;
+        }
         if (!(a instanceof Str x) || !(b instanceof Str y)) {
             return null;
         }

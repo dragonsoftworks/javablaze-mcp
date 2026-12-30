@@ -1,4 +1,4 @@
-// Scores javablaze's answers about an Angular frontend against the TypeScript language service, Angular's template
+// Scores javablaze's answers about an Angular or React frontend against the TypeScript language service, Angular's template
 // type checker and the app's own route table. It asks over MCP, as an agent does.
 //   node corpus/audit/audit-web.mjs JAR ROOT [misses per group] [group]
 // ROOT/frontend needs its node_modules. Generated client files are declarations here, never users.
@@ -10,9 +10,11 @@ import path from 'node:path';
 const [jar, rootArg, showArg = '0', only = ''] = process.argv.slice(2);
 const root = fs.realpathSync(rootArg);
 const front = path.join(root, 'frontend');
-const require = createRequire(path.join(front, 'package.json'));
+// a frontend without node_modules borrows the compiler of another: MODULES=<frontend>
+const require = createRequire(path.join(process.env.MODULES ?? front, 'package.json'));
 const ts = require('typescript');
-const ng = await import(require.resolve('@angular/compiler'));
+const angular = fs.readFileSync(path.join(front, 'package.json'), 'utf8').includes('@angular/core');
+const ng = angular ? await import(require.resolve('@angular/compiler')) : undefined;
 const show = Number(showArg);
 const MOST = 400;
 
@@ -23,7 +25,7 @@ let options = {};
 for (const c of configPath) {
   const parsed = ts.parseJsonConfigFileContent(ts.readConfigFile(c, ts.sys.readFile).config, ts.sys, front);
   options = { ...parsed.options, ...options };
-  for (const f of ts.sys.readDirectory(path.join(front, 'src'), ['.ts'])) files.add(f);
+  for (const f of ts.sys.readDirectory(path.join(front, 'src'), ['.ts', '.tsx'])) files.add(f);
 }
 options = { ...options, noEmit: true, skipLibCheck: true, composite: false, incremental: false };
 const list = [...files];
@@ -46,7 +48,7 @@ const checker = program.getTypeChecker();
 const rel = (f) => path.relative(root, f);
 const own = program.getSourceFiles().filter((s) => s.fileName.startsWith(path.join(front, 'src')));
 const generated = (f) => f.includes('/src/app/api/');
-const spec = (f) => /\.(spec|testing|test)\.ts$/.test(f) || f.includes('/src/testing/');
+const spec = (f) => /\.(spec|testing|test)\.tsx?$/.test(f) || f.includes('/src/testing/');
 
 // ---- declarations by line
 const spans = new Map();
@@ -163,7 +165,7 @@ function token(s, pos) {
   return hit;
 }
 // the compiler checks no template of a class a spec keeps to itself: such rows stay out of the score
-const webKeys = (rows) => new Set(rows.filter((r) => r.file.endsWith('.ts') && !/template; test/.test(r.text) && !generated('/' + r.file)).map((r) => around(r.file, r.line)));
+const webKeys = (rows) => new Set(rows.filter((r) => /\.tsx?$/.test(r.file) && !/template; test/.test(r.text) && !generated('/' + r.file)).map((r) => around(r.file, r.line)));
 const selfKeys = (s, n) => around(rel(s.fileName), line(s, n.getStart(s)));
 
 // ---- templates: which component uses which, by selector
@@ -240,7 +242,7 @@ for (const c of components) {
 
 // ---- templates: the members each expression, input and output stands for, as Angular's compiler types them
 const memberUses = new Map();
-{
+if (angular) {
   const cli = await import(require.resolve('@angular/compiler-cli'));
   const configured = cli.readConfiguration(path.join(front, 'tsconfig.app.json')).options;
   const opts = { ...configured, _enableTemplateTypeChecker: true, strictTemplates: true, typeCheckHostBindings: true };
@@ -323,7 +325,8 @@ const memberUses = new Map();
   }
   const got = new Set((await ask('entry_points', { filter: 'ui routes' })).map((r) => r.text.replace(/ {2}\[.*/, '')));
   for (const one of new Set([...want, ...got])) s.add('entry_points ui routes', want.has(one) ? new Set([one]) : new Set(), new Set(), got.has(one) ? new Set([one]) : new Set());
-  if (want.size || got.size) s.print();
+  if (angular) s.print();
+  else got.forEach((r) => console.log(`  ui route ${r}`));
 }
 
 // ---- C to F. declarations: types, classes, functions, members
@@ -391,7 +394,7 @@ const memberUses = new Map();
   }
   for (const [s, n] of sample([...jobs.type, ...jobs.klass, ...jobs.fn].filter(once))) {
     const place = `${rel(s.fileName)}:${line(s, n.name.getStart(s))}`;
-    const got = (await ask('search', { pattern: n.name.text })).filter((r) => !/test\]/.test(r.text) && /\.ts$/.test(r.file) && r.text.replace(/ {2}\[.*| \(.*/g, '') === n.name.text).map((r) => `${r.file}:${r.line}`);
+    const got = (await ask('search', { pattern: n.name.text })).filter((r) => !/test\]/.test(r.text) && /\.tsx?$/.test(r.file) && r.text.replace(/ {2}\[.*| \(.*/g, '') === n.name.text).map((r) => `${r.file}:${r.line}`);
     search.add(`search ${n.name.text}`, new Set([place]), new Set(), new Set(got));
   }
   [type, klass, template, fn, member, search].forEach((x) => x.print());
