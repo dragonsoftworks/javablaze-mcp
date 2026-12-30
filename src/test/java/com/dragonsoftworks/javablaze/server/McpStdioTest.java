@@ -117,4 +117,35 @@ class McpStdioTest {
             assertEquals(0, server.process.exitValue());
         }
     }
+
+    @Test
+    void anArgumentTheToolDoesNotTakeAsGivenIsNamed() throws Exception {
+        String[][] bad = {
+            {"used_by", "{\"target\":\"Gram\",\"page\":\"abc\"}", "`page` must be a whole number"},
+            {"used_by", "{\"target\":\"Gram\",\"depth\":1.5}", "`depth` must be a whole number"},
+            {"source", "{\"target\":\"Gram\",\"page\":2}", "`page` is unknown"},
+            {"search", "{\"pattern\":[\"Gram*\"]}", "`pattern` must be a string"},
+            {"search", "{\"pattern\":\"Gram\",\"pgae\":2}", "`pgae` is unknown"},
+            {"search", "{\"pattern\":\"Gram\",\"root\":123}", "`root` must be a string"},
+        };
+        try (Server server = new Server()) {
+            for (String[] c : bad) {
+                server.send(call(c[0], c[1]));
+                String reply = server.reply();
+                String takes =
+                        switch (c[0]) {
+                            case "used_by" -> "`target`, `depth`, `page`, `root`";
+                            case "source" -> "`target`, `root`";
+                            default -> "`pattern`, `page`, `root`";
+                        };
+                assertTrue(reply.contains("\"isError\":true"), reply);
+                assertTrue(
+                        reply.contains("Argument " + c[2] + "; " + c[0] + " takes " + takes + "."),
+                        reply);
+            }
+            server.send(call("search", "{\"pattern\":\"Gram\",\"page\":\"1\"}"));
+            String answer = server.reply();
+            assertTrue(answer.contains("Gram.java:1  Gram"), answer);
+        }
+    }
 }

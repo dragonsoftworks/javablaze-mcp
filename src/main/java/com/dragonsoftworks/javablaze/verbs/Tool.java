@@ -1,6 +1,8 @@
 package com.dragonsoftworks.javablaze.verbs;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 
 /** The tools: each one's word in a call, its argument, what it takes and its description. */
@@ -145,6 +147,14 @@ public enum Tool {
             "Page number, from 1; a page holds 100 rows of each section. A section that has more"
                     + " rows ends `+N more (page K)`: ask again with that page.";
 
+    private static final String ROOT_HELP =
+            "Absolute path of the repository to query. Always pass it when the repository is not"
+                + " the one the server was started in (another project, a git worktree); without it"
+                + " the server's own repository is read.";
+
+    /** One argument of a tool: its name, its JSON type and what it means. */
+    public record Argument(String name, String type, String help, boolean required) {}
+
     private final String word;
     private final String argument;
     private final String argumentHelp;
@@ -195,6 +205,20 @@ public enum Tool {
 
     public String description() {
         return description;
+    }
+
+    /** Every argument a call of the tool takes, in the order they are listed. */
+    public List<Argument> arguments() {
+        List<Argument> all = new ArrayList<>();
+        all.add(new Argument(argument, "string", argumentHelp, required()));
+        if (takesDepth()) {
+            all.add(new Argument("depth", "integer", depthHelp, false));
+        }
+        if (takesPage()) {
+            all.add(new Argument("page", "integer", PAGE_HELP, false));
+        }
+        all.add(new Argument("root", "string", ROOT_HELP, false));
+        return all;
     }
 
     public static Optional<Tool> named(String word) {

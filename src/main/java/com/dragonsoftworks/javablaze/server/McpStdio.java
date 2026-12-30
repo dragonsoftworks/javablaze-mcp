@@ -17,6 +17,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -25,21 +26,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /** The MCP server: transport only. Each tool is one call on the {@link Session}. */
 public final class McpStdio {
 
     /** How long a no-root server waits for the client's roots before the working directory. */
     private static final long FALLBACK_WAIT_MS = 5000;
-
-    private static final String ROOT_PROPERTY =
-            ",\"root\":{\"type\":\"string\",\"description\":\"Absolute path of the repository to"
-                + " query. Always pass it when the repository is not the one the server was started"
-                + " in (another project, a git worktree); without it the server's own repository is"
-                + " read.\"}";
 
     /** The SDK's own validator needs a library the jar does not carry; the handler checks. */
     private static final JsonSchemaValidator INPUT_IS_CHECKED_BY_THE_HANDLER =
@@ -120,18 +117,19 @@ public final class McpStdio {
     }
 
     private static String schema(Tool tool) {
-        String arg = tool.argument();
-        String depth =
-                tool.takesDepth() ? "," + property("depth", "integer", tool.depthHelp()) : "";
-        String page = tool.takesPage() ? "," + property("page", "integer", Tool.PAGE_HELP) : "";
-        String required = tool.required() ? ",\"required\":[\"" + arg + "\"]" : "";
+        String properties =
+                tool.arguments().stream()
+                        .map(a -> property(a.name(), a.type(), a.help()))
+                        .collect(Collectors.joining(","));
+        String required =
+                tool.arguments().stream()
+                        .filter(Tool.Argument::required)
+                        .map(a -> "\"" + a.name() + "\"")
+                        .collect(Collectors.joining(","));
         return "{\"type\":\"object\",\"properties\":{"
-                + property(arg, "string", tool.argumentHelp())
-                + depth
-                + page
-                + ROOT_PROPERTY
+                + properties
                 + "}"
-                + required
+                + (required.isEmpty() ? "" : ",\"required\":[" + required + "]")
                 + ",\"additionalProperties\":false}";
     }
 
@@ -162,6 +160,10 @@ public final class McpStdio {
     private static CallToolResult reply(
             Tool tool, Session session, Path fallback, Map<String, Object> args) {
         Map<String, Object> given = Objects.requireNonNullElseGet(args, Map::of);
+        String refused = refusal(tool, given).orElse("");
+        if (!refused.isEmpty()) {
+            return result(refused, true);
+        }
         String value = text(given.get(tool.argument()));
         if (tool.required() && value.isBlank()) {
             return result("Give " + tool.argument() + ".", true);
@@ -172,8 +174,51 @@ public final class McpStdio {
         return result(answer.text(), answer.failed());
     }
 
+    /** What is wrong with the first argument the tool cannot take as given. */
+    private static Optional<String> refusal(Tool tool, Map<String, Object> given) {
+        return given.entrySet().stream()
+                .flatMap(e -> fault(tool, e.getKey(), e.getValue()).stream())
+                .findFirst()
+                .map(fault ->
+                        "Argument "
+                                + fault
+                                + "; "
+                                + tool.word()
+                                + " takes "
+                                + tool.arguments().stream()
+                                        .map(a -> "`" + a.name() + "`")
+                                        .collect(Collectors.joining(", "))
+                                + ".");
+    }
+
+    private static Optional<String> fault(Tool tool, String name, Object value) {
+        return tool.arguments().stream()
+                .filter(a -> a.name().equals(name))
+                .findFirst()
+                .map(a -> wrongType(a.type(), value))
+                .orElseGet(() -> Optional.of("is unknown"))
+                .map(fault -> "`" + name + "` " + fault);
+    }
+
+    private static Optional<String> wrongType(String type, Object value) {
+        boolean number = "integer".equals(type);
+        if (value == null || (number ? whole(value).isPresent() : value instanceof String)) {
+            return Optional.empty();
+        }
+        return Optional.of(number ? "must be a whole number" : "must be a string");
+    }
+
+    /** A whole number that fits an int, written as a number or as a string. */
+    private static OptionalInt whole(Object o) {
+        try {
+            return OptionalInt.of(new BigDecimal(o.toString()).intValueExact());
+        } catch (NumberFormatException | ArithmeticException e) {
+            return OptionalInt.empty();
+        }
+    }
+
     private static int number(Object o, int none) {
-        return Optional.ofNullable(o).map(Object::toString).map(Integer::parseInt).orElse(none);
+        return o == null ? none : whole(o).orElse(none);
     }
 
     private static String text(Object o) {
