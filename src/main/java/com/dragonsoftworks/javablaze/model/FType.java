@@ -23,6 +23,18 @@ public final class FType {
     /** True for a type no source declares, such as a Lombok builder; its lines are not its own. */
     public boolean synthetic;
 
+    /** The Lombok builder type synthesized for this class, when one was made. */
+    public FType lombokBuilder;
+
+    /** The {@code @Builder} setter prefix of this class, empty when none is written. */
+    public String lombokSetterPrefix = "";
+
+    /** The fields with {@code @Singular}, by the explicit singular name or empty when automatic. */
+    public final Map<String, String> lombokSingular = new HashMap<>();
+
+    /** Lombok methods generated in another type for a field of this type, such as a builder. */
+    public final List<FMethod> lombokRelated = new ArrayList<>();
+
     public boolean isRecord;
 
     /** Declared inside a method body or an initializer, anonymous types included. */
@@ -111,21 +123,26 @@ public final class FType {
     /** The Lombok methods of a field, on this type and the types directly inside it. */
     public List<FMethod> lombokMethods(String field) {
         List<FMethod> out = new ArrayList<>();
+        collectLombok(out, methods, field);
+        for (FType nested : file.types) {
+            if (equals(nested.outer)) {
+                collectLombok(out, nested.methods, field);
+            }
+        }
+        for (FMethod m : lombokRelated) {
+            if (field.equals(m.lombokField) && !out.contains(m)) {
+                out.add(m);
+            }
+        }
+        return out;
+    }
+
+    private static void collectLombok(List<FMethod> out, List<FMethod> methods, String field) {
         for (FMethod m : methods) {
             if (field.equals(m.lombokField)) {
                 out.add(m);
             }
         }
-        for (FType nested : file.types) {
-            if (equals(nested.outer)) {
-                for (FMethod m : nested.methods) {
-                    if (field.equals(m.lombokField)) {
-                        out.add(m);
-                    }
-                }
-            }
-        }
-        return out;
     }
 
     /** The method of that name whose declaration or annotation is on that line, or null. */

@@ -64,7 +64,7 @@ final class DeclarationReader {
         Ctx enclosing = cursor.contexts.isEmpty() ? null : cursor.ctx();
         cursor.contexts.add(new Ctx(cursor.file, t, null, enclosing));
         addMethods(t, td);
-        Lombok.synthesize(td, t, cursor.file, cursor::line);
+        Lombok.synthesize(td, t, cursor.file, cursor.src, cursor::line);
         addRecordComponentAnnotations(t, td);
     }
 
