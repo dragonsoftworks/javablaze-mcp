@@ -34,15 +34,23 @@ public final class Fold {
         /** The string a constant name holds, or null. */
         @Nullable String value(String name);
 
-        /** The string held by {@code object.property} (a namespace import or barrel), or null. */
+        /**
+         * The string held by {@code object.property} (a namespace import, a barrel, a class, {@code
+         * this}, or a chain of names {@code a.b}), or null.
+         */
         @Nullable String member(String object, String property);
 
         /**
-         * The string a call of {@code callee} ({@code f} or {@code object.f}) gives for these
-         * arguments, or null.
+         * The string a call of {@code callee} ({@code f}, {@code object.f} or {@code this.f}) gives
+         * for these arguments, or null.
          */
         default @Nullable String call(String callee, List<String> args) {
             return null;
+        }
+
+        /** What an open fold puts for a part it cannot read. */
+        default String unread(WebNode part) {
+            return ANY;
         }
     }
 
@@ -57,8 +65,9 @@ public final class Fold {
     }
 
     /**
-     * As {@link #fold}, but a part that is not known becomes {@link #ANY}: for URLs, where the
-     * literal parts still tell the path. Null only for a fragment that cannot be read.
+     * As {@link #fold}, but a part that is not known becomes {@link #ANY}, or what the scope puts
+     * for it: for URLs, where the literal parts still tell the path. Null only for a fragment that
+     * cannot be read.
      */
     public static @Nullable String foldOpen(WebNode node, Scope scope) {
         return fold(node, scope, true);
@@ -66,7 +75,7 @@ public final class Fold {
 
     private static @Nullable String fold(WebNode node, Scope scope, boolean open) {
         String known = known(node, scope, open);
-        return known == null && open && !"string".equals(node.kind()) ? ANY : known;
+        return known == null && open && !"string".equals(node.kind()) ? scope.unread(node) : known;
     }
 
     private static @Nullable String known(WebNode node, Scope scope, boolean open) {
@@ -97,6 +106,24 @@ public final class Fold {
             }
         }
         return null;
+    }
+
+    /** What a chain of members, calls and fallbacks starts from ({@code a} in {@code a.b().c}). */
+    public static WebNode root(WebNode node) {
+        WebNode at = unwrap(node);
+        WebNode next =
+                switch (at.kind()) {
+                    case "member_expression", "subscript_expression" -> at.child("object");
+                    case "call_expression" -> at.child("function");
+                    case "binary_expression" -> fallback(at) ? at.child("left") : null;
+                    default -> null;
+                };
+        return next == null ? at : root(next);
+    }
+
+    private static boolean fallback(WebNode node) {
+        WebNode op = node.child("operator");
+        return op != null && ("??".equals(op.kind()) || "||".equals(op.kind()));
     }
 
     /**
@@ -135,15 +162,34 @@ public final class Fold {
     private static @Nullable String member(WebNode node, Scope scope) {
         WebNode object = node.child("object");
         WebNode property = node.child("property");
-        if (object == null
+        String holder = object == null ? null : chain(object);
+        return holder == null || property == null || !named(object, property)
+                ? null
+                : scope.member(holder, property.text());
+    }
+
+    /** The names of a chain {@code a.b.c} as written, or null when a part is no plain name. */
+    private static @Nullable String chain(WebNode node) {
+        if ("identifier".equals(node.kind()) || "this".equals(node.kind())) {
+            return node.text();
+        }
+        WebNode object = node.child("object");
+        WebNode property = node.child("property");
+        if (!"member_expression".equals(node.kind())
+                || object == null
                 || property == null
-                || !("identifier".equals(object.kind()) || "this".equals(object.kind()))
-                || !"property_identifier".equals(property.kind())
-                || object.text() == null
-                || property.text() == null) {
+                || !named(object, property)) {
             return null;
         }
-        return scope.member(object.text(), property.text());
+        String holder = chain(object);
+        return holder == null ? null : holder + "." + property.text();
+    }
+
+    /** Whether a member is named plainly; only {@code this} has private ones. */
+    private static boolean named(WebNode object, WebNode property) {
+        return "property_identifier".equals(property.kind())
+                || "this".equals(object.kind())
+                        && "private_property_identifier".equals(property.kind());
     }
 
     private static @Nullable String call(WebNode node, Scope scope, boolean open) {
@@ -199,18 +245,7 @@ public final class Fold {
     }
 
     private static @Nullable String calleeName(WebNode callee) {
-        if ("identifier".equals(callee.kind())) {
-            return callee.text();
-        }
-        WebNode object = callee.child("object");
-        WebNode property = callee.child("property");
-        boolean plain =
-                "member_expression".equals(callee.kind())
-                        && object != null
-                        && property != null
-                        && "identifier".equals(object.kind())
-                        && "property_identifier".equals(property.kind());
-        return plain ? object.text() + "." + property.text() : null;
+        return "this".equals(callee.kind()) ? null : chain(callee);
     }
 
     private static @Nullable String template(WebNode node, Scope scope, boolean open) {

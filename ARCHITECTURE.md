@@ -183,14 +183,20 @@ A field's users include the call sites of its Lombok getter, setter and builder 
 `index/web/Join` joins `Request`s to Java `Route`s.
 
 - A request is a verb and a path folded from the code. A part that does not fold is a wildcard; a request whose verb
-  or path cannot be read gives no row. String constants in scope or imported fold to their literal.
+  or path cannot be read gives no row. String constants in scope or imported fold to their literal; so do
+  enum members, and calls of a function that returns one expression.
+- A class member folds to what gives it its value (`Classes`, `PlaceScope`): its initializer, the one assignment in the
+  constructor, a getter with one returned expression, a static, a base class member, or an injected token (`Tokens`:
+  its factory, else the one value provided). A member assigned more than once is unknown. A request in a base class
+  is read once for each concrete subclass. An unknown leading part from outside the function counts as a base URL.
 - A route matches when the verb and segment count agree and no literal segment faces a different literal. The route
   with the most agreeing literal segments wins. Routes of one verb and path that tie are all joined; a tie between
   different paths gives no edge.
 - A client method that sends only when called (`this.request({path, method})`) is a wrapper: its callers are the
   requests. A wrapper reached through another wrapper is followed to a fixed depth (`Wrappers.DEPTH`), with a cycle stop. A call `x.m()`
-  reaches a class method when `x` is bound to `new Cls(...)`, an object literal of such values, or the result of a
-  function returning one; any other receiver gives no edge.
+  reaches a class method when `x` has a stated or injected type, or is bound to `new Cls(...)`, an object literal of
+  such values, or the result of a function returning one; it reaches a function held by a top-level constant object
+  `x`. Any other receiver gives no edge.
 - A generated client operation (axios or Angular HttpClient) is a definition, not a request: its
   class method is the wrapper and its calls are the requests. An import that lands in missing build output resolves to the one source file the
   `package.json` entries name.

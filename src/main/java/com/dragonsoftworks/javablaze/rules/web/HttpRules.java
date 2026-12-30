@@ -146,25 +146,73 @@ public final class HttpRules {
                     + " (public_field_definition name: (_) @name value: "
                     + FN_VALUE
                     + " @span_f)"
-                    + " (class_declaration name: (type_identifier) @cname) @span_c";
+                    + " [(class_declaration name: (type_identifier) @cname)"
+                    + " (abstract_class_declaration name: (type_identifier) @cname)] @span_c";
 
     /**
-     * What names a value inside a body: declared locals, assignments to a name, class fields and
-     * the fields assigned somewhere. Rows with {@code ln}, {@code an}, {@code fd} or {@code fa}.
+     * What names a value inside a body: its constants, its functions with a body and assignments to
+     * a name. Rows with {@code ln}, {@code on}, {@code tn} or {@code an}.
      */
     private static final String BODY =
             "(variable_declarator name: (identifier) @ln value: "
                     + VALUES
                     + " @lv)"
+                    + " (variable_declarator name: (identifier) @on value: (object) @ov)"
+                    + " (function_declaration name: (identifier) @tn parameters:"
+                    + " (formal_parameters) @tp body: (statement_block) @tb)"
+                    + " (variable_declarator name: (identifier) @tn value: (arrow_function"
+                    + " parameters: (formal_parameters) @tp body: (_) @tb))"
+                    + " (variable_declarator name: (identifier) @tn value: (arrow_function"
+                    + " parameter: (identifier) @tp body: (_) @tb))"
                     + " (assignment_expression left: (identifier) @an right: (_) @av)"
                     + " (augmented_assignment_expression left: (identifier) @an operator: \"+=\""
-                    + " right: (_) @pv)"
-                    + " (public_field_definition name: [(property_identifier)"
-                    + " (private_property_identifier)] @fd value: "
-                    + VALUES
-                    + " @fv)"
-                    + " (assignment_expression left: (member_expression object: (this) property:"
-                    + " [(property_identifier) (private_property_identifier)] @fa))";
+                    + " right: (_) @pv)";
+
+    private static final String PROPERTY = "[(property_identifier) (private_property_identifier)]";
+
+    private static final String THIS_FIELD =
+            "left: (member_expression object: (this) property: " + PROPERTY + " %s)";
+
+    private static final String IN_CONSTRUCTOR =
+            " (method_definition name: (property_identifier) @k (#eq? @k \"constructor\") body:"
+                    + " (statement_block (expression_statement %s)))";
+
+    /**
+     * What gives a class member its value: a field's initializer ({@code fd}, {@code fv}), a
+     * statement of the constructor ({@code ca}, {@code cv}), a constructor parameter ({@code cp}),
+     * the arguments of {@code super} ({@code sa}), and the one returned expression of a getter or
+     * method ({@code mn}, {@code mp}, {@code mv}). {@code fa} is any assignment to a field, {@code
+     * static} and {@code getter} name a member that is one, {@code method} any method.
+     */
+    private static final String CLASSES =
+            "[(class_declaration name: (type_identifier) @cname) (abstract_class_declaration name:"
+                    + " (type_identifier) @cname)] @span_c"
+                    + " (extends_clause value: (identifier) @base)"
+                    + " (public_field_definition name: "
+                    + PROPERTY
+                    + " @fd value: (_) @fv)"
+                    + " (public_field_definition \"static\" name: (_) @static)"
+                    + " (method_definition \"static\" name: (_) @static)"
+                    + " (method_definition \"get\" name: (_) @getter)"
+                    + " (method_definition name: "
+                    + PROPERTY
+                    + " @mn parameters: (formal_parameters) @mp body: (statement_block ."
+                    + " (lexical_declaration)* . (return_statement (_) @mv) .))"
+                    + " (method_definition name: (_) @method)"
+                    + " (method_definition name: (property_identifier) @k (#eq? @k"
+                    + " \"constructor\") parameters: (formal_parameters) @cp)"
+                    + IN_CONSTRUCTOR.replace(
+                            "%s",
+                            "(assignment_expression "
+                                    + THIS_FIELD.replace("%s", "@ca")
+                                    + " right: (_) @cv)")
+                    + IN_CONSTRUCTOR.replace(
+                            "%s", "(call_expression function: (super) arguments: (arguments) @sa)")
+                    + " (assignment_expression "
+                    + THIS_FIELD.replace("%s", "@fa")
+                    + ") (augmented_assignment_expression "
+                    + THIS_FIELD.replace("%s", "@fa")
+                    + ")";
 
     /** {@code const x = axios.create({...})}: the instance and its config. */
     private static final String INSTANCES =
@@ -215,24 +263,32 @@ public final class HttpRules {
                         + (names.isEmpty() ? "" : "|\\b(?:" + names + ")\\b"));
     }
 
+    /** The angular class of an injection token. */
+    public static final String TOKEN = "InjectionToken";
+
+    /** The angular function that gives what a token or class holds. */
+    public static final String INJECT = "inject";
+
+    /** A text a file holds that provides the value of a token. */
+    public static final String PROVIDER_HINT = "useValue";
+
+    /** The tokens a file provides a value for: {@code token} and {@code given}. */
+    public static String providers() {
+        return "(object (pair key: (property_identifier) @k (#eq? @k \"provide\") value:"
+                + " (identifier) @token) (pair key: (property_identifier) @u (#eq? @u \""
+                + PROVIDER_HINT
+                + "\") value: (_) @given))";
+    }
+
+    /** A text a class must hold to send a request through a client its base class declares. */
+    public static final Pattern INHERITED_CLIENT =
+            // regex: a text test before the parse, not code reading
+            Pattern.compile("\\bthis\\s*\\.\\s*#?[\\w$]+\\s*\\.\\s*(" + VERB_METHODS + ")\\b");
+
     /** A text an axios instance is declared with. */
     public static final String INSTANCE_HINT = AXIOS + ".create";
 
     private HttpRules() {}
-
-    /**
-     * What folds a name in a file that calls wrappers: its local constants, object constants and
-     * functions with a body. Rows with {@code ln}, {@code on} or {@code tn}.
-     */
-    private static final String LOCALS =
-            "(variable_declarator name: (identifier) @ln value: "
-                    + VALUES
-                    + " @lv)"
-                    + " (variable_declarator name: (identifier) @on value: (object) @ov)"
-                    + " (function_declaration name: (identifier) @tn parameters:"
-                    + " (formal_parameters) @tp body: (statement_block) @tb)"
-                    + " (variable_declarator name: (identifier) @tn value: (arrow_function"
-                    + " parameters: (formal_parameters) @tp body: (_) @tb))";
 
     /**
      * The one query a web file is read with: its calls that may send a request, its functions,
@@ -245,6 +301,11 @@ public final class HttpRules {
                 CALLS.replace(
                         "%1$s", ARGUMENT.replace("%s", " (as_expression) (non_null_expression)"));
         return calls + " " + FUNCTIONS + " " + INSTANCES + " " + HTTP_CLIENTS + " " + GENERATED;
+    }
+
+    /** The classes of a file and what gives their members a value. */
+    public static String classes() {
+        return CLASSES;
     }
 
     /** The values and assignments of names in a file, read only when a URL needs them. */
@@ -293,9 +354,9 @@ public final class HttpRules {
                 + " arguments: (arguments . [(object) (ternary_expression)] @cfg))";
     }
 
-    /** The functions and locals around wrapper calls: fixed text, so compiled once ahead of use. */
+    /** The functions around wrapper calls: fixed text, so compiled once ahead of use. */
     public static String wrapperContext() {
-        return FUNCTIONS + " " + LOCALS;
+        return FUNCTIONS;
     }
 
     /** The declared types a member call is typed by; fixed text. */
