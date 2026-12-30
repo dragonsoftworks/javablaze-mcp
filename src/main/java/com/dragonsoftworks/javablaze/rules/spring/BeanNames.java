@@ -64,9 +64,57 @@ public final class BeanNames {
                             .flatMap(x -> values(x, src, consts).stream())
                             .toList();
         }
+        if (e instanceof Annotation nested) {
+            return List.of(annotation(nested, src, consts));
+        }
         String known = Literals.concat(e, consts, src);
         String text = new String(src, e.sourceStart, e.sourceEnd - e.sourceStart + 1);
         return List.of(known == null ? text : Marker.quoted(known));
+    }
+
+    /** A nested annotation written with its member values, for readers of the marker text. */
+    private static String annotation(Annotation a, char[] src, UnaryOperator<String> consts) {
+        StringBuilder out =
+                new StringBuilder("@")
+                        .append(
+                                new String(
+                                        src,
+                                        a.type.sourceStart,
+                                        a.type.sourceEnd - a.type.sourceStart + 1));
+        MemberValuePair[] pairs = a.memberValuePairs();
+        if (pairs == null || pairs.length == 0) {
+            return out.toString();
+        }
+        out.append('(');
+        for (int i = 0; i < pairs.length; i++) {
+            if (i > 0) {
+                out.append(", ");
+            }
+            MemberValuePair p = pairs[i];
+            out.append(new String(p.name)).append('=');
+            List<String> vals = values(p.value, src, consts);
+            if (p.value instanceof ArrayInitializer) {
+                out.append('{');
+                for (int j = 0; j < vals.size(); j++) {
+                    if (j > 0) {
+                        out.append(", ");
+                    }
+                    appendValue(out, vals.get(j));
+                }
+                out.append('}');
+            } else {
+                appendValue(out, vals.isEmpty() ? "?" : vals.get(0));
+            }
+        }
+        return out.append(')').toString();
+    }
+
+    private static void appendValue(StringBuilder out, String value) {
+        if (Marker.isString(value)) {
+            out.append('"').append(value.substring(1)).append('"');
+        } else {
+            out.append(value);
+        }
     }
 
     private static boolean hasStereotype(Annotation[] anns) {

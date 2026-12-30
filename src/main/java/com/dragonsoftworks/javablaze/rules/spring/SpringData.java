@@ -4,7 +4,10 @@ import com.dragonsoftworks.javablaze.model.Bean;
 import com.dragonsoftworks.javablaze.model.FMember;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
+import com.dragonsoftworks.javablaze.model.Marker;
 import com.dragonsoftworks.javablaze.rules.support.Names;
+
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -120,6 +123,114 @@ public final class SpringData {
                 }
             }
             addProjection(repository, method, entities, out);
+            addEntityGraph(method, entities, out);
+        }
+    }
+
+    // regex: one named attribute node inside a named entity graph annotation
+    private static final Pattern ATTRIBUTE_NODE =
+            Pattern.compile("NamedAttributeNode\\s*\\(([^)]*)\\)");
+
+    // regex: a quoted string inside annotation source
+    private static final Pattern QUOTED = Pattern.compile("\"([^\"]+)\"");
+    // regex: a named value attribute inside annotation source
+    private static final Pattern VALUE_ATTRIBUTE = Pattern.compile("\\bvalue\\s*=\\s*\"([^\"]+)\"");
+
+    /** The entity fields a method's {@code @EntityGraph} paths or named graph read. */
+    private static void addEntityGraph(FMethod method, List<Bean> entities, List<Query> out) {
+        Marker graph = marker(method, "EntityGraph");
+        if (graph == null) {
+            return;
+        }
+        List<String> paths = new ArrayList<>();
+        for (String raw : graph.values().getOrDefault("attributePaths", List.of())) {
+            String path = text(raw);
+            if (path != null && !path.isBlank()) {
+                paths.add(path);
+            }
+        }
+        if (paths.isEmpty()) {
+            List<String> names = new ArrayList<>();
+            for (String key : List.of("value", "name")) {
+                for (String raw : graph.values().getOrDefault(key, List.of())) {
+                    String name = text(raw);
+                    if (name != null && !name.isBlank()) {
+                        names.add(name);
+                    }
+                }
+            }
+            for (Bean entity : entities) {
+                namedGraphPaths(entity.type(), names, paths);
+            }
+        }
+        if (paths.isEmpty()) {
+            return;
+        }
+        for (Bean entity : entities) {
+            List<Step> steps = new ArrayList<>();
+            for (String path : paths) {
+                for (Step step : propertySteps(entity, path)) {
+                    if (!steps.contains(step)) {
+                        steps.add(step);
+                    }
+                }
+            }
+            if (!steps.isEmpty()) {
+                out.add(new Query(method, steps));
+            }
+        }
+    }
+
+    private static @Nullable Marker marker(FMethod method, String simple) {
+        for (Marker m : method.markers) {
+            if (simple.equals(m.simple())) {
+                return m;
+            }
+        }
+        return null;
+    }
+
+    private static @Nullable String text(@Nullable String raw) {
+        if (raw == null) {
+            return null;
+        }
+        return Marker.isString(raw) ? raw.substring(1) : raw;
+    }
+
+    /** The attribute paths of the named graphs of an entity that these names pick. */
+    private static void namedGraphPaths(FType entity, List<String> names, List<String> out) {
+        if (names.isEmpty()) {
+            return;
+        }
+        for (Marker m : entity.markers) {
+            if (!"NamedEntityGraph".equals(m.simple())) {
+                continue;
+            }
+            String name = null;
+            for (String raw : m.values().getOrDefault("name", List.of())) {
+                name = text(raw);
+            }
+            if (name == null || !names.contains(name)) {
+                continue;
+            }
+            for (String raw : m.values().getOrDefault("attributeNodes", List.of())) {
+                if (raw == null) {
+                    continue;
+                }
+                Matcher node = ATTRIBUTE_NODE.matcher(raw);
+                while (node.find()) {
+                    String args = node.group(1);
+                    Matcher value = VALUE_ATTRIBUTE.matcher(args);
+                    if (value.find()) {
+                        out.add(value.group(1));
+                        continue;
+                    }
+                    Matcher quoted = QUOTED.matcher(args);
+                    if (quoted.find()) {
+                        out.add(quoted.group(1));
+                    }
+                }
+            }
         }
     }
 
