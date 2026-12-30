@@ -11,6 +11,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Executable;
+import java.lang.reflect.Field;
 import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -85,6 +86,23 @@ final class LibraryTypes {
                 .flatMap(List::stream);
     }
 
+    /** The written type of a public or protected field the library type itself declares. */
+    static Optional<String> field(FType type, String name) {
+        if (LibrarySignatures.has(type.fqn)) {
+            return Optional.empty();
+        }
+        return loaded(type.fqn).stream()
+                .flatMap(c -> Arrays.stream(c.getDeclaredFields()))
+                .filter(f -> f.getName().equals(name) && inherited(f.getModifiers()))
+                .map(Field::getGenericType)
+                .map(LibraryTypes::written)
+                .findFirst();
+    }
+
+    private static boolean inherited(int modifiers) {
+        return (modifiers & (Modifier.PUBLIC | Modifier.PROTECTED)) != 0;
+    }
+
     private static Optional<Class<?>> loaded(String fullName) {
         // a nested type's binary name has a dollar behind each type around it
         StringBuilder binary = new StringBuilder();
@@ -133,7 +151,7 @@ final class LibraryTypes {
                         Arrays.stream(from.getDeclaredConstructors()),
                         Arrays.stream(from.getDeclaredMethods()))
                 .filter(m -> !m.isSynthetic())
-                .filter(m -> (m.getModifiers() & (Modifier.PUBLIC | Modifier.PROTECTED)) != 0)
+                .filter(m -> inherited(m.getModifiers()))
                 .map(m -> method(m, type))
                 .collect(Collectors.groupingBy(m -> m.name));
     }

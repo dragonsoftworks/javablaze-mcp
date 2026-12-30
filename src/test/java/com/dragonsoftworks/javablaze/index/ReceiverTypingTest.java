@@ -57,10 +57,8 @@ class ReceiverTypingTest {
                 owner,
                 name,
                 (typing, site, target) ->
-                        typing.resolve(site).candidates().stream()
-                                .anyMatch(c ->
-                                        typing.reaches(c, target)
-                                                && typing.dispatchesTo(site, c, target)));
+                        typing.resolve(site).declared().stream()
+                                .anyMatch(d -> typing.credits(site, d, target)));
     }
 
     /** As {@link #callersOf}, but the site must also bind to the target among its overloads. */
@@ -70,9 +68,8 @@ class ReceiverTypingTest {
     }
 
     private static boolean binds(ReceiverTyping typing, Site site, FMethod target) {
-        return typing.resolve(site).candidates().stream()
-                        .anyMatch(c -> typing.reaches(c, target) || typing.overloadOf(c, target))
-                && typing.bindOverload(site, target, List.of(target)).binds();
+        List<FMethod> declared = typing.resolve(site).declared();
+        return declared.size() == 1 && typing.credits(site, declared.get(0), target);
     }
 
     private List<Integer> lines(String owner, String name, Credit credit) throws Exception {

@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -237,6 +238,24 @@ final class TypeScope {
         return packages.contains(pkg);
     }
 
+    private Set<String> roots;
+
+    /** Whether a type of that full name comes from others: no package of the project is near it. */
+    boolean foreign(String fullName, FFile file) {
+        if (roots == null) {
+            hasPackage("");
+            roots = packages.stream().map(TypeScope::root).collect(Collectors.toSet());
+        }
+        return index.type(fullName, file) == null && !roots.contains(root(fullName));
+    }
+
+    /** The first two segments of a package, which name who writes it. */
+    private static String root(String pkg) {
+        int first = pkg.indexOf('.');
+        int second = first < 0 ? -1 : pkg.indexOf('.', first + 1);
+        return second < 0 ? pkg : pkg.substring(0, second);
+    }
+
     private static @Nullable FType outside(String name, FFile file) {
         int dot = name.indexOf('.');
         if (dot < 0) {
@@ -250,6 +269,12 @@ final class TypeScope {
         String single = file.single.get(simple);
         if (single != null) {
             return LibraryTypes.named(single);
+        }
+        for (String owner : file.staticSingles.getOrDefault(simple, Set.of())) {
+            FType nested = LibraryTypes.named(owner + "." + simple);
+            if (nested != null) {
+                return nested;
+            }
         }
         for (String from : file.demand) {
             FType found = LibraryTypes.named(from + "." + simple);

@@ -25,8 +25,14 @@ public final class ReceiverTyping {
     /**
      * A type as far as names reach: a source declaration, a library type whose signatures are
      * known, or only a simple name.
+     *
+     * @param open stands for a type variable that may be any subtype of this one, its bound
      */
-    public record T(String simple, FType decl, List<T> args, FType library) {
+    public record T(String simple, FType decl, List<T> args, FType library, boolean open) {
+        public T(String simple, FType decl, List<T> args, FType library) {
+            this(simple, decl, args, library, false);
+        }
+
         public T(String simple, FType decl) {
             this(simple, decl, List.of(), null);
         }
@@ -38,7 +44,27 @@ public final class ReceiverTyping {
         /** The type with these type arguments; a library type is bare when none is known. */
         T with(List<T> known) {
             boolean bare = library != null && known.stream().allMatch(Objects::isNull);
-            return new T(simple, decl, bare ? List.of() : known, library);
+            return new T(simple, decl, bare ? List.of() : known, library, open);
+        }
+
+        /** The type as the bound of a type variable. */
+        T asBound() {
+            return new T(simple, decl, args, library, true);
+        }
+
+        /** The same type; whether it is a bound tells nothing of a value. */
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof T t
+                    && Objects.equals(simple, t.simple)
+                    && Objects.equals(decl, t.decl)
+                    && Objects.equals(args, t.args)
+                    && Objects.equals(library, t.library);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(simple, decl, args, library);
         }
 
         /** The declaration, in the sources or of the library; null when only the name is known. */
@@ -47,11 +73,18 @@ public final class ReceiverTyping {
         }
     }
 
-    /** Candidates of a site and how they were found. */
-    public record Res(List<FMethod> candidates, String how) {}
-
-    /** Whether a site binds to the target among its overloads, and the tag that says how. */
-    public record Bound(boolean binds, String tag) {}
+    /**
+     * What a site calls and how that was found.
+     *
+     * @param candidates the method called; none when it is not known or not of the sources
+     * @param declared the declarations Java may bind the call to: several when the arguments leave
+     *     the overload open, none when no overload takes that many
+     */
+    public record Res(List<FMethod> candidates, String how, List<FMethod> declared) {
+        public Res(List<FMethod> candidates, String how) {
+            this(candidates, how, candidates);
+        }
+    }
 
     /** The how of a by-name guess: it carries no tag. */
     static final String GUESS = "";
@@ -75,9 +108,10 @@ public final class ReceiverTyping {
         values =
                 new ExpressionTypes(index, scope, written, fields, arguments, this::resolve, depth);
         owners = new MemberOwners(scope, values);
-        MethodSearch methods = new MethodSearch(scope, fields, arguments, values);
+        Overrides overrides = new Overrides(scope, written, arguments);
+        MethodSearch methods = new MethodSearch(scope, fields, arguments, values, overrides);
         targets = new CallTargets(index, scope, values, methods, depth);
-        dispatch = new Dispatch(index, scope, fields, values, written, methods, arguments);
+        dispatch = new Dispatch(index, scope, fields, values, written, overrides, arguments);
     }
 
     /** The types a type use names; none when the written name is a value there. */
@@ -87,7 +121,7 @@ public final class ReceiverTyping {
         String head = dot < 0 ? u.path() : u.path().substring(0, dot);
         if (u.expression()
                 && (fields.fieldOwner(head, ctx) != null
-                        || ctx.file.staticSingles.containsKey(head))) {
+                        || values.imported(head, ctx).isPresent())) {
             return List.of();
         }
         return dot < 0
@@ -215,40 +249,14 @@ public final class ReceiverTyping {
     }
 
     /**
-     * The site calls through a field wired to a bean by name, and every class that writes that bean
-     * name is unrelated to the target's owner: the call cannot reach the target.
+     * Whether a call that Java binds to {@code declared}, one of the declarations left at the site,
+     * may run the target: the declaration itself or an override of it.
      */
-    public boolean wiredElsewhere(Site s, FMethod target) {
-        return dispatch.wiredElsewhere(s, target);
+    public boolean credits(Site s, FMethod declared, FMethod target) {
+        return dispatch.credits(s, declared, target);
     }
 
-    /** True when c is a same-arity overload of target in one hierarchy. */
-    public boolean overloadOf(FMethod c, FMethod target) {
-        return dispatch.overloadOf(c, target);
-    }
-
-    /**
-     * Which overload a site binds to, by the argument types known by name: one fitting overload is
-     * decided, anything else gets no tag. Null tag: the target has no overloads at this arity.
-     */
-    public Bound bindOverload(Site s, FMethod target, List<FMethod> targets) {
-        return dispatch.bindOverload(s, target, targets);
-    }
-
-    /** Whether the expected functional type tells the arguments a reference hands its method. */
-    public boolean hasReferenceArgs(Site s) {
-        return dispatch.hasReferenceArgs(s);
-    }
-
-    /**
-     * False when the site's candidate is an inherited declaration above the target and the known
-     * receiver types are unknown or unrelated to the target's owner: dispatch cannot be shown.
-     */
-    public boolean dispatchesTo(Site s, FMethod c, FMethod target) {
-        return dispatch.dispatchesTo(s, c, target);
-    }
-
-    /** A candidate reaches a target: same method, or an override either way (dispatch). */
+    /** Whether two methods are the same, or one overrides the other. */
     public boolean reaches(FMethod c, FMethod target) {
         return dispatch.reaches(c, target);
     }

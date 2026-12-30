@@ -324,7 +324,7 @@ record Calls(Lookup lookup) {
         for (FMethod m : new LinkedHashSet<>(methods)) {
             for (Site s : lookup.sitesOf(m)) {
                 ReceiverTyping.Res r = lookup.typing.resolve(s);
-                rows.add(new Called(s, r, what(s, r), null));
+                rows.add(new Called(s, r, what(r), null));
             }
             rows.addAll(mapStructCalls(m));
         }
@@ -356,17 +356,11 @@ record Calls(Lookup lookup) {
         return out;
     }
 
-    /** Whether the arguments leave open which overload a call takes. */
-    private boolean open(Site s, FMethod called) {
-        ReceiverTyping.Bound bound = lookup.typing.bindOverload(s, called, List.of(called));
-        boolean told = s.methodRef && lookup.typing.hasReferenceArgs(s);
-        return !told && s.ctx.method != called && !bound.binds() && bound.tag() == null;
-    }
-
-    private String what(Site s, ReceiverTyping.Res r) {
+    private String what(ReceiverTyping.Res r) {
         if (r.candidates().size() == 1) {
             FMethod called = r.candidates().get(0);
-            return called.display() + (open(s, called) ? " or another overload" : "");
+            return called.display()
+                    + (r.declared().size() != 1 ? " " + Lookup.ANOTHER_OVERLOAD : "");
         }
         return String.join(", ", r.candidates().stream().map(FMethod::display).toList());
     }

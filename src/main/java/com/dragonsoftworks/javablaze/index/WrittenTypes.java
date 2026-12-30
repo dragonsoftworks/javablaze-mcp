@@ -34,6 +34,12 @@ final class WrittenTypes {
     // regex: matches a Java type-variable name read from the index, not code text.
     private static final Pattern VARIABLE_NAME = Pattern.compile("[A-Z][A-Z0-9]{0,2}");
 
+    /**
+     * The type of a constant of an outside type that is not known: it may be any type but one of
+     * the project, which no library can name.
+     */
+    static final T OUTSIDE_CONSTANT = new T("<constant>", null);
+
     static T arrayOf(List<T> elem) {
         return new T(ARRAY, null, Collections.singletonList(elem.size() == 1 ? elem.get(0) : null));
     }
@@ -182,7 +188,7 @@ final class WrittenTypes {
     /** The one source type a variable extends, or null. */
     private T sourceBound(String variable, Ctx at) {
         List<T> bound = resolveName(variable, at);
-        return bound.size() == 1 && bound.get(0).decl() != null ? bound.get(0) : null;
+        return bound.size() == 1 && bound.get(0).decl() != null ? bound.get(0).asBound() : null;
     }
 
     /**

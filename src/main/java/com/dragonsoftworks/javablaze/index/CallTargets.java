@@ -9,6 +9,8 @@ import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr.Implicit;
 import com.dragonsoftworks.javablaze.model.TExpr.Name;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.List;
 import java.util.Objects;
 
@@ -61,9 +63,9 @@ final class CallTargets {
     private Res computeImplicit(Site s) {
         boolean library = false;
         for (FType t = s.ctx.type; t != null; t = t.outer) {
-            FMethod m = methods.onType(t, s);
+            MethodSearch.Choice m = methods.onType(t, s);
             if (m != null) {
-                return one(m, "exact-match");
+                return m.as("exact-match");
             }
             library |= scope.librarySupertypeCall(t, s.name);
         }
@@ -73,25 +75,23 @@ final class CallTargets {
         if (library && !single) {
             return new Res(List.of(), "library");
         }
-        FMethod imported = staticImportTarget(s);
+        MethodSearch.Choice imported = staticImportTarget(s);
         if (library && imported == null) {
             return new Res(List.of(), "library");
         }
-        return imported != null
-                ? one(imported, "import")
-                : new Res(List.of(), ReceiverTyping.GUESS);
+        return imported != null ? imported.as("import") : new Res(List.of(), ReceiverTyping.GUESS);
     }
 
-    private FMethod staticImportTarget(Site s) {
+    private MethodSearch.@Nullable Choice staticImportTarget(Site s) {
         return methods.onTypes(scope.staticOwnersOf(s.name, s.ctx), s);
     }
 
     private Res computeTyped(Site s, List<T> types) {
         for (T t : types) {
             // a name that is no source type in scope is a library's, whoever shares its simple name
-            FMethod m = t.decl() == null ? null : methods.onType(t.decl(), s);
+            MethodSearch.Choice m = t.decl() == null ? null : methods.onType(t.decl(), s);
             if (m != null) {
-                return one(m, "receiver type");
+                return m.as("receiver type");
             }
         }
         if (types.stream()

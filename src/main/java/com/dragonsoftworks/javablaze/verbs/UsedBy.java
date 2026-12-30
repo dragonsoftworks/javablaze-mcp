@@ -341,8 +341,8 @@ record UsedBy(Lookup lookup) {
     private List<Reach> testRows(Resolved r, List<FMethod> generated, Walk w) {
         List<Reach> tests = new ArrayList<>();
         lookup.narrowed(lookup.testCallers(r.methods()), w.named)
-                .forEach(h -> tests.add(Reach.at(h.site(), 1, "test")));
-        lookup.testCallers(generated).forEach(h -> tests.add(Reach.at(h.site(), 1, "test")));
+                .forEach(h -> tests.add(Reach.at(h.site(), 1, h.how("test"))));
+        lookup.testCallers(generated).forEach(h -> tests.add(Reach.at(h.site(), 1, h.how("test"))));
         lookup.memberUses(r.members(), true).forEach(u -> tests.add(Reach.at(u, "test")));
         tests.addAll(w.webTests);
         r.types()
@@ -645,12 +645,12 @@ record UsedBy(Lookup lookup) {
     /** Adds the callers of the level as rows and the walkable ones to next. */
     private void callerRows(List<FMethod> level, int depth, int max, Walk w, List<FMethod> next) {
         for (Lookup.Hit h : directAt(level, depth, w)) {
-            boolean sure = Lookup.sure(h.res());
+            boolean sure = Lookup.sure(h.res()) && !h.open();
             // an unsure caller past the first level is never walked
             if (!sure && depth > 1) {
                 continue;
             }
-            w.rows.add(Reach.at(h.site(), depth, w.how()));
+            w.rows.add(Reach.at(h.site(), depth, h.how(w.how())));
             FMethod by = h.site().ctx.method;
             if (by != null && sure) {
                 if (w.seen.add(by)) {

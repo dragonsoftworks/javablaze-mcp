@@ -190,10 +190,8 @@ final class JavaTests {
     private void testCalls(Map<FMethod, Node> at, List<FType> named, int steps) {
         List<FMethod> level = List.copyOf(at.keySet());
         for (Lookup.Hit h : lookup.narrowed(lookup.testCallers(level), named)) {
-            List<FMethod> bound = h.res().candidates();
-            // an overload left open is sure when every one of them is walked
-            boolean sure = !h.res().how().isEmpty() && at.keySet().containsAll(bound);
-            if (!sure && !Lookup.sure(h.res())) {
+            // an overload left open counts: a test too many is run, none is missed
+            if (!h.open() && !Lookup.sure(h.res()) && !allWalked(h, at)) {
                 continue;
             }
             Node node = stepOf(h, at);
@@ -201,6 +199,10 @@ final class JavaTests {
                 reached(h.site().ctx, steps, node.target() ? null : node);
             }
         }
+    }
+
+    private static boolean allWalked(Lookup.Hit h, Map<FMethod, Node> at) {
+        return !h.res().how().isEmpty() && at.keySet().containsAll(h.res().candidates());
     }
 
     /** The node of the level the call goes to: the one it binds, else one of its name. */
@@ -255,8 +257,7 @@ final class JavaTests {
             if (seen.size() >= BUDGET || !seen.add(by)) {
                 continue;
             }
-            FMethod to = h.res().candidates().get(0);
-            Node from = at.get(to);
+            Node from = stepOf(h, at);
             next.add(new Node(by, false, from == null ? 1 : from.depth() + 1, false));
         }
         for (FMethod by : lookup.mapperCallers(level)) {

@@ -30,8 +30,11 @@ import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Stream;
 
 /** The static type of a written expression, as far as names reach. */
 final class ExpressionTypes {
@@ -516,7 +519,7 @@ final class ExpressionTypes {
     private boolean isValue(String id, int pos, Ctx ctx) {
         return LocalScopes.is(ctx, id, pos)
                 || fields.fieldOwner(id, ctx) != null
-                || ctx.file.staticSingles.containsKey(id);
+                || imported(id, ctx).isPresent();
     }
 
     private static boolean startsUpper(String id) {
@@ -534,14 +537,21 @@ final class ExpressionTypes {
         List<T> cur = nameType(q.ids().get(0), q.pos(), ctx);
         int i = 1;
         if (cur.isEmpty()) {
-            // package-qualified type: longest dotted prefix that is a source type
+            // package-qualified type: longest dotted prefix that is a type
             for (int k = q.ids().size(); k > 1 && cur.isEmpty(); k--) {
-                FType t = index.type(String.join(".", q.ids().subList(0, k)), ctx.file);
+                String name = String.join(".", q.ids().subList(0, k));
+                FType t = index.type(name, ctx.file);
                 if (t != null) {
                     cur = List.of(new T(t.simple, t));
                     i = k;
+                } else if (LibraryTypes.named(name) != null) {
+                    cur = written.resolveName(name, ctx);
+                    i = k;
                 }
             }
+        }
+        if (q.ids().size() == 2 && outsideConstant(q, ctx)) {
+            return List.of(WrittenTypes.OUTSIDE_CONSTANT);
         }
         for (; i < q.ids().size() && !cur.isEmpty(); i++) {
             cur = fields.fieldOf(cur, q.ids().get(i));
@@ -552,6 +562,21 @@ final class ExpressionTypes {
                 : cur;
     }
 
+    /** Whether {@code Type.NAME} is a constant of a type outside the project that is not known. */
+    private boolean outsideConstant(QName q, Ctx ctx) {
+        String owner = q.ids().get(0);
+        String full = ctx.file.single.get(owner);
+        return full != null
+                && constantName(q.ids().get(1))
+                && !isValue(owner, q.pos(), ctx)
+                && LibraryTypes.named(full) == null
+                && scope.foreign(full, ctx.file);
+    }
+
+    private static boolean constantName(String id) {
+        return id.equals(id.toUpperCase(Locale.ROOT));
+    }
+
     private List<T> nameType(String id, int pos, Ctx ctx) {
         for (Ctx c = ctx; c != null; c = c.enclosing) {
             Optional<List<T>> found = inContext(c, id, pos);
@@ -559,16 +584,41 @@ final class ExpressionTypes {
                 return found.orElseThrow();
             }
         }
-        for (FType o : scope.staticOwnersOf(id, ctx)) {
-            Optional<List<T>> f = fields.fieldTypeIn(new T(o.simple, o), id);
-            if (f.isPresent()) {
-                return f.orElseThrow();
-            }
+        return imported(id, ctx)
+                .orElseGet(() -> startsUpper(id) ? written.resolveName(id, ctx) : List.of());
+    }
+
+    /**
+     * The type of the field a static import brings under that name, none when it is not known;
+     * empty when the imports bring no such field.
+     */
+    Optional<List<T>> imported(String id, Ctx ctx) {
+        Optional<List<T>> known =
+                Stream.concat(
+                                scope.staticOwnersOf(id, ctx).stream().map(o -> new T(o.simple, o)),
+                                scope.libraryOwnersOf(id, ctx.file).stream()
+                                        .map(o -> new T(o.simple, null, List.of(), o)))
+                        .flatMap(o -> fields.fieldTypeIn(o, id).stream())
+                        .findFirst();
+        if (known.isPresent() || written.namesType(id, ctx)) {
+            return known;
         }
-        if (!id.isEmpty() && Character.isUpperCase(id.charAt(0))) {
-            return written.resolveName(id, ctx);
+        Set<String> single = ctx.file.staticSingles.getOrDefault(id, Set.of());
+        if (!single.isEmpty()) {
+            boolean outside = single.stream().allMatch(o -> scope.foreign(o, ctx.file));
+            return Optional.of(
+                    outside && constantName(id)
+                            ? List.of(WrittenTypes.OUTSIDE_CONSTANT)
+                            : List.of());
         }
-        return List.of();
+        // one of the types imported on demand that are not known may have it
+        boolean demanded =
+                ctx.file.staticDemand.stream()
+                        .anyMatch(o ->
+                                index.type(o, ctx.file) == null && LibraryTypes.named(o) == null);
+        return demanded && startsUpper(id) && constantName(id)
+                ? Optional.of(List.of())
+                : Optional.empty();
     }
 
     private Optional<List<T>> inContext(Ctx c, String id, int pos) {
