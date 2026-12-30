@@ -1,11 +1,9 @@
 package com.dragonsoftworks.javablaze.rules;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.dragonsoftworks.javablaze.index.SourceIndex;
-import com.dragonsoftworks.javablaze.model.Rule;
 import com.dragonsoftworks.javablaze.verbs.Grammar;
 
 import org.junit.jupiter.api.BeforeAll;
@@ -15,7 +13,6 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.AbstractList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -259,48 +256,5 @@ class EndpointRulesTest {
         lacks("/acme");
         lacks("RsClient");
         lacks("/client");
-    }
-
-    /** Throws on the first read, as a broken rule would. */
-    private static final class Throwing extends AbstractList<String> {
-        private boolean thrown;
-
-        @Override
-        public boolean isEmpty() {
-            if (!thrown) {
-                thrown = true;
-                throw new IllegalStateException("broken rule");
-            }
-            return true;
-        }
-
-        @Override
-        public String get(int i) {
-            throw new IndexOutOfBoundsException();
-        }
-
-        @Override
-        public int size() {
-            return 0;
-        }
-    }
-
-    @Test
-    void aFailingRuleLeavesOutItsRouteAndTheOtherRoutesStay(@TempDir Path project)
-            throws Exception {
-        Path file = project.resolve("p/R.java");
-        Files.createDirectories(file.getParent());
-        Files.writeString(
-                file,
-                "package p;\nimport jakarta.ws.rs.GET;\n@Deprecated\npublic class R {\n"
-                        + "  @GET public String broken() { return \"\"; }\n"
-                        + "  @GET public String fine() { return \"\"; }\n}\n");
-        Rule rule = Rule.endpoint(List.of("jakarta.ws.rs.GET"), "GET", null, null, new Throwing());
-        Grammar grammar =
-                new Grammar(SourceIndex.build(project, 1, new Endpoint(List.of(rule), r -> false)));
-        String entries = grammar.answer("entry_points");
-        assertTrue(entries.contains("R.fine"), entries);
-        assertFalse(entries.contains("R.broken"), entries);
-        assertEquals(1, entries.lines().filter(l -> l.contains(" -> ")).count());
     }
 }

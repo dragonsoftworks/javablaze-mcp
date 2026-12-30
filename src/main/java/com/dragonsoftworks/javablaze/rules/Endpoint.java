@@ -145,11 +145,7 @@ public final class Endpoint {
             if (md.annotations == null || md instanceof ConstructorDeclaration || md.isClinit()) {
                 continue;
             }
-            try {
-                inheritedOf(md, td.annotations, s, out);
-            } catch (RuntimeException ignored) {
-                // an unreadable method hands nothing down; the other methods still count
-            }
+            inheritedOf(md, td.annotations, s, out);
         }
         return out;
     }
@@ -171,7 +167,7 @@ public final class Endpoint {
 
     /**
      * The routes of a type's methods under the given prefixes, with routes inherited by signature
-     * from its supertypes. A method whose reading throws is skipped.
+     * from its supertypes.
      */
     public void routes(
             TypeDeclaration td,
@@ -199,11 +195,7 @@ public final class Endpoint {
             if (md instanceof ConstructorDeclaration || md.isClinit()) {
                 continue;
             }
-            try {
-                method(md, td.annotations, owner, prefixes, inherited, s, seen, out);
-            } catch (RuntimeException ignored) {
-                // an unreadable method is left out; the other methods still count
-            }
+            method(md, td.annotations, owner, prefixes, inherited, s, seen, out);
         }
     }
 

@@ -188,7 +188,7 @@ public final class SourceIndex implements Corpus {
         }
         try {
             return syntax.query(rel, Files.readString(rootPath.resolve(rel)), pattern);
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException e) {
             return List.of();
         }
     }
@@ -263,8 +263,9 @@ public final class SourceIndex implements Corpus {
             String text =
                     StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
             return Extractor.extract(parser(), rel, text, endpoint);
-        } catch (RuntimeException | IOException e) {
-            // an unreadable file is left out; the other files still count
+        } catch (IOException e) {
+            // unreadable or not UTF-8: left out, the other files still count. The parser recovers
+            // from broken source itself, so anything else it or we throw is a bug
             return null;
         }
     }
@@ -358,7 +359,7 @@ public final class SourceIndex implements Corpus {
                     pos -> Util.getLineNumber(pos, ends, 0, ends.length - 1),
                     ctx,
                     endpoint);
-        } catch (RuntimeException | IOException e) {
+        } catch (IOException e) {
             // the first read stands: no inherited routes is unknown, not wrong
             return first;
         }

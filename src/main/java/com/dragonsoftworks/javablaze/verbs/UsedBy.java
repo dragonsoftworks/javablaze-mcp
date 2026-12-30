@@ -544,13 +544,7 @@ record UsedBy(Lookup lookup) {
 
     /** Adds the callers of the level as rows and the walkable ones to next. */
     private void callerRows(List<FMethod> level, int depth, int max, Walk w, List<FMethod> next) {
-        List<Lookup.Hit> hits;
-        try {
-            hits = directAt(level, depth, w);
-        } catch (RuntimeException e) {
-            return;
-        }
-        for (Lookup.Hit h : hits) {
+        for (Lookup.Hit h : directAt(level, depth, w)) {
             boolean sure = Lookup.sure(h.res());
             // an unsure caller past the first level is never walked
             if (!sure && depth > 1) {
