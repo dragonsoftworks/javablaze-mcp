@@ -1,6 +1,7 @@
 package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
+import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FType;
 
 import org.jspecify.annotations.Nullable;
@@ -33,6 +34,15 @@ final class TypeArguments {
     Substitution of(T value, FType owner) {
         T as = owner.typeParams.isEmpty() ? null : viewed(value, owner);
         return as == null ? Substitution.NONE : bound(as);
+    }
+
+    /** The one type a written parameter type names there, or null. */
+    @Nullable T paramType(String name, Ctx ctx) {
+        if (name == null) {
+            return null;
+        }
+        List<T> types = written.declared(name, List.of(), ctx, Substitution.NONE);
+        return types.size() == 1 ? types.get(0) : null;
     }
 
     /** The value as {@code type}, its own or a supertype; null when it is no such thing. */

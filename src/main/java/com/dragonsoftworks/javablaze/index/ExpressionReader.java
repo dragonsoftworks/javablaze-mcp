@@ -4,6 +4,7 @@ import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TExpr.Applied;
 import com.dragonsoftworks.javablaze.model.TExpr.Array;
+import com.dragonsoftworks.javablaze.model.TExpr.Binary;
 import com.dragonsoftworks.javablaze.model.TExpr.CallOf;
 import com.dragonsoftworks.javablaze.model.TExpr.Diamond;
 import com.dragonsoftworks.javablaze.model.TExpr.Either;
@@ -16,6 +17,7 @@ import com.dragonsoftworks.javablaze.model.TExpr.Named;
 import com.dragonsoftworks.javablaze.model.TExpr.QName;
 import com.dragonsoftworks.javablaze.model.TExpr.Super;
 import com.dragonsoftworks.javablaze.model.TExpr.This;
+import com.dragonsoftworks.javablaze.model.TExpr.Unary;
 import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
@@ -27,11 +29,18 @@ import org.eclipse.jdt.internal.compiler.ast.ArrayReference;
 import org.eclipse.jdt.internal.compiler.ast.BinaryExpression;
 import org.eclipse.jdt.internal.compiler.ast.Block;
 import org.eclipse.jdt.internal.compiler.ast.CastExpression;
+import org.eclipse.jdt.internal.compiler.ast.CharLiteral;
 import org.eclipse.jdt.internal.compiler.ast.ClassLiteralAccess;
 import org.eclipse.jdt.internal.compiler.ast.ConditionalExpression;
+import org.eclipse.jdt.internal.compiler.ast.DoubleLiteral;
 import org.eclipse.jdt.internal.compiler.ast.Expression;
+import org.eclipse.jdt.internal.compiler.ast.FalseLiteral;
 import org.eclipse.jdt.internal.compiler.ast.FieldReference;
+import org.eclipse.jdt.internal.compiler.ast.FloatLiteral;
+import org.eclipse.jdt.internal.compiler.ast.InstanceOfExpression;
+import org.eclipse.jdt.internal.compiler.ast.IntLiteral;
 import org.eclipse.jdt.internal.compiler.ast.LambdaExpression;
+import org.eclipse.jdt.internal.compiler.ast.LongLiteral;
 import org.eclipse.jdt.internal.compiler.ast.MessageSend;
 import org.eclipse.jdt.internal.compiler.ast.NameReference;
 import org.eclipse.jdt.internal.compiler.ast.NullLiteral;
@@ -45,7 +54,9 @@ import org.eclipse.jdt.internal.compiler.ast.Statement;
 import org.eclipse.jdt.internal.compiler.ast.StringLiteral;
 import org.eclipse.jdt.internal.compiler.ast.SuperReference;
 import org.eclipse.jdt.internal.compiler.ast.ThisReference;
+import org.eclipse.jdt.internal.compiler.ast.TrueLiteral;
 import org.eclipse.jdt.internal.compiler.ast.TypeReference;
+import org.eclipse.jdt.internal.compiler.ast.UnaryExpression;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -97,8 +108,75 @@ final class ExpressionReader {
         if (e instanceof AllocationExpression a && diamond(a)) {
             return new Diamond(site(a));
         }
+        if (e instanceof UnaryExpression u) {
+            return unary(u);
+        }
+        if (e instanceof BinaryExpression b) {
+            return binary(b);
+        }
+        if (e instanceof InstanceOfExpression) {
+            return new Named("boolean");
+        }
         TExpr ref = reference(e);
         return ref != null ? ref : typed(e);
+    }
+
+    private TExpr unary(UnaryExpression u) {
+        String op = operator(u.bits);
+        if (op == null) {
+            return new Unknown();
+        }
+        return "!".equals(op) ? new Named("boolean") : new Unary(op, read(u.expression));
+    }
+
+    private TExpr binary(BinaryExpression b) {
+        String op = operator(b.bits);
+        if (op == null) {
+            return new Unknown();
+        }
+        if (booleanResult(op)) {
+            return new Named("boolean");
+        }
+        return new Binary(op, read(b.left), read(b.right));
+    }
+
+    private static boolean booleanResult(String op) {
+        return switch (op) {
+            case "&&", "||", "==", "!=", "<", "<=", ">", ">=" -> true;
+            default -> false;
+        };
+    }
+
+    /** The operator of a unary or binary expression, as written; null when it is none. */
+    private static String operator(int bits) {
+        int op = (bits & ASTNode.OperatorMASK) >> ASTNode.OperatorSHIFT;
+        return switch (op) {
+            case OperatorIds.PLUS -> "+";
+            case OperatorIds.MINUS -> "-";
+            case OperatorIds.MULTIPLY -> "*";
+            case OperatorIds.DIVIDE -> "/";
+            case OperatorIds.REMAINDER -> "%";
+            case OperatorIds.TWIDDLE -> "~";
+            case OperatorIds.NOT -> "!";
+            case OperatorIds.AND -> "&";
+            case OperatorIds.OR -> "|";
+            case OperatorIds.XOR -> "^";
+            case OperatorIds.AND_AND -> "&&";
+            case OperatorIds.OR_OR -> "||";
+            case OperatorIds.LEFT_SHIFT -> "<<";
+            case OperatorIds.RIGHT_SHIFT -> ">>";
+            case OperatorIds.UNSIGNED_RIGHT_SHIFT -> ">>>";
+            case OperatorIds.LESS -> "<";
+            case OperatorIds.LESS_EQUAL -> "<=";
+            case OperatorIds.GREATER -> ">";
+            case OperatorIds.GREATER_EQUAL -> ">=";
+            case OperatorIds.EQUAL_EQUAL -> "==";
+            case OperatorIds.NOT_EQUAL -> "!=";
+            case OperatorIds.EQUAL -> "=";
+            case OperatorIds.PLUS_PLUS -> "++";
+            case OperatorIds.MINUS_MINUS -> "--";
+            default -> null;
+        };
     }
 
     /** Whether {@code new T<>(..)} leaves its type arguments to be told. */
@@ -184,15 +262,6 @@ final class ExpressionReader {
         return null;
     }
 
-    /** A {@code +} with a string literal among its operands. */
-    private static boolean concatenation(Expression e) {
-        return e instanceof BinaryExpression b
-                && ((b.bits & ASTNode.OperatorMASK) >> ASTNode.OperatorSHIFT) == OperatorIds.PLUS
-                && (b.left instanceof StringLiteral
-                        || b.right instanceof StringLiteral
-                        || concatenation(b.left));
-    }
-
     /** The type an expression builds or is written as, else unknown. */
     private static TExpr typed(Expression e) {
         if (e instanceof AllocationExpression a && a.type != null) {
@@ -208,8 +277,26 @@ final class ExpressionReader {
         if (e instanceof CastExpression c && c.type != null) {
             return declaredOrArray(c.type);
         }
-        if (e instanceof StringLiteral || concatenation(e)) {
+        if (e instanceof StringLiteral) {
             return new Named("String");
+        }
+        if (e instanceof IntLiteral) {
+            return new Named("int");
+        }
+        if (e instanceof LongLiteral) {
+            return new Named("long");
+        }
+        if (e instanceof FloatLiteral) {
+            return new Named("float");
+        }
+        if (e instanceof DoubleLiteral) {
+            return new Named("double");
+        }
+        if (e instanceof CharLiteral) {
+            return new Named("char");
+        }
+        if (e instanceof TrueLiteral || e instanceof FalseLiteral) {
+            return new Named("boolean");
         }
         if (e instanceof ClassLiteralAccess c) {
             return new Applied("Class", Collections.singletonList(Names.written(c.type)));

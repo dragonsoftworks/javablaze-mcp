@@ -63,6 +63,12 @@ public sealed interface TExpr {
     /** One of two expressions ({@code c ? a : b}). */
     record Either(TExpr a, TExpr b) implements TExpr {}
 
+    /** A unary expression, kept for its operand type and promotion. */
+    record Unary(String op, TExpr operand) implements TExpr {}
+
+    /** A binary expression, kept for its operand types and promotion. */
+    record Binary(String op, TExpr left, TExpr right) implements TExpr {}
+
     /** A type that cannot be told. */
     record Unknown() implements TExpr {}
 }

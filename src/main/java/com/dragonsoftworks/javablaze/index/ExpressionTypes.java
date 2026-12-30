@@ -8,6 +8,7 @@ import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TExpr.Applied;
 import com.dragonsoftworks.javablaze.model.TExpr.Array;
+import com.dragonsoftworks.javablaze.model.TExpr.Binary;
 import com.dragonsoftworks.javablaze.model.TExpr.CallOf;
 import com.dragonsoftworks.javablaze.model.TExpr.Component;
 import com.dragonsoftworks.javablaze.model.TExpr.Diamond;
@@ -22,6 +23,7 @@ import com.dragonsoftworks.javablaze.model.TExpr.QName;
 import com.dragonsoftworks.javablaze.model.TExpr.Super;
 import com.dragonsoftworks.javablaze.model.TExpr.Taken;
 import com.dragonsoftworks.javablaze.model.TExpr.This;
+import com.dragonsoftworks.javablaze.model.TExpr.Unary;
 import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
 
 import java.util.ArrayList;
@@ -89,8 +91,90 @@ final class ExpressionTypes {
             case Component c -> fields.component(typeOf(c.of(), ctx), c.index());
             case Array a -> List.of(WrittenTypes.arrayOf(typeOf(a.elem(), ctx)));
             case Either x -> agreed(x, ctx);
+            case Unary u -> unary(u, ctx);
+            case Binary b -> binary(b, ctx);
             default -> List.of();
         };
+    }
+
+    private static boolean numeric(String type) {
+        return Primitives.is(type) && !"boolean".equals(type);
+    }
+
+    private static List<T> primitive(String name) {
+        return List.of(new T(name, null));
+    }
+
+    /** The one type an expression has, or null when it has none or several. */
+    private T one(TExpr e, Ctx ctx) {
+        List<T> types = typeOf(e, ctx);
+        return types.size() == 1 ? types.get(0) : null;
+    }
+
+    /** Unary numeric promotion: byte, short and char become int; the rest stand. */
+    private List<T> unary(Unary u, Ctx ctx) {
+        String op = u.op();
+        if ("!".equals(op)) {
+            return primitive("boolean");
+        }
+        T operand = one(u.operand(), ctx);
+        if (operand == null || !numeric(operand.simple())) {
+            return List.of();
+        }
+        if ("~".equals(op)) {
+            return primitive("long".equals(operand.simple()) ? "long" : "int");
+        }
+        String type = operand.simple();
+        return primitive(
+                switch (type) {
+                    case "byte", "short", "char" -> "int";
+                    default -> type;
+                });
+    }
+
+    /** A binary expression's type: string concatenation, comparisons or numeric promotion. */
+    private List<T> binary(Binary b, Ctx ctx) {
+        String op = b.op();
+        T left = one(b.left(), ctx);
+        T right = one(b.right(), ctx);
+        if ("+".equals(op)
+                && ((left != null && "String".equals(left.simple()))
+                        || (right != null && "String".equals(right.simple())))) {
+            return written.resolveName("String", ctx);
+        }
+        if (left == null || right == null) {
+            return List.of();
+        }
+        String l = left.simple();
+        String r = right.simple();
+        if ("&".equals(op) || "|".equals(op) || "^".equals(op)) {
+            if ("boolean".equals(l) && "boolean".equals(r)) {
+                return primitive("boolean");
+            }
+        }
+        if ("<<".equals(op) || ">>".equals(op) || ">>>".equals(op)) {
+            if (!numeric(l)) {
+                return List.of();
+            }
+            return primitive(
+                    switch (l) {
+                        case "byte", "short", "char" -> "int";
+                        default -> l;
+                    });
+        }
+        if (!numeric(l) || !numeric(r)) {
+            return List.of();
+        }
+        if ("double".equals(l) || "double".equals(r)) {
+            return primitive("double");
+        }
+        if ("float".equals(l) || "float".equals(r)) {
+            return primitive("float");
+        }
+        if ("long".equals(l) || "long".equals(r)) {
+            return primitive("long");
+        }
+        return primitive("int");
     }
 
     /** The supertypes of the class, or of the enclosing class X; else the interface X itself. */

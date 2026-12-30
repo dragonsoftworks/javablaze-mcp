@@ -77,6 +77,56 @@ class OverloadTest {
     }
 
     @Test
+    void literalAndExpressionArgumentsPickTheirOverload(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Num.java",
+                "package p; class Num {\n"
+                        + "  void f(int i) {}\n"
+                        + "  void f(long l) {}\n"
+                        + "  void f(boolean b) {}\n"
+                        + "  void f(char c) {}\n"
+                        + "  void f(double d) {}\n"
+                        + "  void f(float f) {}\n"
+                        + "  void f(Integer i) {}\n"
+                        + "  void use() {\n"
+                        + "    f(1);\n"
+                        + "    f(1L);\n"
+                        + "    f(true);\n"
+                        + "    f('c');\n"
+                        + "    f(1.5);\n"
+                        + "    f(1 + 2L);\n"
+                        + "    f(1.0f);\n"
+                        + "    f(-1);\n"
+                        + "    f('c' + 1);\n"
+                        + "    f(!true);\n"
+                        + "  }\n"
+                        + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String calls = FlatRows.of(g.answer("calls Num.use"));
+        for (String sig :
+                new String[] {
+                    "Num.f(int)",
+                    "Num.f(long)",
+                    "Num.f(boolean)",
+                    "Num.f(char)",
+                    "Num.f(double)",
+                    "Num.f(float)"
+                }) {
+            assertTrue(calls.contains(sig), calls);
+        }
+        assertTrue(FlatRows.of(g.answer("used_by Num.f(int)")).contains("Num.java:10"));
+        assertTrue(FlatRows.of(g.answer("used_by Num.f(long)")).contains("Num.java:11"));
+        assertTrue(FlatRows.of(g.answer("used_by Num.f(boolean)")).contains("Num.java:12"));
+        assertTrue(FlatRows.of(g.answer("used_by Num.f(char)")).contains("Num.java:13"));
+        assertTrue(FlatRows.of(g.answer("used_by Num.f(double)")).contains("Num.java:14"));
+        assertTrue(FlatRows.of(g.answer("used_by Num.f(long)")).contains("also :15"));
+        assertTrue(FlatRows.of(g.answer("used_by Num.f(float)")).contains("Num.java:16"));
+        assertTrue(FlatRows.of(g.answer("used_by Num.f(int)")).contains("also :17, :18"));
+        assertTrue(FlatRows.of(g.answer("used_by Num.f(boolean)")).contains("also :19"));
+    }
+
+    @Test
     void callsPicksTheOverloadAReferenceIsHanded(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,

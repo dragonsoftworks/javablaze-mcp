@@ -229,7 +229,9 @@ recorded in `corpus/LIMITS.md`. Plain `mvn verify` never runs it.
 - A receiver is typed from locals, fields, parameters, imports, supertypes and written type arguments. Of generic
   library code the JDK's public types and those written in `rules/LibrarySignatures` are followed; a receiver of a known type that lacks the method gives no row.
 - Other types outside the sources are known by simple name only.
-- Overloads are told apart by argument count and argument types known by name.
+- Overloads are told apart by argument count and argument types, literals and promoted arithmetic and unary
+  expressions included, with primitive widening before boxing and varargs last; a call whose argument types leave
+  several is unresolved.
 - A path or constant that is neither a literal nor a same-file or imported constant gives no route.
 - Generated sources are read when their folder is kept by the ignore rules.
 - Web: `fetch`, `axios` and Angular client calls, React Router and Angular route tables; no dynamic URLs; no Vue.

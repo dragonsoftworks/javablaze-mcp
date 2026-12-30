@@ -197,6 +197,16 @@ class ReceiverTypingTest {
     }
 
     @Test
+    void anOverloadTheArgumentTypesLeaveOpenResolvesToNothing() throws Exception {
+        assertEquals(
+                List.of("-"),
+                targets(
+                        "save",
+                        "class Ov {\n void save(Number n) {}\n void save(Comparable<?> c) {}\n"
+                                + " void go() { save(1); }\n}"));
+    }
+
+    @Test
     void aQualifiedSuperCallsTheNamedSupertype() throws Exception {
         List<String> got =
                 targets(

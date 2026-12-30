@@ -116,14 +116,14 @@ final class Dispatch {
         }
         List<FMethod> fitting = kept;
         kept = kept.stream().filter(m -> !overridden(m, fitting)).toList();
-        kept = MethodSearch.exact(kept, names);
         // a method that calls its own name with several overloads calls a sibling, not itself
         boolean self = s.ctx.method == target;
-        if (kept.size() != 1) {
+        FMethod chosen = kept.size() == 1 ? kept.get(0) : methods.select(kept, s);
+        if (chosen == null) {
             return new Bound(!self && mayBind(kept, target, targets), null);
         }
-        boolean same = kept.get(0).params.equals(target.params);
-        return new Bound(same, "overload " + kept.get(0).display());
+        boolean same = chosen.params.equals(target.params);
+        return new Bound(same, "overload " + chosen.display());
     }
 
     /** The overloads that compete with the target at this site. */
