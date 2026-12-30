@@ -116,4 +116,55 @@ class TestsTest {
         String r = new Grammar(project(root)).answer("tests Ship.ship");
         assertTrue(r.contains("VanTest.java:1  t  [through new Van]"), r);
     }
+
+    @Test
+    void aFunctionUsedByAComponentFieldShowsTheSpecsOfTheComponent(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(
+                root,
+                "web/src/cart.component.ts",
+                "import { Component, computed } from '@angular/core';\n"
+                        + "import { formatPrice } from './helper';\n"
+                        + "@Component({ selector: 'app-cart', template: '{{ label() }}' })\n"
+                        + "export class CartComponent {\n"
+                        + "  readonly label = computed(() => formatPrice(1));\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "web/src/helper.ts",
+                "export function formatPrice(n: number) { return '$' + n; }\n");
+        Fixtures.write(
+                root,
+                "web/src/cart.component.spec.ts",
+                "import { CartComponent } from './cart.component';\n"
+                        + "it('creates', () => { expect(CartComponent).toBeTruthy(); });\n");
+        String r = section(new Lookup(SourceIndex.build(root, 2)), "formatPrice");
+        assertEquals(
+                "tests (1)\n" + "  web/src/cart.component.spec.ts:2  [through CartComponent]\n", r);
+    }
+
+    @Test
+    void aPublicMemberWithItsOwnSpecsDoesNotBringTheWholeComponent(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(
+                root,
+                "web/src/cart.component.ts",
+                "import { Component } from '@angular/core';\n"
+                        + "@Component({ selector: 'app-cart', template: '<p></p>' })\n"
+                        + "export class CartComponent {\n"
+                        + "  go(): void {}\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "web/src/cart.component.spec.ts",
+                "import { CartComponent } from './cart.component';\n"
+                        + "it('creates', () => { expect(CartComponent).toBeTruthy(); });\n");
+        Fixtures.write(
+                root,
+                "web/src/cart.go.spec.ts",
+                "import { CartComponent } from './cart.component';\n"
+                        + "it('goes', () => { new CartComponent().go(); });\n");
+        String r = section(new Lookup(SourceIndex.build(root, 2)), "CartComponent.go");
+        assertEquals("tests (1)\n  web/src/cart.go.spec.ts:2\n", r);
+    }
 }
