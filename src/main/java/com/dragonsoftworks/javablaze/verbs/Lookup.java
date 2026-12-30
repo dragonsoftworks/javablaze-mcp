@@ -181,7 +181,61 @@ final class Lookup {
                 }
             }
         }
+        if (out.isEmpty() && t != null) {
+            for (FType nested : nestedOwners(t, types)) {
+                addNamed(out, nested, t);
+            }
+        }
         return out;
+    }
+
+    /**
+     * For a name no owner type has, inherited or not: the types nested in the owners, at any depth,
+     * that declare it; a generated type is in no source and stays out. None when the name stands for
+     * a type or a library call.
+     */
+    private List<FType> nestedOwners(TargetText t, Function<String, List<FType>> types) {
+        List<FType> owners = types.apply(t.owner());
+        if (owners.isEmpty() || !types.apply(t.owner() + "." + t.member()).isEmpty()) {
+            return List.of();
+        }
+        if (owners.stream().anyMatch(o -> has(o, t.member())) || calledOnLibrary(owners, t)) {
+            return List.of();
+        }
+        return owners.stream()
+                .flatMap(o -> o.file.types.stream().filter(n -> isNestedIn(n, o)))
+                .distinct()
+                .filter(n -> n.member(t.member()) != null || declares(n, t))
+                .toList();
+    }
+
+    private boolean has(FType type, String name) {
+        TargetText bare = new TargetText("", name, null);
+        List<FMethod> methods = new ArrayList<>();
+        addDeclared(methods, type, bare);
+        addInherited(methods, type, bare);
+        return !methods.isEmpty()
+                || typing.ancestry(type).stream().anyMatch(a -> a.member(name) != null);
+    }
+
+    private boolean calledOnLibrary(List<FType> owners, TargetText t) {
+        List<FType> receivers =
+                owners.stream().filter(o -> typing.librarySupertypeCall(o, t.member())).toList();
+        Integer count = t.sig() == null ? null : paramCount(t.sig());
+        return !receivers.isEmpty()
+                && !libraryHits(new LibraryCall(receivers, t.member(), count)).isEmpty();
+    }
+
+    private static boolean isNestedIn(FType nested, FType outer) {
+        if (nested.local || nested.synthetic) {
+            return false;
+        }
+        for (FType o = nested.outer; o != null; o = o.outer) {
+            if (o == outer) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -316,6 +370,14 @@ final class Lookup {
             }
             if (m != null) {
                 out.add(new Member(owner, m));
+            }
+        }
+        if (out.isEmpty()) {
+            for (FType nested : nestedOwners(t, types)) {
+                FMember m = nested.member(t.member());
+                if (m != null) {
+                    out.add(new Member(nested, m));
+                }
             }
         }
         return out;
@@ -501,7 +563,7 @@ final class Lookup {
     static String methodTargets(String typed, List<FMethod> methods) {
         // one method, named as typed (parameters left out is still the same name)
         String shown = methods.get(0).display();
-        String bare = typed.replace(" ", "");
+        String bare = TargetText.plain(typed).replace(" ", "");
         if (methods.size() == 1 && (shown.equals(bare) || shown.startsWith(bare + "("))) {
             return "";
         }
