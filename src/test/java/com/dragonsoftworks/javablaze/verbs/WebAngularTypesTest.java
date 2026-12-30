@@ -369,6 +369,27 @@ class WebAngularTypesTest {
         assertEquals(Set.of(3, 4, 7), lines(g, "Other.total"));
     }
 
+    @Test
+    void aHostBindingIsReadAsATemplate(@TempDir Path root) throws Exception {
+        Grammar g =
+                code(
+                        root,
+                        """
+                        import { Component } from '@angular/core';
+                        import { Line } from './line';
+                        @Component({ selector: 'app-page', template: '', host: {
+                          'class': 'line.total',
+                          '[class.big]': 'line.total > 1',
+                          '(click)': 'pick(line.total)',
+                          '[title]': 'line.id',
+                        } })
+                        export class Page { line!: Line; pick(n: number) {} }
+                        """);
+        assertEquals(Set.of(5, 6), lines(g, "Line.total", "code.ts"));
+        assertEquals(Set.of(6), lines(g, "Page.pick", "code.ts"));
+        assertEquals(Set.of(7), lines(g, "Line.id", "code.ts"));
+    }
+
     /** A project of one file beside the lines. */
     private static Grammar code(Path root, String text) throws Exception {
         Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");

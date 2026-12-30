@@ -64,8 +64,7 @@ final class PipeCalls {
     private int step(int i) {
         char c = e.charAt(i);
         if (Template.isQuote(c)) {
-            int close = e.indexOf(c, i + 1);
-            return copy(i, close < 0 ? e.length() : close + 1);
+            return copy(i, Math.min(Template.stringEnd(e, i) + 1, e.length()));
         }
         if (e.startsWith("||", i) || e.startsWith("??", i) || e.startsWith("?.", i)) {
             return copy(i, i + 2);

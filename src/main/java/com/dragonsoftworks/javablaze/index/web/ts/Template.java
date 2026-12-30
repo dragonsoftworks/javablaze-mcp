@@ -42,6 +42,8 @@ final class Template {
     private static final Pattern ICU =
             Pattern.compile("\\{\\s*([^,{}]+),\\s*(plural|select|selectordinal)\\s*,");
     private static final Pattern FOR = Pattern.compile("(?s)\\s*([\\w$]+)\\s+of\\s+(.*)");
+    private static final Pattern WHEN =
+            Pattern.compile("(?s)\\s*(?:(?:prefetch|hydrate)\\s+)?when\\s+(.*)");
     private static final Pattern AS = Pattern.compile("(?s)(.*?)\\s*\\bas\\s+([\\w$]+)\\s*");
     private static final Pattern NAMED =
             Pattern.compile("(?s)\\s*let\\s+([\\w$]+)(?:\\s*=\\s*([\\w$]+))?\\s*");
@@ -212,7 +214,7 @@ final class Template {
                 return i;
             }
             if (isQuote(c)) {
-                i = stringEnd(i);
+                i = stringEnd(text, i);
             } else {
                 depth += nesting(c);
             }
@@ -221,7 +223,7 @@ final class Template {
     }
 
     /** The quote that closes the string opened at a place, or the end of the text. */
-    private int stringEnd(int open) {
+    static int stringEnd(String text, int open) {
         for (int i = open + 1; i < text.length(); i++) {
             if (text.charAt(i) == '\\') {
                 i++;
@@ -300,9 +302,9 @@ final class Template {
             case "if", "else if", "switch", "case" -> condition(parts, from);
             case "defer" ->
                     parts.stream()
-                            .map(String::strip)
-                            .filter(p -> p.startsWith("when "))
-                            .forEach(p -> expression(p.substring(5), from));
+                            .map(WHEN::matcher)
+                            .filter(Matcher::matches)
+                            .forEach(p -> expression(p.group(1), from));
             default -> {}
         }
     }
@@ -350,19 +352,15 @@ final class Template {
         List<String> out = new ArrayList<>();
         int depth = 0;
         int from = 0;
-        char quote = 0;
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
-            if (quote == 0) {
-                if (isQuote(c)) {
-                    quote = c;
-                } else if (c == by && depth == 0) {
-                    out.add(s.substring(from, i));
-                    from = i + 1;
-                }
+            if (isQuote(c)) {
+                i = stringEnd(s, i);
+            } else if (c == by && depth == 0) {
+                out.add(s.substring(from, i));
+                from = i + 1;
+            } else {
                 depth += nesting(c);
-            } else if (c == quote) {
-                quote = 0;
             }
         }
         out.add(s.substring(from));
