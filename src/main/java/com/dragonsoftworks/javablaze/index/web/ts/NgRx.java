@@ -110,7 +110,19 @@ final class NgRx {
         if (state instanceof Ty.Obj o && o.node().is("object_type")) {
             return o.node();
         }
-        return null;
+        return state instanceof Ty.Union u ? everyArm(at, u) : null;
+    }
+
+    /** The type of a state of several arms, written as one that reads them all. */
+    private static @Nullable Node everyArm(Node at, Ty.Union state) {
+        Node all = leaf(at, at, "intersection_type", "", "");
+        for (Ty arm : state.of()) {
+            Node type = stateType(at, arm);
+            if (type != null) {
+                all.children.add(copy(type, all));
+            }
+        }
+        return all.children.isEmpty() ? null : all;
     }
 
     private static void collectState(
@@ -122,6 +134,9 @@ final class NgRx {
             collectInstance(types, i, out, depth);
         } else if (state instanceof Ty.Obj o) {
             collectObject(o, out);
+        } else if (state instanceof Ty.Union u) {
+            // an intersection or a union: a member of either is read off it, as elsewhere
+            u.of().forEach(arm -> collectState(types, arm, out, depth + 1));
         }
     }
 
