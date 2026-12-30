@@ -96,6 +96,11 @@ public final class ReceiverTyping {
         return scope.librarySupertypeCall(t, name);
     }
 
+    /** The simple names a site's receiver is typed as, library types too. */
+    List<String> receiverTypeNames(Site s) {
+        return values.typeOf(s.recv, s.ctx).stream().map(T::simple).toList();
+    }
+
     /** The source types a site's receiver is statically typed as (exact declared types only). */
     public List<FType> receiverTypes(Site s) {
         return values.receiverTypes(s);

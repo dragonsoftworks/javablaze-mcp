@@ -7,6 +7,7 @@ import com.dragonsoftworks.javablaze.model.TExpr.LambdaParam;
 import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
 import com.dragonsoftworks.javablaze.rules.Endpoint;
 import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
+import com.dragonsoftworks.javablaze.rules.support.Literals;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 import com.dragonsoftworks.javablaze.rules.support.TypeVisitor;
 
@@ -16,6 +17,7 @@ import org.eclipse.jdt.internal.compiler.ast.AllocationExpression;
 import org.eclipse.jdt.internal.compiler.ast.Argument;
 import org.eclipse.jdt.internal.compiler.ast.ArrayQualifiedTypeReference;
 import org.eclipse.jdt.internal.compiler.ast.ArrayTypeReference;
+import org.eclipse.jdt.internal.compiler.ast.Assignment;
 import org.eclipse.jdt.internal.compiler.ast.Block;
 import org.eclipse.jdt.internal.compiler.ast.CaseStatement;
 import org.eclipse.jdt.internal.compiler.ast.CompilationUnitDeclaration;
@@ -52,6 +54,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -120,6 +123,7 @@ final class Extractor extends TypeVisitor {
     }
 
     private static void addImport(FFile file, String name, boolean isStatic, boolean star) {
+        file.restAssured |= name.startsWith("io.restassured");
         if (!isStatic) {
             if (star) {
                 file.demand.add(name);
@@ -408,6 +412,23 @@ final class Extractor extends TypeVisitor {
     @Override
     public boolean visit(MessageSend ms, BlockScope s) {
         calls.messageSend(ms);
+        return true;
+    }
+
+    /**
+     * Keeps what a test writes to {@code RestAssured.basePath}, among the constants of the class.
+     */
+    @Override
+    public boolean visit(Assignment a, BlockScope s) {
+        if (cursor.file.test
+                && a.lhs instanceof QualifiedNameReference q
+                && RequestRules.BASE_PATH.equals(join(q.tokens))
+                && !"".equals(Literals.literal(a.expression, cursor.src))) {
+            cursor.constDefs
+                    .computeIfAbsent(
+                            cursor.types.get(cursor.types.size() - 1), k -> new HashMap<>())
+                    .putIfAbsent(RequestRules.BASE_PATH, ArgExpr.of(a.expression, cursor.src));
+        }
         return true;
     }
 

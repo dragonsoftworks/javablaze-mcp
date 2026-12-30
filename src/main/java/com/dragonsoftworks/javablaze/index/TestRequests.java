@@ -26,8 +26,8 @@ import java.util.Set;
 
 /**
  * Java tests that request a route of the index: calls of MockMvcTester, MockMvc, WebTestClient,
- * RestTestClient, RestClient and TestRestTemplate, path and verb helpers followed to their test
- * callers, matched against the routes with the rules of {@link Join}.
+ * RestTestClient, RestClient, TestRestTemplate and RestAssured, path and verb helpers followed to
+ * their test callers, matched against the routes with the rules of {@link Join}.
  */
 public final class TestRequests {
 
@@ -71,7 +71,12 @@ public final class TestRequests {
     private List<TestRequest> build() {
         Data data = data();
         List<Raw> raws = new ArrayList<>();
-        RequestRules rules = new RequestRules(data.args(), data.consts());
+        RequestRules rules =
+                new RequestRules(
+                        data.args(),
+                        data.consts(),
+                        new ReceiverTyping(index),
+                        s -> s.ctx.type != null && targetOf(s, s.ctx.type) != null);
         for (Site site : data.testSites()) {
             Raw raw = rules.read(site);
             if (raw != null) {

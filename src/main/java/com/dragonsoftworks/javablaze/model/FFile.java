@@ -15,6 +15,9 @@ public final class FFile {
     /** Under /src/test/: kept for call sites only, never in types or routes. */
     public boolean test;
 
+    /** The file imports from {@code io.restassured}. */
+    public boolean restAssured;
+
     public String pkg = "";
     public final Map<String, String> single = new HashMap<>();
     public final Set<String> demand = new LinkedHashSet<>();
