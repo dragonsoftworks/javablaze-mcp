@@ -61,4 +61,92 @@ class RouteCallersTest {
         assertFalse(out.contains("Use.java:4"), out);
         assertFalse(out.contains("Use.java:5"), out);
     }
+
+    private static Grammar sameNamed(Path root) throws Exception {
+        Fixtures.write(root, "pom.xml", "<project><artifactId>spring-boot</artifactId></project>");
+        Fixtures.write(
+                root,
+                "p/UserController.java",
+                "package p;\n"
+                        + "import org.springframework.web.bind.annotation.*;\n"
+                        + "@RestController\n"
+                        + "public class UserController {\n"
+                        + "  PHelper helper;\n"
+                        + "  @GetMapping(\"/p/u/l\") public String list() { return helper.p(); }\n"
+                        + "  String call() { return list(); }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "q/UserController.java",
+                "package q;\n"
+                        + "import org.springframework.web.bind.annotation.*;\n"
+                        + "@RestController\n"
+                        + "public class UserController {\n"
+                        + "  QHelper helper;\n"
+                        + "  @GetMapping(\"/q/u/l\") public String list() { return helper.q(); }\n"
+                        + "  String call() { return list(); }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/PHelper.java",
+                "package p; public class PHelper { String p() { return \"\"; } }");
+        Fixtures.write(
+                root,
+                "q/QHelper.java",
+                "package q; public class QHelper { String q() { return \"\"; } }");
+        return new Grammar(SourceIndex.build(root, 2));
+    }
+
+    @Test
+    void aRouteLinksToTheControllerInItsOwnFile(@TempDir Path root) throws Exception {
+        Grammar g = sameNamed(root);
+        String calls = g.answer("calls GET /p/u/l");
+        assertTrue(calls.contains("PHelper.p()"), calls);
+        assertFalse(calls.contains("QHelper.q()"), calls);
+        String used = g.answer("used_by GET /p/u/l");
+        assertTrue(used.contains("p/UserController.java"), used);
+        assertFalse(used.contains("q/UserController.java"), used);
+    }
+
+    @Test
+    void aNestedRouteOwnerMatchesOnlyItsOwnType(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "pom.xml", "<project><artifactId>spring-boot</artifactId></project>");
+        for (String pkg : new String[] {"p", "q"}) {
+            String helper = "p".equals(pkg) ? "PHelper" : "QHelper";
+            String call = "p".equals(pkg) ? "p" : "q";
+            Fixtures.write(
+                    root,
+                    pkg + "/Outer.java",
+                    "package "
+                            + pkg
+                            + ";\n"
+                            + "import org.springframework.web.bind.annotation.*;\n"
+                            + "public class Outer {\n"
+                            + "  @RestController public static class Inner {\n"
+                            + "    "
+                            + helper
+                            + " helper;\n"
+                            + "    @GetMapping(\"/"
+                            + pkg
+                            + "/n\") public String go() { return helper."
+                            + call
+                            + "(); }\n"
+                            + "  }\n"
+                            + "}");
+            Fixtures.write(
+                    root,
+                    pkg + "/" + helper + ".java",
+                    "package "
+                            + pkg
+                            + "; public class "
+                            + helper
+                            + " { String "
+                            + call
+                            + "() { return \"\"; } }");
+        }
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String calls = g.answer("calls GET /p/n");
+        assertTrue(calls.contains("PHelper.p()"), calls);
+        assertFalse(calls.contains("QHelper.q()"), calls);
+    }
 }

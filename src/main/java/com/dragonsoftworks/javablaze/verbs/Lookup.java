@@ -561,14 +561,38 @@ final class Lookup {
         return null;
     }
 
-    /** Whether the route's handler is the method, or its lambda holds the line in the method. */
-    static boolean handles(Route r, FMethod by, int line) {
-        if (!r.owner().equals(by.owner.display()) && !r.owner().endsWith("." + by.owner.simple)) {
-            return false;
+    private static boolean routeOwner(Route r, FType t) {
+        return rel(t.file.path).equals(rel(r.file()))
+                && (t.display().equals(r.owner()) || t.fqn.equals(r.owner()));
+    }
+
+    /** The handler methods of a route, in the route's own file on its owner. */
+    List<FMethod> handlerMethods(Route r) {
+        if (r.handler() == null) {
+            return List.of();
         }
+        List<FMethod> out = new ArrayList<>();
+        for (FType t : index.types(Names.simple(r.owner()))) {
+            if (!routeOwner(r, t)) {
+                continue;
+            }
+            for (FMethod m : t.methods) {
+                if (m.name.equals(r.handler())) {
+                    out.add(m);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Whether the route's handler is the method, or its lambda holds the line in the method. */
+    boolean handles(Route r, FMethod by, int line) {
         if (r.handler() != null) {
-            return r.handler().equals(by.name)
+            return handlerMethods(r).contains(by)
                     && (r.recv() == null || r.recv().equals(by.owner.simple));
+        }
+        if (!routeOwner(r, by.owner)) {
+            return false;
         }
         return r.enclosing().equals(by.name) && line >= r.line() && line <= r.endLine();
     }
@@ -588,8 +612,7 @@ final class Lookup {
     String routeTargets(List<Route> routes) {
         StringBuilder out = new StringBuilder();
         for (Route r : routes) {
-            List<FMethod> ms =
-                    r.handler() == null ? List.of() : findMethods(r.owner() + "." + r.handler());
+            List<FMethod> ms = handlerMethods(r);
             if (ms.isEmpty()) {
                 String handler = handlerText(r);
                 out.append(

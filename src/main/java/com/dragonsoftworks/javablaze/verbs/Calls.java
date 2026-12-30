@@ -118,10 +118,7 @@ record Calls(Lookup lookup) {
         if (routes.isEmpty()) {
             return lookup.findMethods(target);
         }
-        return routes.stream()
-                .filter(r -> r.handler() != null)
-                .flatMap(r -> lookup.findMethods(r.owner() + "." + r.handler()).stream())
-                .toList();
+        return routes.stream().flatMap(r -> lookup.handlerMethods(r).stream()).toList();
     }
 
     private static String typeRows(List<FType> types) {
