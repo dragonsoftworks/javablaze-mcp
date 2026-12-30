@@ -26,7 +26,6 @@ final class Library {
                     Map.entry("ModelSignal", "Signal"),
                     Map.entry("ReadonlyArray", "Array"),
                     Map.entry("QueryList", "Array"),
-                    Map.entry("FormArray", "Array"),
                     Map.entry("ReadonlyMap", "Map"),
                     Map.entry("WeakMap", "Map"),
                     Map.entry("ReadonlySet", "Set"),
