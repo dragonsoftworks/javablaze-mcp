@@ -55,8 +55,8 @@ final class ExpressionTypes {
         if (e instanceof Implicit || e instanceof This) {
             return List.of(new T(ctx.type.simple, ctx.type));
         }
-        if (e instanceof Super) {
-            return scope.supertypes(ctx.type).stream().map(d -> new T(d.simple, d)).toList();
+        if (e instanceof Super s) {
+            return superTypes(s.qualifier(), ctx);
         }
         return switch (e) {
             case Named n -> written.resolveName(n.simple(), ctx);
@@ -73,6 +73,21 @@ final class ExpressionTypes {
             case Either x -> agreed(x, ctx);
             default -> List.of();
         };
+    }
+
+    /** The supertypes of the class, or of the enclosing class X; else the interface X itself. */
+    private List<T> superTypes(String qualifier, Ctx ctx) {
+        FType of = ctx.type;
+        if (qualifier != null) {
+            String simple = qualifier.substring(qualifier.lastIndexOf('.') + 1);
+            while (of != null && (of.isInterface || !of.simple.equals(simple))) {
+                of = of.outer;
+            }
+            if (of == null) {
+                return written.resolveName(qualifier, ctx);
+            }
+        }
+        return scope.supertypes(of).stream().map(d -> new T(d.simple, d)).toList();
     }
 
     /** The type both sides of a choice have, else none. */

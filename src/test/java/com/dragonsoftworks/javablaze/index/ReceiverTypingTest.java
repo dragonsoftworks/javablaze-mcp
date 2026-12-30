@@ -186,6 +186,20 @@ class ReceiverTypingTest {
     }
 
     @Test
+    void aQualifiedSuperCallsTheNamedSupertype() throws Exception {
+        List<String> got =
+                targets(
+                        "greet",
+                        "interface Greeter { default void greet() {} }",
+                        "class Loud implements Greeter {\n public void greet() {\n"
+                                + " Greeter.super.greet();\n }\n}",
+                        "class Base { void greet() {} }",
+                        "class Outer extends Base {\n void greet() {}\n class In {\n"
+                                + " void f() { Outer.super.greet(); }\n }\n}");
+        assertEquals(List.of("Greeter.greet()", "Base.greet()"), got);
+    }
+
+    @Test
     void anElementOfAnArrayIsTypedAsItsElementType() throws Exception {
         List<String> got =
                 targets(

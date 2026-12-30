@@ -11,8 +11,8 @@ public sealed interface TExpr {
     /** {@code this}. */
     record This() implements TExpr {}
 
-    /** {@code super}. */
-    record Super() implements TExpr {}
+    /** {@code super}, or {@code X.super} with X as written; null when bare. */
+    record Super(String qualifier) implements TExpr {}
 
     /** A declared type's name as written, without its type arguments. */
     record Named(String simple) implements TExpr {}

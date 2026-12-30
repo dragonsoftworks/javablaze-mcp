@@ -63,7 +63,7 @@ final class CallSites {
         site.ctx = cursor.ctx();
         site.line = cursor.line(c.sourceStart);
         site.name = "<init>";
-        site.recv = c.isSuperAccess() ? new Super() : new This();
+        site.recv = c.isSuperAccess() ? new Super(null) : new This();
         arguments(site, c.arguments);
         sites.add(site);
     }
