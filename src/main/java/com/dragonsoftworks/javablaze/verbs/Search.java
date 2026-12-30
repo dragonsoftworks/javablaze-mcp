@@ -62,7 +62,7 @@ record Search(Lookup lookup) {
             return out.toString();
         }
         if (nothing && tests.isEmpty()) {
-            return glob ? "Not found: " + pattern : lookup.notFound(pattern);
+            return missed(pattern, glob);
         }
         Reply.section(out, "declarations", types, page);
         if (members.isEmpty()) {
@@ -73,6 +73,12 @@ record Search(Lookup lookup) {
         Reply.section(out, "config", config, page);
         Reply.section(out, "tests", tests, page);
         return out.toString();
+    }
+
+    private String missed(String pattern, boolean glob) {
+        // regex: the members of a type, whose name can be misspelt; config keys start small
+        boolean ofType = pattern.matches("(\\w+\\.)*[A-Z]\\w*\\.\\*");
+        return glob && !ofType ? "Not found: " + pattern : lookup.notFound(pattern);
     }
 
     /** The declarations that carry an annotation matching the pattern, test code last. */

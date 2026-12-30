@@ -125,7 +125,8 @@ is followed by up to five `did you mean  file:line  name` rows of real names fro
 from the same member name with other parameters or on another type, keeping a type that shares a camel-case word with
 the asked type or is a small edit away, closest first; then the same type or member ignoring case; then a small edit
 distance; then a type whose simple name contains the asked type name. When the asked type exists, its own similar
-members come before types and the type itself is not suggested; a suggestion never answers for the name asked, and no
+members come before types and the type itself is not suggested; when it has none, `members: search Type.*` stands instead
+of names from other types that are only spelled alike; a suggestion never answers for the name asked, and no
 suggestion leaves the reply as before. Replies are text rows `file:line  subject  [tags]` in sections of 100 rows
 (`Reply`). Neighbouring rows of one section that stand in one file are printed under one line with the path, each as
 `:line  subject  [tags]`; a verb hands `Reply` rows as data. A folded `xN` row names its other lines in its tag bracket
@@ -154,6 +155,13 @@ that mocks a service in between is still listed for the code behind it.
 
 `brief` is a question of `ask` only, not an MCP tool. `Brief` puts the code, users, tests and outlines of up to 40 targets in
 one text, nothing twice.
+
+`changed` is a question of `ask` only too. `GitChanges` reads the diff since the merge base; `Changed` maps its lines to
+declarations, asks `UsedBy` for their users and `Tests` for the tests, forty declarations a walk.
+
+`unused` is a question of `ask` only too. `Unused` lists what has no use: `UnusedUse` finds the resolved uses,
+`UnusedRules` holds what is left out because a framework reaches it, and `UnusedText` the names and paths written in
+strings, templates and resources. In doubt a declaration is left out.
 
 `search`, `used_by` and `source` also take an Angular element or attribute selector, or a pipe's name, and answer for
 the class; a declaration of exactly that name wins.

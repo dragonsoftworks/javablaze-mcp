@@ -211,6 +211,17 @@ To hand code to someone who will change it, `ask --source <repo> 'brief Order.{p
 one text: the code of the targets, who uses them, their tests and the outline around them. Up to 40 targets; a name that is
 missing or ambiguous fails and says so. It is a question of `ask` only, not a tool of the server.
 
+`ask --source <repo> changed` tells what a diff does not show: the code that uses what your branch changed and was not
+changed with it, and the tests that reach the change, those that changed themselves first. It compares the working tree,
+uncommitted and new files included, with where the branch left the main one; `changed <branch>` names another. Edited doc
+comments do not count. Removed declarations are not listed, and changed files that are neither Java nor web code are only
+counted.
+
+`ask --source <repo> unused` lists the Java declarations nothing uses, those only tests use, and, when the repo has web
+code, the routes nothing in it calls; `unused com.shop.orders` keeps to a package or a type. It leaves out whatever a
+framework, a mapper, a string or a resource file may reach, so a row is a strong hint and a missing row says nothing. A
+route can still be called from outside, as a webhook is: check before you delete.
+
 An Angular selector (`app-row`, `appIcon`) or a pipe name stands for its class in `search`, `used_by` and `source`.
 
 All tools take `root` (another repository to query). All except `source` take `page`. A tag prints only where it changes
@@ -222,6 +233,8 @@ target answers as before. `Order.{place,cancel}` names several members of one ty
 other parameters or on a related type (sharing a camel-case word or a small edit away, closest first), same type or
 member ignoring case, then a small edit distance, then a type whose name contains the asked type name; for a route, the
 routes that share most of its path. A suggestion never answers for the name asked.
+When the type is real and has nothing like the member, the reply names the `search` that lists its members; a path to a
+file that has no outline is answered with a hint to read it directly.
 
 Ask these before `grep` for who-uses and where-is questions, and use `source` for a known method, field or type.
 `grep` and `Read` stay right for other source text, string literals and copying a code pattern.

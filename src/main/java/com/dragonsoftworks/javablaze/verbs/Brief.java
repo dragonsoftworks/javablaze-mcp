@@ -146,7 +146,7 @@ final class Brief {
         return out.toString();
     }
 
-    private static String count(int n, String what) {
+    static String count(int n, String what) {
         return n + " " + what + (n == 1 ? "" : "s");
     }
 
@@ -202,12 +202,24 @@ final class Brief {
         return new Sought(member, () -> usedBy.uses(name));
     }
 
+    static Source.Named java(FMethod m) {
+        return java(List.of(m), List.of(), List.of());
+    }
+
+    static Source.Named java(FType t) {
+        return java(List.of(), List.of(t), List.of());
+    }
+
+    static Source.Named java(Lookup.Member m) {
+        return java(List.of(), List.of(), List.of(m));
+    }
+
     private static Source.Named java(
             List<FMethod> methods, List<FType> types, List<Lookup.Member> members) {
         return new Source.Named(methods, types, members, List.of());
     }
 
-    private static Source.Named web(List<WebSymbol> web) {
+    static Source.Named web(List<WebSymbol> web) {
         return new Source.Named(List.of(), List.of(), List.of(), web);
     }
 

@@ -132,9 +132,9 @@ final class Unused {
         Set<FType> sensitive = rules.sensitiveTypes(scope.mainTypes());
         List<Entry> unused = new ArrayList<>();
         List<Entry> tests = new ArrayList<>();
-        Set<FType> unusedTypes = identitySet();
-        collectTypeEntries(scope, blocked, uses, unused, tests, unusedTypes);
-        collectMemberEntries(scope, blocked, overrides, sensitive, unusedTypes, unused, tests);
+        Set<FType> listedTypes = identitySet();
+        collectTypeEntries(scope, blocked, uses, unused, tests, listedTypes);
+        collectMemberEntries(scope, blocked, overrides, sensitive, listedTypes, unused, tests);
         return new Analysis(
                 sorted(unused), sorted(tests), routeRows(), !lookup.index.webFiles().isEmpty());
     }
@@ -260,20 +260,20 @@ final class Unused {
             Uses uses,
             List<Entry> unused,
             List<Entry> tests,
-            Set<FType> unusedTypes) {
+            Set<FType> listedTypes) {
         for (FType t : scope.mainTypes()) {
             if (rules.skipType(t, blocked)) {
                 continue;
             }
-            if (uses.main().contains(t)) {
+            if (uses.main().contains(t) || UnusedRules.starts(t)) {
                 continue;
             }
             if (uses.test().contains(t)) {
                 tests.add(new Entry(t, typeRow(t)));
             } else {
                 unused.add(new Entry(t, typeRow(t)));
-                unusedTypes.add(t);
             }
+            listedTypes.add(t);
         }
     }
 
@@ -282,11 +282,11 @@ final class Unused {
             Set<String> blocked,
             Set<FMethod> overrides,
             Set<FType> sensitive,
-            Set<FType> unusedTypes,
+            Set<FType> listedTypes,
             List<Entry> unused,
             List<Entry> tests) {
         for (FType t : scope.mainTypes()) {
-            if (rules.skipType(t, blocked) || unusedTypes.contains(t)) {
+            if (rules.skipType(t, blocked) || listedTypes.contains(t)) {
                 continue;
             }
             boolean sensitiveType = sensitive.contains(t);
@@ -366,7 +366,7 @@ final class Unused {
         }
         called.addAll(lookup.testRequests().keySet());
         for (Route r : lookup.index.routes()) {
-            if (text.pathText().contains(r.path())) {
+            if (text.pathText().contains(r.path()) || linked(r.path())) {
                 called.add(r);
             }
         }
@@ -395,6 +395,11 @@ final class Unused {
                         .thenComparing(r -> r.route().verb())
                         .thenComparing(r -> r.route().path()));
         return out;
+    }
+
+    /** Whether main code writes the start of the path, to add the rest of a link to it. */
+    private boolean linked(String path) {
+        return text.linkStarts().stream().anyMatch(path::startsWith);
     }
 
     private Reply.Row typeRow(FType t) {

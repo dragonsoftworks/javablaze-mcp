@@ -44,6 +44,7 @@ final class UnusedText {
 
     private final Lookup lookup;
     private final Set<String> pathText = new HashSet<>();
+    private final Set<String> linkStarts = new HashSet<>();
     private Set<String> names;
 
     UnusedText(Lookup lookup) {
@@ -62,6 +63,12 @@ final class UnusedText {
             names = scan();
         }
         return pathText;
+    }
+
+    /** The string literals of main code that begin a path and end with a slash. */
+    synchronized Set<String> linkStarts() {
+        names();
+        return linkStarts;
     }
 
     private Set<String> scan() {
@@ -95,16 +102,18 @@ final class UnusedText {
     }
 
     private void addJavaStrings(Path root, SourceIndex index, Set<String> out) {
-        Set<String> java = new LinkedHashSet<>();
         for (FFile f : index.files()) {
-            java.add(f.path);
+            javaStrings(root.resolve(f.path), out, linkStarts);
         }
-        index.testTypes().forEach(t -> java.add(t.file.path));
-        for (String path : java) {
-            String text = read(root.resolve(path));
-            if (text != null) {
-                stringNames(text, out);
-            }
+        Set<String> tests = new LinkedHashSet<>();
+        index.testTypes().forEach(t -> tests.add(t.file.path));
+        tests.forEach(path -> javaStrings(root.resolve(path), out, new HashSet<>()));
+    }
+
+    private static void javaStrings(Path file, Set<String> out, Set<String> links) {
+        String text = read(file);
+        if (text != null) {
+            stringNames(text, out, links);
         }
     }
 
@@ -124,7 +133,7 @@ final class UnusedText {
         }
     }
 
-    private static void stringNames(String src, Set<String> out) {
+    private static void stringNames(String src, Set<String> out, Set<String> links) {
         int n = src.length();
         int i = 0;
         while (i < n) {
@@ -134,10 +143,23 @@ final class UnusedText {
             } else if (c == '\'') {
                 i = charLiteral(src, i + 1);
             } else if (c == '"') {
-                i = quote(src, i, out);
+                int end = quote(src, i, out);
+                addLink(src.substring(i + 1, Math.max(i + 1, end - 1)), links);
+                i = end;
             } else {
                 i++;
             }
+        }
+    }
+
+    private static void addLink(String literal, Set<String> links) {
+        // one segment, such as /api/, starts too many paths to say anything
+        int second = literal.indexOf('/', 1);
+        if (literal.startsWith("/")
+                && literal.endsWith("/")
+                && second > 0
+                && second < literal.length() - 1) {
+            links.add(literal);
         }
     }
 

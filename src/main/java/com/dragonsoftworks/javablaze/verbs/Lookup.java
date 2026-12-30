@@ -397,6 +397,12 @@ final class Lookup {
         return new NotFound(this).reply(target);
     }
 
+    /** The reply for a path the index has nothing of; it says so when the file is there. */
+    String noOutline(String path) {
+        String hint = "\nit is on disk without an outline: read it directly";
+        return "Not found: " + path + (index.onDisk(path) ? hint : "");
+    }
+
     // ---- callers
 
     List<Hit> directCallers(List<FMethod> targets) {

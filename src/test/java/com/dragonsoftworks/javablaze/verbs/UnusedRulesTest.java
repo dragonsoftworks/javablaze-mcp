@@ -259,29 +259,31 @@ class UnusedRulesTest {
                         "Uid.parked()"));
         t.add(
                 rule(
-                        "Spring Data interface methods",
-                        files(
-                                "src/main/java/p/Repo.java",
-                                "package p; interface Repo extends JpaRepository<Item, Long> {\n"
-                                        + "  java.util.List<Item> findByName(String n);\n"
-                                        + "}",
-                                "src/main/java/p/Item.java",
-                                "package p; class Item {}",
-                                "src/main/java/p/Use.java",
-                                "package p; class Use { Repo ref; }"),
-                        new String[] {"Repo.findByName(String)"}));
+                        "interface methods made elsewhere",
+                        java(
+                                "Projection",
+                                "interface Projection { String getName();"
+                                        + " static void parked() {} }"),
+                        new String[] {"Projection.getName()"},
+                        "Projection.parked()"));
         t.add(
                 rule(
-                        "HTTP client interface methods",
+                        "a type with a main method",
                         files(
-                                "src/main/java/p/Client.java",
-                                "package p; interface Client {\n"
-                                        + "  @RequestLine(\"GET /x\") String fetch();\n"
-                                        + "  void other();\n"
-                                        + "}",
-                                "src/main/java/p/Use.java",
-                                "package p; class Use { Client ref; }"),
-                        new String[] {"Client.fetch()", "Client.other()"}));
+                                "src/main/java/p/App.java",
+                                "package p; class App { public static void main(String[] a) {}"
+                                        + " void parked() {} }"),
+                        new String[] {"  App\n", "App.main(String[])"},
+                        "App.parked()"));
+        t.add(
+                rule(
+                        "what a mapper reads",
+                        files(
+                                "src/main/java/p/Mapping.java",
+                                "package p; @Mapper interface Mapping { Object map(Source s); }",
+                                "src/main/java/p/Source.java",
+                                "package p; class Source { String getName() { return null; } }"),
+                        new String[] {"Source.getName()"}));
         return t;
     }
 

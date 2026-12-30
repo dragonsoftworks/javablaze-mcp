@@ -58,6 +58,6 @@ class CallsTypeTest {
         assertTrue(g.answer("calls Nope").startsWith("Not found: Nope"));
         assertTrue(g.answer("calls Ordr.x").startsWith("Not found"));
         String typo = g.answer("calls Ordr");
-        assertTrue(typo.contains("did you mean") && typo.contains("p.Order"), typo);
+        assertTrue(typo.contains("did you mean") && typo.contains("  Order"), typo);
     }
 }

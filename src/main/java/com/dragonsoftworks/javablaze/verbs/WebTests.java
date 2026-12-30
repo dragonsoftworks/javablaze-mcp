@@ -27,6 +27,10 @@ record WebTests(Lookup lookup) {
      */
     private record Node(WebSymbol symbol, boolean helper, int depth, String via) {}
 
+    static boolean spec(String file) {
+        return SPEC.matcher(file).find();
+    }
+
     List<Tests.Found> of(List<WebSymbol> targets) {
         List<Tests.Found> found = new ArrayList<>();
         if (targets.isEmpty()) {
@@ -71,7 +75,7 @@ record WebTests(Lookup lookup) {
             Set<WebSymbol> seen,
             List<Node> next) {
         for (WebUse u : symbols.uses(n.symbol())) {
-            if (u.test() && SPEC.matcher(u.file()).find()) {
+            if (u.test() && spec(u.file())) {
                 found.add(new Tests.Found(u.file(), "", null, u.line(), steps, n.via()));
             } else if (u.test() || main && !n.helper() && n.depth() < UsedBy.DEPTH) {
                 walkOn(symbols, n, u, seen, next);

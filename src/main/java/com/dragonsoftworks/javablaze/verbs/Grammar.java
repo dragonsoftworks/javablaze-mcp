@@ -17,6 +17,7 @@ public final class Grammar {
     private static final String PAGE = " page ";
     private static final String BRIEF = "brief";
     private static final String UNUSED = "unused";
+    private static final String CHANGED = "changed";
     private static final String DEPTH = " depth ";
     private static final Set<String> HTTP_VERBS =
             Set.of("ANY", "GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS");
@@ -75,6 +76,7 @@ public final class Grammar {
     private final Search search;
     private final Source source;
     private final EntryPoints entries;
+    private final Changed changed;
     private final Brief brief;
     private final Unused unused;
 
@@ -87,56 +89,54 @@ public final class Grammar {
         this.brief = new Brief(lookup, source, usedBy);
         this.unused = new Unused(lookup);
         this.entries = new EntryPoints(lookup);
+        this.changed = new Changed(lookup, source, usedBy);
     }
 
-    /** A brief; failed when a target could not be told apart and the text says why. */
+    /** The reply to a question of ask alone; failed when the text only says what is wrong. */
     public record Briefed(String text, boolean failed) {}
 
-    /** The brief the text asks for; empty when it is no {@code brief} question. */
+    /**
+     * The answer to a {@code brief}, {@code changed} or {@code unused} question; empty for any
+     * other.
+     */
     public Optional<Briefed> brief(String question) {
         String q = question.strip();
+        Optional<Rest> change = Rest.of(q, CHANGED);
+        if (change.isPresent()) {
+            return change.map(r -> changed.of(r.text(), r.page()));
+        }
+        Optional<Rest> dead = Rest.of(q, UNUSED);
+        if (dead.isPresent()) {
+            return dead.map(r -> new Briefed(unused.of(r.text(), r.page()), false));
+        }
         if (!BRIEF.equals(q) && !q.startsWith(BRIEF + " ")) {
             return Optional.empty();
         }
         return Optional.of(brief.of(splitTargets(q.substring(BRIEF.length()).strip())));
     }
 
-    /** The unused report the text asks for; empty when it is no {@code unused} question. */
-    public Optional<Briefed> unused(String question) {
-        String q = question.strip();
-        if (!UNUSED.equals(q) && !q.startsWith(UNUSED + " ")) {
-            return Optional.empty();
-        }
-        String rest = q.substring(UNUSED.length()).strip();
-        int page = 1;
-        if (rest.startsWith("page ")) {
-            String number = rest.substring("page ".length()).strip();
-            if (isNumber(number)) {
-                page = Integer.parseInt(number);
-                rest = "";
-            }
-        } else {
-            int at = rest.lastIndexOf(PAGE);
-            if (at >= 0 && isNumber(rest.substring(at + PAGE.length()).strip())) {
-                page = Integer.parseInt(rest.substring(at + PAGE.length()).strip());
-                rest = rest.substring(0, at).strip();
-            }
-        }
-        return Optional.of(new Briefed(unused.of(rest, page), false));
-    }
+    /** What follows the word of a question, and the page it asks for. */
+    private record Rest(String text, int page) {
 
-    private static boolean isNumber(String s) {
-        return !s.isEmpty()
-                && s.length() < 10
-                && s.chars().allMatch(Character::isDigit)
-                && Integer.parseInt(s) >= 1;
+        /** Empty when the question starts with another word. */
+        static Optional<Rest> of(String question, String word) {
+            if (!question.equals(word) && !question.startsWith(word + " ")) {
+                return Optional.empty();
+            }
+            int at = question.lastIndexOf(PAGE);
+            // regex: a page number
+            boolean paged =
+                    at > 0 && question.substring(at + PAGE.length()).matches("[1-9]\\d{0,5}");
+            int page = paged ? Integer.parseInt(question.substring(at + PAGE.length())) : 1;
+            int end = paged ? at : question.length();
+            return Optional.of(new Rest(question.substring(word.length(), end).strip(), page));
+        }
     }
 
     /** The reply to a question written as a call. */
     public String answer(String question) {
         return brief(question)
                 .map(Briefed::text)
-                .or(() -> unused(question).map(Briefed::text))
                 .or(() -> Call.parse(question).map(this::answer))
                 .orElse("Unknown question: " + question.strip());
     }

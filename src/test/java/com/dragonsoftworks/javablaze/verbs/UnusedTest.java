@@ -23,7 +23,7 @@ class UnusedTest {
         Fixtures.write(root, "p/A.java", "package p; class A { void idle() {} }");
         Fixtures.write(root, "p/Use.java", "package p; @Entity class Use { A ref; }");
         Grammar g = project(root);
-        assertTrue(g.unused("source A").isEmpty());
+        assertTrue(g.brief("source A").isEmpty());
         assertTrue(Tool.named("unused").isEmpty());
         assertTrue(g.answer("unused").startsWith("unused (1)"), g.answer("unused"));
         Session.Answer a = new Session().ask(root, "unused");
@@ -64,6 +64,9 @@ class UnusedTest {
                         + "  @GetMapping(\"/called\") void called() {}\n"
                         + "  @GetMapping(\"/uncalled/{id}\") void uncalled() {}\n"
                         + "}\n");
+        Fixtures.write(root, "p/Use.java", "package p; @Entity class Use { Lib lib; }");
+        Fixtures.write(root, "p/Old.java", "package p; class Old { void gone() {} }");
+        Fixtures.write(root, "src/test/java/p/OldTest.java", "package p; class OldTest { Old o; }");
         Fixtures.write(root, "web/package.json", "{\"name\":\"w\"}");
         Fixtures.write(
                 root, "web/src/api.ts", "export function load() { return fetch('/called'); }\n");
@@ -72,6 +75,7 @@ class UnusedTest {
         assertTrue(out.contains("  Lib.missed()\n"), out);
         assertTrue(out.contains("used only by tests (2)\n"), out);
         assertTrue(out.contains("  Lib.onlyTest()\n"), out);
+        assertTrue(out.contains("  Old\n") && !out.contains("Old.gone"), out);
         assertTrue(out.contains("routes with no caller in this repo (1)\n"), out);
         assertTrue(out.contains("GET /uncalled/{id} -> Ctl.uncalled"), out);
         assertFalse(out.contains("/called"), out);
@@ -173,5 +177,27 @@ class UnusedTest {
         String out = project(root).answer("unused");
         assertTrue(out.contains("Lone"), out);
         assertFalse(out.contains("Lone.field") || out.contains("Lone.member"), out);
+    }
+
+    @Test
+    void aRouteMainCodeBuildsLinksToHasACaller(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Ctl.java",
+                "package p;\n"
+                        + "import org.springframework.web.bind.annotation.*;\n"
+                        + "@RestController class Ctl {\n"
+                        + "  @GetMapping(\"/mail/leave/{token}\") void leave() {}\n"
+                        + "  @GetMapping(\"/mail/other/{id}\") void other() {}\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "p/Links.java",
+                "package p; @Entity class Links { String of(String t) {"
+                        + " return \"/mail/leave/\" + t + \"/mail/\" + \"/\"; } }");
+        Fixtures.write(root, "web/package.json", "{\"name\":\"w\"}");
+        Fixtures.write(root, "web/src/a.ts", "export const a = 1;\n");
+        String out = project(root).answer("unused");
+        assertTrue(out.contains("Ctl.other") && !out.contains("Ctl.leave"), out);
     }
 }

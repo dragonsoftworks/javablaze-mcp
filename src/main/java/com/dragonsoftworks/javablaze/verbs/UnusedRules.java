@@ -48,37 +48,6 @@ final class UnusedRules {
                             "Bean",
                             "Mapper"));
 
-    private static final Set<String> HTTP_CLIENT_ANNOTATIONS =
-            Set.of(
-                    "FeignClient",
-                    "HttpExchange",
-                    "GetExchange",
-                    "PostExchange",
-                    "PutExchange",
-                    "DeleteExchange",
-                    "PatchExchange",
-                    "RequestLine");
-
-    private static final Set<String> SPRING_DATA =
-            Set.of(
-                    "JpaRepository",
-                    "CrudRepository",
-                    "PagingAndSortingRepository",
-                    "ListCrudRepository",
-                    "ListPagingAndSortingRepository",
-                    "ReactiveCrudRepository",
-                    "RxJava3CrudRepository",
-                    "MongoRepository",
-                    "ReactiveMongoRepository",
-                    "ElasticsearchRepository",
-                    "CassandraRepository",
-                    "CouchbaseRepository",
-                    "R2dbcRepository",
-                    "Neo4jRepository",
-                    "JpaSpecificationExecutor",
-                    "QuerydslPredicateExecutor",
-                    "KeyValueRepository");
-
     private static final Set<String> IMPLICIT_SUPERS =
             Set.of("Object", "Record", "Enum", "Serializable", "Cloneable");
 
@@ -87,14 +56,12 @@ final class UnusedRules {
     private final Set<FType> frameworkMembers = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Map<FType, Boolean> outsideSupers = new IdentityHashMap<>();
     private final Map<FType, Boolean> serialized = new IdentityHashMap<>();
-    private final Map<FType, Boolean> springData = new IdentityHashMap<>();
-    private final Map<FType, Boolean> httpClient = new IdentityHashMap<>();
 
     UnusedRules(Lookup lookup) {
         this.lookup = Objects.requireNonNull(lookup);
     }
 
-    /** Types a framework reads: annotated types, and the records a config or JSON type names. */
+    /** Types a framework reads: annotated ones, and those a config, JSON or mapper type names. */
     void findFrameworkTypes(List<FType> mainTypes) {
         Map<String, List<FType>> bySimple = new HashMap<>();
         for (FType t : mainTypes) {
@@ -150,7 +117,10 @@ final class UnusedRules {
 
     private static boolean readsBoundData(FType t) {
         return annotationNames(t).stream()
-                .anyMatch(a -> "ConfigurationProperties".equals(a) || a.startsWith("Json"));
+                .anyMatch(a ->
+                        "ConfigurationProperties".equals(a)
+                                || "Mapper".equals(a)
+                                || a.startsWith("Json"));
     }
 
     private static Set<String> annotationNames(FType t) {
@@ -283,6 +253,11 @@ final class UnusedRules {
         return false;
     }
 
+    /** Whether the type is started from outside. */
+    static boolean starts(FType t) {
+        return t.methods.stream().anyMatch(m -> m.isStatic && "main".equals(m.name));
+    }
+
     boolean skipType(FType t, Set<String> blocked) {
         if (!Unused.standalone(t)) {
             return true;
@@ -323,7 +298,8 @@ final class UnusedRules {
         if (excludedMethod(t, m, blocked, overrides)) {
             return false;
         }
-        if (t.isInterface && (isSpringData(t) || isHttpClient(t))) {
+        if (t.isInterface && !m.isStatic) {
+            // what no project type implements is made elsewhere: a query, a client, a projection
             return false;
         }
         if (outsidePublic(t, m)) {
@@ -451,37 +427,6 @@ final class UnusedRules {
             }
         }
         return false;
-    }
-
-    private boolean isSpringData(FType t) {
-        Boolean cached = springData.get(t);
-        if (cached != null) {
-            return cached;
-        }
-        boolean found = anySuper(t, s -> SPRING_DATA.contains(Names.simple(s)));
-        springData.put(t, found);
-        return found;
-    }
-
-    private boolean isHttpClient(FType t) {
-        Boolean cached = httpClient.get(t);
-        if (cached != null) {
-            return cached;
-        }
-        boolean found =
-                hasAny(t.annotations, HTTP_CLIENT_ANNOTATIONS)
-                        || hasAny(t.annotationLines.keySet(), HTTP_CLIENT_ANNOTATIONS);
-        if (!found) {
-            found =
-                    t.methods.stream()
-                            .anyMatch(m ->
-                                    hasAny(m.annotations, HTTP_CLIENT_ANNOTATIONS)
-                                            || hasAny(
-                                                    m.annotationLines.keySet(),
-                                                    HTTP_CLIENT_ANNOTATIONS));
-        }
-        httpClient.put(t, found);
-        return found;
     }
 
     private static boolean hasAny(Iterable<String> names, Set<String> wanted) {
