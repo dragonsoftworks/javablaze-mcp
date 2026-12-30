@@ -492,4 +492,51 @@ class WiredBeanTest {
         String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by SmsSender.send");
         assertTrue(out.contains("OrderService.order"), out);
     }
+
+    /** What the bean method {@code made} names is what a field qualified with it holds. */
+    private static String throughBean(Path root, String made) throws Exception {
+        twoBeans(root);
+        Fixtures.write(
+                root,
+                "src/main/java/p/EmailSender.java",
+                "package p; public class EmailSender implements Sender {"
+                        + " public void send(String m) {} }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/Cfg.java",
+                "package p; @Configuration class Cfg {\n" + made + "\n}");
+        Fixtures.write(
+                root,
+                "src/main/java/p/Pay.java",
+                "package p; @Service class Pay {\n"
+                        + "  @Autowired @Qualifier(\"made\") Sender sender;\n"
+                        + "  void pay() { sender.send(\"p\"); }\n"
+                        + "}");
+        return new Grammar(SourceIndex.build(root, 2)).answer("calls Pay.pay");
+    }
+
+    @Test
+    void aBeanIsWhatItsOwnMethodReturns(@TempDir Path root) throws Exception {
+        String inLambda =
+                throughBean(
+                        root,
+                        "@Bean Sender made(Reg reg) {\n"
+                                + "  reg.add(() -> { return new SmsSender(); });\n"
+                                + "  EmailSender m = new EmailSender();\n"
+                                + "  return m;\n}");
+        assertTrue(inLambda.contains("EmailSender.send"), inLambda);
+        assertFalse(inLambda.contains("SmsSender.send"), inLambda);
+    }
+
+    @Test
+    void aBeanOfTwoKindsMayBeEither(@TempDir Path root) throws Exception {
+        String out =
+                throughBean(
+                        root,
+                        "@Bean Sender made(boolean b) {\n"
+                                + "  if (b) { return new SmsSender(); }\n"
+                                + "  return new EmailSender();\n}");
+        assertTrue(out.contains("EmailSender.send"), out);
+        assertTrue(out.contains("SmsSender.send"), out);
+    }
 }

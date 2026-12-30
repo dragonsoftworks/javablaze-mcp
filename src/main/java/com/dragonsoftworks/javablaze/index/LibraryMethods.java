@@ -5,11 +5,8 @@ import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr;
-import com.dragonsoftworks.javablaze.model.TExpr.CallOf;
-import com.dragonsoftworks.javablaze.model.TExpr.Diamond;
 import com.dragonsoftworks.javablaze.model.TExpr.Function;
 import com.dragonsoftworks.javablaze.model.TExpr.Implicit;
-import com.dragonsoftworks.javablaze.model.TExpr.Named;
 import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
 
 import org.jspecify.annotations.Nullable;
@@ -174,19 +171,7 @@ final class LibraryMethods {
             return true;
         }
         FMethod wanted = functional.method(param.type());
-        if (wanted == null || (f.params() != null && f.params().size() != wanted.params.size())) {
-            return false;
-        }
-        boolean nothing = f.result() instanceof Named n && "void".equals(n.simple());
-        return "void".equals(wanted.ret) ? canStandAlone(f.result()) : !nothing;
-    }
-
-    /** Whether an expression can be a statement, its value dropped: a call or a new object. */
-    private static boolean canStandAlone(TExpr e) {
-        return e instanceof CallOf
-                || e instanceof Diamond
-                || e instanceof Unknown
-                || e instanceof Named;
+        return wanted != null && Functional.takes(wanted, f);
     }
 
     private boolean takes(FMethod m, List<@Nullable T> args) {

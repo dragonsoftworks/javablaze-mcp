@@ -39,7 +39,7 @@ final class Dispatch {
         this.values = Objects.requireNonNull(values);
         this.methods = Objects.requireNonNull(methods);
         this.arguments = Objects.requireNonNull(arguments);
-        this.beans = new Beans(index, scope);
+        this.beans = new Beans(index, scope, values);
     }
 
     /**
@@ -170,8 +170,7 @@ final class Dispatch {
         if (!scope.isSubtype(target.owner, c.owner)) {
             return true;
         }
-        // super.m() is bound statically: it never dispatches to an override below
-        if (s.recv instanceof Super) {
+        if (!dispatchesAt(s)) {
             return false;
         }
         List<FType> recv = values.receiverTypes(s);
@@ -184,7 +183,7 @@ final class Dispatch {
     }
 
     /** Whether a repository call reaches a Spring Data fragment implementation by convention. */
-    private boolean fragmentOf(FType impl, FType repository) {
+    boolean fragmentOf(FType impl, FType repository) {
         if (impl == null || impl.isInterface || !isRepository(repository)) {
             return false;
         }
@@ -253,7 +252,7 @@ final class Dispatch {
                 && !"<init>".equals(target.name);
     }
 
-    /** Whether this call site lets dispatch reach an override. */
+    /** Whether an override below may run: not for {@code super.m()} or {@code new X().m()}. */
     private static boolean dispatchesAt(Site site) {
         return !(site.recv instanceof Super) && !site.exactReceiver;
     }
@@ -267,9 +266,7 @@ final class Dispatch {
                                 || target.isAbstract
                                 || scope.isSubtype(m.owner, target.owner))
                 .filter(m ->
-                        site == null
-                                || !wiredElsewhere(site, m)
-                                        && receiverFitsOwner(site, target.owner, m.owner))
+                        site == null || !wiredElsewhere(site, m) && dispatchesTo(site, target, m))
                 .distinct()
                 .sorted(
                         Comparator.comparing((FMethod m) -> m.owner.file.path)

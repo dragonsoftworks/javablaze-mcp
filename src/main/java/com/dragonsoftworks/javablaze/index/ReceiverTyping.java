@@ -105,6 +105,11 @@ public final class ReceiverTyping {
         return new TypedBean(beans, new T(type.simple, type));
     }
 
+    /** Whether the class implements a fragment of the Spring Data repository by its name. */
+    public boolean fragmentOf(FType impl, FType repository) {
+        return dispatch.fragmentOf(impl, repository);
+    }
+
     /** Type and all its source ancestors, nearest first. */
     public List<FType> ancestry(FType t) {
         return scope.ancestry(t);

@@ -6,7 +6,6 @@ import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.MemberUse;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr;
-import com.dragonsoftworks.javablaze.rules.spring.SpringData;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import java.util.ArrayList;
@@ -53,50 +52,15 @@ final class UnusedUse {
 
     /** Marks the implementations a used Spring Data repository brings by naming convention. */
     void markFragmentImpls(Set<FType> project, Set<FType> main, Set<FType> test) {
-        for (FType repository : project) {
-            boolean inMain = main.contains(repository);
-            boolean inTest = test.contains(repository);
-            if ((!inMain && !inTest) || !isRepository(repository)) {
-                continue;
-            }
-            for (FType source : lookup.typing.ancestry(repository)) {
-                if (!source.isInterface) {
-                    continue;
+        List<FType> named = project.stream().filter(t -> t.simple.endsWith("Impl")).toList();
+        for (Set<FType> used : List.of(main, test)) {
+            List<FType> repositories = used.stream().filter(t -> t.isInterface).toList();
+            for (FType impl : named) {
+                if (repositories.stream().anyMatch(r -> lookup.typing.fragmentOf(impl, r))) {
+                    used.add(impl);
                 }
-                markNamedImpls(source.simple + "Impl", source, inMain, inTest, project, main, test);
-                markNamedImpls(
-                        repository.simple + "Impl", source, inMain, inTest, project, main, test);
             }
         }
-    }
-
-    private void markNamedImpls(
-            String name,
-            FType source,
-            boolean inMain,
-            boolean inTest,
-            Set<FType> project,
-            Set<FType> main,
-            Set<FType> test) {
-        for (FType impl : lookup.index.types(name)) {
-            if (impl.isInterface
-                    || !project.contains(impl)
-                    || !lookup.typing.isSubtype(impl, source)) {
-                continue;
-            }
-            if (inMain) {
-                main.add(impl);
-            }
-            if (inTest) {
-                test.add(impl);
-            }
-        }
-    }
-
-    private boolean isRepository(FType type) {
-        return lookup.typing.ancestry(type).stream()
-                .flatMap(t -> t.supers.stream())
-                .anyMatch(s -> s != null && SpringData.isRepository(s));
     }
 
     /** A constructor called with a lambda or method reference may fit several overloads. */

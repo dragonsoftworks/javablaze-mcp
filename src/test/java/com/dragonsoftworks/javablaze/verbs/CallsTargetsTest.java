@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.List;
 
 /** {@code calls}: every kind of target (route, request, type, method, member) and the misses. */
 class CallsTargetsTest {
@@ -550,5 +551,45 @@ class CallsTargetsTest {
         String out = new Grammar(SourceIndex.build(root, 2)).answer("calls Step.run");
         assertTrue(out.contains("more (page 2)"), out);
         assertTrue(out.contains("Long.run()"), out);
+    }
+
+    private static Grammar siblings(Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/Sib.java",
+                """
+                package p;
+                class Base { public void save() {} }
+                class One extends Base { void own() { save(); } }
+                class OneMore extends One { @Override public void save() {} }
+                class Two extends Base { @Override public void save() {} }
+                class Use {
+                  One one;
+                  void field() { one.save(); }
+                  void fresh() { new One().save(); }
+                }
+                """);
+        return new Grammar(SourceIndex.build(root, 2));
+    }
+
+    @Test
+    void anInheritedMethodReachesNoOverrideOfASiblingClass(@TempDir Path root) throws Exception {
+        Grammar g = siblings(root);
+        for (String asked : List.of("calls Use.field", "calls One.own")) {
+            String out = g.answer(asked);
+            assertTrue(out.contains("Base.save()"), out);
+            assertTrue(out.contains("OneMore.save()"), out);
+            assertFalse(out.contains("Two.save()"), out);
+        }
+        assertTrue(g.answer("used_by Two.save").contains("used_by (0)"));
+    }
+
+    @Test
+    void aFreshObjectReachesNoOverrideBelowItsClass(@TempDir Path root) throws Exception {
+        Grammar g = siblings(root);
+        assertFalse(g.answer("calls Use.fresh").contains("OneMore.save()"));
+        String out = g.answer("used_by OneMore.save");
+        assertTrue(out.contains("Use.field()"), out);
+        assertFalse(out.contains("Use.fresh()"), out);
     }
 }

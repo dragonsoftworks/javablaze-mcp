@@ -457,6 +457,13 @@ class LambdaTypingTest {
                   JsonMapper tools; EntityManager em; ApplicationContext context;
                 """;
         assertEquals(List.of(), untyped(root, members, CLASS_CALLS));
+        String named = "class Lines extends TypeReference<List<Line>> {}\nclass Use {";
+        assertEquals(
+                List.of(),
+                untyped(
+                        root,
+                        members.replace("class Use {", named),
+                        "json.readValue(\"[]\", new Lines()).get(0).t();"));
     }
 
     @Test

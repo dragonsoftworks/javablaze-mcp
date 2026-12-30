@@ -2,6 +2,7 @@ package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.FMethod;
+import com.dragonsoftworks.javablaze.model.FMethod.Returned;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TExpr.Component;
@@ -49,7 +50,6 @@ import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
 import org.eclipse.jdt.internal.compiler.ast.SingleTypeReference;
 import org.eclipse.jdt.internal.compiler.ast.SwitchExpression;
 import org.eclipse.jdt.internal.compiler.ast.SwitchStatement;
-import org.eclipse.jdt.internal.compiler.ast.ThisReference;
 import org.eclipse.jdt.internal.compiler.ast.TryStatement;
 import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.TypePattern;
@@ -58,6 +58,7 @@ import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
 import org.eclipse.jdt.internal.compiler.lookup.ClassScope;
 import org.eclipse.jdt.internal.compiler.lookup.MethodScope;
 import org.eclipse.jdt.internal.compiler.parser.Parser;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -186,24 +187,32 @@ final class Extractor extends TypeVisitor {
     @Override
     public boolean visit(MethodDeclaration md, ClassScope s) {
         declarations.enterMethod(md);
-        returned.push(
+        TExpr wanted =
                 md.returnType == null
                         ? new Unknown()
-                        : ExpressionReader.declaredOrArray(md.returnType));
+                        : ExpressionReader.declaredOrArray(md.returnType);
+        FMethod m = cursor.ctx().method;
+        boolean bean = m != null && m.owner.beanMethods.containsKey(m.name);
+        returned.push(new Body(wanted, bean ? m : null));
         return true;
     }
 
     /** What the methods and lambdas around the walk give back, the innermost first. */
-    private final Deque<TExpr> returned = new ArrayDeque<>();
+    private final Deque<Body> returned = new ArrayDeque<>();
+
+    /** The type a body has to give back, and the {@code @Bean} method whose own body it is. */
+    private record Body(TExpr wanted, @Nullable FMethod bean) {}
 
     @Override
     public boolean visit(ReturnStatement r, BlockScope s) {
-        if (!returned.isEmpty()) {
-            calls.want(r.expression, returned.peek());
-        }
-        FMethod m = cursor.ctx().method;
-        if (m != null && r.expression instanceof AllocationExpression a && a.type != null) {
-            m.returnsNew.add(Names.typePath(a.type));
+        Body body = returned.peek();
+        if (body != null) {
+            calls.want(r.expression, body.wanted());
+            if (body.bean() != null && r.expression != null) {
+                body.bean()
+                        .returned
+                        .add(new Returned(expressions.read(r.expression), cursor.ctx()));
+            }
         }
         return true;
     }
@@ -272,7 +281,7 @@ final class Extractor extends TypeVisitor {
     @Override
     public boolean visit(LambdaExpression l, BlockScope s) {
         boolean opened = open(l);
-        returned.push(new Unknown());
+        returned.push(new Body(new Unknown(), null));
         TExpr wanted = calls.wanted(l);
         if (wanted != null && l.arguments() != null) {
             for (int i = 0; i < l.arguments().length; i++) {
@@ -518,7 +527,7 @@ final class Extractor extends TypeVisitor {
     @Override
     public boolean visit(Assignment a, BlockScope s) {
         calls.want(a.expression, expressions.read(a.lhs));
-        recordAssignment(a);
+        InjectedFields.assigned(cursor.ctx().method, a);
         if (cursor.file.test
                 && a.lhs instanceof QualifiedNameReference q
                 && RequestRules.BASE_PATH.equals(join(q.tokens))
@@ -530,59 +539,6 @@ final class Extractor extends TypeVisitor {
         }
         RequestBases.captureAssignment(cursor, a);
         return true;
-    }
-
-    /** A parameter's qualifier follows the bean to the field the method assigns it to. */
-    private void recordAssignment(Assignment a) {
-        FMethod m = cursor.ctx().method;
-        if (m == null || !(a.expression instanceof SingleNameReference r)) {
-            return;
-        }
-        String field = assignedField(a.lhs);
-        if (field == null) {
-            return;
-        }
-        String param = new String(r.token);
-        if (!m.paramNames.contains(param)) {
-            return;
-        }
-        String wire = m.paramWires.get(param);
-        if (wire != null) {
-            m.owner.wires.putIfAbsent(field, wire);
-        }
-        if (injectedParam(m, param)) {
-            m.owner.injectedFields.add(field);
-        }
-    }
-
-    private static String assignedField(Expression lhs) {
-        if (lhs instanceof FieldReference f) {
-            return f.receiver == null || f.receiver instanceof ThisReference
-                    ? new String(f.token)
-                    : null;
-        }
-        if (lhs instanceof QualifiedNameReference q
-                && q.tokens.length == 2
-                && "this".equals(new String(q.tokens[0]))) {
-            return new String(q.tokens[1]);
-        }
-        return lhs instanceof SingleNameReference s ? new String(s.token) : null;
-    }
-
-    private static boolean injectedParam(FMethod m, String param) {
-        if ("<init>".equals(m.name)) {
-            return true;
-        }
-        if (m.annotations.stream().anyMatch(SpringRules.INJECTORS::contains)) {
-            return true;
-        }
-        int at = m.paramNames.indexOf(param);
-        if (at < 0 || at >= m.paramAnnotations.size()) {
-            return false;
-        }
-        return m.paramAnnotations.get(at).keySet().stream()
-                .anyMatch(a ->
-                        SpringRules.INJECTORS.contains(a) || SpringRules.WIRE_NAMERS.contains(a));
     }
 
     @Override

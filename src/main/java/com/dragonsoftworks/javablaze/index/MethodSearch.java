@@ -8,6 +8,8 @@ import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TExpr.Name;
 import com.dragonsoftworks.javablaze.model.TExpr.Named;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
@@ -30,6 +32,7 @@ final class MethodSearch {
     private final FieldTypes fields;
     private final TypeArguments arguments;
     private final ExpressionTypes values;
+    private final LambdaFit lambdas;
 
     MethodSearch(
             SourceIndex index,
@@ -42,6 +45,7 @@ final class MethodSearch {
         this.scope = Objects.requireNonNull(scope);
         this.fields = Objects.requireNonNull(fields);
         this.values = Objects.requireNonNull(values);
+        this.lambdas = values.lambdaFit();
     }
 
     /** The method of the name on the type, its supertypes' overloads included. */
@@ -89,7 +93,7 @@ final class MethodSearch {
      * One argument's types; empty types means an unknown argument, nil the null literal, lambda the
      * functional shape of a lambda written there.
      */
-    private record Arg(List<T> types, boolean unknown, boolean nil, TExpr.Function lambda) {}
+    private record Arg(List<T> types, boolean unknown, boolean nil, LambdaFit.Shape lambda) {}
 
     /** Whether a reference has no expected functional type to tell the arguments it hands. */
     private boolean noReferenceArgs(Site s) {
@@ -141,7 +145,7 @@ final class MethodSearch {
                 continue;
             }
             if (a instanceof TExpr.Function f) {
-                out.add(new Arg(List.of(), false, false, f));
+                out.add(new Arg(List.of(), false, false, lambdas.shape(f, s.ctx)));
                 continue;
             }
             List<T> types = new ArrayList<>();
@@ -204,7 +208,9 @@ final class MethodSearch {
     /** One argument can be passed as that parameter type in this phase. */
     private boolean accepts(FMethod m, Arg arg, String param, int phase) {
         if (arg.lambda() != null) {
-            return lambdaFits(m, arg.lambda(), param);
+            return param == null
+                    || isVariable(withoutEllipsis(param), m)
+                    || lambdas.fits(arg.lambda(), withoutEllipsis(param), m.ctx);
         }
         if (param != null && declares(m, withoutEllipsis(param))) {
             List<String> bounds = bounds(m, param);
@@ -226,25 +232,6 @@ final class MethodSearch {
             }
         }
         return false;
-    }
-
-    /** Whether a lambda has the arity and gives back a value or not as the parameter's SAM. */
-    private boolean lambdaFits(FMethod m, TExpr.Function f, String param) {
-        if (f.params() == null) {
-            return true;
-        }
-        FMethod sam = values.functionalMethod(param, m.ctx);
-        if (sam == null) {
-            return param == null || param.length() == 1;
-        }
-        if (sam.params.size() != f.params().size()) {
-            return false;
-        }
-        Boolean value = values.givesValue(f.result(), m.ctx);
-        if (value == null) {
-            return true;
-        }
-        return "void".equals(sam.ret) ? !value : value;
     }
 
     private boolean accepts(T t, String param, int phase) {
@@ -304,21 +291,33 @@ final class MethodSearch {
 
     /** Whether every parameter of m is at least as specific as n's, and one more so. */
     private boolean moreSpecific(FMethod m, FMethod n, int phase, Site s) {
-        int argc = Math.min(argsFor(s, m).size(), argsFor(s, n).size());
+        List<Arg> args = argsFor(s, m);
+        int argc = Math.min(args.size(), argsFor(s, n).size());
         // with no argument for the varargs parameter its type still counts
         int compared = phase == VARARGS && n.params.size() == argc + 1 ? argc + 1 : argc;
         boolean strict = false;
         for (int i = 0; i < compared; i++) {
             String a = paramAt(m, i, phase);
             String b = paramAt(n, i, phase);
-            if (!paramMoreSpecific(a, b, m, n)) {
+            LambdaFit.Shape lambda = i < argc ? args.get(i).lambda() : null;
+            if (!passedNearer(lambda, a, m, b, n)) {
                 return false;
             }
-            if (!paramMoreSpecific(b, a, n, m)) {
+            if (!passedNearer(lambda, b, n, a, m)) {
                 strict = true;
             }
         }
         return strict;
+    }
+
+    /** Whether a, a parameter type of m, is as near as b of n; a lambda tells its interfaces. */
+    private boolean passedNearer(
+            LambdaFit.@Nullable Shape lambda, String a, FMethod m, String b, FMethod n) {
+        return paramMoreSpecific(a, b, m, n)
+                || lambda != null
+                        && a != null
+                        && b != null
+                        && lambdas.nearer(lambda, a, m.ctx, b, n.ctx);
     }
 
     /** Whether parameter type a is at least as specific as b, for Java's overload choice. */

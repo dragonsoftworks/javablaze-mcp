@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 /** Carries the type arguments of a value up to the supertype that declares a member. */
@@ -179,6 +180,20 @@ final class TypeArguments {
                 || (pattern != null && pattern.args().stream().anyMatch(TypeArguments::asks));
     }
 
+    /** The value as an unknown library type, known by name: its own, or one it is declared as. */
+    private @Nullable T named(T value, String simple) {
+        if (value.type() == null) {
+            return value.simple().equals(simple) ? value : null;
+        }
+        return lineage(value)
+                .flatMap(t ->
+                        IntStream.range(0, t.type().supers.size())
+                                .filter(i -> simple.equals(t.type().supers.get(i)))
+                                .mapToObj(i -> new T(simple, null, toSupertype(t, i))))
+                .findFirst()
+                .orElse(null);
+    }
+
     /** The part of the value that stands where the pattern has the wanted variable, or null. */
     @Nullable T read(@Nullable T pattern, @Nullable T value) {
         if (value == null || !asks(pattern)) {
@@ -190,9 +205,7 @@ final class TypeArguments {
         T as =
                 pattern.type() != null
                         ? viewed(value, pattern.type())
-                        : value.type() == null && value.simple().equals(pattern.simple())
-                                ? value
-                                : null;
+                        : named(value, pattern.simple());
         if (as == null || as.args().size() != pattern.args().size()) {
             return null;
         }

@@ -1,11 +1,15 @@
 package com.dragonsoftworks.javablaze.index;
 
+import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
 import com.dragonsoftworks.javablaze.model.FMember;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -16,11 +20,13 @@ final class Beans {
 
     private final SourceIndex index;
     private final TypeScope scope;
+    private final ExpressionTypes values;
     private List<Bean> all;
 
-    Beans(SourceIndex index, TypeScope scope) {
+    Beans(SourceIndex index, TypeScope scope, ExpressionTypes values) {
         this.index = Objects.requireNonNull(index);
         this.scope = Objects.requireNonNull(scope);
+        this.values = Objects.requireNonNull(values);
     }
 
     /** A class with a stereotype or a {@code @Bean} method; optional under a condition. */
@@ -97,13 +103,15 @@ final class Beans {
         }
     }
 
-    /** The class a {@code @Bean} method makes: a returned {@code new X()}, else its return type. */
-    private FType madeBy(FType owner, FMethod m) {
-        if (m.returnsNew.size() == 1) {
-            List<FType> made = scope.named(m.returnsNew.iterator().next(), owner.file, owner);
-            if (made.size() == 1) {
-                return made.get(0);
-            }
+    /** The one class every return of a {@code @Bean} method has, else its return type. */
+    private @Nullable FType madeBy(FType owner, FMethod m) {
+        Set<FType> made = new HashSet<>();
+        for (FMethod.Returned r : m.returned) {
+            List<T> types = values.typeOf(r.value(), r.ctx());
+            made.add(types.size() == 1 ? types.get(0).decl() : null);
+        }
+        if (made.size() == 1 && !made.contains(null)) {
+            return made.iterator().next();
         }
         List<FType> declared = scope.named(m.ret, owner.file, owner);
         return declared.size() == 1 ? declared.get(0) : null;

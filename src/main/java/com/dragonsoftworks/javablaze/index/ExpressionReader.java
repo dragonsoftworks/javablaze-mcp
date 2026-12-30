@@ -119,7 +119,9 @@ final class ExpressionReader {
         }
         if (e instanceof ReferenceExpression r) {
             return new Function(
-                    r.isConstructorReference() ? constructed(r.lhs) : new CallOf(site(r)), null);
+                    r.isConstructorReference() ? constructed(r.lhs) : new CallOf(site(r)),
+                    null,
+                    TExpr.Gives.EITHER);
         }
         if (e instanceof LambdaExpression l) {
             return function(l);
@@ -237,7 +239,7 @@ final class ExpressionReader {
         }
         Expression body = result(l);
         TExpr back = body == null && endsWithoutValue(l) ? new Named("void") : read(body);
-        return new Function(back, params);
+        return new Function(back, params, LambdaBody.gives(l));
     }
 
     /** Either branch of a conditional; a null branch says nothing about the type. */
