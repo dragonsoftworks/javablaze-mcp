@@ -160,7 +160,9 @@ public final class Endpoint {
             }
             List<String> subs =
                     r.pathArgs() != null ? paths(a, r.pathArgs(), s) : subPaths(md.annotations, s);
-            verb(a, r).ifPresent(verb -> out.add(new Inherited(signature(md), verb, subs)));
+            for (String verb : verbs(a, r)) {
+                out.add(new Inherited(signature(md), verb, subs));
+            }
         }
     }
 
@@ -223,7 +225,9 @@ public final class Endpoint {
             if (r != null
                     && !(r.inherited() && !hasBody(md))
                     && !clientOwner(r, type.anns(), s.file())) {
-                verb(a, r).ifPresent(v -> found.addAll(verbRoutes(a, r, v, md, type, s, seen)));
+                for (String v : verbs(a, r)) {
+                    found.addAll(verbRoutes(a, r, v, md, type, s, seen));
+                }
             }
         }
         if (!mapped && hasBody(md)) {
@@ -335,19 +339,35 @@ public final class Endpoint {
         return List.of("");
     }
 
-    /** The verb of a route annotation; empty when one is written that cannot be read as a verb. */
-    private static Optional<String> verb(Annotation a, Rule r) {
+    /** The verbs of a route annotation, one per written verb; none when one cannot be read. */
+    private static List<String> verbs(Annotation a, Rule r) {
         return r.httpMethod() != null
-                ? Optional.of(r.httpMethod())
+                ? List.of(r.httpMethod())
                 : requestMethod(a, r.httpMethodArg());
     }
 
-    /** The first {@code arg =} element; ANY when none is written, empty when it is no verb. */
-    private static Optional<String> requestMethod(Annotation a, String arg) {
+    /**
+     * The {@code arg =} elements, one verb each; ANY when none is written, none when unreadable.
+     */
+    private static List<String> requestMethod(Annotation a, String arg) {
         Expression v = arg == null ? null : argument(a, arg);
-        if (v instanceof ArrayInitializer ai) {
-            v = ai.expressions == null || ai.expressions.length == 0 ? null : ai.expressions[0];
+        if (v == null) {
+            return List.of("ANY");
         }
+        if (v instanceof ArrayInitializer ai) {
+            if (ai.expressions == null || ai.expressions.length == 0) {
+                return List.of("ANY");
+            }
+            List<String> out = new ArrayList<>();
+            for (Expression e : ai.expressions) {
+                requestVerb(e).ifPresent(out::add);
+            }
+            return out;
+        }
+        return requestVerb(v).stream().toList();
+    }
+
+    private static Optional<String> requestVerb(Expression v) {
         if (v instanceof SingleNameReference n) {
             return Optional.of(new String(n.token).toUpperCase(Locale.ROOT));
         }
