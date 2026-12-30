@@ -201,7 +201,7 @@ used_by (3)
 
 | Tool | When to use it | Example |
 |---|---|---|
-| `search` | Where is it: types, members, routes and config keys by name. `*` and `?` match, case-blind; `Type.*` lists members, `app.mail.*` lists config keys and the fields they bind. Up to 10 patterns may be comma-separated. | `search("Order*")` |
+| `search` | Where is it: types, members, routes and config keys by name. `*` and `?` match, case-blind; `Type.*` lists members (`Outer.Inner.*` those of a nested type), `app.mail.*` lists config keys and the fields they bind. Up to 10 patterns may be comma-separated. | `search("Order*")` |
 | `used_by` | Before changing a type, method, constructor, field, constant, route or config key: who uses it, level by level up to routes and listeners (`depth` 1 to 5). A constructor is `Type(A,B)`, `Type()` or `Type::new`; up to 10 names may be comma-separated. | `used_by("Order.status")` |
 | `calls` | What a method, constructor or route handler calls, down to repositories (`depth` 1 to 3). An interface method lists its implementations. A TypeScript function or class member works too, up to the Java routes its requests reach. A constructor is `Type(A,B)`, `Type()` or `Type::new`; up to 10 names may be comma-separated. | `calls("OrderController.create(Order)")` |
 | `source` | Read the source of a method, constructor, field or type: declaration lines with annotations and Javadoc, a `uses` section for fields of its own type it reads or writes, interface implementations, or a type's members with their signatures and first doc sentence (an Angular class also its selector or pipe name, template and styles); the same for TypeScript declarations; a file path gives the outline of the file. Up to 10 names may be comma-separated; no `page` or `depth`. | `source("OrderService.place(Order)")` |
@@ -209,16 +209,15 @@ used_by (3)
 
 An Angular selector (`app-row`, `appIcon`) or a pipe name stands for its class in `search`, `used_by` and `source`.
 
-All tools take `root` (another repository to query). All except `source` take `page`. A tag prints only where it
-changes how far a row is trusted: `depth N`, `test`, `outside sources`, `library supertype`, `ambiguous`. An `xN`
-row names its other lines in the bracket as `also :a, :b`, at most five then `+N`. Several comma-separated targets
-on `used_by`, `calls`, `search` or `source` (up to 10, commas inside (), <> or {} not splitting) each answer under
-`== name`; one target answers as before. `Order.{place,cancel}` names several members of one type. A name not found prints `Not found: X` and up to five
-`did you mean  file:line  name` rows of real names from the index: same member name with other parameters or on a
-related type (sharing a camel-case word or a small edit away, closest first), same type or member ignoring case,
-then a small edit distance, then a type whose name contains the asked type name; for a route, the routes that share
-most of its path. A suggestion never answers for the
-name asked.
+All tools take `root` (another repository to query). All except `source` take `page`. A tag prints only where it changes
+how far a row is trusted: `depth N`, `test`, `outside sources`, `library supertype`, `ambiguous`. An `xN` row names its
+other lines in the bracket as `also :a, :b`, at most five then `+N`. Several comma-separated targets on `used_by`,
+`calls`, `search` or `source` (up to 10, commas inside (), <> or {} not splitting) each answer under `== name`; one
+target answers as before. `Order.{place,cancel}` names several members of one type. A name not found prints `Not found:
+X` and up to five `did you mean file:line name` rows of real names from the index: same member name with other
+parameters or on a related type (sharing a camel-case word or a small edit away, closest first), same type or member
+ignoring case, then a small edit distance, then a type whose name contains the asked type name; for a route, the routes
+that share most of its path. A suggestion never answers for the name asked.
 
 Ask these before `grep` for who-uses and where-is questions, and use `source` for a known method, field or type.
 `grep` and `Read` stay right for other source text, string literals and copying a code pattern.

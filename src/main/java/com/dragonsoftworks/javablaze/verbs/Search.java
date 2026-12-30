@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
+import java.util.function.BiPredicate;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -43,7 +44,7 @@ record Search(Lookup lookup) {
         webNames(glob, exact, needle).stream()
                 .filter(row -> !types.contains(row))
                 .forEach(types::add);
-        List<Reply.Row> members = members(exact, pattern.contains("."));
+        List<Reply.Row> members = members(pattern);
         members.addAll(webMembers(exact, pattern.contains(".")));
         List<Reply.Row> routes = routes(glob, exact, needle);
         List<Reply.Row> config = glob ? configRows(exact) : List.of();
@@ -58,7 +59,9 @@ record Search(Lookup lookup) {
             return glob ? "Not found: " + pattern : lookup.notFound(pattern);
         }
         Reply.section(out, "declarations", types, page);
-        membersLine(found, named, out);
+        if (members.isEmpty()) {
+            membersLine(found, named, out);
+        }
         Reply.section(out, "members", sortedUnique(members), page);
         Reply.section(out, "routes", routes, page);
         Reply.section(out, "config", config, page);
@@ -91,7 +94,7 @@ record Search(Lookup lookup) {
         found.stream()
                 .filter(t -> named.contains(t) && memberCount(t) > 0)
                 .findFirst()
-                .ifPresent(t -> out.append("members: search ").append(t.simple).append(".*\n"));
+                .ifPresent(t -> out.append("members: search ").append(t.display()).append(".*\n"));
     }
 
     private static int memberCount(FType t) {
@@ -99,13 +102,16 @@ record Search(Lookup lookup) {
                 + t.members.size();
     }
 
-    /** Types by simple name; the full name only where two of them share the simple one. */
+    /**
+     * Types by simple name, a nested one by its outer types too; the full name only where two of
+     * them share the simple one.
+     */
     private static List<Reply.Row> declarations(List<FType> found, List<FType> named) {
         Map<String, Set<String>> fqns = new HashMap<>();
         found.forEach(t -> fqns.computeIfAbsent(t.simple, k -> new HashSet<>()).add(t.fqn));
         List<Reply.Row> rows = new ArrayList<>();
         for (FType t : found) {
-            String name = fqns.get(t.simple).size() > 1 ? t.fqn : t.simple;
+            String name = fqns.get(t.simple).size() > 1 ? t.fqn : t.display();
             int count = memberCount(t);
             // a type matched by name is one row; its members come with `search Type.*`
             if (named.contains(t) && count > 0) {
@@ -246,21 +252,42 @@ record Search(Lookup lookup) {
         return glob.matcher(name).matches();
     }
 
-    private List<Reply.Row> members(Pattern exact, boolean dotted) {
+    private List<Reply.Row> members(String pattern) {
+        Pattern exact = glob(pattern);
+        boolean dotted = pattern.contains(".");
+        BiPredicate<FType, String> nested = nested(pattern);
         List<Reply.Row> members = new ArrayList<>();
         for (FFile f : lookup.index.files()) {
             for (FType t : f.types) {
-                members.addAll(methodRows(f, t, exact));
-                members.addAll(fieldRows(f, t, exact, dotted));
+                members.addAll(methodRows(f, t, exact, nested));
+                members.addAll(fieldRows(f, t, exact, dotted, nested));
             }
         }
         return members;
     }
 
-    private static List<Reply.Row> methodRows(FFile f, FType t, Pattern exact) {
+    /**
+     * Whether a pattern such as {@code Outer.Inner.*} names a member of a nested type: the part
+     * before the last dot names the type with its outer types, the rest the member.
+     */
+    private static BiPredicate<FType, String> nested(String pattern) {
+        int dot = pattern.lastIndexOf('.');
+        if (dot < 0) {
+            return (t, name) -> false;
+        }
+        Pattern owner = glob(pattern.substring(0, dot));
+        Pattern member = glob(pattern.substring(dot + 1));
+        return (t, name) -> t.outer != null && matches(owner, t.display()) && matches(member, name);
+    }
+
+    private static List<Reply.Row> methodRows(
+            FFile f, FType t, Pattern exact, BiPredicate<FType, String> nested) {
         return t.methods.stream()
                 .filter(m -> !m.implicit)
-                .filter(m -> matches(exact, m.name) || matches(exact, t.simple + "." + m.name))
+                .filter(m ->
+                        matches(exact, m.name)
+                                || matches(exact, t.simple + "." + m.name)
+                                || nested.test(t, m.name))
                 .map(m -> Lookup.row(f.path, m.line, m.display()))
                 .toList();
     }
@@ -269,10 +296,13 @@ record Search(Lookup lookup) {
      * Fields, constants and components whose name matches; Type.NAME only when the pattern has a
      * dot.
      */
-    private static List<Reply.Row> fieldRows(FFile f, FType t, Pattern exact, boolean dotted) {
+    private static List<Reply.Row> fieldRows(
+            FFile f, FType t, Pattern exact, boolean dotted, BiPredicate<FType, String> nested) {
         List<Reply.Row> rows = new ArrayList<>();
         for (FMember m : t.members) {
-            if (matches(exact, m.name()) || (dotted && matches(exact, t.simple + "." + m.name()))) {
+            if (matches(exact, m.name())
+                    || (dotted && matches(exact, t.simple + "." + m.name()))
+                    || nested.test(t, m.name())) {
                 rows.add(Lookup.row(f.path, m.line(), t.display() + "." + m.name()));
             }
         }
@@ -280,7 +310,11 @@ record Search(Lookup lookup) {
     }
 
     private static List<Reply.Row> sortedUnique(List<Reply.Row> rows) {
-        SortedSet<Reply.Row> sorted = new TreeSet<>(Comparator.comparing(Reply.Row::flat));
+        SortedSet<Reply.Row> sorted =
+                new TreeSet<>(
+                        Comparator.comparing(Reply.Row::file)
+                                .thenComparingInt(Reply.Row::line)
+                                .thenComparing(Reply.Row::text));
         sorted.addAll(rows);
         return new ArrayList<>(sorted);
     }

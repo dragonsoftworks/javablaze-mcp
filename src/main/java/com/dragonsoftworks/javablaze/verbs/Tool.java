@@ -13,12 +13,13 @@ public enum Tool {
                 + " `Order*Service`, `Order.*`, `POST /orders`. Send it as the argument `pattern`.",
             null,
             "Where is it: find a type, member, route or config key by name when you do not know the"
-                + " exact name. `Type.*` lists the members of a type, `app.mail.*` the config keys"
-                + " and the fields they bind. Rows are `file:line  name`, or `:line  name` under"
-                + " their file: read those lines. Ask before grep for where-is questions; use"
-                + " `source` for a known declaration and grep or Read for other source text and"
-                + " string literals. Arguments: `pattern` (required), `root`, `page`. Examples:"
-                + " `search` with `pattern`=`Order*Service`; `pattern`=`Order.*`."),
+                + " exact name. `Type.*` lists the members of a type, `Outer.Inner.*` of a nested"
+                + " one, `app.mail.*` the config keys and the fields they bind. Rows are `file:line"
+                + "  name`, or `:line  name` under their file: read those lines. Ask before grep"
+                + " for where-is questions; use `source` for a known declaration and grep or Read"
+                + " for other source text and string literals. Arguments: `pattern` (required),"
+                + " `root`, `page`. Examples: `search` with `pattern`=`Order*Service`;"
+                + " `pattern`=`Order.*`."),
     USED_BY(
             "used_by",
             "target",

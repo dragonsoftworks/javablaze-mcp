@@ -18,25 +18,24 @@ declarations (5)
   src/main/java/shop/OrderListener.java:5  OrderListener (3 members)
   src/main/java/shop/OrderRepository.java:3  OrderRepository (1 member)
   src/main/java/shop/OrderService.java:5  OrderService (6 members)
-members: search Order.*
 members (13)
   src/main/java/shop/Order.java
-    :10  Order.setStatus(String)
     :8  Order.getId()
     :9  Order.getStatus()
+    :10  Order.setStatus(String)
   src/main/java/shop/OrderController.java
-    :11  OrderController.create(Order)
     :7  OrderController.<init>(OrderService)
     :9  OrderController.get(Long)
+    :11  OrderController.create(Order)
   src/main/java/shop/OrderListener.java
     :7  OrderListener.<init>(OrderService)
     :9  OrderListener.onOrder(Order)
   src/main/java/shop/OrderRepository.java:4  OrderRepository.findByStatus(String)
   src/main/java/shop/OrderService.java
-    :10  OrderService.find(Long)
-    :11  OrderService.purge()
     :8  OrderService.<init>(OrderRepository)
     :9  OrderService.place(Order)
+    :10  OrderService.find(Long)
+    :11  OrderService.purge()
 routes (2)
   src/main/java/shop/OrderController.java
     :10  POST /orders -> OrderController.create

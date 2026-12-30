@@ -8,11 +8,10 @@ routes (3)
 ### search Orders*
 declarations (1)
   src/main/java/shop/OrdersApi.java:6  OrdersApi (2 members)
-members: search OrdersApi.*
 members (2)
   src/main/java/shop/OrdersApi.java
-    :11  OrdersApi.create(String)
     :9  OrdersApi.get(String)
+    :11  OrdersApi.create(String)
 
 ### used_by OrdersApi
 used_by (1)

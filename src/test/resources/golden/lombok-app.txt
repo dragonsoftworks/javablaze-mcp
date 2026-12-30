@@ -5,9 +5,8 @@ entry_points (0)
 declarations (3)
   src/main/java/app/Customer.java
     :6  Customer (10 members)
-    :5  CustomerBuilder (3 members)
+    :5  Customer.CustomerBuilder (3 members)
   src/main/java/app/CustomerService.java:4  CustomerService (3 members)
-members: search Customer.*
 members (13)
   src/main/java/app/Customer.java
     :5  Customer.CustomerBuilder.age(int)
