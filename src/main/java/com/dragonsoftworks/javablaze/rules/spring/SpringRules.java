@@ -42,7 +42,6 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.function.IntUnaryOperator;
 import java.util.function.UnaryOperator;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Spring routes and config bindings of one file, read from annotations as written. */
@@ -173,7 +172,10 @@ public final class SpringRules {
 
     /** The method annotation of a class listener, to the class annotation it serves. */
     public static final Map<String, String> HANDLERS =
-            Map.of("KafkaHandler", "KafkaListener", "RabbitHandler", "RabbitListener");
+            Map.of(
+                    "KafkaHandler", "KafkaListener",
+                    "DltHandler", "KafkaListener",
+                    "RabbitHandler", "RabbitListener");
 
     /** The attributes of a broker listener that name what it consumes. */
     static final List<String> CHANNEL_ATTRS = List.of("topics", "topicPattern", "queues");
@@ -193,10 +195,6 @@ public final class SpringRules {
         return Set.copyOf(out);
     }
 
-    /** String attributes of @Scheduled that carry a placeholder key. */
-    private static final Set<String> SCHEDULED_KEYS =
-            Set.of("fixedRateString", "fixedDelayString", "initialDelayString", "cron", "zone");
-
     /** The timing attributes of @Scheduled, in the order the first written one is shown. */
     private static final List<String> SCHEDULE_ATTRS =
             List.of("cron", "fixedRate", "fixedDelay", "fixedRateString", "fixedDelayString");
@@ -215,9 +213,6 @@ public final class SpringRules {
 
     private static final Set<String> MARKERS =
             Set.of("SpringBootApplication", "RestController", "Service", "Repository");
-
-    // regex: one ${key} or ${key:default} placeholder in a string value
-    private static final Pattern VALUE_KEY = Pattern.compile("\\$\\{([^}:]+)(?::[^}]*)?\\}");
 
     /** Annotations that name a bean on its class. */
     public static final Set<String> BEAN_NAMERS =
@@ -474,28 +469,6 @@ public final class SpringRules {
         }
     }
 
-    /**
-     * The keys of {@code @Value("${key:d}")}, the string attributes of {@code @Scheduled} and the
-     * name/value/prefix of {@code @ConditionalOnProperty}. A {@code "${" + CONST + ":d}"} folds a
-     * same-file string constant by name; any other part makes the expression unknown.
-     */
-    public static List<String> valueKeys(Annotation a, char[] src, UnaryOperator<String> consts) {
-        List<String> out = new ArrayList<>();
-        String n = Names.annotationName(a);
-        if ("Value".equals(n) && a instanceof SingleMemberAnnotation sm) {
-            placeholder(sm.memberValue, consts, src, out);
-        } else if ("Scheduled".equals(n) && a instanceof NormalAnnotation na) {
-            for (MemberValuePair p : pairs(na)) {
-                if (SCHEDULED_KEYS.contains(new String(p.name))) {
-                    placeholder(p.value, consts, src, out);
-                }
-            }
-        } else if ("ConditionalOnProperty".equals(n)) {
-            conditionalKeys(a, consts, src, out);
-        }
-        return out;
-    }
-
     /** The literal of a {@code @Value} annotation, else null. */
     public static String valueLiteral(Annotation[] anns, char[] src) {
         if (anns == null) {
@@ -640,50 +613,5 @@ public final class SpringRules {
 
     private static MemberValuePair[] pairs(NormalAnnotation na) {
         return na.memberValuePairs == null ? new MemberValuePair[0] : na.memberValuePairs;
-    }
-
-    private static void conditionalKeys(
-            Annotation a, UnaryOperator<String> consts, char[] src, List<String> out) {
-        List<String> names = new ArrayList<>();
-        String prefix = "";
-        if (a instanceof SingleMemberAnnotation sm) {
-            Literals.strings(sm.memberValue, consts, src, names);
-        } else if (a instanceof NormalAnnotation na) {
-            for (MemberValuePair p : pairs(na)) {
-                String pn = new String(p.name);
-                if ("prefix".equals(pn)) {
-                    prefix = dotted(p.value, consts, src);
-                } else if ("name".equals(pn) || "value".equals(pn)) {
-                    Literals.strings(p.value, consts, src, names);
-                }
-            }
-        }
-        for (String name : names) {
-            if (!name.isBlank()) {
-                out.add(prefix + name.trim());
-            }
-        }
-    }
-
-    private static String dotted(Expression e, UnaryOperator<String> consts, char[] src) {
-        List<String> v = new ArrayList<>();
-        Literals.strings(e, consts, src, v);
-        return v.isEmpty() || v.get(0).isBlank() ? "" : v.get(0) + ".";
-    }
-
-    private static void placeholder(
-            Expression e, UnaryOperator<String> consts, char[] src, List<String> out) {
-        String raw = Literals.concat(e, consts, src);
-        if (raw == null) {
-            return;
-        }
-        // regex: every ${key[:default]} placeholder in the folded string
-        Matcher m = VALUE_KEY.matcher(raw);
-        while (m.find()) {
-            String key = m.group(1).trim();
-            if (!key.isEmpty() && !out.contains(key)) {
-                out.add(key);
-            }
-        }
     }
 }

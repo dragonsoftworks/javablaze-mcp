@@ -123,7 +123,8 @@ final class Extractor extends TypeVisitor {
                         cu, file, slashed, unit.chars(), ex.cursor::line, Map.of(), endpoint),
                 ex.calls.argValues,
                 ex.cursor.constDefs,
-                ex.cursor.localDefs);
+                ex.cursor.localDefs,
+                ex.cursor.written);
     }
 
     private static void readImports(FFile file, ImportReference[] imports) {
@@ -524,6 +525,7 @@ final class Extractor extends TypeVisitor {
     @Override
     public boolean visit(MessageSend ms, BlockScope s) {
         calls.messageSend(ms);
+        declarations.stringCall(ms);
         return true;
     }
 

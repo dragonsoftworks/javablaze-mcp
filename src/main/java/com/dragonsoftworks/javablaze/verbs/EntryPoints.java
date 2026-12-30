@@ -158,13 +158,23 @@ record EntryPoints(Lookup lookup) {
     private Optional<Entry> handler(FType t, FMethod m, String substring) {
         return SpringRules.HANDLERS.entrySet().stream()
                 .filter(h -> m.annotations.contains(h.getKey()))
-                .filter(h -> t.annotations.contains(h.getValue()))
+                .filter(h -> listens(t, h.getKey(), h.getValue()))
                 .filter(h -> (m.display() + h.getValue()).contains(substring))
                 .findFirst()
                 .map(h -> {
                     int line = m.annotationLine(h.getKey());
                     return entry(t, m, h.getValue(), line, lookup.index.channelOf(t), 0);
                 });
+    }
+
+    /**
+     * Whether the class has the listener a handler serves. A {@code @DltHandler} serves a listener
+     * method of its class too.
+     */
+    private static boolean listens(FType t, String handler, String listener) {
+        return t.annotations.contains(listener)
+                || "DltHandler".equals(handler)
+                        && t.methods.stream().anyMatch(x -> x.annotations.contains(listener));
     }
 
     private static Entry entry(FType t, FMethod m, String name, int line, String detail, int nth) {

@@ -33,6 +33,9 @@ public final class FFile {
 
     public final List<FType> types = new ArrayList<>();
 
+    /** The classes an annotation of this file names by a class literal, as written. */
+    public final Set<String> annotationClasses = new LinkedHashSet<>();
+
     public FFile(String path) {
         this.path = Objects.requireNonNull(path);
     }

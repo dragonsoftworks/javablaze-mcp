@@ -12,6 +12,7 @@ import com.dragonsoftworks.javablaze.rules.MapStruct;
 import com.dragonsoftworks.javablaze.rules.spring.BeanNames;
 import com.dragonsoftworks.javablaze.rules.spring.SpringFunctional;
 import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
+import com.dragonsoftworks.javablaze.rules.support.AnnotationText;
 import com.dragonsoftworks.javablaze.rules.support.Literals;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
@@ -21,6 +22,7 @@ import org.eclipse.jdt.internal.compiler.ast.Annotation;
 import org.eclipse.jdt.internal.compiler.ast.Argument;
 import org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.MessageSend;
 import org.eclipse.jdt.internal.compiler.ast.MethodDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.RecordComponent;
 import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
@@ -47,6 +49,14 @@ final class DeclarationReader {
                 new ConfigKeys.Binder(cursor.file, cursor.src, cursor.consts::get, cursor::line);
     }
 
+    /** Records what a call in a body names in a string: a config key or a query. */
+    void stringCall(MessageSend ms) {
+        if (cursor.inside()) {
+            binder.call(cursor.ctx(), ms);
+            WrittenUses.call(cursor.written, cursor.ctx(), ms, cursor.consts::get, cursor::line);
+        }
+    }
+
     /** Reads a type with its fields and methods, and makes it the one the walk stands in. */
     void enterType(TypeDeclaration td) {
         FType t = header(td);
@@ -65,8 +75,21 @@ final class DeclarationReader {
         Ctx enclosing = cursor.contexts.isEmpty() ? null : cursor.ctx();
         cursor.contexts.add(new Ctx(cursor.file, t, null, enclosing));
         addMethods(t, td);
+        keepStrings(cursor.ctx(), td.annotations, null);
+        for (FieldDeclaration f : td.fields == null ? new FieldDeclaration[0] : td.fields) {
+            keepStrings(cursor.ctx(), f.annotations, f.type);
+        }
         Lombok.synthesize(td, t, cursor.file, cursor.src, cursor::line);
         addRecordComponentAnnotations(t, td);
+    }
+
+    /** Keeps what the annotation strings of a declaration name, for when every type is known. */
+    private void keepStrings(Ctx ctx, Annotation[] anns, TypeReference declared) {
+        WrittenUses.keep(cursor.written, ctx, anns, cursor.consts::get, cursor::line, declared);
+        for (Annotation a : anns == null ? new Annotation[0] : anns) {
+            AnnotationText.classes(
+                    a, type -> cursor.file.annotationClasses.add(Names.typePath(type)));
+        }
     }
 
     /** Adds the written annotations of a declaration, by simple and qualified written name. */
@@ -112,6 +135,7 @@ final class DeclarationReader {
             if (m != null) {
                 addAnnotations(m.annotationLines(), rc.annotations);
                 addWire(t, m.name(), rc.annotations);
+                binder.boundName(t, m.name(), rc.annotations);
             }
         }
     }
@@ -442,6 +466,10 @@ final class DeclarationReader {
         m.ctx = new Ctx(cursor.file, t, m, cursor.ctx());
         t.methods.add(m);
         methodOf.put(md, m);
+        keepStrings(m.ctx, md.annotations, md instanceof MethodDeclaration r ? r.returnType : null);
+        for (Argument a : md.arguments == null ? new Argument[0] : md.arguments) {
+            keepStrings(m.ctx, a.annotations, null);
+        }
     }
 
     private static String returnType(MethodDeclaration mdd) {
@@ -465,6 +493,9 @@ final class DeclarationReader {
                 m.paramMarkers.put(new String(a.name), markers(a.annotations));
             }
             observed(m, a);
+            if ("<init>".equals(m.name)) {
+                binder.boundName(m.owner, new String(a.name), a.annotations);
+            }
         }
         m.varargs = md.arguments[md.arguments.length - 1].isVarArgs();
     }

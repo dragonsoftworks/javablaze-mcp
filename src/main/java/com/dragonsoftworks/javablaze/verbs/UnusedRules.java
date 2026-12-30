@@ -2,6 +2,7 @@ package com.dragonsoftworks.javablaze.verbs;
 
 import com.dragonsoftworks.javablaze.index.Sources;
 import com.dragonsoftworks.javablaze.model.Access;
+import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.FMember;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
@@ -69,6 +70,16 @@ final class UnusedRules {
     private final Lookup lookup;
     private final Set<FType> framework = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<FType> frameworkMembers = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    /** Library types whose implementations the library creates. */
+    private static final Set<String> CREATED_SUPERS =
+            Names.words(
+                    "ConstraintValidator QuartzJobBean Job AttributeConverter JsonSerializer "
+                            + "JsonDeserializer StdSerializer StdDeserializer KeyDeserializer "
+                            + "ValueSerializer ValueDeserializer");
+
+    private Set<String> namedByAnnotation;
+
     private final Map<FType, Boolean> outsideSupers = new IdentityHashMap<>();
     private final Map<FType, Boolean> serialized = new IdentityHashMap<>();
 
@@ -512,7 +523,33 @@ final class UnusedRules {
         if (m.params.isEmpty() && m.access == Access.PRIVATE) {
             return false;
         }
-        return !utilityConstructor(t, m) && !sensitiveType;
+        return !utilityConstructor(t, m) && !sensitiveType && !madeByFramework(t);
+    }
+
+    /**
+     * Whether a framework creates the class: an annotation names it by a class literal, or a
+     * supertype is one of a library that creates what implements it.
+     */
+    private boolean madeByFramework(FType t) {
+        return namedByAnnotation().contains(t.simple)
+                || anySuper(
+                        t,
+                        s -> {
+                            String simple = Names.simple(s);
+                            return CREATED_SUPERS.contains(simple)
+                                    && lookup.index.types(simple).isEmpty();
+                        });
+    }
+
+    /** The simple names of the classes annotations name: in doubt a class of that name counts. */
+    private Set<String> namedByAnnotation() {
+        if (namedByAnnotation == null) {
+            namedByAnnotation = new HashSet<>();
+            for (FFile f : lookup.index.files()) {
+                f.annotationClasses.forEach(c -> namedByAnnotation.add(Names.simple(c)));
+            }
+        }
+        return namedByAnnotation;
     }
 
     private static boolean utilityConstructor(FType t, FMethod m) {
