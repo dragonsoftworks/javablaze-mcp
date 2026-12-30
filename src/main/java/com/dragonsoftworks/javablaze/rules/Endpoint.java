@@ -239,7 +239,9 @@ public final class Endpoint {
             AbstractMethodDeclaration md, TypeDeclaration owner, Source s, List<Inherited> out) {
         for (Annotation a : md.annotations) {
             Rule r = rule(a, s.file(), Rule.ENDPOINT);
-            if (r == null || !r.inherited() || clientOwner(r, owner.annotations, s.file())) {
+            if (r == null
+                    || !r.inherited()
+                    || clientOwner(r.unlessOwnerHas(), owner.annotations, s.file())) {
                 continue;
             }
             List<String> subs =
@@ -306,15 +308,16 @@ public final class Endpoint {
             List<Route> out) {
         List<Route> found = new ArrayList<>();
         Annotation[] anns = md.annotations == null ? new Annotation[0] : md.annotations;
-        boolean mapped = false;
         boolean own = false;
+        boolean mapped = false;
         for (Annotation a : anns) {
             Rule r = rule(a, s.file(), Rule.ENDPOINT);
-            if (r != null) {
-                own = true;
-                addVerbRoutes(a, r, md, type, s, seen, found);
-            } else if (rule(a, s.file(), Rule.ENDPOINT_PATH) != null) {
-                mapped = true;
+            own |= r != null;
+            mapped |= r != null || rule(a, s.file(), Rule.ENDPOINT_PATH) != null;
+            if (r != null && !clientOwner(r.unlessOwnerHas(), type.anns(), s.file())) {
+                for (String v : verbs(a, r)) {
+                    found.addAll(verbRoutes(a, r, v, md, type, s, seen));
+                }
             }
         }
         if (!own) {
@@ -323,27 +326,10 @@ public final class Endpoint {
             carried.ifPresent(c -> addMetaRoutes(c, md, type, s, seen, found));
             mapped |= carried.isPresent();
         }
-        mapped |= own;
         if (!mapped && hasBody(md)) {
             inheritedRoutes(md, type, s, seen, found);
         }
         out.addAll(found);
-    }
-
-    private void addVerbRoutes(
-            Annotation a,
-            Rule r,
-            AbstractMethodDeclaration md,
-            Declaring type,
-            Source s,
-            Set<String> seen,
-            List<Route> found) {
-        if (clientOwner(r, type.anns(), s.file())) {
-            return;
-        }
-        for (String v : verbs(a, r)) {
-            found.addAll(verbRoutes(a, r, v, md, type, s, seen));
-        }
     }
 
     private void addMetaRoutes(
@@ -354,12 +340,11 @@ public final class Endpoint {
             Set<String> seen,
             List<Route> found) {
         Annotation a = carried.at();
-        Meta meta = carried.meta();
-        for (RouteMeta route : meta.routes()) {
+        for (RouteMeta route : carried.meta().routes()) {
             if (clientOwner(route.unlessOwnerHas(), type.anns(), s.file())) {
                 continue;
             }
-            List<String> subs = MetaAliases.paths(a, meta.pathAttrs(), route.paths(), s);
+            List<String> subs = MetaAliases.paths(a, carried.meta().pathAttrs(), route.paths(), s);
             found.addAll(routesAt(a, route.verb(), subs, md, type, s, seen));
         }
     }
@@ -510,10 +495,6 @@ public final class Endpoint {
             }
         }
         return out;
-    }
-
-    private static boolean clientOwner(Rule r, Annotation[] ownerAnns, FFile file) {
-        return clientOwner(r.unlessOwnerHas(), ownerAnns, file);
     }
 
     private static boolean clientOwner(
