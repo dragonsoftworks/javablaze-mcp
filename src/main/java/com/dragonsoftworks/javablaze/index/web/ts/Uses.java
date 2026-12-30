@@ -97,28 +97,7 @@ final class Uses {
         Set<Source> files = new LinkedHashSet<>();
         names.forEach(n -> files.addAll(holding(n)));
         for (Source s : files) {
-            Set<String> locals = new HashSet<>();
-            if (!s.declared.containsKey(target.name())
-                    && !s.imports.containsKey(target.name())
-                    && wanted.equals(project.top(s, target.name()))) {
-                locals.add(target.name());
-            }
-            if (s.declared.containsKey(target.name()) && s.path.equals(target.file())) {
-                locals.add(target.name());
-            }
-            s.imports.forEach((local, i) -> {
-                boolean may = names.contains(i.name()) || "default".equals(i.name());
-                if (may && wanted.equals(project.top(s, local))) {
-                    locals.add(local);
-                }
-            });
-            for (String local : locals) {
-                for (Node n : s.leaves(local)) {
-                    if (standsFor(n)) {
-                        add(n, out);
-                    }
-                }
-            }
+            useLeaves(s, localNames(s, target, names, wanted), out);
             for (Node n : s.leaves(target.name())) {
                 if (wanted.equals(viaModule(n))) {
                     add(n, out);
@@ -131,6 +110,36 @@ final class Uses {
                 templateUses(c, out);
             }
         }
+    }
+
+    private void useLeaves(Source s, Set<String> locals, Set<WebUse> out) {
+        for (String local : locals) {
+            for (Node n : s.leaves(local)) {
+                if (standsFor(n)) {
+                    add(n, out);
+                }
+            }
+        }
+    }
+
+    /** The names a file uses the wanted declaration by. */
+    private Set<String> localNames(Source s, WebSymbol target, Set<String> names, Symbol wanted) {
+        Set<String> locals = new HashSet<>();
+        if (!s.declared.containsKey(target.name())
+                && !s.imports.containsKey(target.name())
+                && wanted.equals(project.top(s, target.name()))) {
+            locals.add(target.name());
+        }
+        if (s.declared.containsKey(target.name()) && s.path.equals(target.file())) {
+            locals.add(target.name());
+        }
+        s.imports.forEach((local, i) -> {
+            boolean may = names.contains(i.name()) || "default".equals(i.name());
+            if (may && wanted.equals(project.top(s, local))) {
+                locals.add(local);
+            }
+        });
+        return locals;
     }
 
     /** Whether a leaf is a use of the top-level name it spells. */
@@ -195,34 +204,22 @@ final class Uses {
     private void memberUses(WebSymbol target, String owner, String name, Set<WebUse> out) {
         Set<Node> owners = Collections.newSetFromMap(new IdentityHashMap<>());
         Set<Node> decls = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (WebSymbol o : symbols.declared()) {
-            if (o.name().equals(owner)) {
-                for (Types.Member m : symbols.membersOf(o, name)) {
-                    Node d = m.decls().get(0);
-                    if (d.source.path.equals(target.file())) {
-                        owners.add(m.owner());
-                        decls.addAll(m.decls());
-                    }
-                }
-            }
-        }
+        declaring(target, owner, name, owners, decls);
         if (owners.isEmpty()) {
             return;
         }
-        List<Source> all = new ArrayList<>(holding(name));
-        for (Component c : components.all().values()) {
-            if (c.template != null) {
-                all.addAll(holds(c, name) ? components.written(c) : List.of());
-            }
-        }
-        for (Source s : all) {
+        for (Source s : mentioning(name)) {
             for (Node n : s.leaves(name)) {
                 if (!isDeclaration(n) && reaches(n, name, owners, decls)) {
                     add(n, out);
                 }
             }
         }
-        Set<String> bound = boundAs(name, decls);
+        bindingUses(owners, boundAs(name, decls), out);
+    }
+
+    /** The template bindings of the components that have the member. */
+    private void bindingUses(Set<Node> owners, Set<String> bound, Set<WebUse> out) {
         for (Component c : components.all().values()) {
             for (Node o : owners) {
                 if (c.decl == o || above(c.decl, o, 0)) {
@@ -230,6 +227,32 @@ final class Uses {
                 }
             }
         }
+    }
+
+    /** Finds what declares a member in the target's file, and the types that hold it. */
+    private void declaring(
+            WebSymbol target, String owner, String name, Set<Node> owners, Set<Node> decls) {
+        for (WebSymbol o : symbols.declared()) {
+            if (o.name().equals(owner)) {
+                symbols.membersOf(o, name).stream()
+                        .filter(m -> m.decls().get(0).source.path.equals(target.file()))
+                        .forEach(m -> {
+                            owners.add(m.owner());
+                            decls.addAll(m.decls());
+                        });
+            }
+        }
+    }
+
+    /** The files and templates that may name a member. */
+    private List<Source> mentioning(String name) {
+        List<Source> all = new ArrayList<>(holding(name));
+        for (Component c : components.all().values()) {
+            if (c.template != null) {
+                all.addAll(holds(c, name) ? components.written(c) : List.of());
+            }
+        }
+        return all;
     }
 
     private boolean holds(Component c, String name) {
@@ -350,36 +373,52 @@ final class Uses {
     private static Set<String> boundAs(String name, Set<Node> decls) {
         Set<String> out = new HashSet<>();
         for (Node d : decls) {
-            Node call = d.get("value");
-            String maker = "";
-            String as = null;
-            if (call != null && call.is("call_expression")) {
-                Node f = call.get("function");
-                maker = f.is("member_expression") ? f.get("object").text : f.text;
-                for (Node a : Types.arguments(call)) {
-                    Node alias = a.is("object") ? Components.value(a, "alias") : null;
-                    as = alias == null ? as : alias.string();
-                }
-            }
-            for (Node deco : d.children) {
-                Node in = deco.is("decorator") ? deco.first() : null;
-                if (in != null
-                        && in.is("call_expression")
-                        && in.get("function").text.matches("Input|Output")) {
-                    maker = "input";
-                    List<Node> args = Types.arguments(in);
-                    as = args.isEmpty() ? as : args.get(0).string();
-                }
-            }
-            if (Set.of("input", "output", "model", "outputFromObservable").contains(maker)) {
-                String bound = as == null ? name : as;
+            Binding b = binding(d);
+            if (Set.of("input", "output", "model", "outputFromObservable").contains(b.maker())) {
+                String bound = b.alias() == null ? name : b.alias();
                 out.add(bound);
-                if ("model".equals(maker)) {
+                if ("model".equals(b.maker())) {
                     out.add(bound + "Change");
                 }
             }
         }
         return out;
+    }
+
+    /** What makes a property, and the alias it is bound by when one is written. */
+    private record Binding(String maker, @Nullable String alias) {}
+
+    /** Read from the call that gives a property its value, then from its decorators. */
+    private static Binding binding(Node d) {
+        Node call = d.get("value");
+        String maker = "";
+        String as = null;
+        if (call != null && call.is("call_expression")) {
+            Node f = call.get("function");
+            maker = f.is("member_expression") ? f.get("object").text : f.text;
+            as = optionAlias(call);
+        }
+        for (Node deco : d.children) {
+            Node in = deco.is("decorator") ? deco.first() : null;
+            if (in != null
+                    && in.is("call_expression")
+                    && in.get("function").text.matches("Input|Output")) {
+                maker = "input";
+                List<Node> args = Types.arguments(in);
+                as = args.isEmpty() ? as : args.get(0).string();
+            }
+        }
+        return new Binding(maker, as);
+    }
+
+    /** The {@code alias} option of a call, or null. */
+    private static @Nullable String optionAlias(Node call) {
+        String as = null;
+        for (Node a : Types.arguments(call)) {
+            Node alias = a.is("object") ? Components.value(a, "alias") : null;
+            as = alias == null ? as : alias.string();
+        }
+        return as;
     }
 
     /** The templates that bind an input, output or model of a component. */
@@ -426,12 +465,7 @@ final class Uses {
             boolean inClass = p.parent != null && p.parent.is("class_body", "interface_body");
             if (inClass && name != null) {
                 member = Scopes.nameText(name);
-            } else if (p.is("variable_declarator")
-                    && name != null
-                    && name.is("identifier")
-                    && topLevel(p.parent)) {
-                top = name.text;
-            } else if (name != null && topLevel(p) && !p.is("variable_declarator")) {
+            } else if (name != null && namesTop(p, name)) {
                 top = name.text;
             }
         }
@@ -440,6 +474,13 @@ final class Uses {
             return f.substring(f.lastIndexOf('/') + 1);
         }
         return member.isEmpty() ? top : top + "." + member;
+    }
+
+    /** Whether a node with this name declares a top-level name. */
+    private static boolean namesTop(Node p, Node name) {
+        return p.is("variable_declarator")
+                ? name.is("identifier") && topLevel(p.parent)
+                : topLevel(p);
     }
 
     private static boolean topLevel(Node n) {

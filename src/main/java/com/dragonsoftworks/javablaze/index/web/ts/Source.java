@@ -78,21 +78,26 @@ final class Source {
             return;
         }
         if (s.is("lexical_declaration", "variable_declaration")) {
-            for (Node d : s.parts()) {
-                Node name = d.get("name");
-                if (name != null) {
-                    Scopes.bound(name).forEach(b -> add(b.text, b));
-                }
-            }
+            s.parts().forEach(this::declareVariable);
         } else if (s.is("ambient_declaration")) {
             s.parts().forEach(this::declare);
         } else if (s.is("expression_statement")) {
-            Node in = s.first();
-            if (in != null && in.is("internal_module")) {
-                add(in);
-            }
+            declareNamespace(s.first());
         } else if (s.get("name") != null) {
             add(s);
+        }
+    }
+
+    private void declareVariable(Node declarator) {
+        Node name = declarator.get("name");
+        if (name != null) {
+            Scopes.bound(name).forEach(b -> add(b.text, b));
+        }
+    }
+
+    private void declareNamespace(@Nullable Node in) {
+        if (in != null && in.is("internal_module")) {
+            add(in);
         }
     }
 
@@ -116,15 +121,17 @@ final class Source {
             } else if (c.is("namespace_import")) {
                 imports.put(c.first().text, new Import(spec, "*"));
             } else {
-                for (Node i : c.parts()) {
-                    Node name = i.get("name");
-                    Node alias = i.get("alias");
-                    if (name != null) {
-                        imports.put(
-                                (alias == null ? name : alias).text, new Import(spec, name.text));
-                    }
-                }
+                c.parts().forEach(i -> readNamed(i, spec));
             }
+        }
+    }
+
+    /** One {@code name} or {@code name as alias} of an import. */
+    private void readNamed(Node i, String spec) {
+        Node name = i.get("name");
+        Node alias = i.get("alias");
+        if (name != null) {
+            imports.put((alias == null ? name : alias).text, new Import(spec, name.text));
         }
     }
 
@@ -132,24 +139,31 @@ final class Source {
         String spec = s.stringAt("source");
         Node clause = s.of("export_clause");
         if (clause != null) {
-            for (Node e : clause.parts()) {
-                Node name = e.get("name");
-                Node alias = e.get("alias");
-                if (name != null) {
-                    String as = alias == null ? name.text : alias.text;
-                    exports.put(as, new Import(spec == null ? "" : spec, name.text));
-                }
-            }
+            clause.parts().forEach(e -> exportNamed(e, spec));
         } else if (s.of("namespace_export") != null && spec != null) {
             exports.put(s.of("namespace_export").first().text, new Import(spec, "*"));
         } else if (spec != null) {
             stars.add(spec);
         } else {
-            Node d = s.get("declaration");
-            declare(d);
-            if (s.of("default") != null) {
-                defaultExport = d == null ? s.get("value") : d;
-            }
+            exportDeclaration(s);
+        }
+    }
+
+    /** One {@code name} or {@code name as alias} of an export clause. */
+    private void exportNamed(Node e, @Nullable String spec) {
+        Node name = e.get("name");
+        Node alias = e.get("alias");
+        if (name != null) {
+            String as = alias == null ? name.text : alias.text;
+            exports.put(as, new Import(spec == null ? "" : spec, name.text));
+        }
+    }
+
+    private void exportDeclaration(Node s) {
+        Node d = s.get("declaration");
+        declare(d);
+        if (s.of("default") != null) {
+            defaultExport = d == null ? s.get("value") : d;
         }
     }
 }

@@ -13,6 +13,7 @@ import com.dragonsoftworks.javablaze.model.web.UiRoute;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -57,14 +58,7 @@ final class Screens {
     private List<Source> holding(String... words) {
         List<String> files = new ArrayList<>();
         project.texts.forEach((file, text) -> {
-            boolean has = false;
-            for (String w : words) {
-                has |= text.contains(w);
-            }
-            if (has
-                    && Project.code(file)
-                    && !project.test(file)
-                    && text.contains("@angular/router")) {
+            if (routerFile(file, text, words)) {
                 files.add(file);
             }
         });
@@ -72,20 +66,32 @@ final class Screens {
         return files.stream().map(project::source).filter(Objects::nonNull).toList();
     }
 
+    /** Whether a file of the sources uses the router and holds one of the words. */
+    private boolean routerFile(String file, String text, String[] words) {
+        return Arrays.stream(words).anyMatch(text::contains)
+                && Project.code(file)
+                && !project.test(file)
+                && text.contains("@angular/router");
+    }
+
     /** The first arguments of the calls of a router function. */
     private List<Node> arguments(String... names) {
         List<Node> found = new ArrayList<>();
         for (Source s : holding(names)) {
             for (String name : names) {
-                for (Node n : s.leaves(name)) {
-                    Node call = n.parent.is("member_expression") ? n.parent.parent : n.parent;
-                    if (call.is("call_expression") && !Types.arguments(call).isEmpty()) {
-                        found.add(Types.arguments(call).get(0));
-                    }
-                }
+                s.leaves(name).forEach(n -> addArgument(n, found));
             }
         }
         return found;
+    }
+
+    /** Adds the first argument of the call a name is called by, when it is one. */
+    private static void addArgument(Node name, List<Node> found) {
+        Node up = name.parent;
+        Node call = up.is("member_expression") ? up.parent : up;
+        if (call.is("call_expression") && !Types.arguments(call).isEmpty()) {
+            found.add(Types.arguments(call).get(0));
+        }
     }
 
     /** The values of the top-level tables with the type {@code Routes}. */
@@ -171,17 +177,20 @@ final class Screens {
             }
             Node imports = Components.value(Types.arguments(call).get(0), "imports");
             for (Node i : imports == null ? List.<Node>of() : imports.parts()) {
-                Node f = i.is("call_expression") ? i.get("function") : null;
-                boolean child =
-                        f != null
-                                && f.is("member_expression")
-                                && "forChild".equals(f.get("property").text);
-                if (child && !Types.arguments(i).isEmpty()) {
-                    routes(values.of(Types.arguments(i).get(0), Map.of()), base, depth + 1);
-                } else if (i.is("identifier") && values.of(i, Map.of()) instanceof Cls next) {
-                    module(next, base, depth + 1);
-                }
+                imported(i, base, depth);
             }
+        }
+    }
+
+    /** One import of a module: its {@code forChild} table, or the tables of a further module. */
+    private void imported(Node i, String base, int depth) {
+        Node f = i.is("call_expression") ? i.get("function") : null;
+        boolean child =
+                f != null && f.is("member_expression") && "forChild".equals(f.get("property").text);
+        if (child && !Types.arguments(i).isEmpty()) {
+            routes(values.of(Types.arguments(i).get(0), Map.of()), base, depth + 1);
+        } else if (i.is("identifier") && values.of(i, Map.of()) instanceof Cls next) {
+            module(next, base, depth + 1);
         }
     }
 

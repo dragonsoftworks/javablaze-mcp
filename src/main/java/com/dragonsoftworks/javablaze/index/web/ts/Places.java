@@ -130,26 +130,41 @@ final class Places {
         }
         return switch (up.kind) {
             case "arguments" -> argument(up.parent, up.parts().indexOf(e));
-            case "pair" ->
-                    "value".equals(e.field)
-                            ? types.member(expected(up.parent), Scopes.nameText(up.get("key")))
-                            : null;
+            case "pair" -> pairValue(e, up);
             case "array" -> types.element(expected(up), null);
             case "variable_declarator",
                     "public_field_definition",
                     "required_parameter",
                     "optional_parameter" ->
-                    up.get("type") == null ? null : types.type(up.get("type"), Types.NO_ENV);
+                    annotation(up);
             case "parenthesized_expression", "non_null_expression", "ternary_expression" ->
-                    "condition".equals(e.field) ? null : expected(up);
+                    passedOn(e, up);
             case "binary_expression" -> operand(e, up);
             case "as_expression", "satisfies_expression" -> asserted(up);
             case "return_statement" -> returnedTo(up);
             case "arrow_function" -> "body".equals(e.field) ? wanted(up) : null;
-            case "assignment_expression" ->
-                    "right".equals(e.field) ? types.of(up.get("left")) : null;
+            case "assignment_expression" -> assigned(e, up);
             default -> null;
         };
+    }
+
+    private @Nullable Ty pairValue(Node e, Node pair) {
+        return "value".equals(e.field)
+                ? types.member(expected(pair.parent), Scopes.nameText(pair.get("key")))
+                : null;
+    }
+
+    private @Nullable Ty annotation(Node declaration) {
+        Node written = declaration.get("type");
+        return written == null ? null : types.type(written, Types.NO_ENV);
+    }
+
+    private @Nullable Ty passedOn(Node e, Node up) {
+        return "condition".equals(e.field) ? null : expected(up);
+    }
+
+    private @Nullable Ty assigned(Node e, Node up) {
+        return "right".equals(e.field) ? types.of(up.get("left")) : null;
     }
 
     private @Nullable Ty operand(Node e, Node up) {

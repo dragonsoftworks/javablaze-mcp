@@ -358,19 +358,25 @@ final class Values {
         if (pattern.is("identifier")) {
             env.put(pattern.text, v);
         } else if (pattern.is("array_pattern")) {
-            List<Value> items = each(v).toList();
-            List<Node> parts = pattern.parts();
-            for (int i = 0; i < parts.size(); i++) {
-                bind(parts.get(i), i < items.size() ? items.get(i) : null, env);
-            }
+            bindItems(pattern, v, env);
         } else if (pattern.is("object_pattern")) {
-            for (Node p : pattern.parts()) {
-                if (p.is("shorthand_property_identifier_pattern")) {
-                    env.put(p.text, member(v, p.text));
-                } else if (p.is("pair_pattern")) {
-                    bind(p.get("value"), member(v, Scopes.nameText(p.get("key"))), env);
-                }
-            }
+            pattern.parts().forEach(p -> bindProperty(p, v, env));
+        }
+    }
+
+    private void bindItems(Node pattern, @Nullable Value v, Map<String, Value> env) {
+        List<Value> items = each(v).toList();
+        List<Node> parts = pattern.parts();
+        for (int i = 0; i < parts.size(); i++) {
+            bind(parts.get(i), i < items.size() ? items.get(i) : null, env);
+        }
+    }
+
+    private void bindProperty(Node p, @Nullable Value v, Map<String, Value> env) {
+        if (p.is("shorthand_property_identifier_pattern")) {
+            env.put(p.text, member(v, p.text));
+        } else if (p.is("pair_pattern")) {
+            bind(p.get("value"), member(v, Scopes.nameText(p.get("key"))), env);
         }
     }
 }

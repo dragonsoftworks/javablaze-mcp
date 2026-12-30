@@ -67,19 +67,12 @@ final class Scopes {
             return n.names;
         }
         Map<String, Node> out = new HashMap<>();
-        if (n.is("statement_block", "switch_case", "switch_default")) {
-            n.children.forEach(s -> statement(s, out));
-        } else if (n.is("for_statement")) {
-            n.children.forEach(s -> statement(s, out));
-        } else if (n.is("for_in_statement") && n.get("left") != null) {
-            bound(n.get("left")).forEach(b -> out.put(b.text, b));
-        } else if (n.is("catch_clause") && n.get("parameter") != null) {
-            bound(n.get("parameter")).forEach(b -> out.put(b.text, b));
-        } else if (n.is(FUNCTIONS) || n.is(SIGNATURES)) {
-            parameters(n).forEach(p -> bound(pattern(p)).forEach(b -> out.put(b.text, b)));
-            if (n.is("function_expression") && n.get("name") != null) {
-                out.putIfAbsent(n.get("name").text, n);
-            }
+        switch (n.kind) {
+            case "statement_block", "switch_case", "switch_default", "for_statement" ->
+                    n.children.forEach(s -> statement(s, out));
+            case "for_in_statement" -> bind(n.get("left"), out);
+            case "catch_clause" -> bind(n.get("parameter"), out);
+            default -> parameterNames(n, out);
         }
         Node types = n.get("type_parameters");
         if (types != null) {
@@ -87,6 +80,23 @@ final class Scopes {
         }
         n.names = out.isEmpty() ? Map.of() : out;
         return n.names;
+    }
+
+    private static void bind(@Nullable Node pattern, Map<String, Node> out) {
+        if (pattern != null) {
+            bound(pattern).forEach(b -> out.put(b.text, b));
+        }
+    }
+
+    /** The parameters of a function or signature, and the name of a function expression. */
+    private static void parameterNames(Node n, Map<String, Node> out) {
+        if (!n.is(FUNCTIONS) && !n.is(SIGNATURES)) {
+            return;
+        }
+        parameters(n).forEach(p -> bind(pattern(p), out));
+        if (n.is("function_expression") && n.get("name") != null) {
+            out.putIfAbsent(n.get("name").text, n);
+        }
     }
 
     private static void statement(Node s, Map<String, Node> out) {
@@ -188,13 +198,18 @@ final class Scopes {
             }
             out.add(m);
             if (m.is("method_definition") && "constructor".equals(m.get("name").text)) {
-                for (Node p : parameters(m)) {
-                    if (p.of("accessibility_modifier") != null || p.of("readonly") != null) {
-                        out.add(p);
-                    }
-                }
+                parameterProperties(m, out);
             }
         }
         return out;
+    }
+
+    /** The parameters of a constructor that declare a property. */
+    private static void parameterProperties(Node constructor, List<Node> out) {
+        for (Node p : parameters(constructor)) {
+            if (p.of("accessibility_modifier") != null || p.of("readonly") != null) {
+                out.add(p);
+            }
+        }
     }
 }

@@ -40,6 +40,9 @@ final class Components {
         }
     }
 
+    /** A template as written, and the line it starts at. */
+    private record Text(String text, int line) {}
+
     private static final Set<String> KINDS = Set.of("Component", "Directive", "Pipe");
 
     private final Project project;
@@ -86,16 +89,20 @@ final class Components {
         }
         Component x = new Component(c, c.textAt("name"));
         List<Node> args = Types.arguments(call);
-        Node meta = args.isEmpty() ? null : args.get(0);
-        if (meta != null && meta.is("object")) {
-            x.selector = Selector.of(Objects.requireNonNullElse(string(meta, "selector"), ""));
-            String pipe = "Pipe".equals(fn.text) ? string(meta, "name") : null;
-            x.pipe = Objects.requireNonNullElse(pipe, "");
-            Node imports = value(meta, "imports");
-            x.imports = imports == null ? List.of() : List.of(imports);
-            template(x, meta);
+        if (!args.isEmpty() && args.get(0).is("object")) {
+            describe(x, fn.text, args.get(0));
         }
         out.put(c, x);
+    }
+
+    /** Takes over what the object of a decorator of this kind says. */
+    private void describe(Component x, String kind, Node meta) {
+        x.selector = Selector.of(Objects.requireNonNullElse(string(meta, "selector"), ""));
+        String pipe = "Pipe".equals(kind) ? string(meta, "name") : null;
+        x.pipe = Objects.requireNonNullElse(pipe, "");
+        Node imports = value(meta, "imports");
+        x.imports = imports == null ? List.of() : List.of(imports);
+        template(x, meta);
     }
 
     static @Nullable Node value(Node object, String name) {
@@ -109,45 +116,53 @@ final class Components {
     }
 
     private void template(Component x, Node meta) {
-        String text = "";
-        int line = 1;
         String url = string(meta, "templateUrl");
-        Node inline = value(meta, "template");
-        if (url != null) {
-            String own = x.decl.source.path;
-            String file = clean(own.substring(0, own.lastIndexOf('/') + 1) + url);
-            if (project.texts.containsKey(file)) {
-                x.file = file;
-                text = project.texts.get(file);
-            }
-        } else if (inline != null && inline.is("string", "template_string")) {
-            StringBuilder b = new StringBuilder();
-            inline.parts().forEach(p -> b.append(p.is("template_substitution") ? "x" : p.text));
-            text = b.toString();
-            line = inline.line;
-        }
+        Text written = url == null ? inline(meta) : external(x, url);
         Node host = value(meta, "host");
-        if (text.isEmpty() && host == null) {
+        if (written.text().isEmpty() && host == null) {
             return;
         }
-        x.template = new Template(text, line);
-        if (host != null && host.is("object") && url == null) {
-            for (Node m : Scopes.members(host)) {
-                String v = m.stringAt("value");
-                if (v != null) {
-                    x.template.host(Scopes.nameText(m.get("key")), v, m.line);
-                }
-            }
-        } else if (host != null && host.is("object")) {
+        x.template = new Template(written.text(), written.line());
+        if (host == null || !host.is("object")) {
+            return;
+        }
+        if (url == null) {
+            bind(x.template, host);
+        } else {
             // the host stands in the class file, the template in its own: a template of its own
-            Template t = new Template("", 1);
-            for (Node m : Scopes.members(host)) {
-                String v = m.stringAt("value");
-                if (v != null) {
-                    t.host(Scopes.nameText(m.get("key")), v, m.line);
-                }
+            Template own = new Template("", 1);
+            bind(own, host);
+            hosts.put(x, own);
+        }
+    }
+
+    /** The template in its own file, which the component then stands in; empty when not found. */
+    private Text external(Component x, String url) {
+        String own = x.decl.source.path;
+        String file = clean(own.substring(0, own.lastIndexOf('/') + 1) + url);
+        if (!project.texts.containsKey(file)) {
+            return new Text("", 1);
+        }
+        x.file = file;
+        return new Text(project.texts.get(file), 1);
+    }
+
+    private static Text inline(Node meta) {
+        Node inline = value(meta, "template");
+        if (inline == null || !inline.is("string", "template_string")) {
+            return new Text("", 1);
+        }
+        StringBuilder b = new StringBuilder();
+        inline.parts().forEach(p -> b.append(p.is("template_substitution") ? "x" : p.text));
+        return new Text(b.toString(), inline.line);
+    }
+
+    private static void bind(Template template, Node host) {
+        for (Node m : Scopes.members(host)) {
+            String v = m.stringAt("value");
+            if (v != null) {
+                template.host(Scopes.nameText(m.get("key")), v, m.line);
             }
-            hosts.put(x, t);
         }
     }
 
@@ -233,14 +248,19 @@ final class Components {
             List<Node> args = Types.arguments(e);
             open(args.isEmpty() ? null : args.get(0).get("body"), out, depth + 1);
         } else if (e.is("identifier")) {
-            Symbol s = project.top(e.source, e.text);
-            for (Node d : project.decls(s)) {
-                Component x = all().get(d);
-                if (x != null) {
-                    out.add(x);
-                } else if (d.is("identifier") && d.parent.is("variable_declarator")) {
-                    open(d.parent.get("value"), out, depth + 1);
-                }
+            openName(e, out, depth);
+        }
+    }
+
+    /** A name in {@code imports}: a component class, or a constant that lists more. */
+    private void openName(Node name, Set<Component> out, int depth) {
+        Symbol s = project.top(name.source, name.text);
+        for (Node d : project.decls(s)) {
+            Component x = all().get(d);
+            if (x != null) {
+                out.add(x);
+            } else if (d.is("identifier") && d.parent.is("variable_declarator")) {
+                open(d.parent.get("value"), out, depth + 1);
             }
         }
     }

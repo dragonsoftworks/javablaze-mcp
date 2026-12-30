@@ -98,17 +98,8 @@ public final class Symbols {
     private List<WebSymbol> declaredIn(String file, String text) {
         List<WebSymbol> out = new ArrayList<>();
         for (Map<String, WebNode> row : syntax.query(file, text, QUERY)) {
-            WebNode member = row.get("member");
-            if (member != null) {
-                String name = member.text();
-                if (name != null && !"constructor".equals(name)) {
-                    out.add(
-                            new WebSymbol(
-                                    row.get("owner").text() + "." + name,
-                                    file,
-                                    member.line(),
-                                    "member"));
-                }
+            if (row.containsKey("member")) {
+                addMember(row, file, out);
                 continue;
             }
             row.forEach((kind, n) -> {
@@ -118,6 +109,15 @@ public final class Symbols {
             });
         }
         return out;
+    }
+
+    private static void addMember(Map<String, WebNode> row, String file, List<WebSymbol> out) {
+        WebNode member = row.get("member");
+        String name = member.text();
+        if (name != null && !"constructor".equals(name)) {
+            String owned = row.get("owner").text() + "." + name;
+            out.add(new WebSymbol(owned, file, member.line(), "member"));
+        }
     }
 
     /** Whether a declaration stands in test code. */
@@ -150,8 +150,17 @@ public final class Symbols {
         if (best == null) {
             return null;
         }
-        Node inside = best;
-        Node c = best.is("export_statement") ? best.get("declaration") : best;
+        Node leaf = memberAt(best, line);
+        while (leaf.first() != null) {
+            leaf = leaf.first();
+        }
+        return named(file, Uses.who(leaf));
+    }
+
+    /** The member of a top-level class that starts last at or before a line, else the whole. */
+    private static Node memberAt(Node top, int line) {
+        Node inside = top;
+        Node c = top.is("export_statement") ? top.get("declaration") : top;
         if (c != null && c.is(Scopes.CLASSES)) {
             for (Node m : Scopes.members(c)) {
                 if (m.line <= line) {
@@ -159,11 +168,7 @@ public final class Symbols {
                 }
             }
         }
-        Node leaf = inside;
-        while (leaf.first() != null) {
-            leaf = leaf.first();
-        }
-        return named(file, Uses.who(leaf));
+        return inside;
     }
 
     /** The declaration around a use; a template belongs to its component. */

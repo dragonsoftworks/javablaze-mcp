@@ -49,28 +49,25 @@ final class Callees {
                 int at = depth;
                 d.walk(n -> {
                     List<Target> to = targets(n);
-                    for (Target t : to) {
-                        boolean generated = project.generated(t.decl().source.path);
-                        out.calls()
-                                .add(
-                                        new WebCall(
-                                                d.source.path,
-                                                nameLine(n),
-                                                t.name(),
-                                                at,
-                                                generated));
-                        if (to.size() == 1
-                                && !generated
-                                && !t.name().startsWith("new ")
-                                && seen.add(t.decl())) {
-                            next.add(t.decl());
-                        }
+                    to.forEach(t -> out.calls().add(call(d, n, t, at)));
+                    if (to.size() == 1 && enterable(to.get(0)) && seen.add(to.get(0).decl())) {
+                        next.add(to.get(0).decl());
                     }
                 });
             }
             level = next;
         }
         return out;
+    }
+
+    private WebCall call(Node in, Node at, Target to, int depth) {
+        boolean generated = project.generated(to.decl().source.path);
+        return new WebCall(in.source.path, nameLine(at), to.name(), depth, generated);
+    }
+
+    /** Whether the walk goes on into a target: written by hand, and no constructor. */
+    private boolean enterable(Target to) {
+        return !project.generated(to.decl().source.path) && !to.name().startsWith("new ");
     }
 
     /** The line of the name a call is made by: a chain runs over several lines. */
@@ -169,10 +166,13 @@ final class Callees {
         }
         String text = project.texts.getOrDefault(decl.source.path, "");
         byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
-        int last = whole.line;
-        for (int i = whole.start; i < whole.end && i < bytes.length; i++) {
-            last += bytes[i] == '\n' ? 1 : 0;
-        }
+        int last = lastLine(whole, bytes);
+        int first = firstLine(whole, bytes);
+        return new WebSpan(name, decl.source.path, first, last);
+    }
+
+    /** The first line, its decorators and the comments that belong to it included. */
+    private static int firstLine(Node whole, byte[] bytes) {
         int first = whole.line;
         List<Node> around = whole.parent == null ? List.of() : whole.parent.children;
         for (int i = around.indexOf(whole) - 1; i >= 0; i--) {
@@ -194,7 +194,7 @@ final class Callees {
                 break;
             }
         }
-        return new WebSpan(name, decl.source.path, first, last);
+        return first;
     }
 
     private static int lastLine(Node n, byte[] bytes) {

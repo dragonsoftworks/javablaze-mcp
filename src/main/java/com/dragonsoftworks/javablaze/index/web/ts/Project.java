@@ -223,27 +223,31 @@ final class Project {
         if (s == null) {
             return null;
         }
-        if ("default".equals(name)) {
-            Node d = s.defaultExport;
-            if (d != null && d.is("identifier")) {
-                return top(s, d.text);
-            }
-            if (d != null && d.get("name") != null && s.declared.containsKey(d.get("name").text)) {
-                return new Symbol(file, d.get("name").text, false);
-            }
-            if (d != null) {
-                return new Symbol(file, "default", false);
-            }
+        if ("default".equals(name) && s.defaultExport != null) {
+            return defaultSymbol(s, s.defaultExport);
         }
         Source.Import i = s.exports.get(name);
         if (i != null) {
             return i.spec().isEmpty() ? top(s, i.name()) : imported(file, i, depth + 1);
         }
-        if (s.declared.containsKey(name)) {
-            return new Symbol(file, name, false);
+        return s.declared.containsKey(name)
+                ? new Symbol(file, name, false)
+                : passedOn(s, name, depth);
+    }
+
+    private @Nullable Symbol defaultSymbol(Source s, Node d) {
+        if (d.is("identifier")) {
+            return top(s, d.text);
         }
+        Node name = d.get("name");
+        boolean named = name != null && s.declared.containsKey(name.text);
+        return new Symbol(s.path, named ? name.text : "default", false);
+    }
+
+    /** What the modules a file passes on by {@code export *} give a name. */
+    private @Nullable Symbol passedOn(Source s, String name, int depth) {
         for (String star : s.stars) {
-            String next = resolve.module(file, star);
+            String next = resolve.module(s.path, star);
             if (next != null && mayExport(next, name)) {
                 Symbol hit = export(next, name, depth + 1);
                 if (hit != null) {
