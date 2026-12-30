@@ -141,4 +141,40 @@ class UsedByTestsTest {
                 country.contains("PersonRepo.deleteByEmailAndAddressCountryOrderByEmailDesc"),
                 country);
     }
+
+    @Test
+    void mappingAnnotationsNameTheFieldsTheyMap(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/Person.java",
+                "package p; class Person { String nick; Address address; }");
+        Fixtures.write(
+                root, "src/main/java/p/Address.java", "package p; class Address { String city; }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/PersonDto.java",
+                "package p; class PersonDto { String alias; String city; }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/PersonMapper.java",
+                "package p; import org.mapstruct.*;\n"
+                        + "@Mapper interface PersonMapper {\n"
+                        + "  @Mapping(source = \"nick\", target = \"alias\")\n"
+                        + "  @Mapping(source = \"address.city\", target = \"city\")\n"
+                        + "  PersonDto toDto(Person p);\n"
+                        + "  @Mappings({@Mapping(source = \"nick\", target = \"alias\")})\n"
+                        + "  PersonDto viaMappings(Person p);\n"
+                        + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String nick = g.answer("used_by Person.nick");
+        assertTrue(nick.contains("PersonMapper.toDto(Person)"), nick);
+        assertTrue(nick.contains("PersonMapper.viaMappings(Person)"), nick);
+        assertTrue(nick.contains("[by name]"), nick);
+        String alias = g.answer("used_by PersonDto.alias");
+        assertTrue(alias.contains("PersonMapper.toDto(Person)"), alias);
+        assertTrue(alias.contains("PersonMapper.viaMappings(Person)"), alias);
+        assertTrue(g.answer("used_by Person.address").contains("PersonMapper.toDto(Person)"));
+        assertTrue(g.answer("used_by Address.city").contains("PersonMapper.toDto(Person)"));
+        assertTrue(g.answer("used_by PersonDto.city").contains("PersonMapper.toDto(Person)"));
+    }
 }

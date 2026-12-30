@@ -1,6 +1,9 @@
 package com.dragonsoftworks.javablaze.verbs;
 
+import com.dragonsoftworks.javablaze.model.FMember;
 import com.dragonsoftworks.javablaze.model.FMethod;
+import com.dragonsoftworks.javablaze.model.FType;
+import com.dragonsoftworks.javablaze.rules.MapStruct;
 import com.dragonsoftworks.javablaze.rules.spring.SpringData;
 
 import java.util.LinkedHashSet;
@@ -19,18 +22,28 @@ record NamedUses(Lookup lookup) {
         Set<FMethod> out = new LinkedHashSet<>();
         for (SpringData.Query query :
                 SpringData.queries(lookup.index.allTypes(), lookup::findTypes)) {
-            if (query.steps().stream().anyMatch(s -> matches(s, targets))) {
+            if (query.steps().stream().anyMatch(s -> matches(s.owner(), s.member(), targets))) {
                 out.add(query.method());
+            }
+        }
+        for (FType type : lookup.index.allTypes()) {
+            if (!MapStruct.mapper(type)) {
+                continue;
+            }
+            for (FMethod method : type.methods) {
+                if (MapStruct.uses(type, method, lookup::findTypes).stream()
+                        .anyMatch(u -> matches(u.owner(), u.member(), targets))) {
+                    out.add(method);
+                }
             }
         }
         return Lookup.byPosition(List.copyOf(out), m -> m.owner.file.path, m -> m.line);
     }
 
-    private static boolean matches(SpringData.Step step, List<Lookup.Member> targets) {
-        return step.member() != null
+    private static boolean matches(FType owner, FMember member, List<Lookup.Member> targets) {
+        return member != null
                 && targets.stream()
-                        .anyMatch(t ->
-                                t.owner() == step.owner()
-                                        && t.member().name().equals(step.member().name()));
+                        .anyMatch(
+                                t -> t.owner() == owner && t.member().name().equals(member.name()));
     }
 }

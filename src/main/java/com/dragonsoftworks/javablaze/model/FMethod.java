@@ -72,6 +72,9 @@ public final class FMethod {
     /** The annotations written on each parameter, by the same names as #annotationLines. */
     public final List<Map<String, Integer>> paramAnnotations = new ArrayList<>();
 
+    /** The property mappings a mapper annotation on the method names. */
+    public final List<FieldMapping> mappings = new ArrayList<>();
+
     /** The line of the named annotation, else the method line. */
     public int annotationLine(String simple) {
         return annotationLines.getOrDefault(simple, line);
