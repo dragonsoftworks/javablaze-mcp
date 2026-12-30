@@ -71,9 +71,14 @@ public final class Literals {
 
     /** {@code Cls.NAME} is known as that key (set by the project context). */
     private static String qualified(QualifiedNameReference q, UnaryOperator<String> known) {
-        int n = q.tokens.length;
-        String last = new String(q.tokens[n - 1]);
-        return known.apply(new String(q.tokens[n - 2]) + "." + last);
+        StringBuilder b = new StringBuilder();
+        for (char[] token : q.tokens) {
+            if (b.length() > 0) {
+                b.append('.');
+            }
+            b.append(token);
+        }
+        return known.apply(b.toString());
     }
 
     /** The string constants a type declares, by name. */

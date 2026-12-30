@@ -1,0 +1,12 @@
+package alpha;
+
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping(Paths.ITEMS)
+public class ItemController {
+    @GetMapping("/{id}")
+    public String get(long id) {
+        return "";
+    }
+}

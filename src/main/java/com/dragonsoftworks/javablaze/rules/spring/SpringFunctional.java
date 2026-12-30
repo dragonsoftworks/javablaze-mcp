@@ -276,12 +276,13 @@ public final class SpringFunctional {
                                 owner,
                                 receiver(re.lhs),
                                 0,
-                                enclosing));
+                                enclosing,
+                                null));
             } else if (handler instanceof LambdaExpression) {
                 int end = line.applyAsInt(handler.sourceEnd);
-                out.add(new Route(verb, path, file, l, null, owner, null, end, enclosing));
+                out.add(new Route(verb, path, file, l, null, owner, null, end, enclosing, null));
             } else {
-                out.add(new Route(verb, path, file, l, null, owner, null, 0, enclosing));
+                out.add(new Route(verb, path, file, l, null, owner, null, 0, enclosing, null));
             }
         }
 

@@ -30,6 +30,15 @@ class RouteConstantsTest {
     }
 
     @Test
+    void sameNamedConstantClassesInTwoPackagesBothResolve() throws Exception {
+        try (FixtureProject project = FixtureProject.open("route-dup")) {
+            String r = project.grammar().answer("entry_points");
+            assertTrue(r.contains("GET /api/alpha/items/{id}"), r);
+            assertTrue(r.contains("GET /api/beta/things"), r);
+        }
+    }
+
+    @Test
     void unknownQualifiedClassDoesNotFallBackToALastNameMatch() throws Exception {
         try (FixtureProject project = FixtureProject.open("route-qualified")) {
             String r = project.grammar().answer("entry_points");

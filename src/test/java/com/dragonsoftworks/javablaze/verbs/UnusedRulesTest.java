@@ -47,6 +47,7 @@ class UnusedRulesTest {
         t.addAll(frameworkRules());
         t.addAll(overrideAndLifetimeRules());
         t.addAll(serialisedAndRouteRules());
+        t.addAll(genericRouteRules());
         t.addAll(routeNestedTypeRules());
         t.addAll(interfaceRules());
         t.addAll(generatedAndUnresolvedRules());
@@ -242,6 +243,43 @@ class UnusedRulesTest {
                                 "src/main/java/p/Use.java",
                                 "package p; class Use { int n = Util.f(); }"),
                         new String[] {"Util.<init>(int)"}));
+        return t;
+    }
+
+    private static List<RuleCase> genericRouteRules() {
+        List<RuleCase> t = new ArrayList<>();
+        t.add(
+                rule(
+                        "generic base controller response",
+                        files(
+                                "src/main/java/p/BaseController.java",
+                                "package p;\n"
+                                        + "import"
+                                        + " org.springframework.web.bind.annotation.*;\n"
+                                        + "abstract class BaseController<T, ID> {\n"
+                                        + "  @GetMapping public java.util.List<T> list() {"
+                                        + " return null; }\n"
+                                        + "}",
+                                "src/main/java/p/ProductController.java",
+                                "package p;\n"
+                                        + "import"
+                                        + " org.springframework.web.bind.annotation.*;\n"
+                                        + "@RestController @RequestMapping(\"/api/products\")\n"
+                                        + "class ProductController extends"
+                                        + " BaseController<Product, Long> {}",
+                                "src/main/java/p/Product.java",
+                                "package p; class Product {\n"
+                                        + "  String name;\n"
+                                        + "  String getName() { return name; }\n"
+                                        + "  void setName(String n) { name = n; }\n"
+                                        + "  void parked() {}\n"
+                                        + "}",
+                                "src/main/java/p/Use.java",
+                                "package p; @Entity class Use { Product ref; }"),
+                        new String[] {
+                            "Product.name", "Product.getName()", "Product.setName(String)"
+                        },
+                        "Product.parked()"));
         return t;
     }
 

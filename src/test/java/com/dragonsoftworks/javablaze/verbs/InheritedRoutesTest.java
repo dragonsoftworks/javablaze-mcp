@@ -175,6 +175,59 @@ class InheritedRoutesTest {
     }
 
     @Test
+    void anOverrideInheritsItsBaseRouteUnderItsOwnPrefix(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/PlainBase.java",
+                WEB
+                        + "@RequestMapping(\"/plain\")\n"
+                        + "public abstract class PlainBase {\n"
+                        + "  @GetMapping public String plain() { return \"\"; }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/PlainController.java",
+                WEB
+                        + "@RestController @RequestMapping(\"/api/plain\")\n"
+                        + "class PlainController extends PlainBase {\n"
+                        + "  @Override public String plain() { return \"\"; }\n"
+                        + "}");
+        String out =
+                FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("entry_points routes"));
+        assertTrue(
+                out.contains("p/PlainController.java:3  GET /api/plain -> PlainController.plain"),
+                out);
+        assertFalse(out.contains("GET /plain ->"), out);
+    }
+
+    @Test
+    void aGenericBaseRouteIsInheritedByTheConcreteOverride(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/BaseController.java",
+                WEB
+                        + "abstract class BaseController<T, ID> {\n"
+                        + "  @GetMapping(\"/{id}\") public abstract T get(ID id);\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/CustomerController.java",
+                WEB
+                        + "@RestController @RequestMapping(\"/api/customers\")\n"
+                        + "class CustomerController extends BaseController<Customer, Long> {\n"
+                        + "  @Override public Customer get(Long id) { return null; }\n"
+                        + "}");
+        String out =
+                FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("entry_points routes"));
+        assertTrue(
+                out.contains(
+                        "p/CustomerController.java:3  GET /api/customers/{id} ->"
+                                + " CustomerController.get"),
+                out);
+        assertFalse(out.contains("BaseController.get"), out);
+    }
+
+    @Test
     void eachConcreteControllerServesTheRoutesItDoesNotOverride(@TempDir Path root)
             throws Exception {
         Fixtures.write(
