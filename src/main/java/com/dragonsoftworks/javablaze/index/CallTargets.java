@@ -69,7 +69,7 @@ final class CallTargets {
         }
         // a single-member static import names the method: a library supertype guess does not
         // override it
-        boolean single = s.ctx.file.staticMembers.containsKey(s.name);
+        boolean single = s.ctx.file.staticSingles.containsKey(s.name);
         if (library && !single) {
             return new Res(List.of(), "library");
         }
@@ -83,14 +83,7 @@ final class CallTargets {
     }
 
     private FMethod staticImportTarget(Site s) {
-        Ctx ctx = s.ctx;
-        for (FType d : scope.staticOwnersOf(s.name, ctx)) {
-            FMethod m = methods.onType(d, s);
-            if (m != null) {
-                return m;
-            }
-        }
-        return null;
+        return methods.onTypes(scope.staticOwnersOf(s.name, s.ctx), s);
     }
 
     private Res computeTyped(Site s, List<T> types) {

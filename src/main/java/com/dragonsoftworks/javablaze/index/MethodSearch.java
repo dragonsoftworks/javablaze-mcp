@@ -51,6 +51,13 @@ final class MethodSearch {
         return candidates.isEmpty() ? null : nearest(candidates, s);
     }
 
+    /** The method the site names among those of several types, which may each have overloads. */
+    FMethod onTypes(List<FType> types, Site s) {
+        List<FMethod> candidates =
+                types.stream().flatMap(t -> methodsIn(t, s.name, -1).stream()).toList();
+        return candidates.isEmpty() ? null : nearest(candidates, s);
+    }
+
     /**
      * The method of the site's name among these: a fitting arity first; among several, the one Java
      * picks by the argument types, or the first of those they leave: a call of an overload that is

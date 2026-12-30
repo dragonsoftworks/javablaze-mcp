@@ -63,11 +63,9 @@ final class LibraryResultTypes {
         if (s.recv instanceof Name n) {
             return "Mockito".equals(n.id()) || "BDDMockito".equals(n.id());
         }
-        String owner = s.ctx.file.staticMembers.get(s.name);
         return s.recv instanceof Implicit
-                && (owner != null
-                        ? owner.endsWith("Mockito")
-                        : s.ctx.file.staticOwners.contains("Mockito"));
+                && s.ctx.file.staticOwners(s.name).stream()
+                        .anyMatch(owner -> owner.endsWith("Mockito"));
     }
 
     private boolean receiverIs(Site s, String simple) {

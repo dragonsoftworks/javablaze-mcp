@@ -5,6 +5,7 @@ import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.rules.LibrarySignatures;
+import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import org.jspecify.annotations.Nullable;
 
@@ -57,12 +58,13 @@ final class TypeScope {
         if (single != null) {
             return Optional.ofNullable(index.type(single, file)).map(List::of).orElseGet(List::of);
         }
-        String viaStatic = file.staticPaths.get(simple);
-        if (viaStatic != null && file.staticMembers.containsKey(simple)) {
-            List<FType> imported = memberOf(parent(viaStatic), all, file);
-            if (!imported.isEmpty()) {
-                return imported;
-            }
+        List<FType> imported =
+                file.staticSingles.getOrDefault(simple, Set.of()).stream()
+                        .flatMap(owner -> memberOf(owner, all, file).stream())
+                        .distinct()
+                        .toList();
+        if (!imported.isEmpty()) {
+            return imported;
         }
         return samePackageOrDemand(all, file);
     }
@@ -97,7 +99,7 @@ final class TypeScope {
         all.stream()
                 .filter(t -> t.outer == null && file.demand.contains(t.file.pkg))
                 .forEach(demand::add);
-        Stream.concat(file.demand.stream(), file.staticOwners.stream().map(file.staticPaths::get))
+        Stream.concat(file.demand.stream(), file.staticDemand.stream())
                 .forEach(owner -> demand.addAll(memberOf(owner, all, file)));
         return onePerFullName(demand.stream().distinct().toList(), file);
     }
@@ -120,10 +122,6 @@ final class TypeScope {
             }
         }
         return List.of();
-    }
-
-    private static String parent(String path) {
-        return path.substring(0, Math.max(0, path.lastIndexOf('.')));
     }
 
     /** The nearest copy for each full name; different full names all stay. */
@@ -275,17 +273,13 @@ final class TypeScope {
      * The types a static import brings the name from: the single import, else every on-demand one.
      */
     List<FType> staticOwnersOf(String id, Ctx ctx) {
-        String owner = ctx.file.staticMembers.get(id);
-        List<String> owners =
-                owner != null ? List.of(owner) : new ArrayList<>(ctx.file.staticOwners);
         List<FType> out = new ArrayList<>();
-        for (String o : owners) {
-            String path = ctx.file.staticPaths.get(o);
-            FType exact = path == null ? null : index.type(path, ctx.file);
+        for (String owner : ctx.file.staticOwners(id)) {
+            FType exact = index.type(owner, ctx.file);
             if (exact != null) {
                 out.add(exact);
-            } else {
-                out.addAll(typeInScopeStatic(o, ctx));
+            } else if (LibraryTypes.named(owner) == null) {
+                out.addAll(typeInScopeStatic(Names.simple(owner), ctx));
             }
         }
         return out;
@@ -293,12 +287,10 @@ final class TypeScope {
 
     /** The library types a static import brings the name from. */
     List<FType> libraryOwnersOf(String id, FFile file) {
-        String single = file.staticMembers.get(id);
-        return (single == null ? file.staticOwners : List.of(single))
-                .stream()
-                        .map(owner -> LibraryTypes.named(file.staticPaths.get(owner)))
-                        .filter(Objects::nonNull)
-                        .toList();
+        return file.staticOwners(id).stream()
+                .map(LibraryTypes::named)
+                .filter(Objects::nonNull)
+                .toList();
     }
 
     /** The nearest of the type and its source ancestors that declares the member. */

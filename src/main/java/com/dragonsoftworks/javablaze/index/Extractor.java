@@ -66,6 +66,7 @@ import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -145,14 +146,13 @@ final class Extractor extends TypeVisitor {
             return;
         }
         if (star) {
-            file.staticOwners.add(Names.simple(name));
-            file.staticPaths.put(Names.simple(name), name);
+            file.staticDemand.add(name);
             return;
         }
         String owner = name.substring(0, Math.max(0, name.lastIndexOf('.')));
-        file.staticMembers.put(Names.simple(name), Names.simple(owner));
-        file.staticPaths.put(Names.simple(owner), owner);
-        file.staticPaths.putIfAbsent(Names.simple(name), name);
+        file.staticSingles
+                .computeIfAbsent(Names.simple(name), k -> new LinkedHashSet<>())
+                .add(owner);
     }
 
     static String join(char[][] tokens) {

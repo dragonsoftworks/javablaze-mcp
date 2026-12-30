@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /** String constants of project types, resolved across files, supers and imports. */
 final class TestConsts {
@@ -76,15 +77,12 @@ final class TestConsts {
     }
 
     private Found imported(FFile file, String name) {
-        String owner = file.staticMembers.get(name);
-        if (owner != null) {
+        for (String owner :
+                Stream.concat(
+                                file.staticSingles.getOrDefault(name, Set.of()).stream(),
+                                file.staticDemand.stream())
+                        .toList()) {
             Found f = fieldOf(owner, name, file);
-            if (f.there()) {
-                return f;
-            }
-        }
-        for (String star : file.staticOwners) {
-            Found f = fieldOf(star, name, file);
             if (f.there()) {
                 return f;
             }
@@ -92,8 +90,8 @@ final class TestConsts {
         return Found.missing();
     }
 
-    private Found fieldOf(String ownerSimple, String member, FFile from) {
-        FType owner = findType(index, ownerSimple, from);
+    private Found fieldOf(String ownerName, String member, FFile from) {
+        FType owner = findType(index, ownerName, from);
         return owner == null ? Found.missing() : field(owner, member);
     }
 

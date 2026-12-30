@@ -581,6 +581,24 @@ class LambdaTypingTest {
         assertTrue(calls.contains("Line.t") && !calls.contains("Noise.t"), calls);
     }
 
+    @Test
+    void assertionsOfJUnitLeaveThoseOfAssertJTyped(@TempDir Path root) throws Exception {
+        String members =
+                """
+                import static org.assertj.core.api.Assertions.*;
+                import static org.junit.jupiter.api.Assertions.*;
+                import static org.assertj.core.api.InstanceOfAssertFactories.type;
+                import org.assertj.core.api.*; import java.util.*;
+                class Line { int t() { return 1; } } class Noise { int t() { return 2; } }
+                class Ord { List<Line> ls() { return null; } Line line() { return null; } }
+                class Use {
+                  Ord o; Set<Line> many; Optional<Line> one; Map<String, Line> map; Object raw;
+                """;
+        assertEquals(List.of(), untyped(root, members, ASSERTJ_CALLS));
+        String calls = new Grammar(SourceIndex.build(root, 2)).answer("calls Use.c2");
+        assertTrue(calls.contains("Line.t") && !calls.contains("Noise.t"), calls);
+    }
+
     private static final String PERSISTENCE_CALLS =
             """
             jdbc.queryForObject("q", Line.class).t();
