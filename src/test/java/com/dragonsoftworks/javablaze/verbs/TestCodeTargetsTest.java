@@ -84,4 +84,15 @@ class TestCodeTargetsTest {
 
         assertEquals("Not found", out.substring(0, 9), out);
     }
+
+    @Test
+    void callsAnswerForTestMethodsAndClassesInTestAndMainCode(@TempDir Path root) throws Exception {
+        Grammar grammar = project(root);
+
+        String method = grammar.answer("calls RowsTest.deletes");
+        assertTrue(method.contains("RowsTest.prepare()"), method);
+        assertTrue(method.contains("Rows.delete(String)"), method);
+        String type = grammar.answer("calls Base");
+        assertTrue(type.contains("Rows.delete(String)"), type);
+    }
 }

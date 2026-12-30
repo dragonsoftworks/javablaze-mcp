@@ -29,6 +29,7 @@ import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** The by-name finders and row texts every verb shares; the one owner of how a hit reads. */
 final class Lookup {
@@ -62,7 +63,7 @@ final class Lookup {
     synchronized List<Site> sitesOf(FMethod method) {
         if (sitesByMethod == null) {
             sitesByMethod =
-                    index.allSites()
+                    Stream.concat(index.allSites(), index.allTestSites())
                             .filter(s -> s.ctx.method != null)
                             .collect(Collectors.groupingBy(s -> s.ctx.method));
         }
