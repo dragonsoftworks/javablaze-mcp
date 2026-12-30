@@ -260,4 +260,66 @@ class TestRequestsTest {
                 List.of("GET /api/orders/new by imported:6", "GET /api/orders/{id} by inherited:9"),
                 rows(requests(root)));
     }
+
+    @Test
+    void editsThroughTheSnapshotStayRight() throws Exception {
+        Path dir = root.toRealPath();
+        write(
+                "src/main/java/shop/OrderController.java",
+                """
+                package shop;
+                import org.springframework.web.bind.annotation.*;
+                @RestController
+                class OrderController {
+                  @GetMapping("/api/orders") void list() {}
+                }
+                """);
+        write(
+                "src/test/java/shop/OrderTest.java",
+                """
+                package shop;
+                import org.junit.jupiter.api.Test;
+                import org.springframework.test.web.servlet.assertj.MockMvcTester;
+                class OrderTest {
+                  MockMvcTester mvc;
+                  @Test void loads() {
+                    mvc.get().uri("/api/old");
+                  }
+                }
+                """);
+        SourceIndex index = SourceIndex.build(dir, 1);
+        assertTrue(new TestRequests(index).all().isEmpty());
+
+        write(
+                "src/test/java/shop/OrderTest.java",
+                """
+                package shop;
+                import org.junit.jupiter.api.Test;
+                import org.springframework.test.web.servlet.assertj.MockMvcTester;
+                class OrderTest {
+                  MockMvcTester mvc;
+                  @Test void loads() {
+                    mvc.get().uri("/api/orders");
+                  }
+                }
+                """);
+        index = SourceIndex.update(dir, 1, index.snapshot());
+        assertEquals(List.of("GET /api/orders by loads:7"), rows(new TestRequests(index).all()));
+
+        write(
+                "src/main/java/shop/OrderController.java",
+                """
+                package shop;
+                import org.springframework.web.bind.annotation.*;
+                @RestController
+                class OrderController {
+                  @GetMapping("/api/v2/orders") void list() {}
+                }
+                """);
+        index = SourceIndex.update(dir, 1, index.snapshot());
+        assertTrue(new TestRequests(index).all().isEmpty());
+        assertEquals(
+                rows(new TestRequests(SourceIndex.build(dir, 1)).all()),
+                rows(new TestRequests(index).all()));
+    }
 }
