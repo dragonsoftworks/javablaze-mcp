@@ -77,4 +77,33 @@ class WebCallsTest {
         assertTrue(calls.contains("web/src/cart.ts:11  round  [depth 2]"), calls);
         assertFalse(FlatRows.of(g.answer("calls Orders.all")).contains("web calls"));
     }
+
+    @Test
+    void anAwaitedCallWithTypeArgumentsUsesTheFunctionAndItsResult(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(
+                root,
+                "web/src/order.ts",
+                "export interface Order { total: number; }\n"
+                        + "export async function load<T>(id: number): Promise<T> { return"
+                        + " JSON.parse('1'); }\n"
+                        + "export async function show() {\n"
+                        + "  const o = await load<Order>(1);\n"
+                        + "  return o.total;\n"
+                        + "}\n"
+                        + "export class Client { async send(): Promise<Order> { return o(); } }\n"
+                        + "export function client<T>() { return new Client(); }\n"
+                        + "export async function send() {\n"
+                        + "  const sent = await client<Order>().send();\n"
+                        + "  return sent.total;\n"
+                        + "}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String load = FlatRows.of(g.answer("used_by load"));
+        assertTrue(load.contains("web/src/order.ts:4  show"), load);
+        String total = FlatRows.of(g.answer("used_by Order.total"));
+        assertTrue(total.contains("web/src/order.ts:5  show"), total);
+        // the await takes the whole chain, not only its first call
+        assertTrue(total.contains("web/src/order.ts:11  send"), total);
+    }
 }
