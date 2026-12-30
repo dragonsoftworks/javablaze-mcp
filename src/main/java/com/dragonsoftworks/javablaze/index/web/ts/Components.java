@@ -40,6 +40,13 @@ final class Components {
         }
     }
 
+    /** The declarations, imports and exports of an Angular module. */
+    private record NgModule(
+            Node decl,
+            @Nullable Node declarations,
+            @Nullable Node imports,
+            @Nullable Node exports) {}
+
     /** A template as written, and the line it starts at. */
     private record Text(String text, int line) {}
 
@@ -47,6 +54,7 @@ final class Components {
 
     private final Project project;
     private @Nullable Map<Node, Component> all;
+    private @Nullable Map<Node, NgModule> modules;
 
     Components(Project project) {
         this.project = Objects.requireNonNull(project);
@@ -78,21 +86,83 @@ final class Components {
     }
 
     private void read(Node d, Map<Node, Component> out) {
-        Node call = d.is("decorator") ? d.first() : null;
-        Node fn = call != null && call.is("call_expression") ? call.get("function") : null;
-        if (fn == null || !KINDS.contains(fn.text)) {
+        Node call = decoratorCall(d);
+        if (call == null) {
             return;
         }
-        Node c = d.parent.is("export_statement") ? d.parent.get("declaration") : d.parent;
-        if (c == null || !c.is(Scopes.CLASSES)) {
+        String kind = call.get("function").text;
+        if (!KINDS.contains(kind)) {
+            return;
+        }
+        Node c = decoratedClass(d);
+        if (c == null) {
             return;
         }
         Component x = new Component(c, c.textAt("name"));
-        List<Node> args = Types.arguments(call);
-        if (!args.isEmpty() && args.get(0).is("object")) {
-            describe(x, fn.text, args.get(0));
+        Node meta = metadata(call);
+        if (meta != null) {
+            describe(x, kind, meta);
         }
         out.put(c, x);
+    }
+
+    private static @Nullable Node decoratorCall(Node d) {
+        Node call = d.is("decorator") ? d.first() : null;
+        Node fn = call != null && call.is("call_expression") ? call.get("function") : null;
+        return fn != null && (KINDS.contains(fn.text) || "NgModule".equals(fn.text)) ? call : null;
+    }
+
+    private static @Nullable Node decoratedClass(Node d) {
+        Node c = d.parent.is("export_statement") ? d.parent.get("declaration") : d.parent;
+        return c != null && c.is(Scopes.CLASSES) ? c : null;
+    }
+
+    private static @Nullable Node metadata(Node call) {
+        List<Node> args = Types.arguments(call);
+        return !args.isEmpty() && args.get(0).is("object") ? args.get(0) : null;
+    }
+
+    /** Every Angular module, by its class. */
+    private Map<Node, NgModule> modules() {
+        if (modules == null) {
+            List<String> files =
+                    project.texts.entrySet().stream()
+                            .filter(e ->
+                                    Project.code(e.getKey()) && e.getValue().contains("@NgModule("))
+                            .map(Map.Entry::getKey)
+                            .toList();
+            project.warm(files);
+            Map<Node, NgModule> out = new IdentityHashMap<>();
+            for (String f : files) {
+                Source s = project.source(f);
+                if (s != null) {
+                    s.root.walk(n -> readModule(n, out));
+                }
+            }
+            modules = out;
+        }
+        return modules;
+    }
+
+    private void readModule(Node d, Map<Node, NgModule> out) {
+        Node call = decoratorCall(d);
+        if (call == null || !"NgModule".equals(call.get("function").text)) {
+            return;
+        }
+        Node c = decoratedClass(d);
+        if (c == null) {
+            return;
+        }
+        Node declarations = null;
+        Node imports = null;
+        Node exports = null;
+        Node meta = metadata(call);
+        if (meta != null) {
+            declarations = value(meta, "declarations");
+            imports = value(meta, "imports");
+            exports = value(meta, "exports");
+        }
+        out.put(c, new NgModule(c, declarations, imports, exports));
     }
 
     /** Takes over what the object of a decorator of this kind says. */
@@ -221,46 +291,81 @@ final class Components {
         return Types.ext("HTMLElement");
     }
 
-    /** The classes a component imports, arrays of classes opened. */
+    /**
+     * The classes a component sees: itself, its imports, and its module's declarations and imports.
+     */
     Set<Component> imported(Component c) {
         if (c.used == null) {
             Set<Component> out = new HashSet<>();
-            c.imports.forEach(i -> open(i, out, 0));
+            out.add(c);
+            Set<Node> seen = new HashSet<>();
+            c.imports.forEach(i -> open(i, out, 0, true, seen));
+            for (NgModule m : modules().values()) {
+                addModule(m, c, out, seen);
+            }
             c.used = out;
         }
         return c.used;
     }
 
-    private void open(@Nullable Node e, Set<Component> out, int depth) {
+    private void addModule(NgModule m, Component c, Set<Component> out, Set<Node> seen) {
+        Set<Component> declared = declared(m);
+        if (!declared.contains(c)) {
+            return;
+        }
+        out.addAll(declared);
+        seen.add(m.decl());
+        open(m.imports(), out, 0, true, seen);
+        open(m.exports(), out, 0, true, seen);
+    }
+
+    private Set<Component> declared(NgModule m) {
+        Set<Component> out = new HashSet<>();
+        open(m.declarations(), out, 0, false, new HashSet<>());
+        return out;
+    }
+
+    private void open(
+            @Nullable Node e, Set<Component> out, int depth, boolean modules, Set<Node> seen) {
         if (e == null || depth > 8) {
             return;
         }
         if (e.is("array")) {
-            e.parts().forEach(p -> open(p, out, depth + 1));
+            e.parts().forEach(p -> open(p, out, depth + 1, modules, seen));
         } else if (e.is(
                 "spread_element",
                 "as_expression",
                 "parenthesized_expression",
                 "satisfies_expression")) {
-            open(e.first(), out, depth + 1);
+            open(e.first(), out, depth + 1, modules, seen);
         } else if (e.is("call_expression")) {
             // forwardRef(() => X)
             List<Node> args = Types.arguments(e);
-            open(args.isEmpty() ? null : args.get(0).get("body"), out, depth + 1);
+            open(args.isEmpty() ? null : args.get(0).get("body"), out, depth + 1, modules, seen);
         } else if (e.is("identifier")) {
-            openName(e, out, depth);
+            openName(e, out, depth, modules, seen);
         }
     }
 
-    /** A name in {@code imports}: a component class, or a constant that lists more. */
-    private void openName(Node name, Set<Component> out, int depth) {
+    /** A name in {@code imports}: a class, a module, or a constant that lists more. */
+    private void openName(
+            Node name, Set<Component> out, int depth, boolean throughModules, Set<Node> seen) {
         Symbol s = project.top(name.source, name.text);
         for (Node d : project.decls(s)) {
             Component x = all().get(d);
             if (x != null) {
                 out.add(x);
-            } else if (d.is("identifier") && d.parent.is("variable_declarator")) {
-                open(d.parent.get("value"), out, depth + 1);
+                continue;
+            }
+            NgModule m = modules().get(d);
+            if (m != null) {
+                if (throughModules && seen.add(m.decl())) {
+                    open(m.exports(), out, depth + 1, true, seen);
+                }
+                continue;
+            }
+            if (d.is("identifier") && d.parent.is("variable_declarator")) {
+                open(d.parent.get("value"), out, depth + 1, throughModules, seen);
             }
         }
     }
