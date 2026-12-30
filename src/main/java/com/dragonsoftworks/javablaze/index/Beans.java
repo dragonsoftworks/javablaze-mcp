@@ -50,7 +50,8 @@ final class Beans {
 
     /**
      * A class with a stereotype, or what a {@code @Bean} method of {@code factory} makes; optional
-     * under a condition.
+     * when a condition or the bean's own annotation may leave it out, ranked when it goes before or
+     * behind others.
      */
     private record Bean(
             FType type,
@@ -58,7 +59,8 @@ final class Beans {
             BeanNames names,
             List<Mark> marks,
             boolean primary,
-            boolean optional) {
+            boolean optional,
+            boolean ranked) {
 
         /** Whether Spring passes the bean over when it fills a field of that class. */
         boolean selfOf(FType declaring) {
@@ -68,7 +70,8 @@ final class Beans {
 
     /**
      * Whether a field holds a bean that is no {@code type}: the one its qualifiers ask for, else
-     * the {@code @Primary} one of the field's type. False when that is not certain.
+     * the {@code @Primary} one of the field's type, else the one of its name. False when that is
+     * not certain.
      */
     boolean otherThan(FType type, FType declaring, String field) {
         FMember member = declaring.member(field);
@@ -109,19 +112,24 @@ final class Beans {
         if (fitting.stream().anyMatch(b -> Qualifiers.shareUnknown(asked, b.marks()))) {
             return List.of();
         }
-        if (!qualified) {
-            return preferred(others(fitting, declaring), declaring);
-        }
-        List<Bean> left = new ArrayList<>();
-        boolean certain = false;
-        for (Bean b : others(fitting, declaring)) {
-            Match match = match(point, asked, b);
-            certain |= match == Match.YES;
-            if (match != Match.NO) {
-                left.add(b);
-            }
-        }
-        return certain ? left : List.of();
+        List<Bean> beans = others(fitting, declaring);
+        List<Bean> left = qualified ? qualified(beans, point, asked) : beans;
+        // beans of any type are left when no source declares the field's
+        boolean narrow =
+                scope.named(field.type(), declaring.file, declaring).size() == 1
+                        && (!qualified || surely(left, point, asked));
+        List<Bean> one = narrow ? one(left, point, declaring) : List.of();
+        return one.isEmpty() && qualified ? left : one;
+    }
+
+    /** Those that may have the qualifiers; none when no bean surely has them. */
+    private List<Bean> qualified(List<Bean> beans, InjectionPoint point, List<Mark> asked) {
+        List<Bean> may = beans.stream().filter(b -> match(point, asked, b) != Match.NO).toList();
+        return may.stream().anyMatch(b -> match(point, asked, b) == Match.YES) ? may : List.of();
+    }
+
+    private boolean surely(List<Bean> beans, InjectionPoint point, List<Mark> asked) {
+        return beans.stream().allMatch(b -> match(point, asked, b) == Match.YES);
     }
 
     private Match match(InjectionPoint point, List<Mark> asked, Bean b) {
@@ -154,12 +162,20 @@ final class Beans {
         return others.isEmpty() ? beans : others;
     }
 
-    /** The {@code @Primary} one of the beans that fit a field without a qualifier. */
-    private List<Bean> preferred(List<Bean> beans, FType declaring) {
+    /**
+     * The one of several beans that Spring takes: the {@code @Primary} one, else the one with the
+     * name of the field or parameter; {@code @Resource} asks for the name first.
+     */
+    private List<Bean> one(List<Bean> beans, InjectionPoint point, FType declaring) {
+        List<Bean> named = beans.stream().filter(b -> named(b, point)).toList();
         List<Bean> primary = beans.stream().filter(Bean::primary).toList();
-        return primary.stream().allMatch(b -> certain(b, declaring)) && primary.size() == 1
-                ? primary
-                : List.of();
+        boolean byName = primary.isEmpty() && beans.stream().noneMatch(Bean::ranked);
+        List<Bean> taken = point.nameFirst() && !named.isEmpty() || byName ? named : primary;
+        return taken.size() == 1 && certain(taken.get(0), declaring) ? taken : List.of();
+    }
+
+    private static boolean named(Bean bean, InjectionPoint point) {
+        return point.name() != null && bean.names().match(Marker.quoted(point.name())) == Match.YES;
     }
 
     /** A bean of a subclass that inherits the field is not given to itself. */
@@ -265,12 +281,21 @@ final class Beans {
             optional |= optional(qualifiers.withMeta(qualifiers.marks(t.markers, t)));
         }
         boolean primary = written.stream().anyMatch(m -> m.is(Set.of(SpringRules.PRIMARY)));
-        return new Bean(type, factory, names, marks, primary, optional);
+        boolean ranked = written.stream().anyMatch(m -> m.is(SpringRules.RANKS));
+        return new Bean(type, factory, names, marks, primary, optional, ranked);
     }
 
     private static boolean optional(List<Mark> marks) {
         return marks.stream()
-                .map(Mark::name)
-                .anyMatch(a -> "Profile".equals(a) || a.startsWith("Conditional"));
+                .anyMatch(m ->
+                        "Profile".equals(m.name())
+                                || m.name().startsWith("Conditional")
+                                || m.is(Set.of(SpringRules.BEAN)) && noCandidate(m.written()));
+    }
+
+    /** Whether {@code @Bean} says that not every field of its type is given the bean. */
+    private static boolean noCandidate(Marker bean) {
+        return bean.values().containsKey("autowireCandidate")
+                || bean.values().containsKey("defaultCandidate");
     }
 }
