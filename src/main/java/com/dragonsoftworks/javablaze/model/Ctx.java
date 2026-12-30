@@ -11,15 +11,21 @@ public final class Ctx {
     public final FFile file;
     public final FType type;
     public final FMethod method;
+    public final Ctx enclosing;
     private final Map<String, List<Decl>> locals = new HashMap<>();
 
     /** A local or parameter and the source range where its name is in scope. */
     private record Decl(TExpr type, int from, int to) {}
 
     public Ctx(FFile file, FType type, FMethod method) {
+        this(file, type, method, null);
+    }
+
+    public Ctx(FFile file, FType type, FMethod method, Ctx enclosing) {
         this.file = Objects.requireNonNull(file);
         this.type = type;
         this.method = method;
+        this.enclosing = enclosing;
     }
 
     public void declare(String name, TExpr type, int from, int to) {
@@ -31,16 +37,20 @@ public final class Ctx {
     }
 
     /**
-     * The type of the declaration covering {@code pos}; null when none; Unknown when two differ.
+     * The type of the latest declaration covering {@code pos}; null when none; Unknown when two of
+     * the latest differ.
      */
     public TExpr localAt(String name, int pos) {
+        Decl latest = null;
         TExpr found = null;
         for (Decl d : locals.getOrDefault(name, List.of())) {
             if (d.from <= pos && pos <= d.to) {
-                if (found != null && !found.equals(d.type)) {
+                if (latest == null || d.from > latest.from) {
+                    latest = d;
+                    found = d.type;
+                } else if (d.from == latest.from && !latest.type.equals(d.type)) {
                     return new TExpr.Unknown();
                 }
-                found = d.type;
             }
         }
         return found;

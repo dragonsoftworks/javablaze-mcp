@@ -39,7 +39,7 @@ final class Dispatch {
      * name is unrelated to the target's owner: the call cannot reach the target.
      */
     boolean wiredElsewhere(Site s, FMethod target) {
-        if (!(s.recv instanceof Name n) || s.ctx.hasLocal(n.id())) {
+        if (!(s.recv instanceof Name n) || LocalScopes.is(s.ctx, n.id(), n.pos())) {
             return false;
         }
         FType owner = fields.fieldOwner(n.id(), s.ctx);
@@ -149,7 +149,7 @@ final class Dispatch {
     private boolean namesType(Site s) {
         return s.recv instanceof Named
                 || (s.recv instanceof Name n
-                        && s.ctx.localAt(n.id(), n.pos()) == null
+                        && !LocalScopes.is(s.ctx, n.id(), n.pos())
                         && fields.fieldOwner(n.id(), s.ctx) == null
                         && !scope.typeInScope(n.id(), s.ctx.file, s.ctx.type).isEmpty());
     }

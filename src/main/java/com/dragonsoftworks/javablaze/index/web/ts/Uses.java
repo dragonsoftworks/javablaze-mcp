@@ -1,5 +1,6 @@
 package com.dragonsoftworks.javablaze.index.web.ts;
 
+import com.dragonsoftworks.javablaze.index.web.Resolve;
 import com.dragonsoftworks.javablaze.index.web.ts.Components.Component;
 import com.dragonsoftworks.javablaze.index.web.ts.Project.Symbol;
 import com.dragonsoftworks.javablaze.model.web.WebSymbol;
@@ -10,6 +11,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
@@ -18,6 +20,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** The places that use a declaration: code, tests and templates. */
@@ -99,13 +102,20 @@ final class Uses {
         return out;
     }
 
+    private static final Pattern MODULE_SPEC =
+            Pattern.compile("\\b(?:from|import)\\s*['\"]([^'\"]+)['\"]");
+
     private void nameUses(WebSymbol target, Set<WebUse> out) {
         Symbol wanted = new Symbol(target.file(), target.name(), false);
         Set<String> names = exportedAs(target.name());
         Set<Source> files = new LinkedHashSet<>();
         names.forEach(n -> files.addAll(holding(n)));
+        // importers name a default export as they like; any other name stands in their text
+        if (names.contains("default") || wanted.equals(project.export(target.file(), "default"))) {
+            files.addAll(importing(target.file()));
+        }
         for (Source s : files) {
-            useLeaves(s, localNames(s, target, names, wanted), out);
+            useLeaves(s, localNames(s, target, wanted), out);
             for (Node n : s.leaves(target.name())) {
                 if (wanted.equals(viaModule(n))) {
                     add(n, out);
@@ -120,6 +130,81 @@ final class Uses {
         }
     }
 
+    /** Files that import or re-export the module, or a barrel passing it on. */
+    private Set<Source> importing(String targetFile) {
+        Map<String, Set<String>> refs = references();
+        Set<Source> out = new LinkedHashSet<>();
+        Set<String> seen = new HashSet<>(Set.of(targetFile));
+        Set<String> frontier = new HashSet<>(Set.of(targetFile));
+        for (int depth = 0; depth <= Resolve.BARREL_DEPTH && !frontier.isEmpty(); depth++) {
+            frontier = nextImporters(frontier, refs, seen, out);
+        }
+        return out;
+    }
+
+    private Set<String> nextImporters(
+            Set<String> frontier,
+            Map<String, Set<String>> refs,
+            Set<String> seen,
+            Set<Source> out) {
+        Set<String> next = new HashSet<>();
+        for (String mod : frontier) {
+            for (String file : refs.getOrDefault(mod, Set.of())) {
+                addImporter(file, mod, seen, out, next);
+            }
+        }
+        return next;
+    }
+
+    private void addImporter(
+            String file, String mod, Set<String> seen, Set<Source> out, Set<String> next) {
+        Source s = project.source(file);
+        if (s == null) {
+            return;
+        }
+        out.add(s);
+        if (passesOn(s, mod) && seen.add(file)) {
+            next.add(file);
+        }
+    }
+
+    /** The files whose imports or re-exports resolve to each module file. */
+    private Map<String, Set<String>> references() {
+        Map<String, Set<String>> out = new HashMap<>();
+        for (Map.Entry<String, String> e : project.texts.entrySet()) {
+            String file = e.getKey();
+            if (!Project.code(file) || project.generated(file)) {
+                continue;
+            }
+            Matcher m = MODULE_SPEC.matcher(e.getValue());
+            while (m.find()) {
+                Symbol mod = project.module(file, m.group(1));
+                if (mod != null) {
+                    out.computeIfAbsent(mod.file(), k -> new LinkedHashSet<>()).add(file);
+                }
+            }
+        }
+        return out;
+    }
+
+    private boolean passesOn(Source s, String moduleFile) {
+        for (String star : s.stars) {
+            Symbol m = project.module(s.path, star);
+            if (m != null && m.file().equals(moduleFile)) {
+                return true;
+            }
+        }
+        for (Source.Import i : s.exports.values()) {
+            if (!i.spec().isEmpty()) {
+                Symbol m = project.module(s.path, i.spec());
+                if (m != null && m.file().equals(moduleFile)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private void useLeaves(Source s, Set<String> locals, Set<WebUse> out) {
         for (String local : locals) {
             for (Node n : s.leaves(local)) {
@@ -131,7 +216,7 @@ final class Uses {
     }
 
     /** The names a file uses the wanted declaration by. */
-    private Set<String> localNames(Source s, WebSymbol target, Set<String> names, Symbol wanted) {
+    private Set<String> localNames(Source s, WebSymbol target, Symbol wanted) {
         Set<String> locals = new HashSet<>();
         if (!s.declared.containsKey(target.name())
                 && !s.imports.containsKey(target.name())
@@ -142,8 +227,7 @@ final class Uses {
             locals.add(target.name());
         }
         s.imports.forEach((local, i) -> {
-            boolean may = names.contains(i.name()) || "default".equals(i.name());
-            if (may && wanted.equals(project.top(s, local))) {
+            if (wanted.equals(project.top(s, local))) {
                 locals.add(local);
             }
         });

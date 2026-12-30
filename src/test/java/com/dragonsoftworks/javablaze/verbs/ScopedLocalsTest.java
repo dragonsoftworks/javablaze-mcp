@@ -1,5 +1,6 @@
 package com.dragonsoftworks.javablaze.verbs;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.dragonsoftworks.javablaze.index.SourceIndex;
@@ -34,6 +35,66 @@ class ScopedLocalsTest {
         // one row per method: the first line and the count of lines
         assertTrue(a.contains("U.java:4  U.m(List) x2"), a);
         assertTrue(b.contains("U.java:5  U.m(List) x2"), b);
+    }
+
+    @Test
+    void anonymousAndLocalClassesSeeCapturedLocalsBeforeOuterFields(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(root, "p/Other.java", "package p; public class Other { void persist() {} }");
+        Fixtures.write(root, "p/Repo.java", "package p; public class Repo { void persist() {} }");
+        Fixtures.write(
+                root,
+                "p/Use.java",
+                "package p; class Use {\n"
+                        + "  Other store;\n"
+                        + "  void captured(Repo store) {\n"
+                        + "    new Thread() {\n"
+                        + "      public void run() { store.persist(); }\n"
+                        + "    }.start();\n"
+                        + "  }\n"
+                        + "  void own(Repo store) {\n"
+                        + "    class Local {\n"
+                        + "      Other store;\n"
+                        + "      void go() { store.persist(); }\n"
+                        + "    }\n"
+                        + "  }\n"
+                        + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String repo = g.answer("used_by Repo.persist");
+        assertTrue(repo.contains("Use.java:5"), repo);
+        String other = g.answer("used_by Other.persist");
+        assertTrue(other.contains("Use.java:11"), other);
+        assertFalse(other.contains("Use.java:5"), other);
+        assertFalse(g.answer("used_by Other.store").contains("Use.java:5"), "captured local");
+    }
+
+    @Test
+    void patternVariablesEndWithTheirCaseAndTheLatestBeforeUseWins(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(root, "p/Circle.java", "package p; public class Circle { void area() {} }");
+        Fixtures.write(root, "p/Square.java", "package p; public class Square { void area() {} }");
+        Fixtures.write(
+                root,
+                "p/U.java",
+                "package p; class U {\n"
+                        + "  void sw(Object o) {\n"
+                        + "    switch (o) {\n"
+                        + "      case Circle s -> s.area();\n"
+                        + "      case Square s -> s.area();\n"
+                        + "    }\n"
+                        + "  }\n"
+                        + "  void iff(Object o) {\n"
+                        + "    if (o instanceof Circle s) { s.area(); }\n"
+                        + "    if (o instanceof Square s) { s.area(); }\n"
+                        + "  }\n"
+                        + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String circle = g.answer("used_by Circle.area()");
+        assertTrue(circle.contains("U.java:4"), circle);
+        assertTrue(circle.contains("U.java:9"), circle);
+        String square = g.answer("used_by Square.area()");
+        assertTrue(square.contains("U.java:5"), square);
+        assertTrue(square.contains("U.java:10"), square);
     }
 
     @Test

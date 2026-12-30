@@ -171,6 +171,28 @@ class WebTypeTest {
         assertTrue(route.contains("guard.ts:2"), route);
     }
 
+    @Test
+    void defaultExportsUsedUnderAnotherNameThroughBarrelsAreFound(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"react\": \"18.0.0\" } }");
+        Fixtures.write(root, "web/src/home.ts", "export default function buildHome() {}\n");
+        Fixtures.write(root, "web/src/use.ts", "import home from './home';\nhome();\n");
+        Fixtures.write(root, "web/src/impl.ts", "export default function buildThing() {}\n");
+        Fixtures.write(root, "web/src/barrel.ts", "export { default as Fancy } from './impl';\n");
+        Fixtures.write(
+                root,
+                "web/src/view.tsx",
+                "import { Fancy } from './barrel';\nexport const v = Fancy;\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String home = g.answer("used_by buildHome");
+        assertTrue(home.contains("web/src/use.ts:2"), home);
+        String thing = g.answer("used_by buildThing");
+        assertTrue(thing.contains("web/src/view.tsx:2"), thing);
+    }
+
     private static Grammar aliasProject(Path root) throws Exception {
         Fixtures.write(
                 root,
@@ -290,6 +312,96 @@ class WebTypeTest {
         String got = new Grammar(SourceIndex.build(root, 2)).answer("used_by Leaf depth 3");
         assertTrue(got.contains("web/src/one/root.ts:3  Rootone"), got);
         assertTrue(got.contains("web/src/two/root.ts:3  Roottwo"), got);
+    }
+
+    @Test
+    void aComponentSeeItsModuleDeclarationsImportsReexportsAndItself(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"@angular/core\": \"20.0.0\" } }");
+        Fixtures.write(
+                root,
+                "web/src/widget.ts",
+                "import { Component } from '@angular/core';\n"
+                        + "@Component({ selector: 'app-widget', template: '' })\n"
+                        + "export class Widget {}\n");
+        Fixtures.write(
+                root,
+                "web/src/shared.module.ts",
+                "import { NgModule } from '@angular/core';\n"
+                        + "import { Widget } from './widget';\n"
+                        + "@NgModule({ declarations: [Widget], exports: [Widget] })\n"
+                        + "export class SharedModule {}\n");
+        Fixtures.write(
+                root,
+                "web/src/core.module.ts",
+                "import { NgModule } from '@angular/core';\n"
+                        + "import { SharedModule } from './shared.module';\n"
+                        + "@NgModule({ imports: [SharedModule], exports: [SharedModule] })\n"
+                        + "export class CoreModule {}\n");
+        Fixtures.write(
+                root,
+                "web/src/peer.ts",
+                "import { Component } from '@angular/core';\n"
+                        + "@Component({ selector: 'leaf-peer', template: '' })\n"
+                        + "export class Peer {}\n");
+        Fixtures.write(
+                root,
+                "web/src/leaf.ts",
+                "import { Component } from '@angular/core';\n"
+                        + "@Component({ selector: 'app-leaf', template:"
+                        + " '<app-leaf></app-leaf><leaf-peer></leaf-peer><app-widget></app-widget>'"
+                        + " })\n"
+                        + "export class Leaf {}\n");
+        Fixtures.write(
+                root,
+                "web/src/feature.module.ts",
+                "import { NgModule } from '@angular/core';\n"
+                        + "import { Leaf } from './leaf';\n"
+                        + "import { Peer } from './peer';\n"
+                        + "import { CoreModule } from './core.module';\n"
+                        + "@NgModule({ declarations: [Leaf, Peer], imports: [CoreModule] })\n"
+                        + "export class FeatureModule {}\n");
+        Fixtures.write(
+                root,
+                "web/src/tree.ts",
+                "import { Component } from '@angular/core';\n"
+                    + "@Component({ selector: 'app-tree', template: '<app-tree></app-tree>' })\n"
+                    + "export class Tree {}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertTrue(g.answer("used_by Leaf").contains("web/src/leaf.ts:2  Leaf"), "self");
+        assertTrue(g.answer("used_by Peer").contains("web/src/leaf.ts:2  Leaf"), "declared");
+        assertTrue(g.answer("used_by Widget").contains("web/src/leaf.ts:2  Leaf"), "imported");
+        assertTrue(g.answer("used_by Tree").contains("web/src/tree.ts:2  Tree"), "self");
+    }
+
+    @Test
+    void aComponentDoesNotSeeWhatItsModuleOnlyExports(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"@angular/core\": \"20.0.0\" } }");
+        Fixtures.write(
+                root,
+                "web/src/gadget.ts",
+                "import { Component, NgModule } from '@angular/core';\n"
+                        + "@Component({ selector: 'app-gadget', template: '' })\n"
+                        + "export class Gadget {}\n"
+                        + "@NgModule({ declarations: [Gadget], exports: [Gadget] })\n"
+                        + "export class GadgetModule {}\n");
+        Fixtures.write(
+                root,
+                "web/src/leaf.ts",
+                "import { Component, NgModule } from '@angular/core';\n"
+                        + "import { GadgetModule } from './gadget';\n"
+                        + "@Component({ selector: 'app-leaf', template: '<app-gadget/>' })\n"
+                        + "export class Leaf {}\n"
+                        + "@NgModule({ declarations: [Leaf], exports: [GadgetModule] })\n"
+                        + "export class LeafModule {}\n");
+        String answer = new Grammar(SourceIndex.build(root, 2)).answer("used_by Gadget");
+        assertFalse(answer.contains("web/src/leaf.ts"), answer);
     }
 
     @Test
