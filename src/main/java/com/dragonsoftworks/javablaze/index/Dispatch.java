@@ -94,36 +94,41 @@ final class Dispatch {
         if (siblings.size() < 2) {
             return new Bound(true, null);
         }
-        if (s.args.isEmpty() || (s.methodRef && methods.unbound(s, target))) {
-            return new Bound(true, null);
-        }
-        List<List<String>> names = methods.argNames(s);
         boolean reference = s.methodRef;
-        if (reference && names.get(0).isEmpty()) {
-            return new Bound(true, null);
+        boolean known = !reference || methods.hasReferenceArgs(s);
+        List<FMethod> kept = siblings;
+        if (known) {
+            if (reference) {
+                kept =
+                        siblings.stream()
+                                .filter(m -> MethodSearch.takes(m, methods.argNames(s, m)))
+                                .toList();
+            } else {
+                List<List<String>> names = methods.argNames(s);
+                kept = siblings.stream().filter(m -> MethodSearch.fits(m, names)).toList();
+            }
         }
-        List<FMethod> kept =
-                siblings.stream()
-                        .filter(m ->
-                                reference
-                                        ? MethodSearch.takes(m, names)
-                                        : MethodSearch.fits(m, names))
-                        .toList();
         // a generic declaration the target overrides is no overload of it
-        if (MethodSearch.fits(target, names)
-                && siblings.stream().allMatch(m -> m == target || overridden(m, List.of(target)))) {
+        if (known && targetOverridesAll(s, target, siblings)) {
             return new Bound(true, null);
         }
         List<FMethod> fitting = kept;
         kept = kept.stream().filter(m -> !overridden(m, fitting)).toList();
         // a method that calls its own name with several overloads calls a sibling, not itself
         boolean self = s.ctx.method == target;
-        FMethod chosen = kept.size() == 1 ? kept.get(0) : methods.select(kept, s);
+        FMethod chosen = known ? kept.size() == 1 ? kept.get(0) : methods.select(kept, s) : null;
         if (chosen == null) {
             return new Bound(!self && mayBind(kept, target, targets), null);
         }
         boolean same = FMethod.sameParams(chosen.params, target.params);
         return new Bound(same, "overload " + chosen.display());
+    }
+
+    /** Whether the target fits the site while every sibling is one it overrides. */
+    private boolean targetOverridesAll(Site s, FMethod target, List<FMethod> siblings) {
+        List<List<String>> names = s.methodRef ? methods.argNames(s, target) : methods.argNames(s);
+        return MethodSearch.fits(target, names)
+                && siblings.stream().allMatch(m -> m == target || overridden(m, List.of(target)));
     }
 
     /** The overloads that compete with the target at this site. */

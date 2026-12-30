@@ -15,6 +15,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -79,14 +80,64 @@ final class MethodSearch {
         if (fitting.isEmpty()) {
             return first;
         }
-        if (fitting.size() == 1 || s.args.isEmpty()) {
+        if (fitting.size() == 1 || (s.args.isEmpty() && noReferenceArgs(s))) {
             return fitting.get(0);
         }
-        return left(fitting, args(s)).get(0);
+        return left(fitting, s).get(0);
     }
 
     /** One argument's types; empty types means an unknown argument, nil the null literal. */
     private record Arg(List<T> types, boolean unknown, boolean nil) {}
+
+    private final Map<Site, Optional<List<Arg>>> expected = new IdentityHashMap<>();
+
+    /** Whether a reference has no expected functional type to tell the arguments it hands. */
+    private boolean noReferenceArgs(Site s) {
+        return s.methodRef && referenceArgs(s).isEmpty();
+    }
+
+    /**
+     * The arguments a reference hands its method, from the functional interface expected there;
+     * empty when that is not known. A {@code Type::method} keeps its receiver as the first one.
+     */
+    private Optional<List<Arg>> referenceArgs(Site s) {
+        if (!s.methodRef || s.wanted == null) {
+            return Optional.empty();
+        }
+        if (expected.containsKey(s)) {
+            return expected.get(s);
+        }
+        Optional<List<Arg>> out =
+                values.functionalParams(s.wanted, s.ctx).map(params -> referenceArgs(params, s));
+        expected.put(s, out);
+        return out;
+    }
+
+    private List<Arg> referenceArgs(List<List<T>> params, Site s) {
+        List<Arg> out = new ArrayList<>();
+        for (List<T> handed : params) {
+            List<T> types = new ArrayList<>();
+            for (T t : handed) {
+                if (!WrittenTypes.allTypeVariables(List.of(t), s.ctx.file)) {
+                    types.add(t);
+                }
+            }
+            out.add(new Arg(types, types.isEmpty(), false));
+        }
+        return out;
+    }
+
+    /** Whether the expected functional type tells the arguments a reference hands its method. */
+    boolean hasReferenceArgs(Site s) {
+        return referenceArgs(s).isPresent();
+    }
+
+    /** The arguments the method takes at the site: a reference's drop their receiver if unbound. */
+    private List<Arg> argsFor(Site s, FMethod m) {
+        return referenceArgs(s)
+                .map(args -> unbound(s, m) && !args.isEmpty() ? args.subList(1, args.size()) : args)
+                .orElseGet(() -> args(s));
+    }
 
     private List<Arg> args(Site s) {
         List<Arg> out = new ArrayList<>();
@@ -110,34 +161,34 @@ final class MethodSearch {
      * The overload Java picks for these arguments, by primitive widening, then boxing and unboxing,
      * then varargs; several when the arguments leave them open.
      */
-    private List<FMethod> left(List<FMethod> fitting, List<Arg> args) {
+    private List<FMethod> left(List<FMethod> fitting, Site s) {
         for (int phase = 1; phase <= VARARGS; phase++) {
             int at = phase;
-            List<FMethod> kept = fitting.stream().filter(m -> applies(m, args, at)).toList();
+            List<FMethod> kept =
+                    fitting.stream().filter(m -> applies(m, argsFor(s, m), at)).toList();
             if (!kept.isEmpty()) {
-                return mostSpecific(kept, args, phase);
+                return mostSpecific(kept, s, phase);
             }
         }
         return fitting.subList(0, 1);
     }
 
-    private List<FMethod> mostSpecific(List<FMethod> kept, List<Arg> args, int phase) {
-        if (kept.size() == 1 || args.stream().anyMatch(Arg::unknown)) {
+    private List<FMethod> mostSpecific(List<FMethod> kept, Site s, int phase) {
+        if (kept.size() == 1
+                || kept.stream().anyMatch(m -> argsFor(s, m).stream().anyMatch(Arg::unknown))) {
             return kept;
         }
         List<FMethod> best =
                 kept.stream()
                         .filter(m ->
-                                kept.stream()
-                                        .allMatch(n ->
-                                                n == m || moreSpecific(m, n, phase, args.size())))
+                                kept.stream().allMatch(n -> n == m || moreSpecific(m, n, phase, s)))
                         .toList();
         return best.size() == 1 ? best : kept;
     }
 
     /** The method among candidates Java picks for the site's arguments, or null when undecided. */
     FMethod select(List<FMethod> candidates, Site s) {
-        List<FMethod> left = candidates.isEmpty() ? candidates : left(candidates, args(s));
+        List<FMethod> left = candidates.isEmpty() ? candidates : left(candidates, s);
         return left.size() == 1 ? left.get(0) : null;
     }
 
@@ -214,7 +265,8 @@ final class MethodSearch {
     }
 
     /** Whether every parameter of m is at least as specific as n's, and one more so. */
-    private boolean moreSpecific(FMethod m, FMethod n, int phase, int argc) {
+    private boolean moreSpecific(FMethod m, FMethod n, int phase, Site s) {
+        int argc = Math.min(argsFor(s, m).size(), argsFor(s, n).size());
         boolean strict = false;
         for (int i = 0; i < argc; i++) {
             String a = paramAt(m, i, phase);
@@ -374,6 +426,7 @@ final class MethodSearch {
      */
     boolean unbound(Site s, FMethod m) {
         return !m.isStatic
+                && !"<init>".equals(m.name)
                 && (s.recv instanceof Named
                         || (s.recv instanceof Name n
                                 && !LocalScopes.is(s.ctx, n.id(), n.pos())
@@ -383,20 +436,25 @@ final class MethodSearch {
 
     /** The only one of these the reference's lambda can call, or null. */
     private FMethod handed(List<FMethod> methods, Site s) {
-        if (!s.methodRef || s.args.isEmpty()) {
+        if (!s.methodRef) {
             return null;
         }
-        List<List<String>> names = argNames(s);
+        List<Arg> args = referenceArgs(s).orElseGet(() -> args(s));
+        if (args.isEmpty()) {
+            return null;
+        }
+        List<List<String>> names = argNames(args);
         if (names.get(0).isEmpty()) {
             return null;
         }
         List<FMethod> kept =
                 exact(
                         methods.stream()
-                                .filter(m -> m.name.equals(s.name) && takes(m, names))
+                                .filter(m ->
+                                        m.name.equals(s.name) && !unbound(s, m) && takes(m, names))
                                 .toList(),
                         names);
-        return kept.size() == 1 && !unbound(s, kept.get(0)) ? kept.get(0) : null;
+        return kept.size() == 1 ? kept.get(0) : null;
     }
 
     static boolean fits(FMethod m, List<List<String>> args) {
@@ -418,8 +476,16 @@ final class MethodSearch {
     }
 
     List<List<String>> argNames(Site s) {
+        return argNames(args(s));
+    }
+
+    List<List<String>> argNames(Site s, FMethod m) {
+        return argNames(argsFor(s, m));
+    }
+
+    private List<List<String>> argNames(List<Arg> args) {
         List<List<String>> out = new ArrayList<>();
-        for (Arg a : args(s)) {
+        for (Arg a : args) {
             Set<String> names = new LinkedHashSet<>();
             for (T t : a.types()) {
                 names.addAll(names(t));
