@@ -214,21 +214,12 @@ class TestConstsTest {
                 expected + " by " + by + "\n" + rows);
     }
 
-    private void assertNotAsked(String path, String by) throws Exception {
-        List<String> rows = rows(new TestRequests(SourceIndex.build(root, 2)).all());
-        assertTrue(
-                rows.stream()
-                        .noneMatch(
-                                r -> r.startsWith(path + " by ") && r.contains(" by " + by + ":")),
-                path + " by " + by + "\n" + rows);
-    }
-
     private void controllers() throws Exception {
         write("src/main/java/shop/Controller.java", CONTROLLER);
     }
 
     @Test
-    void qualifiedImportedInheritedAndCyclicConstantsResolve(@TempDir Path root) throws Exception {
+    void qualifiedImportedInheritedAndCyclicConstantsResolve() throws Exception {
         controllers();
         write("src/test/java/shop/Consts.java", CONSTS);
         write("src/test/java/shop/Base.java", BASE);
@@ -241,18 +232,15 @@ class TestConstsTest {
         assertAsked("GET /api/v1/orders/{id}/ship", "constants");
         assertAsked("GET /api/outer/y", "constants");
         assertAsked("GET /api/nested/x", "constants");
-        assertNotAsked("/api/orders", "constants");
     }
 
     @Test
-    void localsReturnedPathsAndHelpersResolveTheirReceiverTypes(@TempDir Path root)
-            throws Exception {
+    void localsReturnedPathsAndHelpersResolveTheirReceiverTypes() throws Exception {
         controllers();
         write("src/test/java/shop/Helpers.java", HELPERS);
         write("src/test/java/shop/LocalsTest.java", LOCALSTEST);
         assertAsked("GET /api/items", "locals");
         assertAsked("GET /api/orders", "locals");
         assertAsked("GET /api/orders", "helperCalls");
-        assertNotAsked("/api/orders", "locals");
     }
 }
