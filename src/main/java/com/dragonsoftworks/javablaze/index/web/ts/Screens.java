@@ -44,11 +44,19 @@ final class Screens {
 
     List<UiRoute> all() {
         List<Node> roots = arguments("provideRouter", "forRoot");
+        List<Node> tables = tables();
         if (roots.isEmpty()) {
-            roots = tables();
-        }
-        for (Node r : roots) {
-            routes(tableValue(r), "", 0, List.of(), out);
+            for (Node table : tables) {
+                routes(tableValue(table), "", 0, List.of(), false, out);
+            }
+        } else {
+            for (Node root : roots) {
+                routes(tableValue(root), "", 0, List.of(), false, out);
+            }
+            Set<String> mounted = places(out);
+            for (Node table : tables) {
+                addUnmounted(table, mounted);
+            }
         }
         return out.stream()
                 .sorted(
@@ -98,20 +106,136 @@ final class Screens {
         }
     }
 
-    /** The values of the top-level tables with the type {@code Routes}. */
+    private static Set<String> places(Set<UiRoute> rows) {
+        Set<String> found = new LinkedHashSet<>();
+        for (UiRoute u : rows) {
+            found.add(u.file() + ":" + u.line());
+        }
+        return found;
+    }
+
+    private void addUnmounted(Node table, Set<String> mounted) {
+        Set<UiRoute> rows = new LinkedHashSet<>();
+        routes(tableValue(table), "", 0, List.of(), true, rows);
+        boolean reached = rows.stream().anyMatch(u -> mounted.contains(u.file() + ":" + u.line()));
+        if (!reached) {
+            out.addAll(rows);
+        }
+    }
+
+    /** The top-level route tables of the sources. */
     private List<Node> tables() {
         List<Node> found = new ArrayList<>();
-        for (Source s : holding("Routes")) {
-            for (Node n : s.leaves("Routes")) {
-                if (n.parent.is("satisfies_expression")) {
-                    found.add(n.parent.first());
-                } else if (n.parent.is("type_annotation")
-                        && n.parent.parent.is("variable_declarator")) {
-                    found.add(n.parent.parent.get("value"));
-                }
+        for (Source s : tableSources()) {
+            for (Node statement : s.root.children) {
+                collect(statement, found);
             }
         }
         return found;
+    }
+
+    private List<Source> tableSources() {
+        List<String> files = new ArrayList<>();
+        project.texts.forEach((file, text) -> {
+            if (Project.code(file)
+                    && !project.test(file)
+                    && (text.contains("Routes")
+                            || text.contains("Route[]")
+                            || text.contains("export default"))) {
+                files.add(file);
+            }
+        });
+        project.warm(files);
+        return files.stream().map(project::source).filter(Objects::nonNull).toList();
+    }
+
+    private void collect(Node statement, List<Node> found) {
+        if (!statement.is("export_statement")) {
+            declaration(statement, found);
+            return;
+        }
+        Node d = statement.get("declaration");
+        if (statement.of("default") == null) {
+            if (d != null) {
+                declaration(d, found);
+            }
+            return;
+        }
+        Node value = d != null ? d : statement.get("value");
+        if (value != null && defaultTable(value)) {
+            found.add(value);
+        }
+    }
+
+    private void declaration(Node d, List<Node> found) {
+        if (d.is("lexical_declaration", "variable_declaration")) {
+            for (Node p : d.parts()) {
+                if (p.is("variable_declarator")) {
+                    declarator(p, found);
+                }
+            }
+        } else if (d.is("function_declaration") && isRoutesType(d.get("return_type"))) {
+            found.add(d);
+        }
+    }
+
+    private void declarator(Node p, List<Node> found) {
+        Node value = p.get("value");
+        if (value == null) {
+            return;
+        }
+        if (isRoutesType(p.get("type"))
+                || (isFunction(value) && isRoutesType(value.get("return_type")))
+                || assertedRoutes(value)) {
+            found.add(value);
+        }
+    }
+
+    private static boolean isFunction(Node n) {
+        return n.is("arrow_function", "function_expression", "function_declaration");
+    }
+
+    private static boolean isRoutesType(@Nullable Node n) {
+        Node t = n;
+        if (t != null && t.is("type_annotation")) {
+            t = t.first();
+        }
+        if (t != null && t.is("parenthesized_type")) {
+            t = t.first();
+        }
+        if (t == null) {
+            return false;
+        }
+        if (t.is("array_type")) {
+            return isTypeName(t.first(), "Route");
+        }
+        return isTypeName(t, "Routes");
+    }
+
+    private static boolean isTypeName(@Nullable Node n, String name) {
+        return n != null && n.is("identifier", "type_identifier") && name.equals(n.text);
+    }
+
+    private static boolean assertedRoutes(Node value) {
+        Node n = value;
+        while (n != null && n.is("parenthesized_expression")) {
+            n = n.first();
+        }
+        if (n == null || !n.is("satisfies_expression", "as_expression")) {
+            return false;
+        }
+        List<Node> parts = n.parts();
+        return parts.size() > 1 && isRoutesType(parts.get(1));
+    }
+
+    private boolean defaultTable(Node value) {
+        Value v = values.of(value, Map.of());
+        if (v instanceof Fun f) {
+            v = values.apply(f, List.of());
+        }
+        return v != null
+                && Values.each(v)
+                        .anyMatch(x -> x instanceof Obj o && o.fields().containsKey("path"));
     }
 
     private @Nullable Value tableValue(Node n) {
@@ -120,22 +244,33 @@ final class Screens {
     }
 
     private void routes(
-            @Nullable Value v, String base, int depth, List<String> inherited, Set<UiRoute> sink) {
+            @Nullable Value v,
+            String base,
+            int depth,
+            List<String> inherited,
+            boolean notMounted,
+            Set<UiRoute> sink) {
         if (depth > DEPTH) {
             return;
         }
         if (v instanceof Arr a) {
-            a.items().forEach(i -> routes(i, base, depth, inherited, sink));
+            a.items().forEach(i -> routes(i, base, depth, inherited, notMounted, sink));
         } else if (v instanceof Any any) {
-            any.options().forEach(i -> routes(i, base, depth, inherited, sink));
+            any.options().forEach(i -> routes(i, base, depth, inherited, notMounted, sink));
         } else if (v instanceof Cls c) {
-            module(c, base, depth + 1, inherited, sink);
+            module(c, base, depth + 1, inherited, notMounted, sink);
         } else if (v instanceof Obj o) {
-            route(o, base, depth, inherited, sink);
+            route(o, base, depth, inherited, notMounted, sink);
         }
     }
 
-    private void route(Obj o, String base, int depth, List<String> inherited, Set<UiRoute> sink) {
+    private void route(
+            Obj o,
+            String base,
+            int depth,
+            List<String> inherited,
+            boolean notMounted,
+            Set<UiRoute> sink) {
         String full = base;
         if (o.fields().containsKey("path")) {
             if (!(values.member(o, "path") instanceof Str s)) {
@@ -145,10 +280,23 @@ final class Screens {
         }
         List<String> self = merge(inherited, guardNames(o, OWN_GUARDS));
         List<String> children = merge(inherited, guardNames(o, CHILD_GUARDS));
-        shown(o, "component", values.member(o, "component"), full, self, sink);
-        shown(o, "loadComponent", loaded(values.member(o, "loadComponent")), full, self, sink);
-        routes(values.member(o, "children"), full, depth + 1, children, sink);
-        routes(loaded(values.member(o, "loadChildren")), full, depth + 1, children, sink);
+        shown(o, "component", values.member(o, "component"), full, self, notMounted, sink);
+        shown(
+                o,
+                "loadComponent",
+                loaded(values.member(o, "loadComponent")),
+                full,
+                self,
+                notMounted,
+                sink);
+        routes(values.member(o, "children"), full, depth + 1, children, notMounted, sink);
+        routes(
+                loaded(values.member(o, "loadChildren")),
+                full,
+                depth + 1,
+                children,
+                notMounted,
+                sink);
     }
 
     private static List<String> guardNames(Obj o, List<String> keys) {
@@ -250,9 +398,10 @@ final class Screens {
             @Nullable Value v,
             String full,
             List<String> guards,
+            boolean notMounted,
             Set<UiRoute> sink) {
         if (v instanceof Any any) {
-            any.options().forEach(x -> shown(o, key, x, full, guards, sink));
+            any.options().forEach(x -> shown(o, key, x, full, guards, notMounted, sink));
         }
         if (v instanceof Cls c && !c.name().isEmpty()) {
             Field f = o.fields().get(key);
@@ -269,12 +418,18 @@ final class Screens {
                             at.source.path,
                             at.line,
                             guards,
-                            false));
+                            notMounted));
         }
     }
 
     /** The tables of an NgModule: its own {@code forChild} and those of the modules it imports. */
-    private void module(Cls c, String base, int depth, List<String> inherited, Set<UiRoute> sink) {
+    private void module(
+            Cls c,
+            String base,
+            int depth,
+            List<String> inherited,
+            boolean notMounted,
+            Set<UiRoute> sink) {
         Node d = c.decl();
         if (d == null || depth > DEPTH) {
             return;
@@ -288,14 +443,19 @@ final class Screens {
             }
             Node imports = Components.value(Types.arguments(call).get(0), "imports");
             for (Node i : imports == null ? List.<Node>of() : imports.parts()) {
-                imported(i, base, depth, inherited, sink);
+                imported(i, base, depth, inherited, notMounted, sink);
             }
         }
     }
 
     /** One import of a module: its {@code forChild} table, or the tables of a further module. */
     private void imported(
-            Node i, String base, int depth, List<String> inherited, Set<UiRoute> sink) {
+            Node i,
+            String base,
+            int depth,
+            List<String> inherited,
+            boolean notMounted,
+            Set<UiRoute> sink) {
         Node f = i.is("call_expression") ? i.get("function") : null;
         boolean child =
                 f != null && f.is("member_expression") && "forChild".equals(f.get("property").text);
@@ -305,9 +465,10 @@ final class Screens {
                     base,
                     depth + 1,
                     inherited,
+                    notMounted,
                     sink);
         } else if (i.is("identifier") && values.of(i, Map.of()) instanceof Cls next) {
-            module(next, base, depth + 1, inherited, sink);
+            module(next, base, depth + 1, inherited, notMounted, sink);
         }
     }
 
