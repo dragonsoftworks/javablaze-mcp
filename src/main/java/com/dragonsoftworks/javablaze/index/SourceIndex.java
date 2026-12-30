@@ -496,14 +496,8 @@ public final class SourceIndex implements Corpus {
         return all;
     }
 
-    /** The one copy of that full name without a file; several copies are ambiguous. */
-    FType type(String fqn) {
-        List<FType> all = typesByFqn.get(fqn);
-        return all != null && all.size() == 1 ? all.get(0) : null;
-    }
-
     /** The copy of that full name a file means; null when two are equally near. */
-    FType type(String fqn, FFile from) {
+    @Nullable FType type(String fqn, FFile from) {
         List<FType> all = new ArrayList<>(typesByFqn.getOrDefault(fqn, List.of()));
         if (from.test) {
             all.addAll(testTypesByFqn.getOrDefault(fqn, List.of()));
@@ -515,59 +509,41 @@ public final class SourceIndex implements Corpus {
      * The only candidate, else the one in the file's source root, else the one whose path shares
      * the longest run of leading folders with it; null when two are equally near.
      */
-    FType nearest(List<FType> all, FFile from) {
-        if (all.size() <= 1) {
-            return all.isEmpty() ? null : all.get(0);
-        }
-        String root = sourceRoot(from);
-        String[] folders = folders(from.path);
+    static @Nullable FType nearest(List<FType> all, FFile from) {
         FType best = null;
-        int bestSame = -1;
-        int bestRun = -1;
-        boolean tied = false;
+        int most = -1;
         for (FType t : all) {
-            int same = sourceRoot(t.file).equals(root) ? 1 : 0;
-            int run = commonFolders(folders, folders(t.file.path));
-            int order =
-                    same == bestSame
-                            ? Integer.compare(run, bestRun)
-                            : Integer.compare(same, bestSame);
-            if (order > 0) {
+            int near = nearness(t.file, from);
+            if (near == most) {
+                best = null;
+            } else if (near > most) {
                 best = t;
-                bestSame = same;
-                bestRun = run;
-                tied = false;
-            } else if (order == 0) {
-                tied = true;
+                most = near;
             }
         }
-        return tied ? null : best;
+        return best;
+    }
+
+    private static int nearness(FFile a, FFile b) {
+        if (sourceRoot(a).equals(sourceRoot(b))) {
+            return Integer.MAX_VALUE;
+        }
+        String[] one = a.path.split("/");
+        String[] two = b.path.split("/");
+        int same = 0;
+        while (same < Math.min(one.length, two.length) && one[same].equals(two[same])) {
+            same++;
+        }
+        return same;
     }
 
     /** A file's path without its package folders and file name. */
     private static String sourceRoot(FFile f) {
-        String path = f.path.replace('\\', '/');
-        String dir = path.substring(0, path.lastIndexOf('/') + 1);
-        String pkg = f.pkg.isEmpty() ? "" : f.pkg.replace('.', '/') + "/";
-        if (!pkg.isEmpty() && dir.endsWith(pkg)) {
-            return dir.substring(0, dir.length() - pkg.length());
-        }
-        return dir;
-    }
-
-    private static String[] folders(String path) {
-        String p = path.replace('\\', '/');
-        int slash = p.lastIndexOf('/');
-        return slash < 0 ? new String[0] : p.substring(0, slash).split("/");
-    }
-
-    private static int commonFolders(String[] a, String[] b) {
-        int n = Math.min(a.length, b.length);
-        int i = 0;
-        while (i < n && a[i].equals(b[i])) {
-            i++;
-        }
-        return i;
+        String folder = f.path.substring(0, f.path.lastIndexOf('/') + 1);
+        String pkg = f.pkg.replace('.', '/') + "/";
+        return folder.endsWith("/" + pkg)
+                ? folder.substring(0, folder.length() - pkg.length())
+                : folder;
     }
 
     @Override

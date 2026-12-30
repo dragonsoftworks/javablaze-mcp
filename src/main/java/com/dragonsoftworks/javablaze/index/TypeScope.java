@@ -102,7 +102,7 @@ final class TypeScope {
         }
         List<FType> out = new ArrayList<>();
         for (List<FType> group : byFqn.values()) {
-            FType pick = group.size() == 1 ? group.get(0) : index.nearest(group, file);
+            FType pick = SourceIndex.nearest(group, file);
             if (pick != null) {
                 out.add(pick);
             }
