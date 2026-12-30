@@ -198,7 +198,12 @@ public final class SourceIndex implements Corpus {
                     changed.add(rel);
                 }
             }
-            boolean settings = listing.settings().stream().anyMatch(rel -> !kept(rel, freshness));
+            boolean settings = false;
+            for (String rel : listing.settings()) {
+                if (!kept(rel, freshness)) {
+                    settings = true;
+                }
+            }
             if (earlier != null && changed.isEmpty() && !settings && earlier.sameWeb(listing)) {
                 return earlier.web;
             }
