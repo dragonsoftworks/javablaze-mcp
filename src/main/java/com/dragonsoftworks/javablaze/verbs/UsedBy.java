@@ -138,20 +138,6 @@ record UsedBy(Lookup lookup) {
         return w;
     }
 
-    /** The direct users of a target in main code and what tests are sought for it. */
-    record Uses(List<Reach> rows, List<Tests.Target> tests) {}
-
-    Uses uses(String name, Source.Named d) {
-        Resolved r = new Resolved(List.of(), d.methods(), d.types(), List.of(), d.members(), false);
-        if (r.none() && d.web().isEmpty()) {
-            return new Uses(List.of(), List.of());
-        }
-        List<FMethod> generated = generatedFor(r.members());
-        Walk w = walk(name, r, generated, List.of(), d.web(), 1);
-        List<Tests.Target> tests = List.of(testsTarget(r, generated, w, d.web(), List.of()));
-        return new Uses(sorted(w.rows), tests);
-    }
-
     /** Several web declarations, or one the name only selects: says which answer. */
     private static boolean webTargetLines(StringBuilder out, String target, List<WebSymbol> web) {
         boolean open = web.size() > 1 || web.stream().anyMatch(d -> !d.name().equals(target));

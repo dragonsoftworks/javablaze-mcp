@@ -18,7 +18,6 @@ public final class Grammar {
 
     private static final String PAGE = " page ";
     private static final String UNUSED = "unused";
-    private static final String CHANGED = "changed";
     private static final String DEPTH = " depth ";
     private static final Set<String> HTTP_VERBS =
             Set.of("ANY", "GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS");
@@ -112,7 +111,6 @@ public final class Grammar {
     private final Search search;
     private final Source source;
     private final EntryPoints entries;
-    private final Changed changed;
     private final Unused unused;
 
     public Grammar(SourceIndex index) {
@@ -123,19 +121,14 @@ public final class Grammar {
         this.source = new Source(lookup);
         this.unused = new Unused(lookup);
         this.entries = new EntryPoints(lookup);
-        this.changed = new Changed(lookup, source, usedBy);
     }
 
     /** The reply to a question of ask alone; failed when the text only says what is wrong. */
     public record AskReply(String text, boolean failed) {}
 
-    /** The answer to a {@code changed} or {@code unused} question; empty for any other. */
+    /** The answer to an {@code unused} question; empty for any other. */
     public Optional<AskReply> askOnly(String question) {
         String q = question.strip();
-        Optional<Rest> change = Rest.of(q, CHANGED);
-        if (change.isPresent()) {
-            return change.map(r -> changed.of(r.text(), r.page()));
-        }
         return Rest.of(q, UNUSED).map(r -> new AskReply(unused.of(r.text(), r.page()), false));
     }
 

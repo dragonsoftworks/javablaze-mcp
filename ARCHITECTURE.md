@@ -169,10 +169,7 @@ a doc sentence as their characters.
 test helpers, and through the routes that `TestRequests` finds Java tests to request; `WebTests` finds spec files. A test
 that mocks a service in between is still listed for the code behind it.
 
-`changed` is a question of `ask` only, not an MCP tool. `GitChanges` reads the diff since the merge base; `Changed` maps its lines to
-declarations, asks `UsedBy` for their users and `Tests` for the tests, forty declarations a walk.
-
-`unused` is a question of `ask` only too. `Unused` lists what has no use: `UnusedUse` finds the resolved uses,
+`unused` is a question of `ask` only. `Unused` lists what has no use: `UnusedUse` finds the resolved uses,
 `UnusedRules` holds what is left out because a framework reaches it, and `UnusedText` the names and paths written in
 strings, templates and resources. In doubt a declaration is left out.
 

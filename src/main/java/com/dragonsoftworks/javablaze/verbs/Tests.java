@@ -78,32 +78,13 @@ record Tests(Lookup lookup) {
         }
     }
 
-    /** The tests to run for several targets, those that changed themselves first. */
-    void toRun(StringBuilder out, List<Found> changed, List<Target> targets, int page) {
-        List<List<Found>> all = classes(changed, targets);
-        int from = Math.min(all.size(), (page - 1) * Reply.CAP);
-        int to = Math.min(all.size(), from + Reply.CAP);
-        if (page > 1 && from == to) {
-            return;
-        }
-        out.append("tests to run (").append(all.size()).append(")\n");
-        all.subList(from, to).forEach(r -> out.append(row(r)));
-        if (to < all.size()) {
-            out.append(more(all.size() - to)).append(" (page ").append(page + 1).append(")\n");
-        }
-    }
-
     private static String more(int left) {
         return "  +" + left + " more";
     }
 
     /** The ways each test class reaches any of the targets, the nearest class and way first. */
     private List<List<Found>> classes(List<Target> targets) {
-        return classes(List.of(), targets);
-    }
-
-    private List<List<Found>> classes(List<Found> known, List<Target> targets) {
-        List<Found> found = new ArrayList<>(known);
+        List<Found> found = new ArrayList<>();
         for (Target target : targets) {
             found.addAll(new JavaTests(lookup).of(target));
             found.addAll(new WebTests(lookup).of(target.web()));
