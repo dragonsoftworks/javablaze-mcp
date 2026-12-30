@@ -1,7 +1,10 @@
 package com.dragonsoftworks.javablaze.verbs;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -60,5 +63,37 @@ class UsedByTestsTest {
         Grammar g = new Grammar(TestsTest.project(root));
         String second = g.answer(new Grammar.Call(Tool.USED_BY, "Ship.ship", 0, 2));
         assertFalse(second.contains("tests ("), second);
+    }
+
+    @Test
+    void aQualifiedJavaTypeFindsTheWebRowsOfItsSimpleName(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/shop/OrderDto.java",
+                "package shop; public class OrderDto { private String id; public String getId() {"
+                        + " return id; } }");
+        Fixtures.write(
+                root,
+                "src/main/java/shop/OrderController.java",
+                "package shop;\n"
+                        + "import org.springframework.web.bind.annotation.*;\n"
+                        + "@RestController public class OrderController {\n"
+                        + "  @GetMapping(\"/order\") public OrderDto get() { return new"
+                        + " OrderDto(); }\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{\"name\": \"w\", \"dependencies\": {\"@angular/core\": \"20\"}}");
+        Fixtures.write(
+                root,
+                "web/src/api.ts",
+                "import { HttpClient } from '@angular/common/http';\n"
+                        + "export interface OrderDto { id: string; }\n"
+                        + "export class Api { constructor(private http: HttpClient) {}\n"
+                        + "  getItem() { return this.http.get<OrderDto>('/order'); }\n"
+                        + "}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertEquals(g.answer("used_by OrderDto"), g.answer("used_by shop.OrderDto"));
     }
 }
