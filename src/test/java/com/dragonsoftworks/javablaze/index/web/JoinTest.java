@@ -186,12 +186,36 @@ class JoinTest {
     }
 
     @Test
-    void contextPathIsPrefixed() {
+    void contextPathMatchesPrefixedAndBarePaths() {
         Route r = route("GET", "/orders/7");
         assertEquals(
                 List.of(new Edge(req("GET", "/api/orders/7"), r)),
                 Join.join(List.of(req("GET", "/api/orders/7")), List.of(r), "/api"));
-        assertTrue(Join.join(List.of(req("GET", "/orders/7")), List.of(r), "/api").isEmpty());
+        assertEquals(
+                List.of(new Edge(req("GET", "/orders/7"), r)),
+                Join.join(List.of(req("GET", "/orders/7")), List.of(r), "/api"));
+    }
+
+    @Test
+    void routesOfModulesWithDifferentContextPathsDoNotMix() {
+        Route a = new Route("GET", "/orders/7", "a/A.java", 20, "orders", "A");
+        Route b = new Route("GET", "/orders/7", "b/B.java", 20, "orders", "B");
+        assertEquals(
+                List.of(new Edge(req("GET", "/a/orders/7"), a)),
+                Join.join(
+                        List.of(req("GET", "/a/orders/7")),
+                        List.of(a, b),
+                        r -> {
+                            return r == a ? "/a" : "/b";
+                        }));
+        assertEquals(
+                List.of(new Edge(req("GET", "/b/orders/7"), b)),
+                Join.join(
+                        List.of(req("GET", "/b/orders/7")),
+                        List.of(a, b),
+                        r -> {
+                            return r == a ? "/a" : "/b";
+                        }));
     }
 
     @Test

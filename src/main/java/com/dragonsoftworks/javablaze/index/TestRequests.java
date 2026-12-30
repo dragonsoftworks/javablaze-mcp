@@ -166,7 +166,12 @@ public final class TestRequests {
             byRequest.put(m.request(), m);
         }
         List<TestRequest> out = new ArrayList<>();
-        for (Join.Edge edge : Join.joinStrict(requests, index.routes())) {
+        Map<String, String> paths = ModuleConfig.contextPaths(index);
+        for (Join.Edge edge :
+                Join.joinStrict(
+                        requests,
+                        index.routes(),
+                        route -> paths.getOrDefault(ModuleConfig.module(route.file()), ""))) {
             Match match = byRequest.get(edge.request());
             if (match != null) {
                 out.add(new TestRequest(edge.route(), match.by(), match.line()));

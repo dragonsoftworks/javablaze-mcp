@@ -318,6 +318,17 @@ record UsedBy(Lookup lookup) {
                                 true));
                 later(w, m);
             }
+            for (FMethod m : new NamedUses(lookup).methodUsers(r.methods())) {
+                w.rows.add(
+                        new Reach(
+                                Lookup.rel(m.owner.file.path),
+                                m.line,
+                                m.display(),
+                                1,
+                                NamedUses.TAG,
+                                true));
+                later(w, m);
+            }
         }
         w.seen.addAll(w.frontier);
     }

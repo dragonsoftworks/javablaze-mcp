@@ -10,6 +10,8 @@ import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.web.Request;
 import com.dragonsoftworks.javablaze.model.web.WebCall;
 import com.dragonsoftworks.javablaze.model.web.WebSymbol;
+import com.dragonsoftworks.javablaze.rules.MapStruct;
+import com.dragonsoftworks.javablaze.rules.MapStructCalls;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import java.util.ArrayList;
@@ -32,7 +34,7 @@ record Calls(Lookup lookup) {
     static final int DEPTH = 3;
 
     /** One call site of a method body: where, what it reaches and how. */
-    private record Called(Site site, ReceiverTyping.Res res, String what) {}
+    private record Called(Site site, ReceiverTyping.Res res, String what, String tag) {}
 
     /** A distinct called: its first cite, its depth and the lines that call it. */
     private record Callee(Called first, int depth, List<Integer> lines) {
@@ -44,6 +46,7 @@ record Calls(Lookup lookup) {
                     first.site(),
                     first.what() + (count > 1 ? " x" + count : ""),
                     depth > 1 ? "depth " + depth : null,
+                    first.tag(),
                     Lookup.also(also));
         }
     }
@@ -188,6 +191,10 @@ record Calls(Lookup lookup) {
                     level.add(m);
                 }
             }
+            // a mapper's generated implementation calls its helpers and callbacks
+            if (t.isAbstract && t.owner != null && MapStruct.mapper(t.owner) && seen.add(t)) {
+                level.add(t);
+            }
         }
         return level;
     }
@@ -306,7 +313,8 @@ record Calls(Lookup lookup) {
                 new Called(
                         site,
                         new ReceiverTyping.Res(List.of(implementation), "dispatch"),
-                        implementation.display());
+                        implementation.display(),
+                        null);
         rows.put(key, new Callee(called, depth, List.of(implementation.line)));
     }
 
@@ -315,14 +323,41 @@ record Calls(Lookup lookup) {
         for (FMethod m : new LinkedHashSet<>(methods)) {
             for (Site s : lookup.sitesOf(m)) {
                 ReceiverTyping.Res r = lookup.typing.resolve(s);
-                rows.add(new Called(s, r, what(s, r)));
+                rows.add(new Called(s, r, what(s, r), null));
             }
+            rows.addAll(mapStructCalls(m));
         }
         rows.sort(
                 Comparator.comparing((Called c) -> c.site().ctx.file.path)
                         .thenComparingInt(c -> c.site().line)
                         .thenComparing(Called::what));
         return rows;
+    }
+
+    /** The helpers MapStruct calls from an abstract mapping method, with a by-name tag. */
+    private List<Called> mapStructCalls(FMethod method) {
+        if (!method.isAbstract || method.owner == null || !MapStruct.mapper(method.owner)) {
+            return List.of();
+        }
+        List<Called> out = new ArrayList<>();
+        Set<FMethod> seen = new HashSet<>();
+        for (MapStructCalls.Call call :
+                MapStructCalls.calls(lookup.typing.bean(method.owner), lookup.typing)) {
+            if (call.caller() != method || !seen.add(call.callee())) {
+                continue;
+            }
+            Site site = new Site();
+            site.ctx = method.ctx;
+            site.line = method.line;
+            site.name = call.callee().name;
+            out.add(
+                    new Called(
+                            site,
+                            new ReceiverTyping.Res(List.of(call.callee()), NamedUses.TAG),
+                            call.callee().display(),
+                            NamedUses.TAG));
+        }
+        return out;
     }
 
     /** Whether the arguments leave open which overload a call takes. */

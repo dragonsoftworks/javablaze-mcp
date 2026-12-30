@@ -2,6 +2,7 @@ package com.dragonsoftworks.javablaze.verbs;
 
 import com.dragonsoftworks.javablaze.index.ConfigKeys;
 import com.dragonsoftworks.javablaze.index.Disk;
+import com.dragonsoftworks.javablaze.index.ModuleConfig;
 import com.dragonsoftworks.javablaze.index.ReceiverTyping;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 import com.dragonsoftworks.javablaze.index.TestRequests;
@@ -60,7 +61,12 @@ final class Lookup {
     /** The web requests that reach a Java route, joined once on the first ask. */
     synchronized List<Join.Edge> webEdges() {
         if (edges == null) {
-            edges = Join.join(index.web().requests(), index.routes());
+            Map<String, String> paths = ModuleConfig.contextPaths(index);
+            edges =
+                    Join.join(
+                            index.web().requests(),
+                            index.routes(),
+                            route -> paths.getOrDefault(ModuleConfig.module(route.file()), ""));
         }
         return edges;
     }
@@ -532,10 +538,62 @@ final class Lookup {
         int space = target.indexOf(' ');
         String http = target.substring(0, space);
         String path = target.substring(space + 1).trim();
+        List<Route> exact =
+                index.routes().stream()
+                        .filter(r -> r.verb().equals(http) && r.path().equals(path))
+                        .sorted(Comparator.comparing(Route::file).thenComparingInt(Route::line))
+                        .toList();
+        if (!exact.isEmpty()) {
+            return exact;
+        }
+        String wanted = withoutRegex(path);
         return index.routes().stream()
-                .filter(r -> r.verb().equals(http) && r.path().equals(path))
+                .filter(r -> r.verb().equals(http) && withoutRegex(r.path()).equals(wanted))
                 .sorted(Comparator.comparing(Route::file).thenComparingInt(Route::line))
                 .toList();
+    }
+
+    /** A route path with each {@code {name:regex}} written as {@code {name}}. */
+    private static String withoutRegex(String path) {
+        StringBuilder out = new StringBuilder();
+        int i = 0;
+        while (i < path.length()) {
+            char c = path.charAt(i);
+            if (c != '{') {
+                out.append(c);
+                i++;
+                continue;
+            }
+            int colon = -1;
+            for (int j = i + 1; j < path.length(); j++) {
+                char d = path.charAt(j);
+                if (d == ':' || d == '}' || d == '{') {
+                    if (d == ':') {
+                        colon = j;
+                    }
+                    break;
+                }
+            }
+            if (colon < 0) {
+                out.append(c);
+                i++;
+                continue;
+            }
+            int depth = 1;
+            int end = i + 1;
+            while (end < path.length() && depth > 0) {
+                char d = path.charAt(end);
+                depth += d == '{' ? 1 : d == '}' ? -1 : 0;
+                end++;
+            }
+            if (depth != 0) {
+                out.append(path.substring(i));
+                break;
+            }
+            out.append('{').append(path, i + 1, colon).append('}');
+            i = end;
+        }
+        return out.toString();
     }
 
     /** The target lines of routes: the handler method, or the route's own cite for a lambda. */
