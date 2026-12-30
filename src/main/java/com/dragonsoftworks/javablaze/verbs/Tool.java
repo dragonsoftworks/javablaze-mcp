@@ -71,15 +71,13 @@ public enum Tool {
                 + " `Order.status`. Give up to 10 targets separated by commas (commas inside (), <>"
                 + " or {} do not split).",
             null,
-            "Returns code and its place: a method or constructor gives its declaration lines,"
-                + " annotations and Javadoc, then `uses` rows for the fields of its own type it"
-                + " reads or writes; an overloaded name without parameters gives every overload; a"
-                + " generated Lombok or record member gives its field row; an interface method adds"
-                + " its implementation rows; a type gives its declaration line then one row per"
-                + " field and method; a field gives its declaration lines. TypeScript functions,"
-                + " constants, classes and class members work the same. At most 400 code lines per"
-                + " reply. Arguments: `target` (required), `root`. Examples: `source` with"
-                + " `target`=`Order.place(Order)`; `target`=`Order`; `target`=`Order.status`."),
+            "Outline of a file or type, or the code of one method. Ask this before reading a file."
+                + " A type or path lists members with signatures and doc sentences. A method or"
+                + " constructor gives its lines with annotations and Javadoc, then `uses` rows for"
+                + " its own type's fields; an overload without parameters gives all; an interface"
+                + " method adds implementations. A field gives its lines. TypeScript works the"
+                + " same. At most 400 code lines per reply. Arguments: `target` (required), `root`."
+                + " Examples: `source` with `target`=`Order.place(Order)`; `target`=`Order`."),
     ENTRY_POINTS(
             "entry_points",
             "filter",
@@ -102,8 +100,8 @@ public enum Tool {
                 + " `used_by(target)`, `calls(target)`, `source(target)`, `entry_points(filter)`,"
                 + " each with optional `root`; all but `source` take `page`. Rows are `file:line "
                 + " name  [tag]`: read only those lines. Neighbouring rows of one file stand under"
-                + " one line with its path, each as `:line  name  [tag]`. `source` returns code"
-                + " lines and place for a method, constructor, field or type, at most 400 code"
+                + " one line with its path, each as `:line  name  [tag]`. `source` returns the"
+                + " outline of a file or type, or the code of a method or field, at most 400 code"
                 + " lines per reply. A row with no tag is a plain match. A first `target` row, or"
                 + " several, names the methods a route or an overloaded name resolved to. `x3`"
                 + " means the row stands for 3 lines, and its bracket names the other lines as"
