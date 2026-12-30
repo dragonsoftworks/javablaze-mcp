@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.List;
 
 /** Names from the index suggested after Not found, in a fixed tier order. */
 class SuggestionsTest {
@@ -216,5 +217,19 @@ class SuggestionsTest {
         Fixtures.write(root, "p/Item.java", "package p; record Item(String title) {}");
         String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by Item.titel");
         assertEquals(2, out.split("did you mean  ", -1).length, out);
+    }
+
+    @Test
+    void aConstructorAskedByAQualifiedTypeGivesTheRealOne(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/Outer.java",
+                "package p; public class Outer { static class Inner { Inner(int x) {} } }");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        for (String asked : List.of("Outer.Inner(String)", "p.Outer.Inner(String)")) {
+            String r = g.answer("used_by " + asked);
+            assertTrue(r.contains("Outer.Inner.<init>(int)"), r);
+            assertFalse(r.contains("search Outer.*"), r);
+        }
     }
 }
