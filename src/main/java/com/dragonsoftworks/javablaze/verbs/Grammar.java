@@ -82,7 +82,7 @@ public final class Grammar {
         this.calls = new Calls(lookup);
         this.search = new Search(lookup);
         this.source = new Source(lookup);
-        this.brief = new Brief(lookup, source);
+        this.brief = new Brief(lookup, source, usedBy);
         this.entries = new EntryPoints(lookup);
     }
 

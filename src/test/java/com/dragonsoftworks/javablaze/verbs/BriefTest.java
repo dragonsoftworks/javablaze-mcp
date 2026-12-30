@@ -89,6 +89,61 @@ class BriefTest {
         assertTrue(r.contains("[not shown: 1602 lines]"), r);
     }
 
+    private static Grammar used(Path root) throws Exception {
+        Fixtures.write(
+                root,
+                SRC + "Shop.java",
+                "package p;\n\npublic class Shop {\n    void ship() {}\n\n    void get() {}\n}\n");
+        Fixtures.write(
+                root,
+                SRC + "Desk.java",
+                "package p;\n\n"
+                        + "class Desk {\n"
+                        + "    void both(Shop s) {\n"
+                        + "        s.ship();\n"
+                        + "        s.get();\n"
+                        + "    }\n\n"
+                        + "    void one(Shop s) {\n"
+                        + "        s.get();\n"
+                        + "    }\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "src/test/java/p/ShopTest.java",
+                "package p; class ShopTest {\n"
+                        + "  @org.junit.jupiter.api.Test void ships() { new Shop().ship(); }\n"
+                        + "}\n");
+        return new Grammar(SourceIndex.build(root, 2));
+    }
+
+    @Test
+    void aUserOfSeveralTargetsIsNamedOnce(@TempDir Path root) throws Exception {
+        String r = used(root).answer("brief Shop.{ship,get}");
+        assertEquals(1, count(r, "Desk.both"), r);
+        assertTrue(r.contains("[uses Shop.ship, Shop.get]"), r);
+        assertTrue(r.contains("Desk.one"), r);
+        assertFalse(
+                r.substring(r.indexOf("## used by"), r.indexOf("## tests")).contains("Test"), r);
+    }
+
+    @Test
+    void aUserShownAsCodeIsNoRow(@TempDir Path root) throws Exception {
+        String r = used(root).answer("brief Shop.get, Desk.one");
+        assertEquals(1, count(r, "Desk.one"), r);
+    }
+
+    @Test
+    void theTestsOfAllTargetsFollow(@TempDir Path root) throws Exception {
+        String r = used(root).answer("brief Shop.{ship,get}");
+        assertTrue(r.contains("## tests\n  src/test/java/p/ShopTest.java:2  ShopTest  ships\n"), r);
+    }
+
+    @Test
+    void theLinesOfAMethodStandForIt(@TempDir Path root) throws Exception {
+        String r = used(root).answer("brief " + SRC + "Shop.java:4");
+        assertTrue(r.contains("Desk.both") && r.contains("## tests"), r);
+    }
+
     @Test
     void theOtherQuestionsAreNoBrief(@TempDir Path root) throws Exception {
         assertTrue(project(root).brief("source Small").isEmpty());

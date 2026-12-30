@@ -8,18 +8,26 @@ import com.dragonsoftworks.javablaze.model.web.WebSymbol;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 /**
  * The {@code brief} of several targets: what to hand to whoever changes them, with nothing shown
  * twice. A name that stands for nothing or for more than one thing is answered alone.
  */
 final class Brief {
+
+    /** The test classes a brief names. */
+    private static final int TEST_ROWS = 15;
 
     /** The code lines one brief may show. */
     private static final int CODE_LINES = 1500;
@@ -31,7 +39,10 @@ final class Brief {
     private final SourceLines lines;
     private final SourceFiles files;
 
-    Brief(Lookup lookup, Source source) {
+    private final UsedBy usedBy;
+
+    Brief(Lookup lookup, Source source, UsedBy usedBy) {
+        this.usedBy = usedBy;
         this.lookup = lookup;
         this.source = source;
         this.lines = new SourceLines(source, lookup);
@@ -62,15 +73,27 @@ final class Brief {
     private record Plain(String note) {}
 
     /** What one target stands for, or the problem that keeps it from standing for one thing. */
-    private record Target(String name, List<Piece> pieces, String problem) {
+    private record Target(String name, List<Piece> pieces, Sought sought, String problem) {
 
-        static Target of(String name, List<Piece> pieces) {
-            return new Target(name, pieces, null);
+        static Target of(String name, List<Piece> pieces, Sought sought) {
+            return new Target(name, pieces, sought, null);
         }
 
         static Target failed(String name, String problem) {
-            return new Target(name, List.of(), problem);
+            return new Target(name, List.of(), null, problem);
         }
+    }
+
+    /** The direct users of a target in main code and what tests are sought for it. */
+    record Uses(List<UsedBy.Reach> rows, List<Tests.Target> tests) {
+
+        static final Uses NONE = new Uses(List.of(), List.of());
+    }
+
+    /** The uses of a target, asked when the brief is written; users only of a named member. */
+    private record Sought(boolean member, Supplier<Uses> uses) {
+
+        static final Sought NOTHING = new Sought(false, () -> Uses.NONE);
     }
 
     Grammar.Briefed of(List<String> asked) {
@@ -96,13 +119,24 @@ final class Brief {
     private String answer(List<Target> targets) {
         List<Piece> pieces = distinct(targets);
         int[] budget = {CODE_LINES};
-        String code = code(pieces, budget);
+        List<Piece> shown = new ArrayList<>();
+        String code = code(pieces, budget, shown);
+        Map<String, Uses> uses = new LinkedHashMap<>();
+        Set<String> members = new HashSet<>();
+        for (Target t : targets) {
+            uses.put(t.name, t.sought.uses().get());
+            if (t.sought.member()) {
+                members.add(t.name);
+            }
+        }
         StringBuilder out = new StringBuilder("brief: ");
         out.append(count(targets.size(), "target"))
                 .append(", ")
                 .append(count(CODE_LINES - budget[0], "code line"))
                 .append('\n');
         part(out, "code", code);
+        part(out, "used by", users(uses, members, shown));
+        part(out, "tests", tests(uses));
         return out.toString();
     }
 
@@ -141,8 +175,106 @@ final class Brief {
         named.methods().forEach(m -> pieces.add(method(m)));
         named.types().forEach(t -> pieces.add(type(t)));
         named.members().forEach(m -> pieces.add(member(m)));
-        named.web().forEach(d -> web(d, pieces));
-        return Target.of(name, pieces);
+        named.web().forEach(d -> addWeb(d, pieces));
+        return Target.of(name, pieces, sought(name, named));
+    }
+
+    /** What used_by is asked for a name that stands for one thing. */
+    private Sought sought(String name, Source.Named named) {
+        boolean test =
+                named.java()
+                        && named.methods().stream().allMatch(m -> m.owner.file.test)
+                        && named.types().stream().allMatch(t -> t.file.test)
+                        && named.members().stream().allMatch(m -> m.owner().file.test);
+        if (test) {
+            return Sought.NOTHING;
+        }
+        boolean member =
+                !named.methods().isEmpty()
+                        || !named.members().isEmpty()
+                        || !named.java() && named.web().stream().anyMatch(Brief::member);
+        return new Sought(member, () -> usedBy.uses(name));
+    }
+
+    private static Source.Named java(
+            List<FMethod> methods, List<FType> types, List<Lookup.Member> members) {
+        return new Source.Named(methods, types, members, List.of());
+    }
+
+    private static Source.Named web(List<WebSymbol> web) {
+        return new Source.Named(List.of(), List.of(), List.of(), web);
+    }
+
+    /** Whether a web declaration is a member or a value, not a type. */
+    private static boolean member(WebSymbol d) {
+        return !"class".equals(d.kind()) && !"type".equals(d.kind());
+    }
+
+    /** The users each member has beside the code shown, a user of several members once. */
+    private static String users(Map<String, Uses> uses, Set<String> members, List<Piece> shown) {
+        Map<String, List<UsedBy.Reach>> found = new LinkedHashMap<>();
+        Map<String, Set<String>> targets = new LinkedHashMap<>();
+        uses.forEach((name, u) -> {
+            if (!members.contains(name)) {
+                return;
+            }
+            for (UsedBy.Reach r : u.rows()) {
+                String who = r.who().replaceFirst(" x\\d+$", "");
+                String file = Lookup.rel(r.file());
+                if (shown.stream()
+                        .anyMatch(p ->
+                                p.file.equals(file) && p.first <= r.line() && r.line() <= p.last)) {
+                    continue;
+                }
+                String key = r.fold() ? file + " " + who : file + ":" + r.line() + " " + who;
+                found.computeIfAbsent(key, k -> new ArrayList<>()).add(r);
+                targets.computeIfAbsent(key, k -> new LinkedHashSet<>()).add(name);
+            }
+        });
+        Map<String, List<Reply.Row>> byTarget = new LinkedHashMap<>();
+        found.forEach((key, reaches) -> {
+            List<String> of = List.copyOf(targets.get(key));
+            Reply.Row row = UsedBy.text(merged(reaches));
+            if (of.size() > 1) {
+                String text = row.text() + Lookup.tags("uses " + String.join(", ", of));
+                row = new Reply.Row(row.file(), row.line(), row.last(), text);
+            }
+            byTarget.computeIfAbsent(of.get(0), k -> new ArrayList<>()).add(row);
+        });
+        StringBuilder out = new StringBuilder();
+        byTarget.forEach((name, rows) -> Reply.section(out, name, rows, 1));
+        return out.toString();
+    }
+
+    /** One row for the lines at which a user names several targets. */
+    private static UsedBy.Reach merged(List<UsedBy.Reach> reaches) {
+        UsedBy.Reach first = reaches.get(0);
+        if (reaches.size() == 1) {
+            return first;
+        }
+        List<Integer> at =
+                reaches.stream()
+                        .flatMap(r -> Stream.concat(Stream.of(r.line()), r.also().stream()))
+                        .distinct()
+                        .sorted()
+                        .toList();
+        String who = first.who().replaceFirst(" x\\d+$", "");
+        return new UsedBy.Reach(
+                first.file(),
+                at.get(0),
+                at.size() > 1 ? who + " x" + at.size() : who,
+                first.depth(),
+                first.how(),
+                first.fold(),
+                at.subList(1, at.size()));
+    }
+
+    private String tests(Map<String, Uses> uses) {
+        List<Tests.Target> sought =
+                uses.values().stream().flatMap(u -> u.tests().stream()).toList();
+        StringBuilder out = new StringBuilder();
+        Tests.limited(out, new Tests(lookup).rows(sought), TEST_ROWS);
+        return out.toString();
     }
 
     /** The problem of a name that stands for several types or files; null for one. */
@@ -194,7 +326,21 @@ final class Brief {
         List<Piece> pieces = new ArrayList<>();
         files.topTypes(file).forEach(t -> pieces.add(Piece.outline(t)));
         files.topWeb(file).forEach(d -> pieces.add(Piece.outline(d)));
-        return Target.of(name, pieces);
+        List<FType> types = files.topTypes(file);
+        List<WebSymbol> web = files.topWeb(file);
+        return Target.of(
+                name,
+                pieces,
+                new Sought(
+                        false,
+                        () ->
+                                web.isEmpty()
+                                        ? usedBy.uses(name, java(List.of(), main(types), List.of()))
+                                        : usedBy.uses(name, web(web))));
+    }
+
+    private static List<FType> main(List<FType> types) {
+        return types.stream().filter(t -> !t.file.test).toList();
     }
 
     private Target atLines(String name, SourceLines.Read read) {
@@ -218,7 +364,28 @@ final class Brief {
         } else {
             pieces.add(new Piece(new Plain(read.end()), asked.file(), asked.first(), asked.last()));
         }
-        return Target.of(name, pieces);
+        return Target.of(name, pieces, sought(name, what));
+    }
+
+    /** What used_by is asked for the declaration that holds asked lines. */
+    private Sought sought(String name, Object what) {
+        if (what instanceof FMethod m && !m.owner.file.test) {
+            return new Sought(
+                    true, () -> usedBy.uses(name, java(List.of(m), List.of(), List.of())));
+        }
+        if (what instanceof Lookup.Member m && !m.owner().file.test) {
+            return new Sought(
+                    true, () -> usedBy.uses(name, java(List.of(), List.of(), List.of(m))));
+        }
+        if (what instanceof FType t && !t.file.test) {
+            return new Sought(
+                    false, () -> usedBy.uses(name, java(List.of(), List.of(t), List.of())));
+        }
+        if (what instanceof SourceLines.Web web && !lookup.index.symbols().test(web.symbol())) {
+            return new Sought(
+                    member(web.symbol()), () -> usedBy.uses(name, web(List.of(web.symbol()))));
+        }
+        return Sought.NOTHING;
     }
 
     private Piece method(FMethod m) {
@@ -257,7 +424,7 @@ final class Brief {
                 : Piece.outline(t);
     }
 
-    private void web(WebSymbol d, List<Piece> pieces) {
+    private void addWeb(WebSymbol d, List<Piece> pieces) {
         List<WebSpan> spans = lookup.index.symbols().spans(d);
         boolean type =
                 "class".equals(d.kind())
@@ -298,7 +465,7 @@ final class Brief {
         return kept;
     }
 
-    private String code(List<Piece> pieces, int[] budget) {
+    private String code(List<Piece> pieces, int[] budget, List<Piece> shown) {
         // the fields and implementations that need no row of their own
         Set<Object> said = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Piece p : pieces) {
@@ -310,7 +477,11 @@ final class Brief {
         }
         StringBuilder out = new StringBuilder();
         for (Piece p : pieces) {
+            int left = budget[0];
             append(out, p, pieces, said, budget);
+            if (budget[0] < left) {
+                shown.add(p);
+            }
         }
         return out.toString();
     }

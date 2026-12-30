@@ -49,8 +49,18 @@ record Tests(Lookup lookup) {
 
     /** Appends the section, at most that many classes. */
     void section(StringBuilder out, Target target, int classes) {
-        List<Found> found = new ArrayList<>(new JavaTests(lookup).of(target));
-        found.addAll(new WebTests(lookup).of(target.web()));
+        List<String> rows = rows(List.of(target));
+        out.append("tests (").append(rows.size()).append(")\n");
+        limited(out, rows, classes);
+    }
+
+    /** One row per test class that reaches any of the targets, nearest first. */
+    List<String> rows(List<Target> targets) {
+        List<Found> found = new ArrayList<>();
+        for (Target target : targets) {
+            found.addAll(new JavaTests(lookup).of(target));
+            found.addAll(new WebTests(lookup).of(target.web()));
+        }
         Comparator<Found> nearest =
                 Comparator.comparingInt(Found::steps)
                         .thenComparing(Found::file)
@@ -59,8 +69,12 @@ record Tests(Lookup lookup) {
         Map<String, List<Found>> rows = new LinkedHashMap<>();
         found.forEach(f ->
                 rows.computeIfAbsent(f.file() + " " + f.name(), k -> new ArrayList<>()).add(f));
-        out.append("tests (").append(rows.size()).append(")\n");
-        rows.values().stream().limit(classes).forEach(r -> out.append(row(r)));
+        return rows.values().stream().map(Tests::row).toList();
+    }
+
+    /** The first rows, then how many are left. */
+    static void limited(StringBuilder out, List<String> rows, int classes) {
+        rows.stream().limit(classes).forEach(out::append);
         if (rows.size() > classes) {
             out.append("  +").append(rows.size() - classes).append(" more\n");
         }
