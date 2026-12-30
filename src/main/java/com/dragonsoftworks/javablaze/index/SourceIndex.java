@@ -85,7 +85,7 @@ public final class SourceIndex implements Corpus {
     private final List<String> configFiles;
 
     final Map<String, List<FType>> typesBySimple = new HashMap<>();
-    final Map<String, FType> typesByFqn = new HashMap<>();
+    final Map<String, List<FType>> typesByFqn = new HashMap<>();
     final Map<String, List<FMethod>> methodsByName = new HashMap<>();
     final Map<String, List<Site>> sitesByName = new HashMap<>();
     final Map<String, List<Site>> testSitesByName = new HashMap<>();
@@ -98,7 +98,7 @@ public final class SourceIndex implements Corpus {
     /** Types of test files: seen only when resolving inside a test file, never as targets. */
     private final Map<String, List<FType>> testTypesBySimple = new HashMap<>();
 
-    private final Map<String, FType> testTypesByFqn = new HashMap<>();
+    private final Map<String, List<FType>> testTypesByFqn = new HashMap<>();
 
     /** The endpoint interpreter every file is read with. */
     private final Endpoint endpoint;
@@ -440,7 +440,7 @@ public final class SourceIndex implements Corpus {
             keepUses(p, memberNames, testMemberUses);
             for (FType t : file.types) {
                 testTypesBySimple.computeIfAbsent(t.simple, k -> new ArrayList<>()).add(t);
-                testTypesByFqn.put(t.fqn, t);
+                testTypesByFqn.computeIfAbsent(t.fqn, k -> new ArrayList<>()).add(t);
             }
             return;
         }
@@ -450,7 +450,7 @@ public final class SourceIndex implements Corpus {
         }
         for (FType t : file.types) {
             typesBySimple.computeIfAbsent(t.simple, k -> new ArrayList<>()).add(t);
-            typesByFqn.put(t.fqn, t);
+            typesByFqn.computeIfAbsent(t.fqn, k -> new ArrayList<>()).add(t);
             for (FMethod m : t.methods) {
                 methodsByName.computeIfAbsent(m.name, k -> new ArrayList<>()).add(m);
             }
@@ -496,9 +496,54 @@ public final class SourceIndex implements Corpus {
         return all;
     }
 
-    FType type(String fqn, FFile from) {
-        FType t = typesByFqn.get(fqn);
-        return t != null || !from.test ? t : testTypesByFqn.get(fqn);
+    /** The copy of that full name a file means; null when two are equally near. */
+    @Nullable FType type(String fqn, FFile from) {
+        List<FType> all = new ArrayList<>(typesByFqn.getOrDefault(fqn, List.of()));
+        if (from.test) {
+            all.addAll(testTypesByFqn.getOrDefault(fqn, List.of()));
+        }
+        return nearest(all, from);
+    }
+
+    /**
+     * The only candidate, else the one in the file's source root, else the one whose path shares
+     * the longest run of leading folders with it; null when two are equally near.
+     */
+    static @Nullable FType nearest(List<FType> all, FFile from) {
+        FType best = null;
+        int most = -1;
+        for (FType t : all) {
+            int near = nearness(t.file, from);
+            if (near == most) {
+                best = null;
+            } else if (near > most) {
+                best = t;
+                most = near;
+            }
+        }
+        return best;
+    }
+
+    private static int nearness(FFile a, FFile b) {
+        if (sourceRoot(a).equals(sourceRoot(b))) {
+            return Integer.MAX_VALUE;
+        }
+        String[] one = a.path.split("/");
+        String[] two = b.path.split("/");
+        int same = 0;
+        while (same < Math.min(one.length, two.length) && one[same].equals(two[same])) {
+            same++;
+        }
+        return same;
+    }
+
+    /** A file's path without its package folders and file name. */
+    private static String sourceRoot(FFile f) {
+        String folder = f.path.substring(0, f.path.lastIndexOf('/') + 1);
+        String pkg = f.pkg.replace('.', '/') + "/";
+        return folder.endsWith("/" + pkg)
+                ? folder.substring(0, folder.length() - pkg.length())
+                : folder;
     }
 
     @Override
