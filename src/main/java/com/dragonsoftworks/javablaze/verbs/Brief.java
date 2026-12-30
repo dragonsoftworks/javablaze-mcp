@@ -237,7 +237,7 @@ final class Brief {
                 return;
             }
             for (Reach r : u.rows()) {
-                String who = r.who().replaceFirst(" x\\d+$", "");
+                String who = r.who();
                 String file = Lookup.rel(r.file());
                 if (shown.stream()
                         .anyMatch(p ->
@@ -276,11 +276,10 @@ final class Brief {
                         .distinct()
                         .sorted()
                         .toList();
-        String who = first.who().replaceFirst(" x\\d+$", "");
         return new Reach(
                 first.file(),
                 at.get(0),
-                at.size() > 1 ? who + " x" + at.size() : who,
+                first.who(),
                 first.depth(),
                 first.how(),
                 first.fold(),

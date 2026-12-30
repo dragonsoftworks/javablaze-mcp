@@ -375,13 +375,12 @@ record UsedBy(Lookup lookup) {
             if (r.fold()) {
                 if (done.add(key(r))) {
                     List<Integer> ls = new ArrayList<>(lines.get(key(r)));
-                    String who = ls.size() > 1 ? r.who() + " x" + ls.size() : r.who();
                     List<Integer> also = ls.subList(1, ls.size());
                     out.add(
                             new Reach(
                                     r.file(),
                                     ls.get(0),
-                                    who,
+                                    r.who(),
                                     r.depth(),
                                     r.how(),
                                     true,
@@ -570,10 +569,11 @@ record UsedBy(Lookup lookup) {
 
     /** One row per using method: its first line, with {@code xN} when it uses it on N lines. */
     static Reply.Row text(Reach r) {
+        String who = r.also().isEmpty() ? r.who() : r.who() + " x" + (r.also().size() + 1);
         return Lookup.row(
                 r.file(),
                 r.line(),
-                r.who(),
+                who,
                 r.depth() > 1 ? "depth " + r.depth() : null,
                 r.how(),
                 Lookup.also(r.also()));
