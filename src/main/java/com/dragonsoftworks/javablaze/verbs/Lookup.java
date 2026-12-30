@@ -627,10 +627,10 @@ final class Lookup {
                 });
     }
 
-    /** Whether the route's handler is the method, or its lambda holds the line in the method. */
+    /** Whether the route's handler is the method or its override, or its lambda holds the line. */
     boolean handles(Route r, FMethod by, int line) {
         if (r.handler() != null) {
-            return handlerMethods(r).contains(by);
+            return handlerMethods(r).stream().anyMatch(h -> typing.reaches(h, by));
         }
         return routeOwner(r, by.owner)
                 && r.enclosing().equals(by.name)

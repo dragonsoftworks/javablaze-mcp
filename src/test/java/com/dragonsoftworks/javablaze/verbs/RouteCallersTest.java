@@ -109,6 +109,36 @@ class RouteCallersTest {
     }
 
     @Test
+    void aWebCallToAnInterfaceRouteReachesItsOverride(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Api.java",
+                "package p;\n"
+                        + "import org.springframework.web.bind.annotation.*;\n"
+                        + "public interface Api {\n"
+                        + "  @GetMapping(\"/items\") String list();\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/Impl.java",
+                "package p;\n"
+                        + "public class Impl implements Api {\n"
+                        + "  public String list() { return \"\"; }\n"
+                        + "  public String list(int n) { return \"\"; }\n"
+                        + "}");
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(
+                root,
+                "web/src/app.ts",
+                "export const load = async () => await fetch('/items');\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String r = g.answer("used_by Impl.list()");
+        assertTrue(r.contains("web/src/app.ts:1  GET /items"), r);
+        String overload = g.answer("used_by Impl.list(int)");
+        assertFalse(overload.contains("web/src/app.ts"), overload);
+    }
+
+    @Test
     void aNestedRouteOwnerMatchesOnlyItsOwnType(@TempDir Path root) throws Exception {
         Fixtures.write(root, "pom.xml", "<project><artifactId>spring-boot</artifactId></project>");
         for (String pkg : new String[] {"p", "q"}) {
