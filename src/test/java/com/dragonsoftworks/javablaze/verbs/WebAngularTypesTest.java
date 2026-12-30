@@ -509,6 +509,31 @@ class WebAngularTypesTest {
         assertEquals(Set.of(4), lines(g, "Pick.picked"));
     }
 
+    @Test
+    void theHooksOfASignalStoreTakeTheStore(@TempDir Path root) throws Exception {
+        Grammar g =
+                code(
+                        root,
+                        """
+                        import { signalStore, withHooks, withMethods, withState } from '@ngrx/signals';
+                        import { withEntities } from '@ngrx/signals/entities';
+                        import { Line } from './line';
+                        export const Hooked = signalStore(
+                          withEntities<Line>(),
+                          withHooks({
+                            onInit(store) { store.entities()[0].total; },
+                            onDestroy: ({ entities }) => entities()[0].total,
+                          }),
+                          withState({ late: {} as Line }),
+                          withHooks((store) => ({ onInit() { store.late().total; } })),
+                          withHooks({ onInit: (store) => store.late().total }),
+                        );
+                        """);
+        assertEquals(Set.of(7, 8, 11, 12), lines(g, "Line.total", "code.ts"));
+        assertEquals(Set.of(7, 8), lines(g, "Hooked.entities", "code.ts"));
+        assertEquals(Set.of(11, 12), lines(g, "Hooked.late", "code.ts"));
+    }
+
     /** A project of one file beside the lines. */
     private static Grammar code(Path root, String text) throws Exception {
         Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");

@@ -29,5 +29,8 @@ public final class SignalStore {
     /** Feature calls that return method keys in an object. */
     public static final Set<String> METHODS = Set.of("withMethods");
 
+    /** Feature calls whose functions run with the store and give it no members. */
+    public static final Set<String> HOOKS = Set.of("withHooks");
+
     private SignalStore() {}
 }

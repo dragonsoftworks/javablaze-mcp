@@ -314,6 +314,11 @@ final class Library {
                 && (SignalStore.COMPUTED.contains(name) || SignalStore.METHODS.contains(name))) {
             return membersBefore(types, call);
         }
+        if (at == 0 && SignalStore.HOOKS.contains(name)) {
+            // each function of an object of hooks takes the store
+            Ty store = membersBefore(types, call);
+            return args.get(0).is("object") ? Types.ext("Record", null, store) : store;
+        }
         List<Ty> given = types.typeArguments(call);
         return switch (name) {
             case "signal", "input", "model" -> at == 0 && !given.isEmpty() ? given.get(0) : null;
