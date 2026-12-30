@@ -73,6 +73,7 @@ public final class SourceIndex implements Corpus {
             Map<FMethod, ArgExpr> returns) {}
 
     final List<Route> routes = new ArrayList<>();
+    final List<ConfigKeys.Bound> routeBinds = new ArrayList<>();
     private final Map<FMethod, List<FMethod.Run>> resolvedRuns = new IdentityHashMap<>();
     private final Map<FType, String> resolvedChannels = new IdentityHashMap<>();
     boolean spring;
@@ -372,16 +373,16 @@ public final class SourceIndex implements Corpus {
         Map<String, SpringRules.TypeFacts> facts = SpringRules.context(results);
         InheritedRoutes.apply(
                 this, name -> facts.containsKey(name) ? facts.get(name).prefix() : null);
-        if (!spring) {
-            return;
+        if (spring) {
+            Map<FFile, List<Route>> generatedRoutes = new IdentityHashMap<>();
+            for (Parsed g : generated) {
+                generatedRoutes.put(g.file(), g.spring() == null ? List.of() : g.spring().routes);
+            }
+            GeneratedSources.apply(
+                    this, generated.stream().map(Parsed::file).toList(), generatedRoutes::get);
+            SpringMounts.apply(this);
         }
-        Map<FFile, List<Route>> generatedRoutes = new IdentityHashMap<>();
-        for (Parsed g : generated) {
-            generatedRoutes.put(g.file(), g.spring() == null ? List.of() : g.spring().routes);
-        }
-        GeneratedSources.apply(
-                this, generated.stream().map(Parsed::file).toList(), generatedRoutes::get);
-        SpringMounts.apply(this);
+        RoutePlaceholders.apply(this);
     }
 
     /** A second read of the mapped files that have a project supertype, with what it hands down. */

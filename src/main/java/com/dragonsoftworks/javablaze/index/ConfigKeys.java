@@ -245,6 +245,7 @@ public final class ConfigKeys {
                     }
                 }
             }
+            out.addAll(index.routeBinds);
             bound = out;
         }
         return bound;

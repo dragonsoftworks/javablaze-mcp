@@ -468,4 +468,73 @@ class ConfigTest {
                         "did you mean  src/main/resources/application.yaml:3  app.mail.provider"),
                 near);
     }
+
+    @Test
+    void aMappingPathPlaceholderTakesTheMainConfigValueOrTheDefault(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/shop/ItemController.java",
+                """
+                package shop;
+                import org.springframework.web.bind.annotation.*;
+                @RestController
+                @RequestMapping("${acme.api.base:/api}")
+                class ItemController {
+                  @GetMapping("/ping") void ping() {}
+                  @GetMapping("${other.path}") void other() {}
+                }
+                """);
+        Fixtures.write(
+                root,
+                "src/main/java/shop/FallbackController.java",
+                """
+                package shop;
+                import org.springframework.web.bind.annotation.*;
+                @RestController
+                @RequestMapping("${missing.base:/fallback}")
+                class FallbackController {
+                  @GetMapping("/x") void x() {}
+                }
+                """);
+        Fixtures.write(
+                root, "src/main/resources/application.yml", "acme:\n  api:\n    base: /api/v3\n");
+        Fixtures.write(
+                root,
+                "src/main/resources/application-dev.yml",
+                "acme:\n  api:\n    base: /wrong\n");
+        Fixtures.write(
+                root,
+                "src/test/java/shop/ItemTest.java",
+                """
+                package shop;
+                import org.junit.jupiter.api.Test;
+                import org.springframework.test.web.servlet.MockMvc;
+                class ItemTest {
+                  MockMvc mvc;
+                  @Test void pings() { mvc.perform(get("/api/v3/ping")); }
+                }
+                """);
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{\"name\": \"w\", \"dependencies\": {\"react\": \"18.0.0\"}}");
+        Fixtures.write(
+                root,
+                "web/src/api.ts",
+                "export function ping() { return fetch('/api/v3/ping'); }\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String entries = g.answer("entry_points");
+        assertTrue(entries.contains("GET /api/v3/ping -> ItemController.ping"), entries);
+        assertTrue(entries.contains("GET /fallback/x -> FallbackController.x"), entries);
+        assertTrue(entries.contains("GET /api/v3/${other.path} -> ItemController.other"), entries);
+        assertFalse(entries.contains("${acme.api.base"), entries);
+        assertFalse(entries.contains("/wrong/ping"), entries);
+        String route = g.answer("used_by GET /api/v3/ping");
+        assertTrue(route.contains("ItemController.ping"), route);
+        assertTrue(route.contains("src/test/java/shop/ItemTest.java:6  pings"), route);
+        assertTrue(route.contains("web/src/api.ts:1"), route);
+        String key = FlatRows.of(g.answer("used_by acme.api.base"));
+        assertTrue(key.contains("ItemController.ping"), key);
+    }
 }
