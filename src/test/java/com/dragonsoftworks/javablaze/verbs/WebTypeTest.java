@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.Locale;
 
 /** TS types and schema consts are targets by name; a joined call that names a type says so. */
 class WebTypeTest {
@@ -243,5 +244,138 @@ class WebTypeTest {
         assertTrue(
                 g.answer("used_by customerSchema")
                         .contains("GET /api/customers  [type customerSchema]"));
+    }
+
+    @Test
+    void aHandWrittenIndexBesideAConfigurationFileIsRead(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"react\": \"18.0.0\" } }");
+        Fixtures.write(root, "web/src/options/configuration.ts", "export const c = 1;\n");
+        Fixtures.write(root, "web/src/options/index.ts", "export function option() {}\n");
+        Fixtures.write(
+                root, "web/src/options/use.ts", "import { option } from './index';\noption();\n");
+        String got = new Grammar(SourceIndex.build(root, 2)).answer("used_by option");
+        assertTrue(got.contains("options/use.ts:2"), got);
+    }
+
+    @Test
+    void aTemplateUseBelongsToItsOwnComponentOfThatName(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"@angular/core\": \"20.0.0\" } }");
+        for (String dir : new String[] {"one", "two"}) {
+            String src = "web/src/" + dir + "/";
+            Fixtures.write(root, src + "leaf.ts", component("Leaf", "leaf", "", "''"));
+            Fixtures.write(
+                    root,
+                    src + "page.ts",
+                    component("Page", dir + "-page", "Leaf", "'<leaf></leaf>'"));
+            String tag = "<" + dir + "-page></" + dir + "-page>";
+            Fixtures.write(
+                    root, src + "root.ts", component("Root" + dir, "r", "Page", "'" + tag + "'"));
+        }
+        // the template in its own file names no class
+        Fixtures.write(
+                root,
+                "web/src/two/page.ts",
+                component("Page", "two-page", "Leaf", "''")
+                        .replace("template: ''", "templateUrl: './page.html'"));
+        Fixtures.write(root, "web/src/two/page.html", "<leaf></leaf>\n");
+        String got = new Grammar(SourceIndex.build(root, 2)).answer("used_by Leaf depth 3");
+        assertTrue(got.contains("web/src/one/root.ts:3  Rootone"), got);
+        assertTrue(got.contains("web/src/two/root.ts:3  Roottwo"), got);
+    }
+
+    @Test
+    void anInputDecoratorOnAnAccessorOrWithOptionsBindsTheTemplate(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"@angular/core\": \"20.0.0\" } }");
+        Fixtures.write(
+                root,
+                "web/src/card.ts",
+                "import { Component, Input } from '@angular/core';\n"
+                        + "@Component({ selector: 'card', template: '' })\n"
+                        + "export class Card {\n"
+                        + "  @Input()\n"
+                        + "  set title(v: string) {}\n"
+                        + "  @Input({ alias: 'sub' }) subtitle = '';\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "web/src/page.ts",
+                component("Page", "page", "Card", "'<card [title]=\"a\" [sub]=\"b\"></card>'"));
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String title = g.answer("used_by Card.title");
+        assertTrue(title.contains("web/src/page.ts:3  Page  [template]"), title);
+        String subtitle = g.answer("used_by Card.subtitle");
+        assertTrue(subtitle.contains("web/src/page.ts:3  Page  [template]"), subtitle);
+    }
+
+    @Test
+    void aCycleOfBarrelsHidesNoName(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"react\": \"18.0.0\" } }");
+        Fixtures.write(root, "web/src/a.ts", "export * from './b';\nexport * from './c';\n");
+        Fixtures.write(root, "web/src/b.ts", "export * from './a';\n");
+        Fixtures.write(root, "web/src/c.ts", "export function deep() {}\n");
+        Fixtures.write(
+                root, "web/src/use.ts", "import { deep } from './a';\nexport const x = deep();\n");
+        String got = new Grammar(SourceIndex.build(root, 2)).answer("used_by deep");
+        assertTrue(got.contains("web/src/use.ts:2  x"), got);
+    }
+
+    @Test
+    void aNameBeyondAsciiIsATargetLikeAnyOther(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"react\": \"18.0.0\" } }");
+        Fixtures.write(
+                root,
+                "web/src/a.ts",
+                "export function gr\u00fc\u00dfe() {}\n"
+                        + "export interface Gr\u00f6\u00dfe { b: number }\n"
+                        + "export { gr\u00fc\u00dfe as \u00fcber };\n");
+        Fixtures.write(
+                root,
+                "web/src/use.ts",
+                "import { \u00fcber, Gr\u00f6\u00dfe } from './a';\n"
+                        + "export const x = \u00fcber();\n"
+                        + "export let y: Gr\u00f6\u00dfe;\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String function = g.answer("used_by gr\u00fc\u00dfe");
+        assertTrue(function.contains("web/src/use.ts:2  x"), function);
+        String type = g.answer("used_by Gr\u00f6\u00dfe");
+        assertTrue(type.contains("web/src/use.ts:3  y"), type);
+    }
+
+    private static String component(String name, String selector, String uses, String template) {
+        String imported =
+                uses.isEmpty()
+                        ? "\n"
+                        : "import { "
+                                + uses
+                                + " } from './"
+                                + uses.toLowerCase(Locale.ROOT)
+                                + "';\n";
+        return "import { Component } from '@angular/core';\n"
+                + imported
+                + "@Component({ selector: '"
+                + selector
+                + "', imports: ["
+                + uses
+                + "], template: "
+                + template
+                + " })\nexport class "
+                + name
+                + " {}\n";
     }
 }

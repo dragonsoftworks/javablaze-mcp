@@ -78,7 +78,15 @@ final class Uses {
     private Set<String> exportedAs(String name) {
         Set<String> out = new TreeSet<>(Set.of(name));
         // regex: a text test; every name found is resolved after
-        Pattern as = Pattern.compile("\\b" + Pattern.quote(name) + "\\s+as\\s+(\\w+)");
+        Pattern as =
+                Pattern.compile(
+                        "(?<!"
+                                + WebSymbol.IDENTIFIER_PART
+                                + ")"
+                                + Pattern.quote(name)
+                                + "\\s+as\\s+("
+                                + WebSymbol.IDENTIFIER
+                                + ")");
         project.texts.forEach((file, text) -> {
             if (Project.code(file) && text.contains(name)) {
                 as.matcher(text)
@@ -185,15 +193,16 @@ final class Uses {
             if (c.template == null || !components.imported(c).contains(target)) {
                 continue;
             }
-            boolean test = project.test(c.decl.source.path);
+            String home = c.decl.source.path;
+            boolean test = project.test(home);
             for (Template.Element e : c.template.elements) {
                 if (target.selector.matches(e)) {
-                    out.add(new WebUse(c.file, e.line(), c.name, test, true));
+                    out.add(new WebUse(c.file, e.line(), c.name, home, test, true));
                 }
             }
             for (Template.Pipe p : c.template.pipes) {
                 if (p.name().equals(target.pipe)) {
-                    out.add(new WebUse(c.file, p.line(), c.name, test, true));
+                    out.add(new WebUse(c.file, p.line(), c.name, home, test, true));
                 }
             }
         }
@@ -398,17 +407,41 @@ final class Uses {
             maker = f.is("member_expression") ? f.get("object").text : f.text;
             as = optionAlias(call);
         }
-        for (Node deco : d.children) {
-            Node in = deco.is("decorator") ? deco.first() : null;
-            if (in != null
-                    && in.is("call_expression")
-                    && in.get("function").text.matches("Input|Output")) {
+        for (Node deco : decorators(d)) {
+            Node in = deco.first();
+            if (in != null && isInput(in)) {
                 maker = "input";
-                List<Node> args = Types.arguments(in);
-                as = args.isEmpty() ? as : args.get(0).string();
+                String option = decoratorAlias(in);
+                as = option == null ? as : option;
             }
         }
         return new Binding(maker, as);
+    }
+
+    private static boolean isInput(Node call) {
+        return call.is("call_expression") && call.get("function").text.matches("Input|Output");
+    }
+
+    /** {@code @Input('name')} or {@code @Input({alias: 'name'})}, or null. */
+    private static @Nullable String decoratorAlias(Node call) {
+        List<Node> args = Types.arguments(call);
+        String written = args.isEmpty() ? null : args.get(0).string();
+        return written == null ? optionAlias(call) : written;
+    }
+
+    /** A field holds its decorators; those of a method or accessor stand before it in the body. */
+    private static List<Node> decorators(Node d) {
+        List<Node> out = new ArrayList<>(d.children);
+        List<Node> siblings = d.parent.children;
+        for (int i = siblings.indexOf(d) - 1; i >= 0; i--) {
+            Node before = siblings.get(i);
+            if (!before.is("decorator", "comment")) {
+                break;
+            }
+            out.add(before);
+        }
+        out.removeIf(n -> !n.is("decorator"));
+        return out;
     }
 
     /** The {@code alias} option of a call, or null. */
@@ -431,13 +464,10 @@ final class Uses {
                 for (Template.Attribute a : e.attributes()) {
                     String plain = Selector.plain(a.name());
                     if (bound.contains(plain) && target.selector.matches(e)) {
+                        String home = c.decl.source.path;
                         out.add(
                                 new WebUse(
-                                        c.file,
-                                        a.line(),
-                                        c.name,
-                                        project.test(c.decl.source.path),
-                                        true));
+                                        c.file, a.line(), c.name, home, project.test(home), true));
                     }
                 }
             }
@@ -450,7 +480,7 @@ final class Uses {
         Source s = n.source;
         boolean template = s.component != null;
         String owner = template ? s.component.source.path : s.path;
-        out.add(new WebUse(s.path, s.line(n), who(n), project.test(owner), template));
+        out.add(new WebUse(s.path, s.line(n), who(n), owner, project.test(owner), template));
     }
 
     /** The class member or top-level declaration around a node, or the file's name. */
