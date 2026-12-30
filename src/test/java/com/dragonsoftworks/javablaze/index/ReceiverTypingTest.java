@@ -196,6 +196,23 @@ class ReceiverTypingTest {
     }
 
     @Test
+    void aWildcardStaticImportResolvesItsOwnersFullName() throws Exception {
+        Files.createDirectories(root.resolve("p1"));
+        Files.createDirectories(root.resolve("p2"));
+        Files.writeString(
+                root.resolve("p1/Holder.java"),
+                "package p1;\npublic class Holder {\n  public static void onlyHere() {}\n}");
+        Files.writeString(
+                root.resolve("p2/Holder.java"),
+                "package p2;\npublic class Holder {\n  public static void other() {}\n}");
+        Files.writeString(
+                root.resolve("Use.java"),
+                "package p;\nimport static p1.Holder.*;\nclass Use {\n"
+                        + "  void go() { onlyHere(); }\n}");
+        assertEquals(List.of(4), callersOf("Holder", "onlyHere"));
+    }
+
+    @Test
     void aTypeVariableParameterMatchesTheOverridingType() throws Exception {
         String[] src = {
             "class Foo {}",
