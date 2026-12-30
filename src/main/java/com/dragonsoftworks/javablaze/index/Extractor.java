@@ -1,6 +1,8 @@
 package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.model.FFile;
+import com.dragonsoftworks.javablaze.model.FMethod;
+import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TExpr.Component;
 import com.dragonsoftworks.javablaze.model.TExpr.Element;
@@ -37,6 +39,7 @@ import org.eclipse.jdt.internal.compiler.ast.MessageSend;
 import org.eclipse.jdt.internal.compiler.ast.MethodDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.ParameterizedQualifiedTypeReference;
 import org.eclipse.jdt.internal.compiler.ast.ParameterizedSingleTypeReference;
+import org.eclipse.jdt.internal.compiler.ast.QualifiedAllocationExpression;
 import org.eclipse.jdt.internal.compiler.ast.QualifiedNameReference;
 import org.eclipse.jdt.internal.compiler.ast.QualifiedTypeReference;
 import org.eclipse.jdt.internal.compiler.ast.RecordPattern;
@@ -159,6 +162,13 @@ final class Extractor extends TypeVisitor {
     @Override
     protected boolean enterType(TypeDeclaration td) {
         declarations.enterType(td);
+        FType type = cursor.ctx().type;
+        // a default constructor and those Lombok writes
+        for (FMethod m : type.methods) {
+            if (m.implicit) {
+                calls.implicitSuper(type, m.ctx, m.line);
+            }
+        }
         return true;
     }
 
@@ -203,6 +213,11 @@ final class Extractor extends TypeVisitor {
     @Override
     public boolean visit(ConstructorDeclaration md, ClassScope s) {
         declarations.enterMethod(md);
+        boolean superCall = md.constructorCall == null || md.constructorCall.isImplicitSuper();
+        // the parser's own default constructor is the implicit one of the type
+        if (superCall && !md.isDefaultConstructor()) {
+            calls.implicitSuper(cursor.ctx().type, cursor.ctx(), cursor.line(md.sourceStart));
+        }
         return true;
     }
 
@@ -439,9 +454,20 @@ final class Extractor extends TypeVisitor {
 
     @Override
     public boolean visit(AllocationExpression a, BlockScope s) {
+        allocated(a);
+        return true;
+    }
+
+    private void allocated(AllocationExpression a) {
         if (cursor.inside()) {
             calls.allocation(a);
         }
+    }
+
+    /** One with a class body, an enum constant's too, or created from an outer instance. */
+    @Override
+    public boolean visit(QualifiedAllocationExpression a, BlockScope s) {
+        allocated(a);
         return true;
     }
 

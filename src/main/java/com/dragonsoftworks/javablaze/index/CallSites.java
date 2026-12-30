@@ -1,5 +1,7 @@
 package com.dragonsoftworks.javablaze.index;
 
+import com.dragonsoftworks.javablaze.model.Ctx;
+import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TExpr.LambdaParam;
@@ -65,6 +67,20 @@ final class CallSites {
         site.name = "<init>";
         site.recv = c.isSuperAccess() ? new Super(null) : new This();
         arguments(site, c.arguments);
+        sites.add(site);
+    }
+
+    /** The {@code super()} a constructor runs when it writes no constructor call. */
+    void implicitSuper(FType type, Ctx ctx, int line) {
+        if (type.supers.isEmpty() || type.isEnum || type.isRecord) {
+            return;
+        }
+        Site site = new Site();
+        site.ctx = ctx;
+        site.line = line;
+        site.name = "<init>";
+        site.recv = new Super(null);
+        arguments(site, NO_ARGS);
         sites.add(site);
     }
 

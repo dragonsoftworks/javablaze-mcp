@@ -36,7 +36,7 @@ Stored per file and looked up by simple name:
 - methods (`FMethod`: parameters, return, static, annotations, line and first/last line);
 - members (`FMember`: field, enum constant or record component) and their uses (`MemberUse`), stored by identifier;
 - call sites (`Site`: name, argument count, written receiver, arguments, enclosing context), including `this(...)`,
-  `super(...)` and enum constants as constructor calls;
+  `super(...)`, the `super()` a constructor does not write, and enum constants as constructor calls;
 - type uses (in declarations and in bodies), routes, config-bound fields, imports.
 
 ### Resolution
@@ -44,11 +44,15 @@ Stored per file and looked up by simple name:
 A receiver stays a written type expression (`TExpr`). `ReceiverTyping` resolves a call site or member use to at most
 one target from the receiver's written type: locals in scope, fields, parameters, imports, supertypes. Resolution runs
 at query time and is memoised per site. It is the front of the classes that do the work: `TypeScope`, `WrittenTypes`,
-`FieldTypes` and `MemberOwners` (names to types), `ExpressionTypes`, `LambdaTypes`, `CallResultTypes` and
-`LibraryResultTypes` (types of expressions), `CallTargets`, `MethodSearch`, `NameGuess` and `LibraryValues` (the target
-of a site), and `Dispatch` (overrides, overloads, bean wiring). A lambda parameter is typed from the declared type arguments of the receiver
-it is passed to (the small JDK table `rules/JdkLambdas`), else from the functional interface a project method takes
-there. A method's own type variable is read from the call's arguments: a value, a `Class`, or what a lambda gives back.
+`FieldTypes` and `MemberOwners` (names to types), `TypeArguments` and `CallVariables` (what type variables stand for),
+`ExpressionTypes`, `LambdaTypes`, `CallResultTypes` and `LibraryResultTypes` (types of expressions), `CallTargets`, `MethodSearch`, `NameGuess` and `LibraryValues` (the target
+of a site), and `Dispatch` (overrides, overloads, bean wiring). 
+Type variables go through a `Substitution`. `TypeArguments` builds it from a receiver's type arguments and carries it up
+through those written on `extends` and `implements`; `CallVariables` adds a method's own variables, read from the call's
+arguments: a value, a `Class`, or what a lambda gives back. Method results, fields and lambda parameters read their
+types through it. A lambda and a static generic call also take the type expected where they are written (`Site.wanted`,
+`TExpr.LambdaParam`): of a variable, field, return, cast or assignment, or of the parameter they are passed to. What JDK
+methods, comparators and collectors hand their arguments and give back is in the tables of `rules/JdkLambdas`.
 A site with no single target stays unresolved and gives no row. A name declared in a supertype resolves up the
 supertype chain to the nearest declaration.
 
