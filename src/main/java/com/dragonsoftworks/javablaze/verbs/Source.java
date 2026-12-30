@@ -130,8 +130,14 @@ record Source(Lookup lookup) {
     /** The reply for a name only web code has. */
     private String webReply(List<WebSymbol> web, int[] budget, boolean alone) {
         StringBuilder out = new StringBuilder();
-        web.forEach(d -> appendWeb(out, d, budget));
-        if (alone) {
+        boolean code = false;
+        for (WebSymbol d : web) {
+            boolean shown = appendWeb(out, d, budget);
+            if (web.size() == 1) {
+                code = shown;
+            }
+        }
+        if (alone && code) {
             appendWebTests(out, web);
         }
         return out.toString();
@@ -161,18 +167,19 @@ record Source(Lookup lookup) {
                 : Lookup.row(file.path, line, subject);
     }
 
-    /** A web declaration: its code; a class by its members' rows, as a Java type. */
-    private void appendWeb(StringBuilder out, WebSymbol d, int[] budget) {
+    /** A web declaration as code; false when a class or type is listed by its members. */
+    private boolean appendWeb(StringBuilder out, WebSymbol d, int[] budget) {
         List<WebSpan> spans = lookup.index.symbols().spans(d);
         if (webType(d)) {
             if (spans.size() == 1 && isShort(spans.get(0).first(), spans.get(0).last(), budget)) {
                 appendSpan(out, d, spans.get(0), budget);
-            } else {
-                Reply.rows(out, webRows(d));
+                return true;
             }
-            return;
+            Reply.rows(out, webRows(d));
+            return false;
         }
         spans.forEach(s -> appendSpan(out, d, s, budget));
+        return true;
     }
 
     void appendSpan(StringBuilder out, WebSymbol d, WebSpan s, int[] budget) {
@@ -256,11 +263,9 @@ record Source(Lookup lookup) {
         return m.written() && m.firstLine > 0 && m.lastLine - m.firstLine < CODE_LINES;
     }
 
-    /** The tests of one web declaration that is shown as code, not by its members. */
+    /** The tests of one web declaration shown as code. */
     private void appendWebTests(StringBuilder out, List<WebSymbol> web) {
-        if (web.size() == 1
-                && webMembers(web.get(0)).isEmpty()
-                && !lookup.index.symbols().test(web.get(0))) {
+        if (web.size() == 1 && !lookup.index.symbols().test(web.get(0))) {
             Tests.Target target =
                     new Tests.Target(
                             List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false,

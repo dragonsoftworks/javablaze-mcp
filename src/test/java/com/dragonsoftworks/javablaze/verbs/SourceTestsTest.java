@@ -29,6 +29,38 @@ class SourceTestsTest {
     }
 
     @Test
+    void codeOfAWebClassWithMembersEndsWithItsSpecsButAnOutlineDoesNot(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(root, "web/package.json", "{\"name\": \"w\"}");
+        Fixtures.write(
+                root,
+                "web/src/my.service.ts",
+                "export class MyService {\n"
+                        + "  save(x: string): string { return x.trim(); }\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "web/src/my.service.spec.ts",
+                "import { MyService } from './my.service';\n"
+                        + "it('x', () => { new MyService().save('a'); });\n");
+        StringBuilder fields = new StringBuilder("export class LongService {\n");
+        for (int i = 0; i < 64; i++) {
+            fields.append("  field").append(i).append(" = ").append(i).append(";\n");
+        }
+        fields.append("}\n");
+        Fixtures.write(root, "web/src/long.service.ts", fields.toString());
+        Fixtures.write(
+                root,
+                "web/src/long.service.spec.ts",
+                "import { LongService } from './long.service';\n"
+                        + "it('y', () => { new LongService(); });\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String shortClass = g.answer("source MyService");
+        assertTrue(shortClass.endsWith("tests (1)\n  web/src/my.service.spec.ts:2\n"), shortClass);
+        assertFalse(g.answer("source LongService").contains("tests ("), shortClass);
+    }
+
+    @Test
     void aTypeIsReachedByCallsOfItsMethods(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,
