@@ -109,7 +109,7 @@ public final class Fold {
         return fold(node, scope, true);
     }
 
-    private static List<String> fold(WebNode node, Values scope, boolean open) {
+    static List<String> fold(WebNode node, Values scope, boolean open) {
         List<String> known = known(node, scope, open);
         return known.isEmpty() && open && !"string".equals(node.kind())
                 ? List.of(scope.unread(node))
@@ -139,11 +139,13 @@ public final class Fold {
             case "identifier", "shorthand_property_identifier":
                 return node.text() == null ? List.of() : scope.values(node.text());
             case "member_expression":
-                return member(node, scope);
+                return member(node, scope, open);
             case "subscript_expression":
                 return subscript(node, scope, open);
             case "call_expression":
                 return call(node, scope, open);
+            case "new_expression":
+                return UrlFold.values(node, scope, open);
             default:
                 WebNode in = unwrap(node);
                 return in == node ? List.of() : fold(in, scope, open);
@@ -200,7 +202,7 @@ public final class Fold {
         return !unknown(value) && HttpRules.sameOrigin(value) != null;
     }
 
-    private static List<String> limited(Stream<String> values) {
+    static List<String> limited(Stream<String> values) {
         return values.distinct().limit(LIMIT).toList();
     }
 
@@ -316,9 +318,15 @@ public final class Fold {
         return l.isEmpty() ? l : joined(l, fold(right, scope, open));
     }
 
-    private static List<String> member(WebNode node, Values scope) {
+    private static List<String> member(WebNode node, Values scope, boolean open) {
         WebNode object = node.child("object");
         WebNode property = node.child("property");
+        if (object != null && property != null) {
+            List<String> urls = UrlFold.member(object, property.text(), scope, open);
+            if (!urls.isEmpty()) {
+                return urls;
+            }
+        }
         String holder = object == null ? null : chain(object);
         return holder == null || property == null || !named(object, property)
                 ? List.of()
@@ -360,6 +368,20 @@ public final class Fold {
         if ("identifier".equals(node.kind()) || "this".equals(node.kind())) {
             return node.text();
         }
+        return "subscript_expression".equals(node.kind())
+                ? subscriptChain(node)
+                : memberChain(node);
+    }
+
+    private static @Nullable String subscriptChain(WebNode node) {
+        WebNode object = node.child("object");
+        WebNode index = node.child("index");
+        String key = index == null ? null : indexName(index);
+        String holder = object == null ? null : chain(object);
+        return holder == null || key == null ? null : holder + "." + key;
+    }
+
+    private static @Nullable String memberChain(WebNode node) {
         WebNode object = node.child("object");
         WebNode property = node.child("property");
         if (!"member_expression".equals(node.kind())
@@ -389,14 +411,17 @@ public final class Fold {
         if (kept != null) {
             return fold(kept, scope, open);
         }
+        if (callee != null && arguments != null) {
+            List<String> literal = literalCall(callee, arguments, scope, open);
+            if (!literal.isEmpty()) {
+                return literal;
+            }
+        }
         String name = callee == null ? null : calleeName(callee);
         if (name == null || arguments == null) {
             return List.of();
         }
-        List<WebNode> given =
-                arguments.children().stream()
-                        .filter(a -> a.named() && !"comment".equals(a.kind()))
-                        .toList();
+        List<WebNode> given = arguments(arguments);
         List<List<String>> ways =
                 ways(
                         given.stream()
@@ -408,6 +433,148 @@ public final class Fold {
         return ways.size() == 1
                 ? scope.calls(name, ways.get(0), given)
                 : either(ways.stream().flatMap(w -> scope.calls(name, w, given).stream()).toList());
+    }
+
+    private static List<WebNode> arguments(WebNode arguments) {
+        return arguments.children().stream()
+                .filter(a -> a.named() && !"comment".equals(a.kind()))
+                .toList();
+    }
+
+    /** A literal string or array method call ({@code join}, {@code concat}, {@code replace}). */
+    private static List<String> literalCall(
+            WebNode callee, WebNode arguments, Values scope, boolean open) {
+        if (!"member_expression".equals(callee.kind())) {
+            return List.of();
+        }
+        WebNode object = callee.child("object");
+        WebNode property = callee.child("property");
+        if (object == null || property == null) {
+            return List.of();
+        }
+        String name = property.text();
+        if ("toString".equals(name) && arguments(arguments).isEmpty()) {
+            return UrlFold.values(object, scope, open);
+        }
+        return switch (name) {
+            case "join" -> joinedLiteral(object, arguments, scope, open);
+            case "concat" -> concatenated(object, arguments, scope, open);
+            case "replace" -> replaced(object, arguments, scope, open);
+            default -> List.of();
+        };
+    }
+
+    private static List<String> joinedLiteral(
+            WebNode object, WebNode arguments, Values scope, boolean open) {
+        WebNode array = unwrap(object);
+        if (!"array".equals(array.kind())) {
+            return List.of();
+        }
+        List<WebNode> args = arguments(arguments);
+        List<String> separator = args.isEmpty() ? List.of(",") : fold(args.get(0), scope, false);
+        if (separator.isEmpty()) {
+            return List.of();
+        }
+        List<List<String>> parts = new ArrayList<>();
+        for (WebNode item : arguments(array)) {
+            if ("spread_element".equals(item.kind())) {
+                return List.of();
+            }
+            List<String> values = fold(item, scope, open);
+            if (values.isEmpty()) {
+                return List.of();
+            }
+            parts.add(values);
+        }
+        parts.add(separator);
+        List<String> out = new ArrayList<>();
+        for (List<String> way : ways(parts)) {
+            String sep = way.get(way.size() - 1);
+            out.add(String.join(sep, way.subList(0, way.size() - 1)));
+        }
+        return limited(out.stream());
+    }
+
+    private static List<String> concatenated(
+            WebNode object, WebNode arguments, Values scope, boolean open) {
+        List<String> head = fold(object, scope, false);
+        if (head.isEmpty()) {
+            return List.of();
+        }
+        List<List<String>> parts = new ArrayList<>();
+        parts.add(head);
+        for (WebNode arg : arguments(arguments)) {
+            if ("spread_element".equals(arg.kind())) {
+                return List.of();
+            }
+            List<String> values = fold(arg, scope, open);
+            if (values.isEmpty()) {
+                return List.of();
+            }
+            parts.add(values);
+        }
+        List<String> out = new ArrayList<>();
+        for (List<String> way : ways(parts)) {
+            out.add(String.join("", way));
+        }
+        return limited(out.stream());
+    }
+
+    private static List<String> replaced(
+            WebNode object, WebNode arguments, Values scope, boolean open) {
+        List<WebNode> args = arguments(arguments);
+        if (args.size() < 2) {
+            return List.of();
+        }
+        WebNode pattern = args.get(0);
+        List<String> replacement = fold(args.get(1), scope, false);
+        List<String> base = fold(object, scope, open);
+        if (replacement.isEmpty() || base.isEmpty()) {
+            return List.of();
+        }
+        List<String> out = new ArrayList<>();
+        for (String baseText : base) {
+            for (String with : replacement) {
+                out.addAll(replace(baseText, pattern, with, scope));
+            }
+        }
+        return limited(out.stream());
+    }
+
+    private static List<String> replace(String value, WebNode pattern, String with, Values scope) {
+        return "regex".equals(pattern.kind())
+                ? regexReplace(value, pattern, with)
+                : literalReplace(value, pattern, with, scope);
+    }
+
+    private static List<String> regexReplace(String value, WebNode pattern, String with) {
+        WebNode body = pattern.child("pattern");
+        if (body == null || body.text() == null) {
+            return List.of();
+        }
+        String regex = body.text().replace("\\/", "/");
+        if ("/$".equals(regex)) {
+            return List.of(
+                    value.endsWith("/") ? value.substring(0, value.length() - 1) + with : value);
+        }
+        if ("^/".equals(regex)) {
+            return List.of(value.startsWith("/") ? with + value.substring(1) : value);
+        }
+        return List.of();
+    }
+
+    private static List<String> literalReplace(
+            String value, WebNode pattern, String with, Values scope) {
+        List<String> patterns = fold(pattern, scope, false);
+        if (patterns.size() != 1 || patterns.get(0).isEmpty()) {
+            return List.of();
+        }
+        String needle = patterns.get(0);
+        int at = value.indexOf(needle);
+        return List.of(
+                at < 0
+                        ? value
+                        : value.substring(0, at) + with + value.substring(at + needle.length()));
     }
 
     /**

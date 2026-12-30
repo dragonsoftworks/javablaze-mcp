@@ -207,6 +207,50 @@ class ClientsTest {
     }
 
     @Test
+    void stringArrayAndUrlExpressionsFoldInRequests() throws Exception {
+        write(
+                "src/urls.service.ts",
+                """
+                import { HttpClient } from '@angular/common/http';
+                const CFG = { api: { base: '/api/v1' } };
+                const BASE = '/api/v1/';
+                export class UrlsService {
+                  constructor(private http: HttpClient) {}
+                  joinArr() { return this.http.get(['', 'api', 'v1', 'join-arr'].join('/')); }
+                  concatStr() { return this.http.get('/api/v1'.concat('/concat-str')); }
+                  normSlash() { return this.http.get(BASE.replace(/\\/$/, '') + '/norm-slash'); }
+                  bracket() { return this.http.get(`${CFG['api']['base']}/bracket`); }
+                  urlPath() { return this.http.get(new URL('/api/v1/url-ctor', 'http://localhost').pathname); }
+                  urlHref() { return this.http.get(new URL('/api/v1/url-href', 'http://localhost').href); }
+                  urlStr() { return this.http.get(new URL('/api/v1/url-str', 'http://localhost').toString()); }
+                  urlWhole() { return fetch(new URL('/api/v1/url-whole', 'http://localhost')); }
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/v1/bracket src/urls.service.ts:9 bracket",
+                        "GET /api/v1/concat-str src/urls.service.ts:7 concatStr",
+                        "GET /api/v1/join-arr src/urls.service.ts:6 joinArr",
+                        "GET /api/v1/norm-slash src/urls.service.ts:8 normSlash",
+                        "GET /api/v1/url-ctor src/urls.service.ts:10 urlPath",
+                        "GET /api/v1/url-href src/urls.service.ts:11 urlHref",
+                        "GET /api/v1/url-str src/urls.service.ts:12 urlStr",
+                        "GET /api/v1/url-whole src/urls.service.ts:13 urlWhole"),
+                rows("src/urls.service.ts"));
+    }
+
+    @Test
+    void anInterceptorUrlWithALiteralReplacementFolds() throws Exception {
+        String plain =
+                """
+                const BASE = '/api/v1/';
+                export const prefix = (req, next) =>
+                  next(req.clone({ url: BASE.replace(/\\/$/, '') + req.url }));
+                """;
+        assertEquals(served("/api/v1"), intercepted(plain, FUNCTIONAL));
+    }
+
+    @Test
     void aBaseUrlWrittenAsShorthandIsRead() throws Exception {
         write(
                 "src/api.ts",

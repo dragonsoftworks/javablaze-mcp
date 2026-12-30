@@ -82,7 +82,7 @@ public final class HttpRules {
     private static final String ARGUMENT =
             "[(string) (template_string) (binary_expression) (identifier) (member_expression)"
                     + " (parenthesized_expression) (call_expression) (object)"
-                    + " (subscript_expression) (ternary_expression)%s]";
+                    + " (subscript_expression) (ternary_expression) (new_expression)%s]";
 
     private static final String CLIENT_CALLS = FETCH + "|" + AXIOS;
 
