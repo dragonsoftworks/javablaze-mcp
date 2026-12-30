@@ -143,6 +143,8 @@ final class Types {
                 Node p = e.get("property");
                 yield p == null ? null : property(e.get("object"), p.text);
             }
+            case "nested_identifier" -> property(e.get("object"), e.get("property").text);
+            case "type_assertion" -> type(e.first().first(), NO_ENV);
             case "subscript_expression" -> {
                 Ty o = of(e.get("object"));
                 String key = e.stringAt("index");

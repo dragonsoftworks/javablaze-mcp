@@ -79,6 +79,13 @@ class WebFlowTypesTest {
             interface Box<T> { inner: T }
             declare function open<T>(b: Box<T>): T;
             declare function iterate<T>(xs: Iterable<T>): T;
+            declare function pipe<A, B>(first: A, ...steps: ((x: A) => B)[]): B;
+            declare function all<T>(first: T, ...more: T[]): T[];
+            interface Store<T> { find(): T; name: string }
+            class Shelf { name = ''; find() { return one; } }
+            declare function stored<T>(from: Store<T>): T;
+            declare function keyed<T>(xs: T[], by: keyof T | ((x: T) => unknown)): { [key: string]: T };
+            declare function zipped<A, B>(a: A[], b: B[]): [A, B][];
             const mixed = { a: one, b: one };
             declare const held: { [key: string]: Line };
             declare const boxes: Box<Line> | Box<Line>[];
@@ -161,6 +168,19 @@ class WebFlowTypesTest {
             iterate(ls).t;
             iterate(mp)[1].t;
             new api.Cell(one).held.t;
+            options({ pick(l) { return l.t; }, load() { return one; } });
+            options({ pick: l => l.t, load: () => one });
+            pipe(one, l => [l])[0].t;
+            pipe(ls, xs => xs[0]).t;
+            all(one, one)[0].t;
+            all(() => one)[0]().t;
+            stored({ find: () => one, name: 'a' }).t;
+            stored({ find() { return one; }, name: 'a' }).t;
+            stored(new Shelf()).t;
+            keyed(ls, l => l.t);
+            keyed(ls, 't')['a'].t;
+            zipped([one, one], [1, 2])[0][0].t;
+            iterate(new Map([['a', one]]).values()).t;
             """;
 
     @Test

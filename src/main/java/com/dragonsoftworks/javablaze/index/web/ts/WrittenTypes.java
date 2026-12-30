@@ -183,10 +183,10 @@ final class WrittenTypes {
     private @Nullable Ty nested(Node t, List<Ty> args, int depth) {
         Node module = t.get("module");
         Node name = t.get("name");
-        if (module == null || name == null || !module.is("identifier")) {
+        if (module == null || name == null) {
             return null;
         }
-        Symbol m = project.top(t.source, module.text);
+        Symbol m = module.is("identifier") ? project.top(t.source, module.text) : null;
         Symbol library = project.libraryMember(m, name.text);
         if (library != null) {
             return symbol(library, args, depth);
@@ -195,7 +195,7 @@ final class WrittenTypes {
             return symbol(project.export(m.file(), name.text), args, depth);
         }
         // Enum.MEMBER as a type
-        return types.value(m) instanceof Ty.Stat s && s.decl().is("enum_declaration")
+        return types.of(module) instanceof Ty.Stat s && s.decl().is("enum_declaration")
                 ? new Ty.Inst(s.decl(), List.of())
                 : null;
     }
