@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /** One declared method or constructor. */
 public final class FMethod {
@@ -50,6 +51,9 @@ public final class FMethod {
     /** The field a Lombok-generated getter, setter or builder method stands for; else null. */
     public String lombokField;
 
+    /** On a constructor with {@code @Builder}: the generated {@code build()} that calls it. */
+    public FMethod builtBy;
+
     public int line;
 
     /** The first and last source line of the declaration; 0 for a generated member. */
@@ -83,6 +87,14 @@ public final class FMethod {
     public String[] mount;
 
     public Ctx ctx;
+
+    /** The targets, and the generated methods whose calls are calls of one of them. */
+    public static List<FMethod> withBuilds(List<FMethod> targets) {
+        return Stream.concat(
+                        targets.stream(),
+                        targets.stream().map(m -> m.builtBy).filter(Objects::nonNull))
+                .toList();
+    }
 
     /**
      * True when the method is written in source, not generated for a record, field or implicitly.

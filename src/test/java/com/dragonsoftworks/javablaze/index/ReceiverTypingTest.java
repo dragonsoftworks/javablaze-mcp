@@ -125,6 +125,17 @@ class ReceiverTypingTest {
     }
 
     @Test
+    void aLambdaParameterOverALibraryStreamResolvesToNothing() throws Exception {
+        List<String> got =
+                targets(
+                        "key",
+                        "class Msg { String key() { return \"\"; } }",
+                        "class Use { void f(org.lib.Report r) {"
+                                + " r.items().stream().takeWhile(e -> e.key() != null); } }");
+        assertEquals(List.of("-"), got);
+    }
+
+    @Test
     void aTypeVariableParameterMatchesTheOverridingType() throws Exception {
         String[] src = {
             "class Foo {}",

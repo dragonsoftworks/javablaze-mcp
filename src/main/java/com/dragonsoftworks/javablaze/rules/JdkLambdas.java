@@ -342,19 +342,9 @@ public final class JdkLambdas {
                     "Stream", Map.of("of", new Result("Stream", new int[] {0})));
 
     private static final Set<String> ELEMENT_LAMBDAS =
-            Set.of(
-                    "map",
-                    "filter",
-                    "forEach",
-                    "anyMatch",
-                    "allMatch",
-                    "noneMatch",
-                    "flatMap",
-                    "mapToInt",
-                    "mapToLong",
-                    "peek",
-                    "ifPresent",
-                    "removeIf");
+            Stream.of("Stream", "collection", "Optional")
+                    .flatMap(family -> TABLE.get(family).keySet().stream())
+                    .collect(Collectors.toUnmodifiableSet());
 
     /** Whether a method of a stream, a collection or an optional hands its lambda what it holds. */
     public static boolean handsElements(String method) {
