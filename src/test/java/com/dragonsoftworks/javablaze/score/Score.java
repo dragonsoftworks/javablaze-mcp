@@ -1,5 +1,6 @@
 package com.dragonsoftworks.javablaze.score;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 import com.dragonsoftworks.javablaze.index.web.Join;
 import com.dragonsoftworks.javablaze.model.web.Request;
@@ -7,8 +8,12 @@ import com.dragonsoftworks.javablaze.server.Session;
 import com.dragonsoftworks.javablaze.verbs.Tool;
 
 import io.modelcontextprotocol.json.McpJsonDefaults;
+import io.modelcontextprotocol.json.TypeRef;
+
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
+import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -60,38 +65,53 @@ final class Score {
     private final Session session = new Session();
     private final List<Long> askTimes = new ArrayList<>();
 
+    /** What the next run is held against: the timings an app had. */
+    private record Timing(long askMs, long buildMs) {}
+
+    /** An app's own minimum. */
+    record Floor(double min) {}
+
     private Score() {}
 
     /**
      * Scores each app against its truth file; false when any app's checks failed. Apps with no
      * source are skipped.
      */
-    static boolean run(List<String> apps, Config cfg) throws IOException, InterruptedException {
+    static boolean run(List<String> apps, Config cfg, PrintStream out)
+            throws IOException, InterruptedException {
         Map<String, Result> results = new TreeMap<>();
         for (String app : apps) {
             Optional<Path> source = cfg.source(app);
             if (source.isEmpty()) {
-                System.out.println(app + ": no checkout, skipped");
+                out.println(app + ": no checkout, skipped");
+                continue;
+            }
+            List<String> unbuilt = Apps.unbuilt(cfg.apps().pins(), app, source.orElseThrow());
+            if (!unbuilt.isEmpty()) {
+                out.println(app + ": not built, skipped; missing " + String.join(", ", unbuilt));
                 continue;
             }
             Result r =
-                    new Score().app(source.get(), Oracle.load(cfg.truth().resolve(app + ".json")));
+                    new Score()
+                            .app(
+                                    source.orElseThrow(),
+                                    Oracle.load(cfg.truth().resolve(app + ".json")));
             results.put(app, r);
-            print(app, r);
+            print(out, app, r);
         }
-        return cfg.update() ? write(results, cfg.baseline()) : check(results, cfg.baseline());
+        return cfg.update() ? write(results, cfg.baseline()) : check(out, results, cfg.baseline());
     }
 
     /**
      * Where things are: the optional source root, the pins, the checkout cache, truth and baseline
      * files.
      */
-    record Config(Optional<Path> sourceRoot, Apps apps, Path truth, Path baseline, boolean update) {
+    record Config(@Nullable Path sourceRoot, Apps apps, Path truth, Path baseline, boolean update) {
 
         /** A folder of local apps: its apps.json, truth/ and baseline.json, nothing in the repo. */
         static Config local(Path dir, boolean update) {
             return new Config(
-                    Optional.empty(),
+                    null,
                     new Apps(dir.resolve("apps.json"), dir.resolve("cache")),
                     dir.resolve("truth"),
                     dir.resolve("baseline.json"),
@@ -99,9 +119,9 @@ final class Score {
         }
 
         Optional<Path> source(String app) throws IOException, InterruptedException {
-            return sourceRoot.isPresent()
-                    ? sourceRoot.map(r -> r.resolve(app)).filter(Files::isDirectory)
-                    : apps.checkout(app);
+            return sourceRoot == null
+                    ? apps.checkout(app)
+                    : Optional.of(sourceRoot.resolve(app)).filter(Files::isDirectory);
         }
     }
 
@@ -206,6 +226,8 @@ final class Score {
                             }
                         }
                     }
+                    // the truth leaves constructors out
+                    ours.remove("<init>");
                     tally.addNames(Tool.CALLS.word() + " " + e.getKey(), e.getValue(), ours);
                 });
         return tally;
@@ -273,7 +295,7 @@ final class Score {
             long start = System.nanoTime();
             String text = session.call(source, tool, target, depth, page).text();
             askTimes.add((System.nanoTime() - start) / 1_000_000);
-            rows.addAll(text.lines().toList());
+            rows.addAll(FlatRows.of(text).lines().toList());
             if (text.lines().noneMatch(l -> l.matches(" {2}\\+\\d+ more \\(page \\d+\\)"))) {
                 break;
             }
@@ -286,26 +308,26 @@ final class Score {
         return sorted.isEmpty() ? 0 : sorted.get(sorted.size() / 2);
     }
 
-    static void print(String app, Result r) {
-        System.out.printf("%s  build %d ms  warm ask %d ms%n", app, r.buildMs(), r.askMs());
-        System.out.printf(
+    private static void print(PrintStream out, String app, Result r) {
+        out.printf("%s  build %d ms  warm ask %d ms%n", app, r.buildMs(), r.askMs());
+        out.printf(
                 "  %-10s %9s %7s %7s %6s %6s %6s%n",
                 "verb", "precision", "recall", "total", "tp", "fp", "fn");
         r.verbs()
                 .forEach((v, t) -> {
-                    row(v, t, true);
-                    t.misses.forEach(m -> System.out.println("      miss " + m));
-                    t.extras.forEach(m -> System.out.println("      extra " + m));
+                    row(out, v, t, true);
+                    t.misses.forEach(m -> out.println("      miss " + m));
+                    t.extras.forEach(m -> out.println("      extra " + m));
                 });
-        row("all", r.all(), false);
+        row(out, "all", r.all(), false);
     }
 
-    private static void row(String name, Tally t, boolean group) {
+    private static void row(PrintStream out, String name, Tally t, boolean group) {
         if (group && t.undefined()) {
-            System.out.printf("  %-10s n/a  (truth has no rows; %d rows reported)%n", name, t.fp);
+            out.printf("  %-10s n/a  (truth has no rows; %d rows reported)%n", name, t.fp);
             return;
         }
-        System.out.printf(
+        out.printf(
                 "  %-10s %8.1f%% %6.1f%% %6.1f%% %6d %6d %6d%n",
                 name, t.precision(), t.recall(), t.total(), t.tp, t.fp, t.fn);
     }
@@ -331,14 +353,8 @@ final class Score {
     }
 
     /** The baseline keeps the apps not run now: only the scored ones are replaced. */
-    @SuppressWarnings("unchecked")
     private static boolean write(Map<String, Result> results, Path baseline) throws IOException {
-        Map<String, Object> all =
-                Files.exists(baseline)
-                        ? new TreeMap<>(
-                                McpJsonDefaults.getMapper()
-                                        .readValue(Files.readString(baseline), Map.class))
-                        : new TreeMap<>();
+        Map<String, Object> all = new TreeMap<>(stored(baseline, new TypeRef<>() {}));
         results.forEach((app, r) -> all.put(app, json(r)));
         StringBuilder out = new StringBuilder("{\n");
         String sep = "";
@@ -359,67 +375,54 @@ final class Score {
      * An app whose misses are a recorded limit (corpus/LIMITS.md) holds its own minimum in
      * floors.json beside the baseline, so it still fails when it drops below it.
      */
-    @SuppressWarnings("unchecked")
-    private static Map<String, Map<String, Object>> floors(Path baseline) throws IOException {
-        Path file = baseline.resolveSibling("floors.json");
+    private static Map<String, Floor> floors(Path baseline) throws IOException {
+        return stored(baseline.resolveSibling("floors.json"), new TypeRef<>() {});
+    }
+
+    private static <T> Map<String, T> stored(Path file, TypeRef<Map<String, T>> type)
+            throws IOException {
         return Files.exists(file)
-                ? McpJsonDefaults.getMapper().readValue(Files.readString(file), Map.class)
+                ? McpJsonDefaults.getMapper().readValue(Files.readString(file), type)
                 : Map.of();
     }
 
-    static double minTotal(Map<String, Map<String, Object>> floors, String app) {
-        Map<String, Object> floor = floors.get(app);
-        return floor == null ? MIN_TOTAL : ((Number) floor.get("min")).doubleValue();
+    static double minTotal(Map<String, Floor> floors, String app) {
+        Floor floor = floors.get(app);
+        return floor == null ? MIN_TOTAL : floor.min();
     }
 
-    @SuppressWarnings("unchecked")
-    private static boolean check(Map<String, Result> results, Path baseline) throws IOException {
-        Map<String, Map<String, Object>> old =
-                Files.exists(baseline)
-                        ? McpJsonDefaults.getMapper()
-                                .readValue(Files.readString(baseline), Map.class)
-                        : Map.of();
-        Map<String, Map<String, Object>> floors = floors(baseline);
+    private static boolean check(PrintStream out, Map<String, Result> results, Path baseline)
+            throws IOException {
+        Map<String, Timing> old = stored(baseline, new TypeRef<>() {});
+        Map<String, Floor> floors = floors(baseline);
         int bad = 0;
         for (Map.Entry<String, Result> e : results.entrySet()) {
             Result r = e.getValue();
-            Map<String, Object> base = old.get(e.getKey());
+            Timing base = old.get(e.getKey());
             double total = r.all().total();
             double min = minTotal(floors, e.getKey());
             if (total < min) {
-                bad += fail(e.getKey(), "total " + total + "% under " + min + "%");
+                bad += fail(out, e.getKey(), "total " + total + "% under " + min + "%");
             }
             if (base == null) {
-                bad += fail(e.getKey(), "not in the baseline: run with -Dcorpus.update=true");
+                bad += fail(out, e.getKey(), "not in the baseline: run with -Dcorpus.update=true");
             } else {
-                bad +=
-                        slower(
-                                e.getKey(),
-                                "warm ask",
-                                r.askMs(),
-                                ((Number) base.get("askMs")).longValue(),
-                                ASK_FACTOR);
-                bad +=
-                        slower(
-                                e.getKey(),
-                                "build",
-                                r.buildMs(),
-                                ((Number) base.get("buildMs")).longValue(),
-                                BUILD_FACTOR);
+                bad += slower(out, e.getKey(), "warm ask", r.askMs(), base.askMs(), ASK_FACTOR);
+                bad += slower(out, e.getKey(), "build", r.buildMs(), base.buildMs(), BUILD_FACTOR);
             }
         }
         return bad == 0;
     }
 
-    static int slower(String app, String what, long now, long was, double factor) {
+    static int slower(PrintStream out, String app, String what, long now, long was, double factor) {
         boolean over = now > was * factor && now - was > NOISE_MS;
         return over
-                ? fail(app, what + " " + now + " ms over " + factor + "x of " + was + " ms")
+                ? fail(out, app, what + " " + now + " ms over " + factor + "x of " + was + " ms")
                 : 0;
     }
 
-    private static int fail(String app, String why) {
-        System.err.println("FAIL " + app + ": " + why);
+    private static int fail(PrintStream out, String app, String why) {
+        out.println("FAIL " + app + ": " + why);
         return 1;
     }
 }

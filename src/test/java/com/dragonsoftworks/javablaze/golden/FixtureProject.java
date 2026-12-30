@@ -35,7 +35,7 @@ record FixtureProject(Path root, Grammar grammar) implements AutoCloseable {
 
     private static void copy(Path from, Path to) throws IOException {
         try (Stream<Path> files = Files.walk(from)) {
-            for (Path p : (Iterable<Path>) files.sorted()::iterator) {
+            for (Path p : files.sorted().toList()) {
                 String rel = from.relativize(p).toString();
                 if (Files.isDirectory(p)) {
                     Files.createDirectories(to.resolve(rel));

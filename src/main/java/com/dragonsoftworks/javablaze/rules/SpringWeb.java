@@ -30,9 +30,10 @@ public final class SpringWeb {
                                         verb,
                                         null,
                                         PATH_ARGS,
-                                        ClientOwners.FQNS)));
+                                        ClientOwners.FQNS,
+                                        true)));
         List<String> mapping = List.of(PKG + "RequestMapping");
-        out.add(Rule.endpoint(mapping, null, "method", PATH_ARGS, ClientOwners.FQNS));
+        out.add(Rule.endpoint(mapping, null, "method", PATH_ARGS, ClientOwners.FQNS, true));
         out.add(Rule.base(mapping, PATH_ARGS));
         return List.copyOf(out);
     }

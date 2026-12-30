@@ -2,6 +2,8 @@ package com.dragonsoftworks.javablaze.score;
 
 import io.modelcontextprotocol.json.McpJsonDefaults;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -9,7 +11,6 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
 
@@ -21,32 +22,51 @@ record Apps(Path pins, Path cache) {
     static final int KEEP = 8;
     private static final String DONE = ".done";
 
+    /**
+     * An app of the pins file: a remote at a commit, or a local folder as its source. Generated
+     * names what only a build of the app makes.
+     */
+    private record Pin(
+            String name,
+            @Nullable String remote,
+            @Nullable String commit,
+            @Nullable String source,
+            @Nullable List<String> generated) {}
+
+    private static List<Pin> read(Path pins) throws IOException {
+        return List.of(McpJsonDefaults.getMapper().readValue(Files.readString(pins), Pin[].class));
+    }
+
     /** Names of all apps in the pins file. */
-    @SuppressWarnings("unchecked")
     static List<String> names(Path pins) throws IOException {
-        List<Map<String, String>> all =
-                McpJsonDefaults.getMapper().readValue(Files.readString(pins), List.class);
-        return all.stream().map(p -> p.get("name")).toList();
+        return read(pins).stream().map(Pin::name).toList();
+    }
+
+    /** What the app's build makes and its checkout lacks: an app without it is not built. */
+    static List<String> unbuilt(Path pins, String app, Path checkout) throws IOException {
+        return read(pins).stream()
+                .filter(p -> app.equals(p.name()) && p.generated() != null)
+                .flatMap(p -> p.generated().stream())
+                .filter(g -> !Files.exists(checkout.resolve(g)))
+                .toList();
     }
 
     /** The checkout of the app at its pin; empty when the app is not pinned or the fetch fails. */
-    @SuppressWarnings("unchecked")
     Optional<Path> checkout(String app) throws IOException, InterruptedException {
-        List<Map<String, String>> all =
-                McpJsonDefaults.getMapper().readValue(Files.readString(pins), List.class);
-        Optional<Map<String, String>> pin =
-                all.stream().filter(p -> app.equals(p.get("name"))).findFirst();
-        if (pin.isEmpty()) {
-            return Optional.empty();
+        for (Pin pin : read(pins)) {
+            if (app.equals(pin.name())) {
+                // a local app: a folder as it is, no pin, no clone
+                return pin.source() == null
+                        ? fetch(pin)
+                        : Optional.of(Paths.get(pin.source())).filter(Files::isDirectory);
+            }
         }
-        String local = pin.get().get("source");
-        if (local != null) {
-            // a local app: a folder as it is, no pin, no clone
-            Path folder = Paths.get(local);
-            return Optional.of(folder).filter(Files::isDirectory);
-        }
+        return Optional.empty();
+    }
+
+    private Optional<Path> fetch(Pin pin) throws IOException, InterruptedException {
         Files.createDirectories(cache);
-        Path dir = cache.resolve(app + "-" + pin.get().get("commit").substring(0, 12));
+        Path dir = cache.resolve(pin.name() + "-" + pin.commit().substring(0, 12));
         clean(dir);
         if (Files.exists(dir.resolve(DONE))) {
             // a use keeps it among the newest
@@ -55,14 +75,7 @@ record Apps(Path pins, Path cache) {
         }
         boolean ok =
                 git(cache, "init", "-q", dir.toString())
-                        && git(
-                                dir,
-                                "fetch",
-                                "-q",
-                                "--depth",
-                                "1",
-                                pin.get().get("remote"),
-                                pin.get().get("commit"))
+                        && git(dir, "fetch", "-q", "--depth", "1", pin.remote(), pin.commit())
                         && git(dir, "checkout", "-q", "FETCH_HEAD");
         if (!ok) {
             delete(dir);

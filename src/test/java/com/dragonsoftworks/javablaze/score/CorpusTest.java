@@ -14,9 +14,10 @@ import java.util.Optional;
 
 /**
  * {@code mvn verify -Pcorpus}: scores the pinned apps. {@code -Dcorpus.apps=a,b} picks apps, {@code
- * -Dcorpus.source=DIR} uses checkouts there, {@code -Dcorpus.update=true} rewrites the baseline, {@code -Dcorpus.local=DIR} scores the local apps of DIR/apps.json (sources are folders; truth/ and baseline.json in DIR),
- * {@code -Dcorpus.engine=JAR} re-exports the truth files from the engine (needs the checkouts; the
- * engine is never needed to score).
+ * -Dcorpus.source=DIR} uses checkouts there, {@code -Dcorpus.update=true} rewrites the baseline,
+ * {@code -Dcorpus.local=DIR} scores the local apps of DIR/apps.json (sources are folders; truth/
+ * and baseline.json in DIR), {@code -Dcorpus.engine=JAR} re-exports the truth files from the engine
+ * (needs the checkouts; the engine is never needed to score).
  */
 @Tag("corpus")
 class CorpusTest {
@@ -30,13 +31,14 @@ class CorpusTest {
     }
 
     private static Score.Config config() {
+        String checkouts = System.getProperty("corpus.source");
         Path cache =
                 Paths.get(
                         System.getProperty(
                                 "corpus.cache",
                                 System.getProperty("user.home") + "/.cache/javablaze/apps"));
         return new Score.Config(
-                Optional.ofNullable(System.getProperty("corpus.source")).map(Paths::get),
+                checkouts == null ? null : Paths.get(checkouts),
                 new Apps(CORPUS.resolve("apps.json"), cache),
                 CORPUS.resolve("truth"),
                 CORPUS.resolve("baseline.json"),
@@ -46,9 +48,9 @@ class CorpusTest {
     @Test
     void sourceIndexScoresAgainstTheTruth() throws Exception {
         Score.Config cfg = config();
-        assumeTrue(
-                apps().stream().anyMatch(a -> present(cfg, a)), "no checkouts: nothing to score");
-        assertTrue(Score.run(apps(), cfg), "a corpus check failed: see the lines above");
+        assumeTrue(anyPresent(cfg), "no checkouts: nothing to score");
+        assertTrue(
+                Score.run(apps(), cfg, System.out), "a corpus check failed: see the lines above");
     }
 
     /** The apps of {@code -Dcorpus.local=DIR}: truth and baseline stay in DIR, outside the repo. */
@@ -56,7 +58,8 @@ class CorpusTest {
         String dir = System.getProperty("corpus.local", "");
         return dir.isBlank()
                 ? Optional.empty()
-                : Optional.of(Score.Config.local(Paths.get(dir), Boolean.getBoolean("corpus.update")));
+                : Optional.of(
+                        Score.Config.local(Paths.get(dir), Boolean.getBoolean("corpus.update")));
     }
 
     private static List<String> localApps(Score.Config cfg) throws Exception {
@@ -67,10 +70,11 @@ class CorpusTest {
 
     @Test
     void localAppsScoreAgainstTheirOwnTruth() throws Exception {
-        Optional<Score.Config> cfg = local();
-        assumeTrue(cfg.isPresent(), "no -Dcorpus.local: nothing to score");
+        Optional<Score.Config> local = local();
+        assumeTrue(local.isPresent(), "no -Dcorpus.local: nothing to score");
+        Score.Config cfg = local.orElseThrow();
         assertTrue(
-                Score.run(localApps(cfg.get()), cfg.get()),
+                Score.run(localApps(cfg), cfg, System.out),
                 "a corpus check failed: see the lines above");
     }
 
@@ -86,11 +90,12 @@ class CorpusTest {
         }
     }
 
-    private static boolean present(Score.Config cfg, String app) {
-        try {
-            return cfg.source(app).isPresent() && Files.exists(cfg.truth().resolve(app + ".json"));
-        } catch (Exception e) {
-            return false;
+    private static boolean anyPresent(Score.Config cfg) throws Exception {
+        for (String app : apps()) {
+            if (cfg.source(app).isPresent() && Files.exists(cfg.truth().resolve(app + ".json"))) {
+                return true;
+            }
         }
+        return false;
     }
 }

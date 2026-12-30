@@ -4,37 +4,61 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Map;
-import java.util.Set;
-import java.util.TreeSet;
-import java.util.concurrent.ConcurrentSkipListMap;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** What the index read of the tree, kept to tell whether the tree has changed since. */
 final class Freshness {
 
-    /** What is known of one listed file: its stat and the hash of its content. */
-    private record Rec(long size, long mtime, String hash) {}
+    /** The size and time of a file or folder; {@link #GONE} when there is none. */
+    private record Stat(long size, FileTime time) {
+        static final Stat GONE = new Stat(-1, FileTime.fromMillis(-1));
 
-    private final Path root;
-    private final Map<String, Rec> records = new ConcurrentSkipListMap<>();
+        static Stat of(Path p) {
+            try {
+                BasicFileAttributes a = Files.readAttributes(p, BasicFileAttributes.class);
+                return new Stat(a.size(), a.lastModifiedTime());
+            } catch (IOException e) {
+                return GONE;
+            }
+        }
 
-    /** Every folder above a listed file, up to the root (""), with its mtime. */
-    private final Map<String, Long> dirs = new ConcurrentSkipListMap<>();
-
-    Freshness(Path root) {
-        this.root = root;
+        Stat settled() {
+            return new Stat(size, Freshness.settled(time));
+        }
     }
 
-    private static long[] stat(Path p) {
-        try {
-            BasicFileAttributes a = Files.readAttributes(p, BasicFileAttributes.class);
-            return new long[] {a.size(), a.lastModifiedTime().toMillis()};
-        } catch (IOException e) {
-            return new long[] {-1, -1};
-        }
+    /** What is known of one listed file: its stat and the hash of its content. */
+    private record Rec(Stat stat, String hash) {}
+
+    /** Above the step in which file systems count time. */
+    private static final long STEP_MILLIS = 20;
+
+    /** Equal to no time a file has. */
+    private static final FileTime UNSETTLED = FileTime.fromMillis(-2);
+
+    private final Path root;
+    private final Map<String, Rec> records = new ConcurrentHashMap<>();
+
+    /** Every folder the listing entered, with its time before its entries were read. */
+    private Map<String, FileTime> folders;
+
+    Freshness(Path root, Map<String, FileTime> folders) {
+        this.root = Objects.requireNonNull(root);
+        this.folders = Objects.requireNonNull(folders);
+    }
+
+    /**
+     * The time to remember for what is read next: a later change within the same step would leave
+     * the time as it is, so a time that recent is not trusted and the next check looks again.
+     */
+    static FileTime settled(FileTime time) {
+        return time.toMillis() < System.currentTimeMillis() - STEP_MILLIS ? time : UNSETTLED;
     }
 
     private static String hash(byte[] bytes) {
@@ -45,49 +69,39 @@ final class Freshness {
         }
     }
 
-    /** Records stat and hash of a file; the bytes it read, or none when unreadable and unwanted. */
-    byte[] record(String rel, boolean wantBytes) throws IOException {
+    /** The bytes of a file, recorded; an unreadable one is recorded as empty and thrown. */
+    byte[] read(String rel) throws IOException {
         Path p = root.resolve(rel);
-        long[] st = stat(p);
+        // stat before the read: a change during the read shows at the next check
+        Stat stat = Stat.of(p).settled();
         try {
             byte[] bytes = Files.readAllBytes(p);
-            records.put(rel, new Rec(st[0], st[1], hash(bytes)));
+            records.put(rel, new Rec(stat, hash(bytes)));
             return bytes;
-        } catch (IOException | RuntimeException e) {
-            records.put(rel, new Rec(st[0], st[1], ""));
-            if (wantBytes) {
-                throw e;
-            }
-            return new byte[0];
+        } catch (IOException e) {
+            records.put(rel, new Rec(stat, ""));
+            throw e;
         }
-    }
-
-    void recordDirs(Sources.Listing listing) {
-        Set<String> folders = new TreeSet<>();
-        folders.add("");
-        for (String rel : names(listing)) {
-            for (int i = rel.indexOf('/'); i >= 0; i = rel.indexOf('/', i + 1)) {
-                folders.add(rel.substring(0, i));
-            }
-        }
-        dirs.clear();
-        for (String d : folders) {
-            dirs.put(d, stat(root.resolve(d))[1]);
-        }
-    }
-
-    private static Set<String> names(Sources.Listing listing) {
-        Set<String> names = new TreeSet<>(listing.sources());
-        names.addAll(listing.configs());
-        names.addAll(listing.web());
-        return names;
     }
 
     /**
-     * Whether the tree differs from what was read. Per call: stat each held file (a size or mtime
+     * Takes over what an earlier check knew of a file; false when it did not know the file or the
+     * content has changed since.
+     */
+    boolean keep(String rel, Freshness earlier) {
+        Rec old = earlier.records.get(rel);
+        if (old == null || earlier.fileChanged(rel, old)) {
+            return false;
+        }
+        records.put(rel, earlier.records.get(rel));
+        return true;
+    }
+
+    /**
+     * Whether the tree differs from what was read. Per call: stat each held file (a size or time
      * difference is confirmed by hash; a touch with the same content is no change) and each folder
-     * above one (its mtime moves when an entry is added or removed). Only a folder difference
-     * relists; nothing else walks the tree.
+     * entered (its time moves when an entry is added or removed). Only a folder difference relists;
+     * nothing else walks the tree.
      */
     boolean changed() throws IOException {
         for (Map.Entry<String, Rec> e : records.entrySet()) {
@@ -99,10 +113,10 @@ final class Freshness {
             return false;
         }
         Sources.Listing now = Sources.list(root);
-        if (!names(now).equals(records.keySet())) {
+        if (!now.files().equals(records.keySet())) {
             return true;
         }
-        recordDirs(now);
+        folders = now.folders();
         return false;
     }
 
@@ -117,24 +131,20 @@ final class Freshness {
 
     private boolean fileChanged(String rel, Rec old) {
         Path p = root.resolve(rel);
-        long[] st = stat(p);
-        if (st[0] == old.size() && st[1] == old.mtime()) {
+        Stat stat = Stat.of(p);
+        if (stat.equals(old.stat())) {
             return false;
         }
-        String h = hashOrEmpty(p);
-        if (!h.equals(old.hash())) {
+        Stat settled = stat.settled();
+        if (!hashOrEmpty(p).equals(old.hash())) {
             return true;
         }
-        records.put(rel, new Rec(st[0], st[1], h));
+        records.put(rel, new Rec(settled, old.hash()));
         return false;
     }
 
     private boolean folderMoved() {
-        for (Map.Entry<String, Long> e : dirs.entrySet()) {
-            if (stat(root.resolve(e.getKey()))[1] != e.getValue()) {
-                return true;
-            }
-        }
-        return false;
+        return folders.entrySet().stream()
+                .anyMatch(e -> !Stat.of(root.resolve(e.getKey())).time().equals(e.getValue()));
     }
 }

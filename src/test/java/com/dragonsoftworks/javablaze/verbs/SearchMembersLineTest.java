@@ -24,4 +24,30 @@ class SearchMembersLineTest {
         assertTrue(got.endsWith("members: search Order.*\n"), got);
         assertFalse(g.answer("search Empty").contains("members:"));
     }
+
+    @Test
+    void searchQuotesRegexCharactersInThePattern(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/shop/Controller.java",
+                "package shop;\n"
+                        + "import org.springframework.web.bind.annotation.*;\n"
+                        + "@RestController\n"
+                        + "@RequestMapping(\"/orders\")\n"
+                        + "public class Controller {\n"
+                        + "  @GetMapping(\"/{id}\") String show() { return \"\"; }\n"
+                        + "  @GetMapping(\"/a(b)\") String paren() { return \"\"; }\n"
+                        + "  @GetMapping(\"/a[b]\") String bracket() { return \"\"; }\n"
+                        + "}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String id = g.answer("search /orders/{id}");
+        assertFalse(id.startsWith("Not found"), id);
+        assertTrue(id.contains("/orders/{id}"), id);
+        String paren = g.answer("search /a(b)");
+        assertFalse(paren.startsWith("Not found"), paren);
+        assertTrue(paren.contains("/a(b)"), paren);
+        String bracket = g.answer("search /a[b]");
+        assertFalse(bracket.startsWith("Not found"), bracket);
+        assertTrue(bracket.contains("/a[b]"), bracket);
+    }
 }

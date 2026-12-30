@@ -80,8 +80,7 @@ class SyntaxTest {
     @Test
     void onlyCapturesAreConvertedWithFileLinesAndLeafText() {
         List<Map<String, WebNode>> rows =
-                Syntax.standard()
-                        .query("a.ts", "const a = 1;\nconst é = 'ü';\n", "(string) @n");
+                Syntax.standard().query("a.ts", "const a = 1;\nconst é = 'ü';\n", "(string) @n");
         assertEquals(1, rows.size());
         WebNode str = rows.get(0).get("n");
         assertEquals(2, str.line());
@@ -117,6 +116,35 @@ class SyntaxTest {
     @Test
     void aFileThatIsNotWebIsNotParsed() {
         assertTrue(Syntax.standard().query("A.java", "class A {}", ALL).isEmpty());
+    }
+
+    private static final class NoopVisitor implements Syntax.Visitor {
+        @Override
+        public void open(
+                String kind,
+                String field,
+                boolean named,
+                int start,
+                int end,
+                int line,
+                String text) {
+            // no nodes are walked
+        }
+
+        @Override
+        public void close() {
+            // no nodes are walked
+        }
+    }
+
+    @Test
+    void aMissingNativeTurnsAWalkOff() {
+        Syntax syntax =
+                new Syntax(lang -> {
+                    throw new UnsatisfiedLinkError("no native");
+                });
+        assertFalse(syntax.walk("a.ts", "const a = 1;", new NoopVisitor()));
+        assertTrue(syntax.off().startsWith("no native for "));
     }
 
     @Test

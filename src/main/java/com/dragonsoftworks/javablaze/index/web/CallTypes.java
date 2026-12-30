@@ -1,6 +1,7 @@
 package com.dragonsoftworks.javablaze.index.web;
 
 import com.dragonsoftworks.javablaze.model.web.WebNode;
+import com.dragonsoftworks.javablaze.rules.web.HttpRules;
 import com.dragonsoftworks.javablaze.rules.web.Schemas;
 
 import org.jspecify.annotations.Nullable;
@@ -11,21 +12,34 @@ import java.util.Map;
 
 /**
  * The type a call literally names: a generic argument ({@code get<Order>(...)}), the annotated
- * variable it is assigned to, a {@code schema} option, or an inferred schema ({@code z.infer<typeof S>} names S). Keyed by
- * the offset where the called function starts. Never a guess from field names or shapes.
+ * variable it is assigned to, a {@code schema} option, or an inferred schema ({@code z.infer<typeof
+ * S>} names S). Keyed by the offset where the called function starts. Never a guess from field
+ * names or shapes.
  */
 final class CallTypes {
 
-    private static final String PATTERN =
-            "(call_expression function: (_) @span_fn type_arguments: (type_arguments) @t)"
-                    + " (variable_declarator type: (type_annotation) @t"
-                    + " value: (call_expression function: (_) @span_fn))"
-                    + " (variable_declarator type: (type_annotation) @t"
-                    + " value: (await_expression (call_expression function: (_) @span_fn)))";
+    private static final String CALLED = HttpRules.called("(_) @span_fn");
 
-    /** A schema passed as the {@code schema} option of the call: {@code useQuery({url, schema: S})}. */
+    private static final String PATTERN =
+            "(call_expression "
+                    + CALLED
+                    + " type_arguments: (type_arguments) @t)"
+                    + " (variable_declarator type: (type_annotation) @t"
+                    + " value: (call_expression "
+                    + CALLED
+                    + "))"
+                    + " (variable_declarator type: (type_annotation) @t"
+                    + " value: (await_expression (call_expression "
+                    + CALLED
+                    + ")))";
+
+    /**
+     * A schema passed as the {@code schema} option of the call: {@code useQuery({url, schema: S})}.
+     */
     private static final String SCHEMA =
-            "(call_expression function: (_) @span_fn arguments: (arguments . (object (pair key:"
+            "(call_expression "
+                    + CALLED
+                    + " arguments: (arguments . (object (pair key:"
                     + " (property_identifier) @k (#eq? @k \"schema\") value: (identifier) @t))))";
 
     private CallTypes() {}
@@ -61,7 +75,8 @@ final class CallTypes {
                         .orElse(null);
             case "generic_type":
                 WebNode head = n.child("name");
-                if (head != null && "type_identifier".equals(head.kind())
+                if (head != null
+                        && "type_identifier".equals(head.kind())
                         && !Schemas.WRAPPERS.contains(head.text())) {
                     return head.text();
                 }

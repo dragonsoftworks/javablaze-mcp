@@ -26,14 +26,17 @@ import org.eclipse.jdt.internal.compiler.lookup.ExtraCompilerModifiers;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.IntUnaryOperator;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 
 /** The one interpreter of the endpoint, endpoint-base and endpoint-path means. */
 public final class Endpoint {
@@ -43,16 +46,47 @@ public final class Endpoint {
     /** What one file gives the interpreter: imports, constants, text, path and line mapping. */
     public record Source(
             FFile file,
-            Map<String, String> consts,
+            UnaryOperator<String> consts,
             char[] src,
             String path,
-            IntUnaryOperator line) {}
+            IntUnaryOperator line,
+            Function<String, Meta> meta) {
+
+        public Source(
+                FFile file,
+                UnaryOperator<String> consts,
+                char[] src,
+                String path,
+                IntUnaryOperator line) {
+            this(file, consts, src, path, line, name -> null);
+        }
+    }
 
     /** A type's own path prefix and where its annotation stands in the file. */
     public record Prefix(int at, List<String> paths) {}
 
     /** A route annotation read off a supertype method, applied to the method overriding it. */
     public record Inherited(String signature, String verb, List<String> paths) {}
+
+    /**
+     * What a project annotation declaration contributes when another file uses it: the class paths
+     * (null without a class-level mapping), the members that alias a path, the routes, and the full
+     * names of the annotations on it.
+     */
+    public record Meta(
+            List<String> bases,
+            List<String> pathAttrs,
+            List<RouteMeta> routes,
+            List<String> carried) {
+
+        /** Whether the declaration itself maps a class or a method. */
+        public boolean maps() {
+            return bases != null || !routes.isEmpty();
+        }
+    }
+
+    /** One route a meta-annotation declares: verb and fixed paths. */
+    public record RouteMeta(String verb, List<String> paths, List<String> unlessOwnerHas) {}
 
     private final Map<String, List<Rule>> bySimple = new HashMap<>();
 
@@ -113,24 +147,74 @@ public final class Endpoint {
     }
 
     /**
-     * The class-level path of a type. A Spring prefix is read only from a plain class (parity with
-     * the reference tool); JAX-RS has no such limit.
+     * The class-level path of a type. A Spring prefix is read only from a plain class or an
+     * interface (parity with the reference tool); JAX-RS has no such limit.
      */
     public Optional<Prefix> prefix(TypeDeclaration td, Source s) {
-        Annotation base = null;
-        Rule rule = null;
-        for (int i = 0; td.annotations != null && rule == null && i < td.annotations.length; i++) {
-            base = td.annotations[i];
-            rule = rule(base, s.file(), Rule.ENDPOINT_BASE);
+        Annotation[] anns = td.annotations == null ? new Annotation[0] : td.annotations;
+        for (Annotation a : anns) {
+            Rule rule = rule(a, s.file(), Rule.ENDPOINT_BASE);
+            if (rule != null) {
+                return ownPrefix(a, rule, td, s);
+            }
         }
-        if (rule == null || base instanceof MarkerAnnotation) {
-            return Optional.empty();
-        }
-        boolean limited =
-                referenceLimits.test(rule) && !classLike(td);
-        return limited
+        return MetaAliases.carried(anns, s, meta -> meta.bases() != null)
+                .flatMap(c -> carriedPrefix(c, s));
+    }
+
+    private static Optional<Prefix> carriedPrefix(MetaAliases.Carried c, Source s) {
+        List<String> paths = MetaAliases.paths(c.at(), c.meta().pathAttrs(), c.meta().bases(), s);
+        return paths.isEmpty()
                 ? Optional.empty()
-                : Optional.of(new Prefix(base.sourceStart, paths(base, rule.pathArgs(), s)));
+                : Optional.of(new Prefix(c.at().sourceStart, paths));
+    }
+
+    private Optional<Prefix> ownPrefix(Annotation a, Rule rule, TypeDeclaration td, Source s) {
+        boolean limited =
+                referenceLimits.test(rule)
+                        && !classLike(td)
+                        && TypeDeclaration.kind(td.modifiers) != TypeDeclaration.INTERFACE_DECL;
+        return a instanceof MarkerAnnotation || limited
+                ? Optional.empty()
+                : Optional.of(new Prefix(a.sourceStart, paths(a, rule.pathArgs(), s)));
+    }
+
+    /** What a project annotation declaration means when another file uses it; null when none. */
+    public Meta meta(TypeDeclaration td, Source s, List<String> carried) {
+        if (TypeDeclaration.kind(td.modifiers) != TypeDeclaration.ANNOTATION_TYPE_DECL) {
+            return null;
+        }
+        List<String> bases = null;
+        List<RouteMeta> routes = new ArrayList<>();
+        for (int i = 0; td.annotations != null && i < td.annotations.length; i++) {
+            Annotation a = td.annotations[i];
+            Rule base = rule(a, s.file(), Rule.ENDPOINT_BASE);
+            if (base != null && bases == null) {
+                bases = a instanceof MarkerAnnotation ? List.of() : paths(a, base.pathArgs(), s);
+            }
+            Rule rule = rule(a, s.file(), Rule.ENDPOINT);
+            if (rule != null) {
+                addMetaRoutesOf(a, rule, s, routes);
+            }
+        }
+        if (bases == null && routes.isEmpty() && carried.isEmpty()) {
+            return null;
+        }
+        return new Meta(bases, MetaAliases.members(td, s, this::mapping), routes, carried);
+    }
+
+    /** Whether an annotation of this simple name maps a class or a method. */
+    private boolean mapping(String simple) {
+        return bySimple.getOrDefault(simple, List.of()).stream()
+                .anyMatch(r ->
+                        Rule.ENDPOINT.equals(r.means()) || Rule.ENDPOINT_BASE.equals(r.means()));
+    }
+
+    private void addMetaRoutesOf(Annotation a, Rule rule, Source s, List<RouteMeta> routes) {
+        List<String> fixed = rule.pathArgs() == null ? List.of("") : paths(a, rule.pathArgs(), s);
+        for (String verb : verbs(a, rule)) {
+            routes.add(new RouteMeta(verb, fixed, rule.unlessOwnerHas()));
+        }
     }
 
     /**
@@ -146,33 +230,31 @@ public final class Endpoint {
             if (md.annotations == null || md instanceof ConstructorDeclaration || md.isClinit()) {
                 continue;
             }
-            try {
-                inheritedOf(md, td.annotations, s, out);
-            } catch (RuntimeException ignored) {
-                // an unreadable method hands nothing down; the other methods still count
-            }
+            inheritedOf(md, td, s, out);
         }
         return out;
     }
 
     private void inheritedOf(
-            AbstractMethodDeclaration md, Annotation[] ownerAnns, Source s, List<Inherited> out) {
+            AbstractMethodDeclaration md, TypeDeclaration owner, Source s, List<Inherited> out) {
         for (Annotation a : md.annotations) {
             Rule r = rule(a, s.file(), Rule.ENDPOINT);
-            if (r == null || !r.inherited() || clientOwner(r, ownerAnns, s.file())) {
+            if (r == null
+                    || !r.inherited()
+                    || clientOwner(r.unlessOwnerHas(), owner.annotations, s.file())) {
                 continue;
             }
-            String verb =
-                    r.httpMethod() != null ? r.httpMethod() : requestMethod(a, r.httpMethodArg());
             List<String> subs =
                     r.pathArgs() != null ? paths(a, r.pathArgs(), s) : subPaths(md.annotations, s);
-            out.add(new Inherited(signature(md), verb, subs));
+            for (String verb : verbs(a, r)) {
+                out.add(new Inherited(signature(md, typeVars(owner)), verb, subs));
+            }
         }
     }
 
     /**
      * The routes of a type's methods under the given prefixes, with routes inherited by signature
-     * from its supertypes. A method whose reading throws is skipped.
+     * from its supertypes.
      */
     public void routes(
             TypeDeclaration td,
@@ -196,60 +278,111 @@ public final class Endpoint {
         if (td.methods == null) {
             return;
         }
+        Set<String> typeVars = typeVars(td);
         for (AbstractMethodDeclaration md : td.methods) {
             if (md instanceof ConstructorDeclaration || md.isClinit()) {
                 continue;
             }
-            try {
-                method(md, td.annotations, owner, prefixes, inherited, s, seen, out);
-            } catch (RuntimeException ignored) {
-                // an unreadable method is left out; the other methods still count
-            }
+            method(
+                    md,
+                    new Declaring(td.annotations, owner, prefixes, inherited, typeVars),
+                    s,
+                    seen,
+                    out);
         }
     }
 
-    private void method(
-            AbstractMethodDeclaration md,
-            Annotation[] ownerAnns,
+    /** What a method takes from the type that declares it. */
+    private record Declaring(
+            Annotation[] anns,
             String owner,
             List<String> prefixes,
             Map<String, List<Inherited>> inherited,
+            Set<String> typeVars) {}
+
+    private void method(
+            AbstractMethodDeclaration md,
+            Declaring type,
             Source s,
             Set<String> seen,
             List<Route> out) {
         List<Route> found = new ArrayList<>();
         Annotation[] anns = md.annotations == null ? new Annotation[0] : md.annotations;
+        boolean own = false;
         boolean mapped = false;
         for (Annotation a : anns) {
-            if (rule(a, s.file(), Rule.ENDPOINT) != null
-                    || rule(a, s.file(), Rule.ENDPOINT_PATH) != null) {
-                mapped = true;
-            }
             Rule r = rule(a, s.file(), Rule.ENDPOINT);
-            if (r != null
-                    && !(r.inherited() && !hasBody(md))
-                    && !clientOwner(r, ownerAnns, s.file())) {
-                found.addAll(verbRoutes(a, r, md, owner, prefixes, s, seen));
+            own |= r != null;
+            mapped |= r != null || rule(a, s.file(), Rule.ENDPOINT_PATH) != null;
+            if (r != null && !clientOwner(r.unlessOwnerHas(), type.anns(), s.file())) {
+                for (String v : verbs(a, r)) {
+                    found.addAll(verbRoutes(a, r, v, md, type, s, seen));
+                }
             }
         }
+        if (!own) {
+            Optional<MetaAliases.Carried> carried =
+                    MetaAliases.carried(anns, s, m -> !m.routes().isEmpty());
+            carried.ifPresent(c -> addMetaRoutes(c, md, type, s, seen, found));
+            mapped |= carried.isPresent();
+        }
         if (!mapped && hasBody(md)) {
-            inheritedRoutes(md, inherited, owner, prefixes, s, seen, found);
+            inheritedRoutes(md, type, s, seen, found);
         }
         out.addAll(found);
     }
 
+    private void addMetaRoutes(
+            MetaAliases.Carried carried,
+            AbstractMethodDeclaration md,
+            Declaring type,
+            Source s,
+            Set<String> seen,
+            List<Route> found) {
+        Annotation a = carried.at();
+        for (RouteMeta route : carried.meta().routes()) {
+            if (clientOwner(route.unlessOwnerHas(), type.anns(), s.file())) {
+                continue;
+            }
+            List<String> subs = MetaAliases.paths(a, carried.meta().pathAttrs(), route.paths(), s);
+            found.addAll(routesAt(a, route.verb(), subs, md, type, s, seen));
+        }
+    }
+
     private static void inheritedRoutes(
             AbstractMethodDeclaration md,
-            Map<String, List<Inherited>> inherited,
+            Declaring type,
+            Source s,
+            Set<String> seen,
+            List<Route> out) {
+        List<Inherited> mappings =
+                matchingInherited(type.inherited(), signature(md, type.typeVars()));
+        if (!mappings.isEmpty()) {
+            addInherited(mappings, md, type.owner(), type.prefixes(), s, seen, out);
+        }
+    }
+
+    private static List<Inherited> matchingInherited(
+            Map<String, List<Inherited>> inherited, String written) {
+        List<Inherited> out = new ArrayList<>();
+        for (List<Inherited> list : inherited.values()) {
+            for (Inherited m : list) {
+                if (matchesSignature(m.signature(), written)) {
+                    out.add(m);
+                }
+            }
+        }
+        return out;
+    }
+
+    private static void addInherited(
+            List<Inherited> mappings,
+            AbstractMethodDeclaration md,
             String owner,
             List<String> prefixes,
             Source s,
             Set<String> seen,
             List<Route> out) {
-        List<Inherited> mappings = inherited.get(signature(md));
-        if (mappings == null) {
-            return;
-        }
         int l = s.line().applyAsInt(md.sourceStart);
         for (Inherited m : mappings) {
             for (String prefix : prefixes) {
@@ -275,7 +408,16 @@ public final class Endpoint {
                 && (md.modifiers & ExtraCompilerModifiers.AccSemicolonBody) == 0;
     }
 
-    private static String signature(AbstractMethodDeclaration md) {
+    private static Set<String> typeVars(TypeDeclaration td) {
+        Set<String> out = new HashSet<>();
+        for (TypeDeclaration t = td; t != null; t = t.enclosingType) {
+            out.addAll(Names.typeParams(t.typeParameters).keySet());
+        }
+        return out;
+    }
+
+    private static String signature(AbstractMethodDeclaration md, Set<String> ownerVars) {
+        Set<String> methodVars = Names.typeParams(md.typeParameters()).keySet();
         StringBuilder b = new StringBuilder(new String(md.selector)).append('(');
         if (md.arguments != null) {
             for (int i = 0; i < md.arguments.length; i++) {
@@ -283,41 +425,83 @@ public final class Endpoint {
                 if (i > 0) {
                     b.append(',');
                 }
-                boolean array = arg.type.dimensions() > 0 && !arg.isVarArgs();
-                b.append(Names.typeName(arg.type)).append(array ? "[]" : "");
+                String name = Names.typeName(arg.type);
+                boolean variable =
+                        name != null && (ownerVars.contains(name) || methodVars.contains(name));
+                b.append(variable ? "*" : Names.dimensionedName(arg.type, arg.isVarArgs()));
             }
         }
         return b.append(')').toString();
     }
 
+    private static boolean matchesSignature(String stored, String written) {
+        int s = stored.indexOf('(');
+        int w = written.indexOf('(');
+        if (s < 0 || w < 0 || !stored.substring(0, s).equals(written.substring(0, w))) {
+            return false;
+        }
+        String[] one = stored.substring(s + 1, stored.length() - 1).split(",");
+        String[] two = written.substring(w + 1, written.length() - 1).split(",");
+        if (one.length != two.length) {
+            return false;
+        }
+        if (one.length == 1 && one[0].isEmpty() && two[0].isEmpty()) {
+            return true;
+        }
+        for (int i = 0; i < one.length; i++) {
+            if (!one[i].equals(two[i]) && !"*".equals(one[i]) && !"*".equals(two[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private List<Route> verbRoutes(
             Annotation a,
             Rule r,
+            String verb,
             AbstractMethodDeclaration md,
-            String owner,
-            List<String> prefixes,
+            Declaring type,
             Source s,
             Set<String> seen) {
-        String verb = r.httpMethod() != null ? r.httpMethod() : requestMethod(a, r.httpMethodArg());
         List<String> subs =
                 r.pathArgs() != null ? paths(a, r.pathArgs(), s) : subPaths(md.annotations, s);
+        return routesAt(a, verb, subs, md, type, s, seen);
+    }
+
+    private List<Route> routesAt(
+            Annotation a,
+            String verb,
+            List<String> subs,
+            AbstractMethodDeclaration md,
+            Declaring type,
+            Source s,
+            Set<String> seen) {
         int l = s.line().applyAsInt(a.sourceStart);
         List<Route> out = new ArrayList<>();
-        for (String prefix : prefixes) {
+        for (String prefix : type.prefixes()) {
             for (String sub : subs) {
                 String full = joinPath(prefix, sub);
                 if (seen.add(l + ":" + verb + ":" + full)) {
-                    out.add(new Route(verb, full, s.path(), l, new String(md.selector), owner));
+                    out.add(
+                            new Route(
+                                    verb,
+                                    full,
+                                    s.path(),
+                                    l,
+                                    new String(md.selector),
+                                    type.owner()));
                 }
             }
         }
         return out;
     }
 
-    private static boolean clientOwner(Rule r, Annotation[] ownerAnns, FFile file) {
-        if (ownerAnns != null && !r.unlessOwnerHas().isEmpty()) {
+    private static boolean clientOwner(
+            List<String> unlessOwnerHas, Annotation[] ownerAnns, FFile file) {
+        if (ownerAnns != null && !unlessOwnerHas.isEmpty()) {
             for (Annotation a : ownerAnns) {
-                if (named(a, r.unlessOwnerHas(), file)) {
+                if (named(a, unlessOwnerHas, file)) {
                     return true;
                 }
             }
@@ -336,33 +520,56 @@ public final class Endpoint {
         return List.of("");
     }
 
-    /** The first {@code arg =} element of the verb; ANY when none is written or readable. */
-    private static String requestMethod(Annotation a, String arg) {
+    /** The verbs of a route annotation, one per written verb; none when one cannot be read. */
+    private static List<String> verbs(Annotation a, Rule r) {
+        return r.httpMethod() != null
+                ? List.of(r.httpMethod())
+                : requestMethod(a, r.httpMethodArg());
+    }
+
+    /**
+     * The {@code arg =} elements, one verb each; ANY when none is written, none when unreadable.
+     */
+    private static List<String> requestMethod(Annotation a, String arg) {
         Expression v = arg == null ? null : argument(a, arg);
-        if (v instanceof ArrayInitializer ai) {
-            v = ai.expressions == null || ai.expressions.length == 0 ? null : ai.expressions[0];
+        if (v == null) {
+            return List.of("ANY");
         }
+        if (v instanceof ArrayInitializer ai) {
+            if (ai.expressions == null || ai.expressions.length == 0) {
+                return List.of("ANY");
+            }
+            List<String> out = new ArrayList<>();
+            for (Expression e : ai.expressions) {
+                requestVerb(e).ifPresent(out::add);
+            }
+            return out;
+        }
+        return requestVerb(v).stream().toList();
+    }
+
+    private static Optional<String> requestVerb(Expression v) {
         if (v instanceof SingleNameReference n) {
-            return new String(n.token).toUpperCase(Locale.ROOT);
+            return Optional.of(new String(n.token).toUpperCase(Locale.ROOT));
         }
         if (v instanceof QualifiedNameReference q) {
             // RequestMethod.GET or GET; any other qualifier cannot be read as a verb
             int n = q.tokens.length;
             if (n > 1 && !"RequestMethod".equals(new String(q.tokens[n - 2]))) {
-                throw new IllegalStateException("verb not readable");
+                return Optional.empty();
             }
-            return new String(q.tokens[n - 1]).toUpperCase(Locale.ROOT);
+            return Optional.of(new String(q.tokens[n - 1]).toUpperCase(Locale.ROOT));
         }
-        return "ANY";
+        return Optional.of("ANY");
     }
 
-    private static Expression argument(Annotation a, String name) {
+    static Expression argument(Annotation a, String name) {
         if (a instanceof NormalAnnotation na && na.memberValuePairs != null) {
-            return Arrays.stream(na.memberValuePairs)
-                    .filter(p -> name.equals(new String(p.name)))
-                    .map(p -> p.value)
-                    .findFirst()
-                    .orElse(null);
+            for (MemberValuePair p : na.memberValuePairs) {
+                if (name.equals(new String(p.name))) {
+                    return p.value;
+                }
+            }
         }
         return null;
     }
@@ -385,13 +592,15 @@ public final class Endpoint {
     }
 
     private static void collect(Expression v, Source s, Set<String> out) {
-        if (!(v instanceof ArrayInitializer ai)) {
-            add(out, Literals.concat(v, s.consts(), s.src()));
-        } else if (ai.expressions == null || ai.expressions.length == 0) {
-            out.add("");
+        if (v instanceof ArrayInitializer ai) {
+            if (ai.expressions == null || ai.expressions.length == 0) {
+                out.add("");
+            } else {
+                Arrays.stream(ai.expressions)
+                        .forEach(e -> add(out, Literals.concat(e, s.consts(), s.src())));
+            }
         } else {
-            Arrays.stream(ai.expressions)
-                    .forEach(e -> add(out, Literals.concat(e, s.consts(), s.src())));
+            add(out, Literals.concat(v, s.consts(), s.src()));
         }
     }
 

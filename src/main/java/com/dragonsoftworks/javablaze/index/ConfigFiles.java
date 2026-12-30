@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.index;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
+import org.yaml.snakeyaml.error.YAMLException;
 import org.yaml.snakeyaml.nodes.MappingNode;
 import org.yaml.snakeyaml.nodes.Node;
 import org.yaml.snakeyaml.nodes.NodeTuple;
@@ -68,7 +69,7 @@ public final class ConfigFiles {
         }
         try {
             return yaml(body);
-        } catch (RuntimeException e) {
+        } catch (YAMLException | IllegalArgumentException e) {
             return fallback(body);
         }
     }

@@ -13,4 +13,9 @@ final class Fixtures {
         Files.createDirectories(p.getParent());
         Files.writeString(p, text);
     }
+
+    /** Writes a file too long to be shown whole: the text and empty lines. */
+    static void writeLong(Path root, String rel, String text) throws Exception {
+        write(root, rel, text + "\n".repeat(Source.SHORT));
+    }
 }

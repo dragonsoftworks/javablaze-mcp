@@ -48,10 +48,31 @@ class WebSourcesTest {
     }
 
     @Test
-    void walkListsWebFilesUnderWebRootsOnly() throws Exception {
+    void walkListsWebRootsAndTheTypeScriptOutsideThemWithItsTemplates() throws Exception {
         project();
+        write("loose/util.html", "<p></p>");
+        write("loose/tool.js", "x");
+        write("docs/page.html", "<p></p>");
         assertEquals(
-                List.of("svc/frontend/app.js", "web/src/App.tsx", "web/src/api.ts"),
+                List.of(
+                        "loose/util.html",
+                        "loose/util.ts",
+                        "svc/frontend/app.js",
+                        "web/src/App.tsx",
+                        "web/src/api.ts",
+                        "web/src/types.d.ts"),
+                Sources.list(root).web());
+    }
+
+    @Test
+    void outputFolderNamesUnderWebSrcStaySources() throws Exception {
+        write("web/package.json", "{}");
+        write("web/src/build/thing.ts", "export const a = 1;");
+        write("web/src/target/widget.ts", "export const b = 1;");
+        write("web/dist/main.js", "x");
+        write("web/build/out.js", "x");
+        assertEquals(
+                List.of("web/src/build/thing.ts", "web/src/target/widget.ts"),
                 Sources.list(root).web());
     }
 
@@ -69,7 +90,7 @@ class WebSourcesTest {
     }
 
     @Test
-    void aBuildFileWithoutJavaSourcesOnlyWrapsTheFrontend() throws Exception {
+    void aBuildFileWithoutJavaSourcesIsNoBarToTheFrontend() throws Exception {
         write("ui/pom.xml", "<project/>");
         write("ui/package.json", "{}");
         write("ui/src/app.ts", "export const a = 1;");
@@ -77,14 +98,14 @@ class WebSourcesTest {
         write("svc/package.json", "{}");
         write("svc/src/main/java/Order.java", "class Order { void place() {} }");
         write("svc/src/ui.ts", "export const b = 1;");
-        assertEquals(List.of("ui/src/app.ts"), Sources.list(root).web());
+        assertEquals(List.of("svc/src/ui.ts", "ui/src/app.ts"), Sources.list(root).web());
     }
 
     @Test
     void aWebEditAndANewWebFileMakeTheIndexStale() throws Exception {
         project();
         SourceIndex index = SourceIndex.build(root, 2);
-        assertEquals(3, index.webFiles().size());
+        assertEquals(5, index.webFiles().size());
         assertFalse(index.web("web/src/App.tsx", "(program) @n").isEmpty());
         assertTrue(index.web("web/src/api.spec.ts", "(program) @n").isEmpty());
         assertFalse(index.changed());
@@ -106,7 +127,7 @@ class WebSourcesTest {
                         new Syntax(lang -> {
                             throw new UnsatisfiedLinkError("no native");
                         }));
-        assertEquals(3, index.webFiles().size());
+        assertEquals(5, index.webFiles().size());
         assertTrue(index.web("web/src/App.tsx", "(program) @n").isEmpty());
         assertEquals(1, index.files().size());
         assertFalse(index.changed());

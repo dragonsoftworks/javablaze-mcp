@@ -1,13 +1,15 @@
 ### entry_points
 routes (2)
-  src/main/java/shop/OrderController.java:10  POST /orders -> OrderController.create
-  src/main/java/shop/OrderController.java:8  GET /orders/{id} -> OrderController.get
+  src/main/java/shop/OrderController.java
+    :10  POST /orders -> OrderController.create
+    :8  GET /orders/{id} -> OrderController.get
 listeners (1)
   src/main/java/shop/OrderListener.java:8  KafkaListener -> OrderListener.onOrder(Order)
 scheduled (3)
   src/main/java/shop/PurgeJob.java:8  Scheduled -> PurgeJob.run()  cron=0 0 * * * *
-  src/main/java/shop/RateJob.java:7  Scheduled -> RateJob.poll()
-  src/main/java/shop/RateJob.java:9  Scheduled -> RateJob.sweep()  fixedDelayString=${shop.delay:10}
+  src/main/java/shop/RateJob.java
+    :7  Scheduled -> RateJob.poll()
+    :9  Scheduled -> RateJob.sweep()  fixedDelayString=${shop.delay:10}
 
 ### search Order*
 declarations (5)
@@ -16,34 +18,45 @@ declarations (5)
   src/main/java/shop/OrderListener.java:5  OrderListener (3 members)
   src/main/java/shop/OrderRepository.java:3  OrderRepository (1 member)
   src/main/java/shop/OrderService.java:5  OrderService (6 members)
-members: search Order.*
 members (13)
-  src/main/java/shop/Order.java:10  Order.setStatus(String)
-  src/main/java/shop/Order.java:8  Order.getId()
-  src/main/java/shop/Order.java:9  Order.getStatus()
-  src/main/java/shop/OrderController.java:11  OrderController.create(Order)
-  src/main/java/shop/OrderController.java:7  OrderController.<init>(OrderService)
-  src/main/java/shop/OrderController.java:9  OrderController.get(Long)
-  src/main/java/shop/OrderListener.java:7  OrderListener.<init>(OrderService)
-  src/main/java/shop/OrderListener.java:9  OrderListener.onOrder(Order)
+  src/main/java/shop/Order.java
+    :8  Order.getId()
+    :9  Order.getStatus()
+    :10  Order.setStatus(String)
+  src/main/java/shop/OrderController.java
+    :7  OrderController.<init>(OrderService)
+    :9  OrderController.get(Long)
+    :11  OrderController.create(Order)
+  src/main/java/shop/OrderListener.java
+    :7  OrderListener.<init>(OrderService)
+    :9  OrderListener.onOrder(Order)
   src/main/java/shop/OrderRepository.java:4  OrderRepository.findByStatus(String)
-  src/main/java/shop/OrderService.java:10  OrderService.find(Long)
-  src/main/java/shop/OrderService.java:11  OrderService.purge()
-  src/main/java/shop/OrderService.java:8  OrderService.<init>(OrderRepository)
-  src/main/java/shop/OrderService.java:9  OrderService.place(Order)
+  src/main/java/shop/OrderService.java
+    :8  OrderService.<init>(OrderRepository)
+    :9  OrderService.place(Order)
+    :10  OrderService.find(Long)
+    :11  OrderService.purge()
 routes (2)
-  src/main/java/shop/OrderController.java:10  POST /orders -> OrderController.create
-  src/main/java/shop/OrderController.java:8  GET /orders/{id} -> OrderController.get
+  src/main/java/shop/OrderController.java
+    :10  POST /orders -> OrderController.create
+    :8  GET /orders/{id} -> OrderController.get
+config (2)
+  src/main/java/shop/OrderService.java:7  order.retention-days -> OrderService.days
+  src/main/resources/application.yml:4  order.retention-days
+tests (1)
+  src/test/java/shop/OrderServiceTest.java:2  OrderServiceTest (1 member)  [test]
 
 ### used_by OrderService.place(Order)
 used_by (3)
   src/main/java/shop/OrderController.java:11  OrderController.create(Order)
   src/main/java/shop/OrderListener.java:9  OrderListener.onOrder(Order)
   src/test/java/shop/OrderServiceTest.java:3  OrderServiceTest.places()  [test]
+tests (0)
 
 ### used_by GET /orders/{id}
 target  OrderController.get(Long)  src/main/java/shop/OrderController.java:9
 used_by (0)
+tests (0)
 
 ### calls OrderController.create(Order)
 calls (2)
@@ -57,10 +70,12 @@ calls (1)
 ### used_by OrderService.purge() depth 5
 used_by (1)
   src/main/java/shop/PurgeJob.java:9  PurgeJob.run()
+tests (0)
 
 ### used_by Order.setStatus depth 5
 used_by (3)
   src/main/java/shop/OrderService.java:9  OrderService.place(Order)
   src/main/java/shop/OrderController.java:11  OrderController.create(Order)  [depth 2]
   src/main/java/shop/OrderListener.java:9  OrderListener.onOrder(Order)  [depth 2]
+tests (0)
 

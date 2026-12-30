@@ -23,9 +23,7 @@ class InheritedTargetTest {
                         + "}");
         Fixtures.write(root, "p/Mid.java", "package p; public class Mid<T> extends Base<T> {}");
         Fixtures.write(
-                root,
-                "p/Api.java",
-                "package p; public interface Api { default void hello() {} }");
+                root, "p/Api.java", "package p; public interface Api { default void hello() {} }");
         Fixtures.write(
                 root,
                 "p/Sub.java",
@@ -54,8 +52,7 @@ class InheritedTargetTest {
 
     @Test
     void siblingReceiversAreNotCallers(@TempDir Path root) throws Exception {
-        Fixtures.write(
-                root, "p/Base.java", "package p; public class Base { public void m() {} }");
+        Fixtures.write(root, "p/Base.java", "package p; public class Base { public void m() {} }");
         Fixtures.write(root, "p/Sub1.java", "package p; public class Sub1 extends Base {}");
         Fixtures.write(root, "p/Sub2.java", "package p; public class Sub2 extends Base {}");
         Fixtures.write(

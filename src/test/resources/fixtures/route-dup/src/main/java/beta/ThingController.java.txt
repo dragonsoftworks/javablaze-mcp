@@ -1,0 +1,12 @@
+package beta;
+
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping(Paths.BASE + "/things")
+public class ThingController {
+    @GetMapping
+    public String list() {
+        return "";
+    }
+}

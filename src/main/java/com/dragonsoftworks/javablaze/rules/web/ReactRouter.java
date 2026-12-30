@@ -10,9 +10,6 @@ public final class ReactRouter {
     /** A text a file must hold to declare routes: no parse is spent on a file without it. */
     public static final Pattern HINT = Pattern.compile("Route");
 
-    /** The route element's tag. */
-    public static final String ROUTE = "Route";
-
     /** Elements that wrap the real component of a route and are looked through. */
     public static final Set<String> WRAPPERS =
             Set.of("Suspense", "React.Suspense", "Fragment", "React.Fragment", "StrictMode");
@@ -43,15 +40,6 @@ public final class ReactRouter {
                     + " value: (array) @span_a)) @span_o"
                     + " (object (pair key: (property_identifier) @ck (#eq? @ck \"children\")"
                     + " value: (identifier) @cl)) @span_o";
-
-    /** Calls whose arguments are route tables. */
-    public static final Set<String> ROUTERS =
-            Set.of(
-                    "createBrowserRouter",
-                    "createHashRouter",
-                    "createMemoryRouter",
-                    "useRoutes",
-                    "createRoutesFromElements");
 
     /** A router call with its arguments. */
     private static final String CALLS =

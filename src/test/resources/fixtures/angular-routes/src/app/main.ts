@@ -1,3 +1,3 @@
 import { provideRouter } from '@angular/router';
-import { routes } from './app/app.routes';
+import { routes } from './app.routes';
 bootstrapApplication(App, { providers: [provideRouter(routes)] });

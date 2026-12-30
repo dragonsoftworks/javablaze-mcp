@@ -20,16 +20,7 @@ class RequestsTest {
 
     private List<String> rows(String... files) throws Exception {
         return WebIndex.build(Syntax.standard(), root, List.of(files)).requests().stream()
-                .map(r ->
-                        r.verb()
-                                + " "
-                                + r.url()
-                                + " "
-                                + r.file()
-                                + ":"
-                                + r.line()
-                                + " "
-                                + r.function())
+                .map(RequestsTest::text)
                 .toList();
     }
 
@@ -73,17 +64,70 @@ class RequestsTest {
                 WebIndex.build(Syntax.standard(), angular, List.of("src/app/orders.service.ts"))
                         .requests()
                         .stream()
-                        .map(r ->
-                                r.verb()
-                                        + " "
-                                        + r.url()
-                                        + " "
-                                        + r.file()
-                                        + ":"
-                                        + r.line()
-                                        + " "
-                                        + r.function())
+                        .map(RequestsTest::text)
                         .toList());
+    }
+
+    @Test
+    void aPrivateFieldWithAnInjectedOrStatedTypeSends() throws Exception {
+        write(
+                "src/api.ts",
+                """
+                import { HttpClient } from '@angular/common/http';
+                export class ApiService {
+                  constructor(private http: HttpClient) {}
+                  get(path: string) { return this.http.get(path); }
+                }
+                """);
+        write(
+                "src/use.ts",
+                """
+                import { inject } from '@angular/core';
+                import { ApiService } from './api';
+                export class Injected {
+                  readonly #api = inject(ApiService);
+                  load() { return this.#api.get('/api/injected'); }
+                }
+                export class Stated {
+                  private readonly #api: ApiService = new ApiService();
+                  load() { return this.#api.get('/api/stated'); }
+                }
+                """);
+        assertEquals(
+                List.of("GET /api/injected src/use.ts:5 load", "GET /api/stated src/use.ts:9 load"),
+                rows("src/api.ts", "src/use.ts"));
+    }
+
+    @Test
+    void aLocalServiceFromInjectOrAnInjectorSends() throws Exception {
+        write(
+                "src/api.ts",
+                """
+                import { HttpClient } from '@angular/common/http';
+                export class ApiService {
+                  constructor(private http: HttpClient) {}
+                  get(path: string) { return this.http.get(path); }
+                }
+                """);
+        write(
+                "src/use.ts",
+                """
+                import { Injector, inject } from '@angular/core';
+                import { ApiService } from './api';
+                export function load() {
+                  const api = inject(ApiService);
+                  return api.get('/api/local');
+                }
+                export function fromInjector(injector: Injector) {
+                  const api = injector.get(ApiService);
+                  return api.get('/api/injector');
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/local src/use.ts:5 load",
+                        "GET /api/injector src/use.ts:9 fromInjector"),
+                rows("src/api.ts", "src/use.ts"));
     }
 
     @Test
@@ -93,7 +137,8 @@ class RequestsTest {
                 "import axios from 'axios';\n"
                         + "const api = axios.create({ baseURL: 'http://localhost:4200/v1' });\n"
                         + "export function a() { axios.post('/x', {}); }\n"
-                        + "export function b(id: string) { return axios({ url: `/y/${id}`, method: 'put' }); }\n"
+                        + "export function b(id: string) { return axios({ url: `/y/${id}`, method:"
+                        + " 'put' }); }\n"
                         + "export const c = () => api.delete('/z');\n"
                         + "export const d = () => axios.request({ url: '/r' });\n");
         assertEquals(
@@ -123,7 +168,8 @@ class RequestsTest {
     void anImportedInstanceAndAnUnknownBaseAreFollowed() throws Exception {
         write(
                 "lib/http.ts",
-                "import axios from 'axios';\nexport const http = axios.create({ baseURL: '/api' });\n");
+                "import axios from 'axios';\n"
+                        + "export const http = axios.create({ baseURL: '/api' });\n");
         write("lib/cfg.ts", "export const HOST = window.location.origin;\n");
         write(
                 "c.ts",
@@ -159,14 +205,15 @@ class RequestsTest {
         write(
                 "w/api.ts",
                 "import { apiFetch } from './http';\n"
-                        + "const paths = { one: (id: string) => `/api/one/${id}`, all: '/api/all' };\n"
-                        + "export function del(path: string) { return apiFetch(path, { method: 'DELETE' }); }\n"
-                        + "export const list = () => apiFetch('/api/items');\n"
-                        + "export const save = () => apiFetch('/api/items', { method: 'POST' });\n"
-                        + "export const rm = () => del('/api/items/1');\n"
-                        + "export const one = (id: string) => apiFetch(paths.one(id));\n"
-                        + "export const all = () => apiFetch(paths.all);\n"
-                        + "export const dyn = (p: string) => apiFetch(p);\n");
+                    + "const paths = { one: (id: string) => `/api/one/${id}`, all: '/api/all' };\n"
+                    + "export function del(path: string) { return apiFetch(path, { method: 'DELETE'"
+                    + " }); }\n"
+                    + "export const list = () => apiFetch('/api/items');\n"
+                    + "export const save = () => apiFetch('/api/items', { method: 'POST' });\n"
+                    + "export const rm = () => del('/api/items/1');\n"
+                    + "export const one = (id: string) => apiFetch(paths.one(id));\n"
+                    + "export const all = () => apiFetch(paths.all);\n"
+                    + "export const dyn = (p: string) => apiFetch(p);\n");
         assertEquals(
                 List.of(
                         "GET /api/items w/api.ts:4 list",
@@ -175,6 +222,24 @@ class RequestsTest {
                         "GET /api/one/{} w/api.ts:7 one",
                         "GET /api/all w/api.ts:8 all"),
                 rows("w/http.ts", "w/api.ts"));
+    }
+
+    @Test
+    void destructuredFrozenAndIndexedConstantsFold() throws Exception {
+        write(
+                "src/service.ts",
+                """
+                const CFG = { api: { prefix: '/api' } }, { api: { prefix: DESTR_PREFIX } } = CFG, FROZEN = Object.freeze({ prefix: '/api' }), PATHS = ['/api/v2/items'] as const;
+                export function destr() { return fetch(`${DESTR_PREFIX}/destr`); }
+                export function frozen() { return fetch(`${FROZEN.prefix}/frozen`); }
+                export function v2() { return fetch(PATHS[0]); }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/destr src/service.ts:2 destr",
+                        "GET /api/frozen src/service.ts:3 frozen",
+                        "GET /api/v2/items src/service.ts:4 v2"),
+                rows("src/service.ts"));
     }
 
     @Test
@@ -213,16 +278,17 @@ class RequestsTest {
         write(
                 "h/http.ts",
                 "function request(path: string, init?: RequestInit) { return fetch(path, init); }\n"
-                        + "function jsonRequest(method: string, data: unknown) { return { method, body: data }; }\n"
-                        + "export function post(path: string, data: unknown) {\n"
-                        + "  return request(path, jsonRequest('POST', data));\n"
-                        + "}\n"
-                        + "export function pass(path: string, init: RequestInit) {\n"
-                        + "  return request(path, defaults(path, init));\n"
-                        + "}\n"
-                        + "export function odd(path: string, data: unknown) {\n"
-                        + "  return request(path, build(data));\n"
-                        + "}\n");
+                    + "function jsonRequest(method: string, data: unknown) { return { method, body:"
+                    + " data }; }\n"
+                    + "export function post(path: string, data: unknown) {\n"
+                    + "  return request(path, jsonRequest('POST', data));\n"
+                    + "}\n"
+                    + "export function pass(path: string, init: RequestInit) {\n"
+                    + "  return request(path, defaults(path, init));\n"
+                    + "}\n"
+                    + "export function odd(path: string, data: unknown) {\n"
+                    + "  return request(path, build(data));\n"
+                    + "}\n");
         write(
                 "h/api.ts",
                 "import { post, odd, pass } from './http';\n"
@@ -287,7 +353,8 @@ class RequestsTest {
                 "{ \"files\": [], \"references\": [{ \"path\": \"./tsconfig.app.json\" }] }");
         write(
                 "tsconfig.app.json",
-                "{ \"compilerOptions\": { \"baseUrl\": \".\", \"paths\": { \"@/*\": [\"src/*\"] } } }");
+                "{ \"compilerOptions\": { \"baseUrl\": \".\", \"paths\": { \"@/*\": [\"src/*\"] } }"
+                        + " }");
         write("src/core/get.ts", "export function get(path: string) { return fetch(path); }\n");
         write(
                 "src/feature.ts",
@@ -297,7 +364,7 @@ class RequestsTest {
                 rows("src/core/get.ts", "src/feature.ts"));
     }
 
-    private void generatedAxiosClient() throws Exception {
+    private void generatedAxiosApis() throws Exception {
         write(
                 "api/order-api.ts",
                 """
@@ -344,9 +411,11 @@ class RequestsTest {
                     public listCustomers() { return 1; }
                 }
                 """);
-        write(
-                "api/index.ts",
-                "export * from './order-api';\nexport * from './customer-api';\n");
+        write("api/index.ts", "export * from './order-api';\nexport * from './customer-api';\n");
+    }
+
+    private void generatedAxiosClient() throws Exception {
+        generatedAxiosApis();
         write(
                 "entry/client.ts",
                 """
@@ -439,21 +508,21 @@ class RequestsTest {
     private List<String> angularWrap(String file, int from, int to) throws Exception {
         return angularWrap().stream()
                 .filter(r -> r.contains(file))
-                .filter(
-                        r -> {
-                            int line = Integer.parseInt(r.split(" ")[2].split(":")[1]);
-                            return from <= line && line <= to;
-                        })
+                .filter(r -> {
+                    int line = Integer.parseInt(r.split(" ")[2].split(":")[1]);
+                    return from <= line && line <= to;
+                })
                 .toList();
     }
 
     @Test
-    void aLocalUrlThatOnlyGainsAQueryIsRead() throws Exception {
+    void aLocalUrlIsEachPathItMayHold() throws Exception {
         assertEquals(
-                List.of(
-                        "GET /api/things/{} src/app/local.service.ts:11 find",
-                        "DELETE /api/fixed/{} src/app/local.service.ts:47 fixed"),
-                angularWrap("local.service", 0, 99));
+                "[GET /api/things/{}, GET /api/things/{}/q, GET /api/a, GET /api/b, GET /api/c,"
+                        + " GET /api/c/more, GET /x, DELETE /api/fixed/{}]",
+                angularWrap("local.service", 0, 99)
+                        .toString()
+                        .replaceAll(" src/[^,]*(?=[,\\]])", ""));
     }
 
     @Test
@@ -487,6 +556,62 @@ class RequestsTest {
                 angularWrap("api.service", 36, 99));
     }
 
+    @Test
+    void aGeneratedAngularClientMethodIsTheWrapperAndItsCallersSend() throws Exception {
+        write(
+                "src/gen/PagesService.ts",
+                """
+                import { HttpClient } from '@angular/common/http';
+                import { Observable } from 'rxjs';
+                export class PagesService {
+                  constructor(protected httpClient: HttpClient) {}
+                  public site(observe?: 'body'): Observable<object>;
+                  public site(observe: any = 'body'): Observable<any> {
+                    let localVarPath = `/api/pages/write/site`;
+                    const { basePath, withCredentials } = this.configuration;
+                    return this.httpClient.request<object>('get', `${basePath}${localVarPath}`, { observe: observe });
+                  }
+                  public updateSite(body: object, observe?: 'body'): Observable<object>;
+                  public updateSite(body: object, observe: any = 'body'): Observable<any> {
+                    let localVarPath = `/api/pages/write/site`;
+                    const { basePath, withCredentials } = this.configuration;
+                    return this.httpClient.request<object>('put', `${basePath}${localVarPath}`, { observe: observe, body: body });
+                  }
+                  public publish(id: string, body: object, observe?: 'body'): Observable<object>;
+                  public publish(id: string, body: object, observe: any = 'body'): Observable<any> {
+                    let localVarPath = `/api/pages/write/pages/${this.configuration.encodeParam({name: "id", value: id, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: "uuid"})}/publish`;
+                    const { basePath, withCredentials } = this.configuration;
+                    return this.httpClient.request<object>('post', `${basePath}${localVarPath}`, { observe: observe, body: body });
+                  }
+                }
+                """);
+        write(
+                "src/features/pages.facade.ts",
+                """
+                import { inject } from '@angular/core';
+                import { PagesService } from '../gen/PagesService';
+                export class PagesFacade {
+                  private readonly api = inject(PagesService);
+                  site() {
+                    return this.api.site();
+                  }
+                  save(body: object) {
+                    return this.api.updateSite(body);
+                  }
+                  publish(id: string, body: object) {
+                    return this.api.publish(id, body);
+                  }
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/pages/write/site src/features/pages.facade.ts:6 site",
+                        "PUT /api/pages/write/site src/features/pages.facade.ts:9 save",
+                        "POST /api/pages/write/pages/{}/publish src/features/pages.facade.ts:12"
+                                + " publish"),
+                rows("src/gen/PagesService.ts", "src/features/pages.facade.ts"));
+    }
+
     private void generatedClient() throws Exception {
         write(
                 "src/gen/runtime.ts",
@@ -499,7 +624,8 @@ class RequestsTest {
                         + "export class AclsApi extends BaseAPI {\n"
                         + "  async listAclsRaw(p: any): Promise<any> {\n"
                         + "    const r = await this.request({\n"
-                        + "      path: `/api/clusters/{clusterName}/acls`.replace(`{${\"clusterName\"}}`,"
+                        + "      path:"
+                        + " `/api/clusters/{clusterName}/acls`.replace(`{${\"clusterName\"}}`,"
                         + " encodeURIComponent(String(p.clusterName))),\n"
                         + "      method: 'GET',\n"
                         + "    });\n"
@@ -533,8 +659,12 @@ class RequestsTest {
                 List.of(
                         "GET /api/clusters/{clusterName}/acls src/hooks/acl.ts:2 useAcls",
                         "DELETE /api/acls/drop src/hooks/acl.ts:3 drop"),
-                rows("src/gen/runtime.ts", "src/gen/AclsApi.ts", "src/gen/index.ts",
-                        "src/lib/api.ts", "src/hooks/acl.ts"));
+                rows(
+                        "src/gen/runtime.ts",
+                        "src/gen/AclsApi.ts",
+                        "src/gen/index.ts",
+                        "src/lib/api.ts",
+                        "src/hooks/acl.ts"));
     }
 
     @Test
@@ -546,8 +676,12 @@ class RequestsTest {
                         + "export const aclApiClient = makeClient(AclsApi);\n");
         assertEquals(
                 List.of(),
-                rows("src/gen/runtime.ts", "src/gen/AclsApi.ts", "src/gen/index.ts",
-                        "src/lib/api.ts", "src/hooks/acl.ts"));
+                rows(
+                        "src/gen/runtime.ts",
+                        "src/gen/AclsApi.ts",
+                        "src/gen/index.ts",
+                        "src/lib/api.ts",
+                        "src/hooks/acl.ts"));
     }
 
     @Test
@@ -555,11 +689,12 @@ class RequestsTest {
         write(
                 "src/gen/C.ts",
                 "export class C {\n"
-                        + "  async a(): Promise<any> { return this.request({ path: '/x', method: 'GET' }); }\n"
-                        + "  async b(): Promise<any> { return this.c(); }\n"
-                        + "  async c(): Promise<any> { return this.b(); }\n"
-                        + "  async d(): Promise<any> { await this.a(); return this.b(); }\n"
-                        + "}\n");
+                    + "  async a(): Promise<any> { return this.request({ path: '/x', method: 'GET'"
+                    + " }); }\n"
+                    + "  async b(): Promise<any> { return this.c(); }\n"
+                    + "  async c(): Promise<any> { return this.b(); }\n"
+                    + "  async d(): Promise<any> { await this.a(); return this.b(); }\n"
+                    + "}\n");
         assertEquals(List.of(), rows("src/gen/C.ts"));
     }
 }

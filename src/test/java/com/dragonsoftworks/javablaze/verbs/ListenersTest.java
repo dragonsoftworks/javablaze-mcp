@@ -54,6 +54,34 @@ class ListenersTest {
     }
 
     @Test
+    void anInterfaceListenerThroughABaseClassIsHeard(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/BaseEvent.java",
+                "package p; public class BaseEvent extends ApplicationEvent {}");
+        Fixtures.write(
+                root, "p/ChildEvent.java", "package p; public class ChildEvent extends BaseEvent"
+                        + " {}");
+        Fixtures.write(
+                root,
+                "p/Base.java",
+                "package p;\n"
+                        + "import org.springframework.context.ApplicationListener;\n"
+                        + "class Base implements ApplicationListener<BaseEvent> {\n"
+                        + "  public void onApplicationEvent(BaseEvent e) {}\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/Child.java",
+                "package p;\n"
+                        + "class Child extends Base {\n"
+                        + "  @Override public void onApplicationEvent(BaseEvent e) {}\n"
+                        + "}");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by ChildEvent");
+        assertTrue(out.contains("Child.onApplicationEvent"), out);
+    }
+
+    @Test
     void usedByListsSupertypeAndMarkerForwardingListeners(@TempDir Path root) throws Exception {
         Grammar ask = project(root);
         String out = ask.answer("used_by PostUpdatedEvent");

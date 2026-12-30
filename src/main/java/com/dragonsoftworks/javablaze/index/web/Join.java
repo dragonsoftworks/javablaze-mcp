@@ -8,6 +8,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * The join of web requests to Java routes: the one route a request reaches, when the match is
@@ -26,22 +27,58 @@ public final class Join {
 
     /** The edges of {@code requests} to {@code routes}, with no context path. */
     public static List<Edge> join(List<Request> requests, List<Route> routes) {
-        return join(requests, routes, "");
+        return join(requests, routes, route -> "", false);
     }
 
-    /** The edges of {@code requests} to {@code routes}, every route under {@code contextPath}. */
+    /**
+     * The edges of {@code requests} to {@code routes}, every route matching under {@code
+     * contextPath} and with the bare path a dev proxy may forward.
+     */
     public static List<Edge> join(
             List<Request> requests, List<Route> routes, @Nullable String contextPath) {
-        String context = contextPath == null ? "" : contextPath;
+        String context = context(contextPath);
+        return join(requests, routes, route -> context, false);
+    }
+
+    /** The edges of {@code requests} to {@code routes}, each route with its own context path. */
+    public static List<Edge> join(
+            List<Request> requests, List<Route> routes, Function<Route, String> contextPaths) {
+        return join(requests, routes, contextPaths, false);
+    }
+
+    /**
+     * As {@link #join(List, List, String)}, but an unknown part of a request never stands for a
+     * literal route segment.
+     */
+    public static List<Edge> joinStrict(List<Request> requests, List<Route> routes) {
+        return join(requests, routes, route -> "", true);
+    }
+
+    /** As {@link #join(List, List, Function)}, but strict about unknown parts. */
+    public static List<Edge> joinStrict(
+            List<Request> requests, List<Route> routes, Function<Route, String> contextPaths) {
+        return join(requests, routes, contextPaths, true);
+    }
+
+    private static List<Edge> join(
+            List<Request> requests,
+            List<Route> routes,
+            Function<Route, String> contextPaths,
+            boolean strict) {
         List<Candidate> candidates = new ArrayList<>();
         for (Route route : routes) {
-            if (!route.path().isEmpty()) {
-                candidates.add(candidate(route, context + route.path()));
+            if (route.path().isEmpty()) {
+                continue;
+            }
+            String context = context(contextPaths.apply(route));
+            candidates.add(candidate(route, route.path(), context));
+            if (!context.isEmpty()) {
+                candidates.add(candidate(route, context + route.path(), context));
             }
         }
         List<Edge> edges = new ArrayList<>();
         for (Request request : requests) {
-            Route best = request.url().isEmpty() ? null : best(request, candidates);
+            Route best = request.url().isEmpty() ? null : best(request, candidates, strict);
             if (best != null) {
                 edges.add(new Edge(request, best));
             }
@@ -50,11 +87,19 @@ public final class Join {
         return edges;
     }
 
-    /** One route with its path split into segments. */
-    private record Candidate(Route route, List<String> segments) {}
+    private static String context(@Nullable String contextPath) {
+        if (contextPath == null || contextPath.isBlank() || "/".equals(contextPath)) {
+            return "";
+        }
+        String path = contextPath.trim();
+        return path.startsWith("/") ? path : "/" + path;
+    }
 
-    private static Candidate candidate(Route route, String path) {
-        return new Candidate(route, segments(path));
+    /** One route with its path split into segments, under its module's context path. */
+    private record Candidate(Route route, List<String> segments, String context) {}
+
+    private static Candidate candidate(Route route, String path, String context) {
+        return new Candidate(route, segments(path), context);
     }
 
     /**
@@ -62,7 +107,8 @@ public final class Join {
      * when both sides are the same literal or both are wildcards: a route literal that only an
      * unknown part of the request stands against is no evidence.
      */
-    private static @Nullable Route best(Request request, List<Candidate> candidates) {
+    private static @Nullable Route best(
+            Request request, List<Candidate> candidates, boolean strict) {
         Trimmed trimmed = withoutQueryTail(segments(request.url()));
         List<String> path = trimmed.segments();
         Route best = null;
@@ -70,8 +116,9 @@ public final class Join {
         boolean tie = false;
         // a tie between routes of one verb and path (other handlers) still names one request row
         boolean sameRow = true;
+        Candidate picked = null;
         for (Candidate candidate : candidates) {
-            if (!matches(request.verb(), path, candidate)) {
+            if (!matches(request.verb(), path, candidate, strict)) {
                 continue;
             }
             if (trimmed.strict() && !agreeLast(path, candidate)) {
@@ -80,12 +127,13 @@ public final class Join {
             int agreed = agreed(path, candidate);
             if (agreed > score) {
                 best = candidate.route();
+                picked = candidate;
                 score = agreed;
                 tie = false;
                 sameRow = true;
             } else if (agreed == score) {
                 tie = true;
-                sameRow &= sameRow(candidate.route(), best);
+                sameRow &= sameRow(candidate, picked);
                 if (byRoute(candidate.route(), best) < 0) {
                     best = candidate.route();
                 }
@@ -94,8 +142,10 @@ public final class Join {
         return tie && !sameRow ? null : best;
     }
 
-    private static boolean sameRow(Route a, Route b) {
-        return a.verb().equals(b.verb()) && a.path().equals(b.path());
+    private static boolean sameRow(Candidate one, Candidate other) {
+        return one.context().equals(other.context())
+                && one.route().verb().equals(other.route().verb())
+                && one.route().path().equals(other.route().path());
     }
 
     /** The last segment of two paths: after a query tail only an identical last segment counts. */
@@ -149,7 +199,8 @@ public final class Join {
     /** How many unknown parts stand before {@code end} in a segment. */
     private static int unknowns(String segment, int end) {
         int count = 0;
-        for (int at = segment.indexOf("{}"); at >= 0 && at < end;
+        for (int at = segment.indexOf("{}");
+                at >= 0 && at < end;
                 at = segment.indexOf("{}", at + 2)) {
             count++;
         }
@@ -158,7 +209,9 @@ public final class Join {
 
     private static int agreed(List<String> path, Candidate candidate) {
         int agreed = 0;
-        for (int i = 0; i < path.size(); i++) {
+        int limit =
+                catchAll(candidate) ? candidate.segments().size() - 1 : candidate.segments().size();
+        for (int i = 0; i < path.size() && i < limit; i++) {
             String a = path.get(i);
             String b = candidate.segments().get(i);
             if (wildcard(a) ? wildcard(b) : a.equals(b)) {
@@ -168,31 +221,55 @@ public final class Join {
         return agreed;
     }
 
-    private static boolean matches(String verb, List<String> path, Candidate candidate) {
+    private static boolean matches(
+            String verb, List<String> path, Candidate candidate, boolean strict) {
         String routeVerb = candidate.route().verb();
         if (!"ANY".equals(routeVerb) && !verb.equals(routeVerb)) {
             return false;
         }
-        if (path.size() != candidate.segments().size()) {
+        List<String> route = candidate.segments();
+        boolean catchAll = catchAll(candidate);
+        int fixed = catchAll ? route.size() - 1 : route.size();
+        if (path.size() < fixed || (!catchAll && path.size() != fixed)) {
             return false;
         }
         boolean unknownFacesLiteral = false;
         boolean literalFacesWildcard = false;
-        for (int i = 0; i < path.size(); i++) {
+        for (int i = 0; i < fixed; i++) {
             String a = path.get(i);
-            String b = candidate.segments().get(i);
+            String b = route.get(i);
             if (!wildcard(a) && !wildcard(b) && !a.equals(b)) {
                 return false;
             }
             unknownFacesLiteral |= wildcard(a) && !wildcard(b);
             literalFacesWildcard |= !wildcard(a) && wildcard(b);
         }
+        if (catchAll) {
+            for (int i = fixed; i < path.size(); i++) {
+                literalFacesWildcard |= !wildcard(path.get(i));
+            }
+        }
+        if (strict) {
+            return !unknownFacesLiteral;
+        }
         // each side hides what the other states: the route cannot be told from a coincidence
         return !(unknownFacesLiteral && literalFacesWildcard);
     }
 
-    /** The path with every wildcard segment as {@code {}}, or null when it has no literal segment. */
-    static @Nullable String normal(String path) {
+    /** Whether the route's last segment matches any rest of the path. */
+    private static boolean catchAll(Candidate candidate) {
+        List<String> segments = candidate.segments();
+        if (segments.isEmpty()) {
+            return false;
+        }
+        String last = segments.get(segments.size() - 1);
+        return "**".equals(last) || last.startsWith("{*") && last.endsWith("}");
+    }
+
+    /**
+     * The path with every wildcard segment as {@code {}}, or null when it has no literal segment.
+     */
+    public static @Nullable String normal(String path) {
         if (!path.startsWith("/") || path.contains("?") || path.contains("#")) {
             return null;
         }
@@ -228,9 +305,14 @@ public final class Join {
         return p.endsWith("/") ? p.substring(0, p.length() - 1) : p;
     }
 
-    /** A segment that names no literal: {@code {x}}, {@code {}} or {@code :x}. */
+    /**
+     * A segment that names no literal: {@code {x}}, {@code {*x}}, {@code {}}, {@code :x} or {@code
+     * **}.
+     */
     private static boolean wildcard(String segment) {
-        return segment.startsWith(":") || (segment.startsWith("{") && segment.endsWith("}"));
+        return segment.startsWith(":")
+                || "**".equals(segment)
+                || (segment.startsWith("{") && segment.endsWith("}"));
     }
 
     private static int byRequest(Request a, Request b) {

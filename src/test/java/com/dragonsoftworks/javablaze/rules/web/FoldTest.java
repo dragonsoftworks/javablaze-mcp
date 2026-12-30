@@ -14,18 +14,20 @@ import java.util.Map;
 /** Folding a web expression to its string, or to nothing. */
 class FoldTest {
 
-    private static final Fold.Scope SCOPE =
-            new Fold.Scope() {
-                @Override
-                public String value(String name) {
-                    return Map.of("API", "/api", "NUM", "").get(name);
-                }
+    private static final Fold.Scope SCOPE = new Names();
 
-                @Override
-                public String member(String object, String property) {
-                    return "C".equals(object) && "ORDERS".equals(property) ? "/orders" : null;
-                }
-            };
+    /** Knows {@code API}, an empty {@code NUM} and {@code C.ORDERS}. */
+    private static final class Names implements Fold.Scope {
+        @Override
+        public String value(String name) {
+            return Map.of("API", "/api", "NUM", "").get(name);
+        }
+
+        @Override
+        public String member(String object, String property) {
+            return "C".equals(object) && "ORDERS".equals(property) ? "/orders" : null;
+        }
+    }
 
     /** The initialiser of {@code const x = <expr>;}. */
     private static String fold(String expr) {
@@ -48,6 +50,8 @@ class FoldTest {
         assertEquals("a\nb\"", fold("\"a\\nb\\\"\""));
         assertEquals("é", fold("'\\u00e9'"));
         assertEquals("", fold("''"));
+        assertEquals("/a/b?q=$1", fold("'\\/a\\x2fb?q=\\$1'"));
+        assertEquals("a\tb\r\\", fold("'a\\tb\\r\\\\'"));
     }
 
     @Test
@@ -85,5 +89,33 @@ class FoldTest {
     void aScopeThatKnowsNothingFoldsLiteralsOnly() {
         assertEquals("/a/b", fold("'/a' + '/b'", Fold.Scope.NONE));
         assertNull(fold("API", Fold.Scope.NONE));
+    }
+
+    @Test
+    void anItemOfAnArrayFolds() {
+        assertEquals("/b", fold("['/a', /* two */ '/b'][1]"));
+        assertNull(fold("['/a', '/b'][2]"));
+        assertNull(fold("['/a', '/b'][i]"));
+    }
+
+    @Test
+    void stringArrayAndUrlLiteralsFold() {
+        assertEquals("/api/v1/join-arr", fold("['', 'api', 'v1', 'join-arr'].join('/')"));
+        assertEquals("/api/v1/concat-str", fold("'/api/v1'.concat('/concat-str')"));
+        assertEquals("/api", fold("'/api/'.replace(/\\/$/, '')"));
+        assertEquals("v1", fold("'/v1'.replace(/^\\//, '')"));
+        assertEquals("/v2/v1", fold("'/api/v1'.replace('/api', '/v2')"));
+        assertEquals(
+                "/api/v1/url-ctor",
+                fold("new URL('/api/v1/url-ctor', 'http://localhost').pathname"));
+        assertEquals(
+                "http://localhost/api/v1/url-ctor",
+                fold("new URL('/api/v1/url-ctor', 'http://localhost').href"));
+        assertEquals(
+                "http://localhost/api/v1/url-ctor",
+                fold("new URL('/api/v1/url-ctor', 'http://localhost').toString()"));
+        assertEquals(
+                "http://localhost/api/v1/url-ctor",
+                fold("new URL('/api/v1/url-ctor', 'http://localhost')"));
     }
 }

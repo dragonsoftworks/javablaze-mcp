@@ -1,8 +1,11 @@
 package com.dragonsoftworks.javablaze.verbs;
 
 import com.dragonsoftworks.javablaze.index.ConfigKeys;
+import com.dragonsoftworks.javablaze.index.Disk;
+import com.dragonsoftworks.javablaze.index.ModuleConfig;
 import com.dragonsoftworks.javablaze.index.ReceiverTyping;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
+import com.dragonsoftworks.javablaze.index.TestRequests;
 import com.dragonsoftworks.javablaze.index.web.Join;
 import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FMember;
@@ -12,19 +15,27 @@ import com.dragonsoftworks.javablaze.model.MemberUse;
 import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TypeUse;
+import com.dragonsoftworks.javablaze.model.web.WebSymbol;
+import com.dragonsoftworks.javablaze.rules.MapStruct;
+import com.dragonsoftworks.javablaze.rules.MapStructCalls;
 import com.dragonsoftworks.javablaze.rules.spring.SpringListeners;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** The by-name finders and row texts every verb shares; the one owner of how a hit reads. */
 final class Lookup {
@@ -36,22 +47,81 @@ final class Lookup {
     final ReceiverTyping typing;
     final ConfigKeys config;
     final SpringListeners listeners;
+    private final NamedMembers named;
 
     Lookup(SourceIndex index) {
         this.index = index;
         this.typing = new ReceiverTyping(index);
-        this.config = new ConfigKeys(index);
+        this.config = new ConfigKeys(index, typing);
         this.listeners = new SpringListeners(index);
+        this.named = new NamedMembers(index, typing, this::calledOnLibrary);
     }
 
     private List<Join.Edge> edges;
+    private List<MapStructCalls.Call> mapperCalls;
+    private Map<FMethod, List<Site>> sitesByMethod;
+    private Map<Route, List<TestRequests.TestRequest>> testRequests;
+
+    /** The helpers the generated mappers call, found once on the first ask. */
+    synchronized List<MapStructCalls.Call> mapperCalls() {
+        if (mapperCalls == null) {
+            mapperCalls =
+                    index.allTypes().stream()
+                            .filter(MapStruct::mapper)
+                            .flatMap(t -> MapStructCalls.calls(typing.bean(t), typing).stream())
+                            .distinct()
+                            .toList();
+        }
+        return mapperCalls;
+    }
+
+    /** The mapper methods whose generated code calls one of these methods. */
+    List<FMethod> mapperCallers(Collection<FMethod> called) {
+        List<FMethod> callers =
+                mapperCalls().stream()
+                        .filter(c -> called.contains(c.callee()))
+                        .map(MapStructCalls.Call::caller)
+                        .distinct()
+                        .toList();
+        return byPosition(callers, m -> m.owner.file.path, m -> m.line);
+    }
 
     /** The web requests that reach a Java route, joined once on the first ask. */
     synchronized List<Join.Edge> webEdges() {
         if (edges == null) {
-            edges = Join.join(index.web().requests(), index.routes());
+            Map<String, String> paths = ModuleConfig.contextPaths(index);
+            edges =
+                    Join.join(
+                            index.web().requests(),
+                            index.routes(),
+                            route -> paths.getOrDefault(ModuleConfig.module(route.file()), ""));
         }
         return edges;
+    }
+
+    /** The requests Java tests make, by the route they reach, read once on the first ask. */
+    synchronized Map<Route, List<TestRequests.TestRequest>> testRequests() {
+        if (testRequests == null) {
+            testRequests =
+                    new TestRequests(index)
+                            .all().stream()
+                                    .collect(
+                                            Collectors.groupingBy(
+                                                    TestRequests.TestRequest::route,
+                                                    LinkedHashMap::new,
+                                                    Collectors.toList()));
+        }
+        return testRequests;
+    }
+
+    synchronized List<Site> sitesOf(FMethod method) {
+        if (sitesByMethod == null) {
+            sitesByMethod =
+                    Stream.concat(index.allSites(), index.allTestSites())
+                            .filter(s -> s.ctx.method != null)
+                            .collect(Collectors.groupingBy(s -> s.ctx.method));
+        }
+        return sitesByMethod.getOrDefault(method, List.of());
     }
 
     /** The routes the request named by {@code VERB url} or {@code file:line} reaches. */
@@ -71,8 +141,39 @@ final class Lookup {
                 .toList();
     }
 
-    /** A call site that reaches a target; the tag says which overload it binds to. */
-    record Hit(Site site, ReceiverTyping.Res res, String tag) {}
+    /** The declarations of web code a name stands for, or selects when Java has no such name. */
+    List<WebSymbol> webSymbols(String name) {
+        return index.webFiles().isEmpty() ? List.of() : index.symbols().meant(name, this::inJava);
+    }
+
+    /** Whether a name stands for a method, a type or a member of the Java code. */
+    boolean inJava(String name) {
+        return !findMethods(name).isEmpty()
+                || !findTypes(name).isEmpty()
+                || !findMembers(name).isEmpty();
+    }
+
+    /**
+     * A call site that reaches a target.
+     *
+     * @param open whether the call may as well bind to an overload that is no target
+     */
+    record Hit(Site site, ReceiverTyping.Res res, boolean open) {
+        Hit(Site site, ReceiverTyping.Res res) {
+            this(site, res, false);
+        }
+
+        /** The tag of a row about the site: what else is said of it, and that it is open. */
+        String how(String known) {
+            if (!open) {
+                return known;
+            }
+            return known == null ? ANOTHER_OVERLOAD : known + "; " + ANOTHER_OVERLOAD;
+        }
+    }
+
+    /** Said of a call whose arguments do not tell which overload it is. */
+    static final String ANOTHER_OVERLOAD = "or another overload";
 
     /** A field, enum constant or record component and the type that declares it. */
     record Member(FType owner, FMember member) {
@@ -85,52 +186,51 @@ final class Lookup {
     /** A method inherited from a library supertype: no source declaration. */
     record LibraryCall(List<FType> owners, String member, Integer arity) {}
 
-    /** A target text split into its owner part, member and optional parameter text. */
-    private record Target(String owner, String member, String sig) {}
-
     // ---- targets
 
     List<FType> findTypes(String name) {
-        String simple = Names.simple(name);
-        return index.types(simple).stream()
+        return named(index.types(Names.simple(name)), name);
+    }
+
+    /** Whether main code has the name without the parameters written after it. */
+    boolean inMain(String asked) {
+        int paren = asked.indexOf('(');
+        if (paren < 0) {
+            return false;
+        }
+        String bare = asked.substring(0, paren);
+        return !findMethods(bare).isEmpty() || !findTypes(bare).isEmpty();
+    }
+
+    /** As #findTypes, among the types of test files. */
+    List<FType> findTestTypes(String name) {
+        return named(index.testTypes(Names.simple(name)), name);
+    }
+
+    private static List<FType> named(List<FType> types, String name) {
+        return types.stream()
                 .filter(t ->
-                        !name.contains(".") || t.fqn.endsWith(name) || t.display().endsWith(name))
+                        !name.contains(".")
+                                || ("." + t.fqn).endsWith("." + name)
+                                || ("." + t.display()).endsWith("." + name))
                 .toList();
     }
 
-    /** The target split at its last dot; null when it has no owner part or an open parenthesis. */
-    private static Target split(String target) {
-        int paren = target.indexOf('(');
-        if (paren >= 0 && !target.endsWith(")")) {
-            return null;
-        }
-        String sig = paren < 0 ? null : target.substring(paren + 1, target.lastIndexOf(')'));
-        String head = paren < 0 ? target : target.substring(0, paren);
-        int dot = head.lastIndexOf('.');
-        if (dot < 0) {
-            return null;
-        }
-        String cleaned = Optional.ofNullable(sig).map(s -> s.replace(" ", "")).orElse(null);
-        return new Target(head.substring(0, dot), head.substring(dot + 1), cleaned);
+    List<FMethod> findMethods(String target) {
+        return findMethods(target, this::findTypes);
     }
 
-    List<FMethod> findMethods(String target) {
-        Target t = split(target);
-        if (t == null) {
-            return List.of();
-        }
-        List<FMethod> out = new ArrayList<>();
-        for (FType type : findTypes(t.owner())) {
-            addNamed(out, type, t);
-            // anonymous classes answer under the named type that encloses them
-            for (FType anon : type.file.types) {
-                if (anon.simple.startsWith("<anon") && enclosingNamed(anon) == type) {
-                    addNamed(out, anon, t);
-                }
-            }
-            addInherited(out, type, t);
-        }
-        return out;
+    /** The methods a target names, on the types the function gives for its owner. */
+    List<FMethod> findMethods(String target, Function<String, List<FType>> types) {
+        return named.methods(target, types);
+    }
+
+    private boolean calledOnLibrary(List<FType> owners, TargetText t) {
+        List<FType> receivers =
+                owners.stream().filter(o -> typing.librarySupertypeCall(o, t.member())).toList();
+        Integer count = t.sig() == null ? null : paramCount(t.sig());
+        return !receivers.isEmpty()
+                && !libraryHits(new LibraryCall(receivers, t.member(), count)).isEmpty();
     }
 
     /**
@@ -138,13 +238,12 @@ final class Lookup {
      * theirs.
      */
     List<FType> inheritingOwners(String target) {
-        Target t = split(target);
-        if (t == null) {
-            return List.of();
-        }
-        return findTypes(t.owner()).stream()
-                .filter(ty -> !declares(ty, t) && ancestorDeclares(ty, t))
-                .toList();
+        return inheritingOwners(target, this::findTypes);
+    }
+
+    /** As #inheritingOwners, on the types the function gives for the owner. */
+    List<FType> inheritingOwners(String target, Function<String, List<FType>> types) {
+        return named.inheritingOwners(target, types);
     }
 
     /**
@@ -167,26 +266,7 @@ final class Lookup {
                 .toList();
     }
 
-    /** The type declares no such method: the nearest supertype that does answers. */
-    private void addInherited(List<FMethod> out, FType type, Target t) {
-        if (declares(type, t)) {
-            return;
-        }
-        List<FType> up = typing.ancestry(type);
-        for (FType a : up.subList(1, up.size())) {
-            addNamed(out, a, t);
-            if (declares(a, t)) {
-                return;
-            }
-        }
-    }
-
-    private boolean ancestorDeclares(FType type, Target t) {
-        List<FType> up = typing.ancestry(type);
-        return up.subList(1, up.size()).stream().anyMatch(a -> declares(a, t));
-    }
-
-    private static FType enclosingNamed(FType type) {
+    static FType enclosingNamed(FType type) {
         FType o = type.outer;
         while (o != null && o.simple.startsWith("<anon")) {
             o = o.outer;
@@ -194,46 +274,14 @@ final class Lookup {
         return o;
     }
 
-    private static boolean declares(FType type, Target t) {
-        List<FMethod> own = new ArrayList<>();
-        addNamed(own, type, t);
-        return !own.isEmpty();
-    }
-
-    private static void addNamed(List<FMethod> out, FType type, Target t) {
-        for (FMethod m : type.methods) {
-            if (m.name.equals(t.member())
-                    && (t.sig() == null || String.join(",", m.params).equals(t.sig()))) {
-                out.add(m);
-            }
-        }
-    }
-
     /** The members a {@code Type.NAME} target names; none when it has parameters or no owner. */
     List<Member> findMembers(String target) {
-        Target t = split(target);
-        if (t == null || t.sig() != null) {
-            return List.of();
-        }
-        List<Member> out = new ArrayList<>();
-        for (FType type : findTypes(t.owner())) {
-            FMember m = type.member(t.member());
-            FType owner = type;
-            if (m == null) {
-                List<FType> up = typing.ancestry(type);
-                for (FType a : up.subList(1, up.size())) {
-                    m = a.member(t.member());
-                    if (m != null) {
-                        owner = a;
-                        break;
-                    }
-                }
-            }
-            if (m != null) {
-                out.add(new Member(owner, m));
-            }
-        }
-        return out;
+        return findMembers(target, this::findTypes);
+    }
+
+    /** As #findMembers, on the types the function gives for the owner. */
+    List<Member> findMembers(String target, Function<String, List<FType>> types) {
+        return named.members(target, types);
     }
 
     /** The written names that resolve to one of the members, in project or in test code. */
@@ -258,7 +306,7 @@ final class Lookup {
 
     /** The library call a target names, or null when it names a declared method or none. */
     LibraryCall libraryCall(String target) {
-        Target t = split(target);
+        TargetText t = TargetText.split(target);
         if (t == null || !findMethods(target).isEmpty()) {
             return null;
         }
@@ -302,10 +350,28 @@ final class Lookup {
                             .anyMatch(r -> lc.owners().stream().anyMatch(o -> o.fqn.equals(r.fqn)));
             ReceiverTyping.Res r = exact ? typing.resolve(s) : null;
             if (r != null && r.candidates().isEmpty() && "library".equals(r.how())) {
-                hits.add(new Hit(s, new ReceiverTyping.Res(List.of(), LIBRARY_SUPERTYPE), null));
+                hits.add(new Hit(s, new ReceiverTyping.Res(List.of(), LIBRARY_SUPERTYPE)));
             }
         }
         return byPosition(hits, h -> h.site().ctx.file.path, h -> h.site().line);
+    }
+
+    // ---- not found
+
+    /** The reply for a name that resolves to nothing, with the real names it could mean. */
+    String notFound(String target) {
+        return new NotFound(this).reply(target);
+    }
+
+    /** What stands on the disk under the root, read or not. */
+    Disk disk() {
+        return new Disk(Path.of(index.root));
+    }
+
+    /** The reply for a path the index has nothing of; it says so when the file is there. */
+    String noOutline(String path) {
+        String hint = "\nit is on disk without an outline: read it directly";
+        return "Not found: " + path + (disk().has(path) ? hint : "");
     }
 
     // ---- callers
@@ -320,34 +386,27 @@ final class Lookup {
     }
 
     private List<Hit> callersIn(List<FMethod> targets, Function<String, List<Site>> sitesOf) {
+        List<FMethod> called = FMethod.withBuilds(targets);
         Set<String> names = new TreeSet<>();
-        targets.forEach(m -> names.add(m.name));
+        called.forEach(m -> names.add(m.name));
         List<Hit> hits = new ArrayList<>();
         for (String name : names) {
             for (Site s : sitesOf.apply(name)) {
-                reaching(s, typing.resolve(s), targets).ifPresent(hits::add);
+                reaching(s, typing.resolve(s), called).ifPresent(hits::add);
             }
         }
         return byPosition(hits, h -> h.site().ctx.file.path, h -> h.site().line);
     }
 
-    /** The hit when a candidate is a target or an overload of one that the site binds to. */
+    /** The hit when a declaration the site may bind to is a target or runs one. */
     private Optional<Hit> reaching(Site s, ReceiverTyping.Res r, List<FMethod> targets) {
-        for (FMethod t : targets) {
-            if (typing.wiredElsewhere(s, t)) {
-                continue;
-            }
-            boolean near =
-                    r.candidates().stream()
-                            .anyMatch(c ->
-                                    (typing.reaches(c, t) && typing.dispatchesTo(s, c, t))
-                                            || typing.overloadOf(c, t));
-            ReceiverTyping.Bound b = near ? typing.bindOverload(s, t) : null;
-            if (b != null && b.binds()) {
-                return Optional.of(new Hit(s, r, b.tag()));
-            }
-        }
-        return Optional.empty();
+        long credited =
+                r.declared().stream()
+                        .filter(d -> targets.stream().anyMatch(t -> typing.credits(s, d, t)))
+                        .count();
+        return credited == 0
+                ? Optional.empty()
+                : Optional.of(new Hit(s, r, credited < r.declared().size()));
     }
 
     /** Sorts by file path, then line: the one order every row list uses. */
@@ -377,12 +436,12 @@ final class Lookup {
         return ctx.method != null ? ctx.method.display() : ctx.type.display();
     }
 
-    /** A row: {@code file:line subject [tags]}, two-space indented. */
-    static String row(String file, int line, String subject, String... tags) {
-        return "  " + rel(file) + ":" + line + "  " + subject + tags(tags);
+    /** A row: {@code file:line subject [tags]}, two-space indented when it stands alone. */
+    static Reply.Row row(String file, int line, String subject, String... tags) {
+        return new Reply.Row(rel(file), line, subject + tags(tags));
     }
 
-    static String row(Site s, String subject, String... tags) {
+    static Reply.Row row(Site s, String subject, String... tags) {
         return row(s.ctx.file.path, s.line, subject, tags);
     }
 
@@ -397,12 +456,31 @@ final class Lookup {
     static String methodTargets(String typed, List<FMethod> methods) {
         // one method, named as typed (parameters left out is still the same name)
         String shown = methods.get(0).display();
-        String bare = typed.replace(" ", "");
+        String bare = TargetText.plain(typed).replace(" ", "");
         if (methods.size() == 1 && (shown.equals(bare) || shown.startsWith(bare + "("))) {
             return "";
         }
         StringBuilder out = new StringBuilder();
         methods.forEach(m -> out.append(targetRow(m.display(), m.owner.file.path, m.line)));
+        return out.toString();
+    }
+
+    /** The other lines of an xN row, at most five, then the count left. */
+    static String also(List<Integer> other) {
+        if (other == null || other.isEmpty()) {
+            return null;
+        }
+        StringBuilder out = new StringBuilder("also ");
+        int shown = Math.min(5, other.size());
+        for (int i = 0; i < shown; i++) {
+            if (i > 0) {
+                out.append(", ");
+            }
+            out.append(':').append(other.get(i));
+        }
+        if (other.size() > shown) {
+            out.append(", +").append(other.size() - shown);
+        }
         return out.toString();
     }
 
@@ -421,14 +499,14 @@ final class Lookup {
 
     // ---- types, routes, config
 
-    /** Uses of a type by simple name whose name resolves, in scope, to one of the types. */
-    List<TypeUse> typeUses(List<FType> types, String simple) {
+    /** The written names, in project or in test code, that resolve to one of the types. */
+    List<TypeUse> typeUses(List<FType> types, String simple, boolean test) {
         List<TypeUse> rows =
-                index.typeUses(simple).stream()
-                        .filter(u ->
-                                typing.typeInScope(u.simple(), u.ctx().file, u.ctx().type).stream()
-                                        .anyMatch(types::contains))
-                        .toList();
+                (test ? index.testTypeUses(simple) : index.typeUses(simple))
+                        .stream()
+                                .filter(u ->
+                                        typing.typesNamed(u).stream().anyMatch(types::contains))
+                                .toList();
         return byPosition(rows, u -> u.ctx().file.path, TypeUse::line);
     }
 
@@ -443,26 +521,50 @@ final class Lookup {
                 .toList();
     }
 
-    static String handlerText(Route r) {
-        if (r.handler() != null) {
+    /** The handler a row names: a reference by the method it resolves to, else as written. */
+    String handlerText(Route r) {
+        if (r.handler() == null) {
+            return r.functional() && r.endLine() > 0
+                    ? "(lambda in " + r.owner() + "." + r.enclosing() + ")"
+                    : null;
+        }
+        if (r.recv() == null) {
             return r.owner() + "." + r.handler();
         }
-        if (r.functional() && r.endLine() > 0) {
-            return "(lambda in " + r.owner() + "." + r.enclosing() + ")";
-        }
-        return null;
+        List<FMethod> ms = handlerMethods(r);
+        return ms.isEmpty()
+                ? r.recv() + "::" + r.handler()
+                : ms.get(0).owner.display() + "." + r.handler();
     }
 
-    /** Whether the route's handler is the method, or its lambda holds the line in the method. */
-    static boolean handles(Route r, FMethod by, int line) {
-        if (!r.owner().equals(by.owner.display()) && !r.owner().endsWith("." + by.owner.simple)) {
-            return false;
+    private static boolean routeOwner(Route r, FType t) {
+        return rel(t.file.path).equals(rel(r.file()))
+                && (t.display().equals(r.owner()) || t.fqn.equals(r.owner()));
+    }
+
+    /** The handler methods of a route, in the route's own file on its owner. */
+    List<FMethod> handlerMethods(Route r) {
+        if (r.handler() == null) {
+            return List.of();
         }
+        return r.functional() && r.recv() != null
+                ? RouteReference.methods(index, typing, r)
+                : index.types(Names.simple(r.owner())).stream()
+                        .filter(t -> routeOwner(r, t))
+                        .flatMap(t -> t.methods.stream())
+                        .filter(m -> m.name.equals(r.handler()) && r.at(m))
+                        .toList();
+    }
+
+    /** Whether the route's handler is the method or its override, or its lambda holds the line. */
+    boolean handles(Route r, FMethod by, int line) {
         if (r.handler() != null) {
-            return r.handler().equals(by.name)
-                    && (r.recv() == null || r.recv().equals(by.owner.simple));
+            return handlerMethods(r).stream().anyMatch(h -> typing.reaches(h, by));
         }
-        return r.enclosing().equals(by.name) && line >= r.line() && line <= r.endLine();
+        return routeOwner(r, by.owner)
+                && r.enclosing().equals(by.name)
+                && line >= r.line()
+                && line <= r.endLine();
     }
 
     /** The route rows a {@code VERB /path} target names. */
@@ -470,18 +572,69 @@ final class Lookup {
         int space = target.indexOf(' ');
         String http = target.substring(0, space);
         String path = target.substring(space + 1).trim();
+        List<Route> exact =
+                index.routes().stream()
+                        .filter(r -> r.verb().equals(http) && r.path().equals(path))
+                        .sorted(Comparator.comparing(Route::file).thenComparingInt(Route::line))
+                        .toList();
+        if (!exact.isEmpty()) {
+            return exact;
+        }
+        String wanted = withoutRegex(path);
         return index.routes().stream()
-                .filter(r -> r.verb().equals(http) && r.path().equals(path))
+                .filter(r -> r.verb().equals(http) && withoutRegex(r.path()).equals(wanted))
                 .sorted(Comparator.comparing(Route::file).thenComparingInt(Route::line))
                 .toList();
+    }
+
+    /** A route path with each {@code {name:regex}} written as {@code {name}}. */
+    private static String withoutRegex(String path) {
+        StringBuilder out = new StringBuilder();
+        int i = 0;
+        while (i < path.length()) {
+            char c = path.charAt(i);
+            if (c != '{') {
+                out.append(c);
+                i++;
+                continue;
+            }
+            int colon = -1;
+            for (int j = i + 1; j < path.length(); j++) {
+                char d = path.charAt(j);
+                if (d == ':' || d == '}' || d == '{') {
+                    if (d == ':') {
+                        colon = j;
+                    }
+                    break;
+                }
+            }
+            if (colon < 0) {
+                out.append(c);
+                i++;
+                continue;
+            }
+            int depth = 1;
+            int end = i + 1;
+            while (end < path.length() && depth > 0) {
+                char d = path.charAt(end);
+                depth += d == '{' ? 1 : d == '}' ? -1 : 0;
+                end++;
+            }
+            if (depth != 0) {
+                out.append(path.substring(i));
+                break;
+            }
+            out.append('{').append(path, i + 1, colon).append('}');
+            i = end;
+        }
+        return out.toString();
     }
 
     /** The target lines of routes: the handler method, or the route's own cite for a lambda. */
     String routeTargets(List<Route> routes) {
         StringBuilder out = new StringBuilder();
         for (Route r : routes) {
-            List<FMethod> ms =
-                    r.handler() == null ? List.of() : findMethods(r.owner() + "." + r.handler());
+            List<FMethod> ms = handlerMethods(r);
             if (ms.isEmpty()) {
                 String handler = handlerText(r);
                 out.append(
@@ -496,17 +649,27 @@ final class Lookup {
     }
 
     /** The rows of a config key: the fields bound to it, then its lines in the config files. */
-    List<String> configRows(String key) {
-        List<String> rows = new ArrayList<>();
+    List<Reply.Row> configRows(String key) {
+        List<Reply.Row> rows = new ArrayList<>();
         for (ConfigKeys.Bound b : config.boundTo(key)) {
-            rows.add(
-                    row(
-                            b.owner().file.path,
-                            b.bind().line(),
-                            b.owner().display() + "." + b.bind().field()));
+            rows.add(row(b.owner().file.path, b.bind().line(), boundName(b)));
         }
         config.linesOf(key).forEach(l -> rows.add(row(l.file(), l.line(), key)));
         return rows;
+    }
+
+    /** What a key is bound to: a field, a method that reads it, or the type its condition is on. */
+    static String boundName(ConfigKeys.Bound b) {
+        String owner = b.owner().display();
+        return b.bind().field().equals(b.owner().simple) ? owner : owner + "." + b.bind().field();
+    }
+
+    /** The fields bound to a key. */
+    List<Member> boundMembers(String key) {
+        return config.boundTo(key).stream()
+                .filter(b -> b.owner().member(b.bind().field()) != null)
+                .map(b -> new Member(b.owner(), b.owner().member(b.bind().field())))
+                .toList();
     }
 
     /** The accessors of the fields bound to a key. */

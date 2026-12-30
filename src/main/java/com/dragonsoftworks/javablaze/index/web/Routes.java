@@ -2,15 +2,12 @@ package com.dragonsoftworks.javablaze.index.web;
 
 import com.dragonsoftworks.javablaze.model.web.UiRoute;
 import com.dragonsoftworks.javablaze.model.web.WebNode;
-import com.dragonsoftworks.javablaze.rules.web.AngularRouter;
 import com.dragonsoftworks.javablaze.rules.web.Fold;
 import com.dragonsoftworks.javablaze.rules.web.HttpRules;
 import com.dragonsoftworks.javablaze.rules.web.ReactRouter;
 
 import org.jspecify.annotations.Nullable;
 
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -19,14 +16,13 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Matcher;
+import java.util.stream.Stream;
 
 /**
  * The React Router routes of a web file: {@code <Route>} elements and route objects, nested paths
- * joined to their parent's. A route whose path does not fold, or that shows no component, gives no
- * row.
+ * joined to their parent's, and the {@code <Routes>} of a page shown under {@code /x/*} joined to
+ * {@code /x}. A route whose path does not fold, or that shows no component, gives no row.
  */
 final class Routes {
 
@@ -40,7 +36,6 @@ final class Routes {
         boolean index;
         @Nullable String component;
         @Nullable String componentFile;
-        boolean object;
         int[] children;
         final List<String> childrenNames = new ArrayList<>();
         @Nullable String linkName;
@@ -60,7 +55,6 @@ final class Routes {
         final List<Item> elements = new ArrayList<>();
         final List<int[]> allowed = new ArrayList<>();
         final Map<String, int[]> decls = new HashMap<>();
-        final List<String> imports = new ArrayList<>();
         Set<String> linked = Set.of();
         List<Item> live = List.of();
 
@@ -89,17 +83,16 @@ final class Routes {
             }
         }
         sample.values().parallelStream()
-                .forEach(
-                        f -> {
-                            syntax.warm(f, objectsQuery());
-                            syntax.warm(f, ReactRouter.decls());
-                            syntax.warm(f, callsQuery(Syntax.langOf(f)));
-                            syntax.warm(f, HttpRules.wrapperContext());
-                            syntax.warm(f, HttpRules.wrapperTypes());
-                            if (Syntax.langOf(f) != Syntax.Lang.TS) {
-                                syntax.warm(f, ReactRouter.jsx());
-                            }
-                        });
+                .forEach(f -> {
+                    syntax.warm(f, ReactRouter.objects());
+                    syntax.warm(f, ReactRouter.decls());
+                    syntax.warm(f, ReactRouter.calls());
+                    syntax.warm(f, HttpRules.wrapperContext());
+                    syntax.warm(f, HttpRules.wrapperTypes());
+                    if (Syntax.langOf(f) != Syntax.Lang.TS) {
+                        syntax.warm(f, ReactRouter.jsx());
+                    }
+                });
     }
 
     /** The routes of the listed files; a file's routes join the parent that links to them. */
@@ -138,18 +131,10 @@ final class Routes {
         if (text == null || lang == null || lang == Syntax.Lang.HTML) {
             return null;
         }
-        boolean routes = ReactRouter.HINT.matcher(text).find();
-        boolean module = lang == Syntax.Lang.TS && AngularRouter.MODULE.matcher(text).find();
-        if (!routes && !module) {
+        if (!ReactRouter.HINT.matcher(text).find() || text.contains("@angular/router")) {
             return null;
         }
         Parsed p = new Parsed(file);
-        if (module) {
-            p.imports.addAll(AngularRouter.imports(text));
-        }
-        if (!routes) {
-            return p;
-        }
         read(p, text, lang);
         return p;
     }
@@ -161,12 +146,16 @@ final class Routes {
         if (lang != Syntax.Lang.TS) {
             p.elements.addAll(elements(file, text));
         }
+        Map<String, @Nullable String> lazies = new HashMap<>();
         for (Map<String, WebNode> m : syntax.query(file, text, ReactRouter.decls())) {
             WebNode v = m.get("dv");
             p.decls.put(m.get("dn").text(), new int[] {v.start(), v.end()});
+            if (isLazy(v)) {
+                lazies.put(m.get("dn").text(), lazyFile(file, v));
+            }
         }
         Set<String> passed = new HashSet<>();
-        for (Map<String, WebNode> m : syntax.query(file, text, callsQuery(lang))) {
+        for (Map<String, WebNode> m : syntax.query(file, text, ReactRouter.calls())) {
             WebNode args = m.get("args");
             p.allowed.add(new int[] {args.start(), args.end()});
             for (WebNode a : args.children()) {
@@ -176,18 +165,12 @@ final class Routes {
             }
         }
         passed.forEach(n -> addDecl(p, n));
-    }
-
-    /** The object query of both routers in one pass; they share the {@code path} and children. */
-    private static String objectsQuery() {
-        return ReactRouter.objects() + " " + AngularRouter.objects();
-    }
-
-    /** The router-call query; typescript also gets the Angular patterns, others lack its nodes. */
-    private static String callsQuery(Syntax.@Nullable Lang lang) {
-        return lang == Syntax.Lang.TS
-                ? ReactRouter.calls() + " " + AngularRouter.calls()
-                : ReactRouter.calls();
+        Stream.concat(p.objects.stream(), p.elements.stream())
+                .filter(it -> it.linkName != null && lazies.get(it.linkName) != null)
+                .forEach(it -> {
+                    it.linkFile = lazies.get(it.linkName);
+                    it.componentFile = it.linkFile;
+                });
     }
 
     private static void addDecl(Parsed p, String name) {
@@ -263,7 +246,11 @@ final class Routes {
     }
 
     private void link(
-            Parsed p, Item it, Map<String, Parsed> parsed, @Nullable String name, boolean byChildren) {
+            Parsed p,
+            Item it,
+            Map<String, Parsed> parsed,
+            @Nullable String name,
+            boolean byChildren) {
         Resolve.Binding b = name == null ? null : resolve.bind(p.file, name);
         String file = it.linkFile != null ? it.linkFile : b == null ? null : b.file();
         Parsed t = file == null ? null : parsed.get(file);
@@ -272,20 +259,6 @@ final class Routes {
             return;
         }
         adopt(t, range, it);
-        if (it.linkFile != null) {
-            followImports(t, it, parsed);
-        }
-    }
-
-    /** A module that imports routing modules passes its parent on to their routes; one level only. */
-    private void followImports(Parsed t, Item parent, Map<String, Parsed> parsed) {
-        for (String name : t.imports) {
-            Resolve.Binding b = resolve.bind(t.file, name);
-            Parsed next = b == null ? null : parsed.get(b.file());
-            if (next != null) {
-                adopt(next, null, parent);
-            }
-        }
     }
 
     /** Makes the item the parent of the roots of a file, within a range when given. */
@@ -300,11 +273,7 @@ final class Routes {
     }
 
     private @Nullable String text(String file) {
-        try {
-            return Files.readString(root.resolve(file));
-        } catch (IOException | RuntimeException e) {
-            return null;
-        }
+        return RepoFiles.read(root, file);
     }
 
     // ---- nesting
@@ -327,6 +296,8 @@ final class Routes {
         if (parent != null) {
             join(parent, parent.peers);
             above = parent.full;
+            // one of two parents' paths is no answer for what hangs below either
+            it.conflict |= parent.conflict;
         }
         it.full = fullPath(it, above);
         it.joining = false;
@@ -334,15 +305,18 @@ final class Routes {
     }
 
     private static @Nullable String fullPath(Item it, @Nullable String above) {
-        String full;
         if (above == null || (it.hasPath && it.path == null)) {
-            full = null;
-        } else if (!it.hasPath) {
-            full = above;
-        } else {
-            full = tidy(it.path.startsWith("/") ? it.path : above + "/" + it.path);
+            return null;
         }
-        return full != null && full.isEmpty() ? "/" : full;
+        boolean splat = above.endsWith("/*");
+        String base = splat ? above.substring(0, above.length() - 2) : above;
+        String full = base;
+        if (it.hasPath) {
+            // a <Routes> further down matches what the splat left, with or without a leading slash
+            boolean whole = !splat && it.path.startsWith("/");
+            full = tidy(whole ? it.path : base + "/" + it.path);
+        }
+        return full.isEmpty() ? "/" : full;
     }
 
     /** The innermost route that holds this one, as a child array for objects. */
@@ -374,7 +348,7 @@ final class Routes {
 
     private List<Item> objects(String file, String text) {
         Map<Integer, Item> byObject = new HashMap<>();
-        for (Map<String, WebNode> m : syntax.query(file, text, objectsQuery())) {
+        for (Map<String, WebNode> m : syntax.query(file, text, ReactRouter.objects())) {
             WebNode o = m.get("span_o");
             Item it = byObject.computeIfAbsent(o.start(), s -> object(o));
             WebNode named = m.get("cl");
@@ -390,12 +364,11 @@ final class Routes {
             property(file, it, m.get("k").text(), m.get("v"));
         }
         List<Item> out = new ArrayList<>(byObject.values());
-        out.removeIf(
-                i ->
-                        i.component == null
-                                && i.children == null
-                                && i.childrenNames.isEmpty()
-                                && i.linkFile == null);
+        out.removeIf(i ->
+                i.component == null
+                        && i.children == null
+                        && i.childrenNames.isEmpty()
+                        && i.linkFile == null);
         return out;
     }
 
@@ -404,7 +377,6 @@ final class Routes {
         it.start = o.start();
         it.end = o.end();
         it.line = o.line();
-        it.object = true;
         return it;
     }
 
@@ -416,33 +388,23 @@ final class Routes {
             }
             case ReactRouter.INDEX -> it.index = "true".equals(v.text());
             case ReactRouter.ELEMENT -> shows(file, it, elementName(v));
-            case ReactRouter.COMPONENT -> shows(file, it, "identifier".equals(v.kind()) ? v.text() : null);
+            case ReactRouter.COMPONENT -> shows(file, it, componentName(v));
             case ReactRouter.LAZY -> {
                 it.component = lazyName(file, v);
                 it.linkFile = lazyFile(file, v);
                 it.componentFile = it.linkFile;
             }
-            case AngularRouter.COMPONENT -> {
-                it.component = "identifier".equals(v.kind()) ? v.text() : null;
-                it.componentFile =
-                        Optional.ofNullable(it.component)
-                                .map(n -> resolve.bind(file, n))
-                                .map(Resolve.Binding::file)
-                                .orElse(null);
-            }
-            case AngularRouter.LOAD_COMPONENT -> {
-                it.componentFile = lazyFile(file, v);
-                it.component = Optional.ofNullable(thenName(v)).orElseGet(() -> lazyName(file, v));
-            }
-            case AngularRouter.LOAD_CHILDREN -> it.linkFile = lazyFile(file, v);
-            default -> { }
+            default -> {}
         }
     }
 
-    /** The name a loader's {@code .then(m => m.X)} picks, or null. */
-    private static @Nullable String thenName(WebNode loader) {
-        Matcher m = AngularRouter.THEN.matcher(leaves(loader));
-        return m.find() ? m.group(1) : null;
+    /** The name a {@code Component} value gives: an identifier or a member expression. */
+    private static @Nullable String componentName(WebNode v) {
+        if (!"identifier".equals(v.kind()) && !"member_expression".equals(v.kind())) {
+            return null;
+        }
+        String name = leaves(v);
+        return name.isEmpty() ? null : name;
     }
 
     /** Sets what a route shows; a plain name is also the link to a file with nested routes. */
@@ -451,7 +413,10 @@ final class Routes {
         boolean plain = name != null && name.matches("[A-Za-z_$][\\w$]*");
         it.linkName = plain ? name : null;
         Resolve.Binding b = plain ? resolve.bind(file, name) : null;
-        it.componentFile = Optional.ofNullable(b).map(Resolve.Binding::file).orElse(null);
+        it.componentFile = null;
+        if (b != null) {
+            it.componentFile = b.file();
+        }
     }
 
     // ---- elements
@@ -504,21 +469,36 @@ final class Routes {
 
     // ---- components
 
-    /** The component an {@code element} value shows: its first tag that is not a wrapper. */
+    /**
+     * The component an {@code element} value shows. An element around exactly one other is a guard
+     * or a layout and is looked through.
+     */
     private static @Nullable String elementName(WebNode value) {
-        List<String> names = new ArrayList<>();
-        tags(value, names);
-        return names.stream().filter(n -> !ReactRouter.WRAPPERS.contains(n)).findFirst().orElse(null);
+        if ("jsx_self_closing_element".equals(value.kind())) {
+            return shown(value);
+        }
+        if ("jsx_element".equals(value.kind())) {
+            List<WebNode> inner = value.children().stream().filter(Routes::isElement).toList();
+            String within = inner.isEmpty() ? null : elementName(inner.get(0));
+            String around = value.children().isEmpty() ? null : shown(value.children().get(0));
+            return within != null && (inner.size() == 1 || around == null) ? within : around;
+        }
+        return value.children().stream()
+                .map(Routes::elementName)
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(null);
     }
 
-    private static void tags(WebNode n, List<String> out) {
-        if ("jsx_self_closing_element".equals(n.kind()) || "jsx_opening_element".equals(n.kind())) {
-            WebNode name = n.child("name");
-            if (name != null) {
-                out.add(leaves(name));
-            }
-        }
-        n.children().forEach(c -> tags(c, out));
+    private static boolean isElement(WebNode n) {
+        return "jsx_element".equals(n.kind()) || "jsx_self_closing_element".equals(n.kind());
+    }
+
+    /** The name of a tag, or null for a fragment or a wrapper of the library. */
+    private static @Nullable String shown(WebNode tag) {
+        WebNode name = tag.child("name");
+        String text = name == null ? null : leaves(name);
+        return text == null || ReactRouter.WRAPPERS.contains(text) ? null : text;
     }
 
     private static String leaves(WebNode n) {
@@ -528,6 +508,12 @@ final class Routes {
         StringBuilder b = new StringBuilder();
         n.children().forEach(c -> b.append(leaves(c)));
         return b.toString();
+    }
+
+    /** Whether a constant holds {@code lazy(() => import(...))}. */
+    private static boolean isLazy(WebNode value) {
+        WebNode fn = "call_expression".equals(value.kind()) ? value.child("function") : null;
+        return fn != null && leaves(fn).matches("(React\\.)?lazy");
     }
 
     /** The component a {@code lazy} loader imports: the stem of the file its specifier names. */
@@ -558,7 +544,10 @@ final class Routes {
             WebNode first =
                     args == null
                             ? null
-                            : args.children().stream().filter(WebNode::named).findFirst().orElse(null);
+                            : args.children().stream()
+                                    .filter(WebNode::named)
+                                    .findFirst()
+                                    .orElse(null);
             return first == null ? null : Fold.fold(first, Fold.Scope.NONE);
         }
         for (WebNode c : n.children()) {

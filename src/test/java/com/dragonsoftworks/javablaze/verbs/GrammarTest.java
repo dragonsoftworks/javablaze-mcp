@@ -20,7 +20,8 @@ class GrammarTest {
         Fixtures.write(
                 root,
                 "u/Util.java",
-                "package u; public class Util { public static boolean isDeleted(Order o) { return true; } }");
+                "package u; public class Util { public static boolean isDeleted(Order o) { return"
+                        + " true; } }");
         Fixtures.write(
                 root,
                 "u/Order.java",
@@ -28,19 +29,23 @@ class GrammarTest {
         Fixtures.write(
                 root,
                 "a/Q.java",
-                "package a; import u.Util; import u.Order; class Q { boolean x(Order o) { return Util.isDeleted(o); } }");
+                "package a; import u.Util; import u.Order; class Q { boolean x(Order o) { return"
+                        + " Util.isDeleted(o); } }");
         Fixtures.write(
                 root,
                 "a/S.java",
-                "package a; import static u.Util.isDeleted; import u.Order; class S { boolean y(Order o) { return isDeleted(o); } }");
+                "package a; import static u.Util.isDeleted; import u.Order; class S { boolean"
+                        + " y(Order o) { return isDeleted(o); } }");
         Fixtures.write(
                 root,
                 "a/R.java",
-                "package a; import u.Order; class R { boolean isDeleted(Order o) { return false; } boolean z(Order o) { return isDeleted(o) || o.isDeleted(); } }");
+                "package a; import u.Order; class R { boolean isDeleted(Order o) { return false; }"
+                        + " boolean z(Order o) { return isDeleted(o) || o.isDeleted(); } }");
         Fixtures.write(
                 root,
                 "a/M.java",
-                "package a; import u.Util; import java.util.List; class M { long w(List<u.Order> l) { return l.stream().filter(Util::isDeleted).count(); } }");
+                "package a; import u.Util; import java.util.List; class M { long w(List<u.Order> l)"
+                        + " { return l.stream().filter(Util::isDeleted).count(); } }");
         Grammar ask = new Grammar(SourceIndex.build(root, 2));
         String out = ask.answer("used_by Util.isDeleted(Order)");
         assertTrue(out.contains("a/Q.java:1  Q.x"), out);
@@ -89,13 +94,16 @@ class GrammarTest {
         Fixtures.write(
                 root,
                 "a/SvcImpl.java",
-                "package a; public class SvcImpl implements Svc { public String run(String s) { return s.trim(); } }");
+                "package a; public class SvcImpl implements Svc { public String run(String s) {"
+                        + " return s.trim(); } }");
         Fixtures.write(
                 root,
                 "a/Use.java",
-                "package a; import org.springframework.web.bind.annotation.GetMapping; import org.springframework.context.event.EventListener; import org.springframework.web.bind.annotation.RestController;"
-                        + " @RestController class Use { Svc svc; @GetMapping(\"/x\") String get() { return svc.run(\"a\"); }"
-                        + " @EventListener void on(String e) { get(); } }");
+                "package a; import org.springframework.web.bind.annotation.GetMapping; import"
+                        + " org.springframework.context.event.EventListener; import"
+                        + " org.springframework.web.bind.annotation.RestController; @RestController"
+                        + " class Use { Svc svc; @GetMapping(\"/x\") String get() { return"
+                        + " svc.run(\"a\"); } @EventListener void on(String e) { get(); } }");
         Fixtures.write(
                 root, "a/Top.java", "package a; class Top { String t(Use u) { return u.get(); } }");
         return new Grammar(SourceIndex.build(root, 2));
@@ -169,6 +177,26 @@ class GrammarTest {
 
     private static List<String> callerRows(String out) {
         return out.lines().filter(l -> l.contains("  Order.m")).toList();
+    }
+
+    @Test
+    void anyRouteIsATargetForUsedByAndCalls(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Orders.java",
+                "package p;\n"
+                        + "import org.springframework.web.bind.annotation.*;\n"
+                        + "@RestController\n"
+                        + "public class Orders {\n"
+                        + "  @RequestMapping(\"/orders\") void list() {}\n"
+                        + "}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String used = g.answer("used_by ANY /orders");
+        assertFalse(used.contains("Not found"), used);
+        assertTrue(used.contains("Orders.list"), used);
+        String calls = g.answer("calls ANY /orders");
+        assertFalse(calls.contains("Not found"), calls);
+        assertTrue(calls.contains("Orders.list"), calls);
     }
 
     @Test

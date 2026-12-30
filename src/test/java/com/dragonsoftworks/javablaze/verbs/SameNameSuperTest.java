@@ -22,9 +22,7 @@ class SameNameSuperTest {
         Fixtures.write(root, "b/Base.java", "package b; public interface Base {}");
         Fixtures.write(root, "b/Plain.java", "package b; class Plain implements Base {}");
         Fixtures.write(
-                root,
-                "c/Heard.java",
-                "package c; import a.Base; class Heard implements Base {}");
+                root, "c/Heard.java", "package c; import a.Base; class Heard implements Base {}");
         String out = new Grammar(SourceIndex.build(root, 2)).answer("entry_points");
         assertTrue(out.contains("Heard"), out);
         assertFalse(out.contains("Plain"), out);

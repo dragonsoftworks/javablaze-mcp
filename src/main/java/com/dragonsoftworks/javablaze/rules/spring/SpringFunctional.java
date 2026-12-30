@@ -3,8 +3,8 @@ package com.dragonsoftworks.javablaze.rules.spring;
 import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.rules.Endpoint;
 import com.dragonsoftworks.javablaze.rules.support.Names;
+import com.dragonsoftworks.javablaze.rules.support.TypeVisitor;
 
-import org.eclipse.jdt.internal.compiler.ASTVisitor;
 import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.AllocationExpression;
 import org.eclipse.jdt.internal.compiler.ast.Block;
@@ -24,27 +24,23 @@ import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.TypeReference;
 import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
 import org.eclipse.jdt.internal.compiler.lookup.ClassScope;
-import org.eclipse.jdt.internal.compiler.lookup.CompilationUnitScope;
 
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.IntUnaryOperator;
 
 /**
  * Functional routes of one file: {@code route()...GET("/p", handler)...build()} chains, {@code
- * route(GET("/p"), handler)} and {@code andRoute}, under a literal {@code nest(path("/x"), chain)}.
- * Only what the written code says; a path or handler that is not a literal or a method reference is
- * named unknown.
+ * route(GET("/p"), handler)} and {@code andRoute}, under a literal {@code nest(path("/x"), chain)}
+ * or {@code path("/x", lambda)}. Only what the written code says; a path or handler that is not a
+ * literal or a method reference is named unknown.
  */
 public final class SpringFunctional {
 
-    static final String OUTSIDE = "(initializer)";
-
-    private static final Set<String> VERBS =
-            Set.of("GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS");
+    /** The enclosing name of code outside every method. */
+    public static final String OUTSIDE = "(initializer)";
 
     private SpringFunctional() {}
 
@@ -96,13 +92,13 @@ public final class SpringFunctional {
                 : new String[] {"new " + new String(made.type.getLastToken()), a + "/" + b};
     }
 
-    private static String literal(Expression e) {
-        return e != null && e.getClass() == StringLiteral.class
-                ? new String(((StringLiteral) e).source())
+    static String literal(Expression e) {
+        return e instanceof StringLiteral s && s.getClass() == StringLiteral.class
+                ? new String(s.source())
                 : null;
     }
 
-    private static final class Walk extends ASTVisitor {
+    private static final class Walk extends TypeVisitor {
         private final String file;
         private final IntUnaryOperator line;
         private final List<Route> out;
@@ -116,7 +112,8 @@ public final class SpringFunctional {
             this.out = out;
         }
 
-        private boolean enterType(TypeDeclaration td) {
+        @Override
+        protected boolean enterType(TypeDeclaration td) {
             boolean anon =
                     (td.bits & org.eclipse.jdt.internal.compiler.ast.ASTNode.IsAnonymousType) != 0;
             types.add(anon ? "<anon>" : new String(td.name));
@@ -124,39 +121,10 @@ public final class SpringFunctional {
             return true;
         }
 
-        private void exitType() {
+        @Override
+        protected void exitType() {
             types.remove(types.size() - 1);
             methods.remove(methods.size() - 1);
-        }
-
-        @Override
-        public boolean visit(TypeDeclaration td, CompilationUnitScope s) {
-            return enterType(td);
-        }
-
-        @Override
-        public void endVisit(TypeDeclaration td, CompilationUnitScope s) {
-            exitType();
-        }
-
-        @Override
-        public boolean visit(TypeDeclaration td, ClassScope s) {
-            return enterType(td);
-        }
-
-        @Override
-        public void endVisit(TypeDeclaration td, ClassScope s) {
-            exitType();
-        }
-
-        @Override
-        public boolean visit(TypeDeclaration td, BlockScope s) {
-            return enterType(td);
-        }
-
-        @Override
-        public void endVisit(TypeDeclaration td, BlockScope s) {
-            exitType();
         }
 
         private boolean enterMethod(String name) {
@@ -192,38 +160,72 @@ public final class SpringFunctional {
         public boolean visit(MessageSend ms, BlockScope s) {
             String name = new String(ms.selector);
             int argc = ms.arguments == null ? 0 : ms.arguments.length;
-            if ("nest".equals(name) && argc == 2) {
+            if (argc == 2 && opensScope(ms, name)) {
                 nest(ms);
-            } else if (VERBS.contains(name) && argc >= 1 && chainOfRoute(ms)) {
-                add(ms, name, ms.arguments[0], argc > 1 ? ms.arguments[1] : null);
-            } else if (("route".equals(name) || "andRoute".equals(name))
-                    && argc == 2
-                    && ms.arguments[0] instanceof MessageSend p
-                    && VERBS.contains(new String(p.selector))) {
-                add(ms, new String(p.selector), predicatePath(p), ms.arguments[1]);
+            } else if (RequestPredicate.VERBS.contains(name) && argc >= 1 && chainOfRoute(ms)) {
+                verbCall(ms, name);
+            } else if (("route".equals(name) || "andRoute".equals(name)) && argc == 2) {
+                RequestPredicate p = RequestPredicate.of(ms.arguments[0]);
+                if (p != null && p.verb() != null) {
+                    add(ms, p.verb(), p.path(), ms.arguments[1]);
+                }
             }
             return true;
         }
 
-        private Expression predicatePath(MessageSend p) {
-            return p.arguments != null && p.arguments.length == 1 ? p.arguments[0] : null;
+        /** The builder's {@code GET(..)}: a path or predicate, unless the handler comes first. */
+        private void verbCall(MessageSend ms, String verb) {
+            Expression first = ms.arguments[0];
+            boolean bare = isFunction(first);
+            add(
+                    ms,
+                    verb,
+                    bare ? "" : RequestPredicate.pathOf(first),
+                    bare ? first : handlerAfterPath(ms.arguments));
         }
 
         /**
-         * nest(path("/x") or "/x", chain or lambda): the calls inside carry the prefix, joined to
-         * an outer one. A prefix that is not a literal marks them unknown.
+         * The first function after the path: predicates stand before it, springdoc's operation
+         * lambda after it. Without one, the last argument.
+         */
+        private static Expression handlerAfterPath(Expression[] args) {
+            for (int i = 1; i < args.length; i++) {
+                if (isFunction(args[i])) {
+                    return args[i];
+                }
+            }
+            return args.length > 1 ? args[args.length - 1] : null;
+        }
+
+        private static boolean isFunction(Expression e) {
+            return e instanceof ReferenceExpression || e instanceof LambdaExpression;
+        }
+
+        /** {@code nest(predicate, routes)}, or the builder's {@code path(prefix, lambda)}. */
+        private boolean opensScope(MessageSend ms, String name) {
+            return "nest".equals(name)
+                    || "path".equals(name)
+                            && ms.arguments[1] instanceof LambdaExpression
+                            && chainOfRoute(ms);
+        }
+
+        /**
+         * The calls inside a scope carry the path its predicate or literal names, joined to an
+         * outer one. A path that cannot be read marks them unknown.
          */
         private void nest(MessageSend ms) {
-            String lit = prefixLiteral(ms.arguments[0]);
-            String outer = nested.getOrDefault(ms, "");
-            String prefix = lit == null || outer == null ? null : Endpoint.joinPath(outer, lit);
+            String prefix =
+                    RequestPredicate.under(
+                            nested.getOrDefault(ms, ""), RequestPredicate.pathOf(ms.arguments[0]));
             Expression body = ms.arguments[1];
-            if (!(body instanceof LambdaExpression lam)) {
-                mark(body, prefix);
-            } else if (lam.body() instanceof Block block) {
-                markBlock(block, prefix);
+            if (body instanceof LambdaExpression lam) {
+                if (lam.body() instanceof Block block) {
+                    markBlock(block, prefix);
+                } else {
+                    mark(lam.body(), prefix);
+                }
             } else {
-                mark(lam.body(), prefix);
+                mark(body, prefix);
             }
         }
 
@@ -234,16 +236,6 @@ public final class SpringFunctional {
             for (Object st : block.statements) {
                 mark(st instanceof ReturnStatement r ? r.expression : st, prefix);
             }
-        }
-
-        private static String prefixLiteral(Expression pred) {
-            if (pred instanceof MessageSend p
-                    && "path".equals(new String(p.selector))
-                    && p.arguments != null
-                    && p.arguments.length == 1) {
-                return literal(p.arguments[0]);
-            }
-            return literal(pred);
         }
 
         private void mark(Object node, String prefix) {
@@ -266,17 +258,11 @@ public final class SpringFunctional {
                     || root != null && "route".equals(new String(root.selector));
         }
 
-        private void add(MessageSend ms, String verb, Expression pathArg, Expression handler) {
-            boolean bare =
-                    pathArg instanceof ReferenceExpression || pathArg instanceof LambdaExpression;
-            if (bare) {
-                handler = pathArg;
-            }
-            String lit = bare ? "" : literal(pathArg);
+        private void add(MessageSend ms, String verb, String lit, Expression handler) {
             String prefix = nested.getOrDefault(ms, "");
             boolean known = lit != null && prefix != null;
             String path = known ? Endpoint.joinPath(prefix, lit) : "";
-            int l = line.applyAsInt((int) (ms.nameSourcePosition >>> 32));
+            int l = line.applyAsInt(Math.toIntExact(ms.nameSourcePosition >>> 32));
             String owner = String.join(".", types);
             String enclosing = methods.get(methods.size() - 1);
             if (handler instanceof ReferenceExpression re) {
@@ -290,22 +276,13 @@ public final class SpringFunctional {
                                 owner,
                                 receiver(re.lhs),
                                 0,
-                                enclosing));
+                                enclosing,
+                                null));
             } else if (handler instanceof LambdaExpression) {
                 int end = line.applyAsInt(handler.sourceEnd);
-                out.add(new Route(verb, path, file, l, null, owner, null, end, enclosing));
+                out.add(new Route(verb, path, file, l, null, owner, null, end, enclosing, null));
             } else {
-                out.add(
-                        new Route(
-                                verb,
-                                path,
-                                file,
-                                l,
-                                null,
-                                owner,
-                                null,
-                                0,
-                                enclosing));
+                out.add(new Route(verb, path, file, l, null, owner, null, 0, enclosing, null));
             }
         }
 
@@ -323,7 +300,7 @@ public final class SpringFunctional {
             if (lhs instanceof TypeReference tr) {
                 return Names.typeName(tr);
             }
-            return "(unknown)";
+            return lhs.toString();
         }
     }
 }

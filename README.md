@@ -49,9 +49,10 @@ We asked Claude Sonnet the same question twice per row: once with javablaze, onc
 **Well-supported & tested**
 - **Java backends (no build required):** Spring Web (MVC, functional routes), JAX-RS, Spring and Kafka listeners,
   `@Scheduled`, `@Value` and configuration keys, Lombok-generated members, multi-module Maven and Gradle layouts.
-- **Web frontends (TypeScript, JavaScript, TSX, JSX):** read only to join browser requests to Java routes.
-  `fetch`, `axios`, Angular `HttpClient`, the wrappers and generated clients around them, React Router and Angular
-  route tables, and the types and schemas a request names (zod, yup, joi, valibot).
+- **Web frontends (TypeScript, JavaScript, TSX, JSX):** who uses a type, class, function, member or component, templates
+  included; what a declaration calls; its source; and the browser requests joined to Java routes.
+  `fetch`, `axios`, Angular `HttpClient` and `httpResource`, the wrappers and generated clients around them, React Router
+  and Angular route tables, and the types and schemas a request names (zod, yup, joi, valibot).
 
 **Partial / not read**
 - **Vue:** `.vue` single-file components are not read; their requests are recorded misses.
@@ -165,38 +166,91 @@ args = ["--enable-native-access=ALL-UNNAMED", "-jar", "/Users/you/tools/javablaz
 
 The `--enable-native-access` flag silences a warning from the bundled tree-sitter natives.
 
+To cap its memory, add `-Xmx512m` before `-jar`, or `-Xmx1g` for a repository above a million lines. A cap that is too
+small ends the server.
+
 ### 4. Instruct your AI assistant to use it (optional)
 
 The server already sends the assistant short usage instructions, but a line in your project's instruction file makes it
 reach for javablaze first. Add this to `CLAUDE.md` (Claude Code), `AGENTS.md` (Codex and others) or your Cursor rules:
 
 ```markdown
-## Java code navigation
-Use the `javablaze` MCP tools before `grep` or reading files for Java questions:
-- `search` to find a type, method, route or config key by name.
-- `used_by` before changing anything: who calls or uses it, up to routes and listeners.
-- `calls` to see what a method or route handler calls, down to repositories.
-- `entry_points` to list routes, listeners and scheduled jobs.
-Rows are `file:line`: read only those lines. A missing row means "not found by name", not "does not exist". Use
-`grep` for string literals, config values and non-Java files.
+## Reading code
+For .java, .ts and .html files, tests too, ask the `javablaze` tools instead of the shell, several names in one call:
+- `cat F` -> `source F`; `sed -n '10,80p' F` -> `source F:10-80`; `grep -n 'class X'` -> `source X`
+- `grep -rn X` -> `used_by X`; `grep 'new X('` -> `used_by X::new`; `find -name '*X*'` -> `search *X*`
+- before a change: `used_by` who uses it, `calls` what it runs; after it: `tests` which tests to run, and the command
+Shell grep is for a word inside texts and strings, and for other files. A missing row means "not found by name", not
+"does not exist".
+```
+
+An agent that starts from a brief uses the tools most when the brief opens with calls that are ready to run, rather than
+with advice. Name the code to change, one example to copy, and the tests to extend with their fixtures:
+
+```markdown
+Reading code: always pass root=/path/to/the/worktree. Make these calls first, all in one message:
+- source target="OrderMapper.toSummary, OrderRepository.search"  (the code to change)
+- source target="web/src/app/cart/cart.component.ts:25-50"  (an example to copy)
+- source target="OrderRepositoryTest, TestShop"  (the tests to extend and their fixtures)
+- used_by target="OrderSummary, OrderRepository.search"
+After that, never run grep, sed, cat, head or find on a .java, .ts or .html file, in the shell either.
+```
+
+Some agents do nearly all their work in the shell and forget the tools. Give those the same questions as a shell
+command: put `java -jar javablaze-mcp.jar ask --source . "$1"` in a script, here `jb`, and end the brief with
+
+```markdown
+`jb` is javablaze in the shell:
+- `sed -n '10,80p' F`; `cat G` -> `jb 'source F:10-80, G'`; `grep -n 'class X'` -> `jb 'source X'`
+- `grep -rn X` -> `jb 'used_by X'`; `grep 'new X('` -> `jb 'used_by X::new'`; `find -name '*X*'` -> `jb 'search *X*'`
+- which tests, and how to run them -> `jb 'tests X'`
+The one exception is a word inside texts and strings. For other files use the shell as you like.
 ```
 
 ## MCP tools
 
-Four tools, one row shape: `file:line  Subject  [tag]`, 100 rows per page.
+Six tools, one row shape: `file:line  Subject  [tag]`, 100 rows per page (`source` returns code lines instead and
+caps a reply at 800 code lines). Neighbouring rows of one file name it once:
+
+```
+used_by (3)
+  frontend/a/inbox.page.html:97  InboxPage  [template]
+  frontend/a/connections.page.ts
+    :33  connections.page.ts
+    :58  ConnectionsPage  [template]
+```
 
 | Tool | When to use it | Example |
 |---|---|---|
-| `search` | Where is it: types, members, routes and config keys by name. `*` and `?` match, case-blind; `Type.*` lists members. | `search("Order*")` |
-| `used_by` | Before changing a type, method, field, constant, route or config key: who uses it, level by level up to routes and listeners (`depth` 1 to 5). | `used_by("Order.status")` |
-| `calls` | What a method or route handler calls, down to repositories (`depth` 1 to 3). An interface method lists its implementations. | `calls("OrderController.create(Order)")` |
-| `entry_points` | What runs on its own: routes, listeners, scheduled jobs, UI routes. Takes an optional filter word. | `entry_points("scheduled")` |
+| `search` | Where is it: types, members, routes and config keys by name. `*` and `?` match, case-blind; `Type.*` lists members (`Outer.Inner.*` those of a nested type; test types, and for a dotted pattern their members, stand in a last `tests` section), `app.mail.*` lists config keys and the fields they bind; `@Scheduled` lists the declarations that carry the annotation, a library's too. Up to 20 patterns may be comma-separated. | `search("Order*")` |
+| `used_by` | Before changing a type, method, constructor, field, constant, route or config key: who uses it, level by level up to routes and listeners (`depth` 1 to 5). A test helper or test type works too, for a name main code lacks. A last line counts the tests that reach the target and gives the `tests` call that lists them. A constructor is `Type(A,B)`, `Type()` or `Type::new`; up to 20 names may be comma-separated. | `used_by("Order.status")` |
+| `calls` | What a method, constructor or route handler calls, down to repositories (`depth` 1 to 3). An interface method lists its implementations. A TypeScript function or class member works too, up to the Java routes its requests reach. A test works too, for a name main code lacks. A constructor is `Type(A,B)`, `Type()` or `Type::new`; up to 20 names may be comma-separated. | `calls("OrderController.create(Order)")` |
+| `source` | Read the source of a method, constructor, field or type: declaration lines with annotations and Javadoc, a `uses` section for fields of its own type it reads or writes, interface implementations, the code of a type of up to 200 lines, or a longer type's members with their signatures and first doc sentence (an Angular class also its selector or pipe name, template and styles); the same for TypeScript declarations; how many tests reach what it shows; a file path gives the whole file with its imports up to 200 lines, a spec too, else its outline, for an Angular `.html` template its components, control flow, forms and headings with their lines and the call for all its code; in an outline a longer declaration reads `:first-last` and each nested type is one row. Java test code answers, tagged `[test]`, for a name main code lacks or the path of a test file. `Order.java:120` or `Order.java:120-140` gives the member or short type on those lines; a name several types share lists them. Up to 20 names may be comma-separated; no `page` or `depth`. | `source("OrderService.place(Order)")` |
+| `tests` | After a change: the test classes and Angular specs that reach some names or files, also through helpers, other code or by requesting a route: `[through POST /orders]`. Up to 20 names or paths get one answer, each test once, the nearest first, 20 a page, then the Maven, Gradle or Angular commands that run the tests listed. | `tests("Order.place, src/app/cart.page.ts")` |
+| `entry_points` | What runs on its own: routes, listeners, scheduled jobs, UI routes. Angular routes name their guards, `[guard signedInGuard]`, with `unread` for one that cannot be read, and `not mounted` for a table no app in the sources mounts. Takes an optional filter word, which finds these tags too. | `entry_points("scheduled")` |
 
-All tools take `page` and `root` (another repository to query). A tag prints only where it changes how far a row is
-trusted: `depth N`, `test`, `outside sources`, `library supertype`, `ambiguous`.
+`ask --source <repo> unused` lists the Java declarations nothing uses, those only tests use, and, when the repo has web
+code, the routes nothing in it calls; `unused com.shop.orders` keeps to a package or a type. It leaves out whatever a
+framework, a mapper, a string or a resource file may reach, so a row is a strong hint and a missing row says nothing. A
+route can still be called from outside, as a webhook is: check before you delete.
 
-Ask these before `grep` for who-uses and where-is questions. `grep` and `Read` stay right for source text, string
-literals and copying a code pattern.
+An Angular selector (`app-row`, `appIcon`) or a pipe name stands for its class in `search`, `used_by` and `source`.
+
+All tools take `root` (another repository to query). All except `source` take `page`. A tag prints only where it changes
+how far a row is trusted: `depth N`, `test`, `outside sources`, `library supertype`, `ambiguous`. An `xN` row names its
+other lines in the bracket as `also :a, :b`, at most five then `+N`. Several comma-separated targets on `used_by`,
+`calls`, `search` or `source` (up to 20, commas inside (), <> or {} not splitting) each answer under `== name`; one
+target answers as before, except that a name standing for both a field and a method, or for members of same-named types
+in different packages, answers each under `== target`. `Order.{place,cancel}` names several members of one type. A name not found prints
+`Not found: X` and up to five `did you mean  file:line  name` rows of real names from the index: same member name with
+other parameters or on a related type (sharing a camel-case word or a small edit away, closest first), same type or
+member ignoring case, then a small edit distance, then a type whose name contains the asked type name; for a route, the
+routes that share most of its path. A suggestion never answers for the name asked.
+When the type is real and has nothing like the member, the reply names the `search` that lists its members; a path to a
+file that has no outline is answered with a hint to read it directly.
+
+Ask these before `grep` for who-uses and where-is questions, and use `source` for a known method, field or type.
+`grep` and `Read` stay right for other source text, string literals and copying a code pattern.
 
 ## Further reading
 

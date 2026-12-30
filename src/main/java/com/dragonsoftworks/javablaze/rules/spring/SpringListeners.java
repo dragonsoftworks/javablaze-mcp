@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -65,7 +66,9 @@ public final class SpringListeners {
         return out;
     }
 
-    /** Whether the type is, extends or implements {@code ApplicationListener} through project types. */
+    /**
+     * Whether the type is, extends or implements {@code ApplicationListener} through project types.
+     */
     private boolean reachesApplicationListener(FType type, Set<FType> seen) {
         if (!seen.add(type)) {
             return false;
@@ -96,7 +99,7 @@ public final class SpringListeners {
     private final Corpus index;
 
     public SpringListeners(Corpus index) {
-        this.index = index;
+        this.index = Objects.requireNonNull(index);
     }
 
     /** The listeners of a supertype of the event, not the ones that name the event itself. */
@@ -142,10 +145,11 @@ public final class SpringListeners {
     }
 
     /** The event classes a listener method hears: the annotation's, else its first parameter's. */
-    private static List<String> heard(FType owner, FMethod m) {
+    private List<String> heard(FType owner, FMethod m) {
         boolean annotated = m.annotations.stream().anyMatch(SpringRules.LISTENERS::contains);
         boolean interfaceListener =
-                "onApplicationEvent".equals(m.name) && owner.supers.contains("ApplicationListener");
+                "onApplicationEvent".equals(m.name)
+                        && reachesApplicationListener(owner, new HashSet<>());
         if (!annotated && !interfaceListener) {
             return List.of();
         }

@@ -40,10 +40,12 @@ class IndexBugsTest {
                 "src/main/java/p/C.java",
                 HEAD
                         + "  @RequestMapping(method = Foo.Y, value = \"/a\")\n"
-                        + "  String a() { return \"\"; }\n}\n");
+                        + "  String a() { return \"\"; }\n"
+                        + "  @GetMapping(\"/b\")\n  String b() { return \"\"; }\n}\n");
         SourceIndex index = SourceIndex.build(root, 2);
         String routes = new Grammar(index).answer("entry_points");
-        assertFalse(routes.contains("Y /a"), routes);
+        assertFalse(routes.contains("/a"), routes);
+        assertTrue(routes.contains("GET /b "), routes);
     }
 
     @Test

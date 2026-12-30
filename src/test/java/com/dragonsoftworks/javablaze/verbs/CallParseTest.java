@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 
 /** The call grammar: what a question text means, and what a malformed one answers. */
@@ -63,10 +64,31 @@ class CallParseTest {
         Grammar g = new Grammar(SourceIndex.build(root, 1));
         assertEquals("Unknown question: frobnicate x", g.answer("  frobnicate x "));
         assertEquals("Unknown question: used_by", g.answer("used_by"));
+        assertEquals("Unknown question: brief A.b", g.answer("brief A.b"));
         assertTrue(g.answer("used_by Order.place(").startsWith("Not found"), "open paren");
         assertTrue(g.answer("used_by GET orders").startsWith("Not found"), "route without slash");
         assertTrue(g.answer("used_by Missing").startsWith("Not found"), "missing type");
         assertTrue(g.answer("used_by GET /missing").contains("Not found"), "missing route");
         assertEquals("used_by (0)\n", g.answer("used_by Order.place() page 9"), "late page");
+    }
+
+    @Test
+    void aDepthOrPageThatCanNotBeReadIsSaidNotTakenAsAName(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "Order.java", "class Order { void place() {} }");
+        Grammar g = new Grammar(SourceIndex.build(root, 1));
+        String depth = "`depth` takes a whole number from 1: used_by <target> [depth N] [page N]";
+        for (String bad : List.of("depth 0", "depth abc", "depth", "depth 2, Order")) {
+            assertEquals(depth, g.answer("used_by Order " + bad), bad);
+        }
+        assertEquals(
+                "`page` takes a whole number from 1: used_by <target> [depth N] [page N]",
+                g.answer("used_by Order page -1"));
+        assertEquals(
+                "`page` takes a whole number from 1: search <pattern> [page N]",
+                g.answer("search GET /orders page 0"));
+        assertEquals("source takes no `page`.", g.answer("source Order page 2"));
+        assertEquals("search takes no `depth`.", g.answer("search Order depth 2"));
+        assertTrue(g.answer("search page").contains("Not found"), "a name spelled page");
+        assertTrue(g.answer("used_by GET /orders page 2").startsWith("Not found"), "a route");
     }
 }

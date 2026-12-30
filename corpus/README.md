@@ -25,8 +25,9 @@ halo); `-Dcorpus.apps=a,b` picks others from `apps.json`. `LIMITS.md` lists the 
 
 The `calls` truth sections come from the facts4j engine jar 0.2.1 (code index 1), the newer engine than the one that made the other sections.
 
-kafka-ui: its routes are declared on generated API interfaces (`contract/build/generated`), which exist only in a built
-checkout. Score it with `-Dcorpus.source=DIR` on a built checkout; the pinned clone has no generated sources (3 of 99 routes).
+Apps are scored as built. `generated` in `apps.json` names what only the app's build makes; a checkout without it prints
+`not built, skipped`. kafka-ui declares its routes on generated API interfaces: build it by the recipe below, in its
+checkout in the cache or in a `-Dcorpus.source=DIR`.
 
 Built-checkout recipe for kafka-ui (one line per generated thing; nothing is committed into the checkout):
 - Java API interfaces: `contract/build/generated` (gradle build of `contract`).

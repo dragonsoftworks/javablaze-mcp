@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.index.web;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -12,7 +13,7 @@ import java.util.Objects;
  * Reads the JSON dialect of tsconfig files: comments and trailing commas allowed. Objects become
  * maps, arrays lists, strings strings; numbers, booleans and null become null (never needed).
  */
-final class Jsonc {
+public final class Jsonc {
 
     private final String s;
     private int i;
@@ -22,13 +23,13 @@ final class Jsonc {
     }
 
     /** The value of a document, or null when it is malformed or holds no value of those kinds. */
-    static @Nullable Object parse(String text) {
+    public static @Nullable Object parse(String text) {
         try {
             Jsonc p = new Jsonc(text);
             Object v = p.value();
             p.skip();
             return p.i == text.length() ? v : null;
-        } catch (IllegalStateException e) {
+        } catch (IllegalStateException | NumberFormatException e) {
             return null;
         }
     }
@@ -157,7 +158,10 @@ final class Jsonc {
             case 'n' -> out.append('\n');
             case 't' -> out.append('\t');
             case 'u' -> {
-                out.append((char) Integer.parseInt(s.substring(i, i + 4), 16));
+                if (i + 4 > s.length()) {
+                    throw new IllegalStateException();
+                }
+                out.append(Character.toChars(HexFormat.fromHexDigits(s, i, i + 4)));
                 i += 4;
             }
             default -> out.append(e);

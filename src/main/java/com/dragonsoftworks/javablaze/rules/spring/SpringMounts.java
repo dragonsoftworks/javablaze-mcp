@@ -77,7 +77,8 @@ public final class SpringMounts {
                 r.owner(),
                 r.recv(),
                 r.endLine(),
-                r.enclosing());
+                r.enclosing(),
+                r.controller());
     }
 
     private static boolean reaches(Corpus index, FType t, String face, Set<FType> seen) {
@@ -97,8 +98,10 @@ public final class SpringMounts {
         return false;
     }
 
-    /** The literal of the nearest registration method on the type or above it; "" when that method is
-     * not readable, null when there is none. */
+    /**
+     * The literal of the nearest registration method on the type or above it; "" when that method
+     * is not readable, null when there is none.
+     */
     private static String literal(Corpus index, FType t, Mount row, Set<FType> seen) {
         if (!seen.add(t)) {
             return null;

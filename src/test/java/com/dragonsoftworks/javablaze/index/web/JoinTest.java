@@ -29,15 +29,18 @@ class JoinTest {
     @Test
     void literal() {
         Route r = route("GET", "/orders/7");
-        assertEquals(List.of(new Edge(req("GET", "/orders/7"), r)), join(req("GET", "/orders/7"), r));
+        assertEquals(
+                List.of(new Edge(req("GET", "/orders/7"), r)), join(req("GET", "/orders/7"), r));
     }
 
     @Test
     void wildcard() {
         Route r = route("GET", "/orders/{id}");
-        assertEquals(List.of(new Edge(req("GET", "/orders/7"), r)), join(req("GET", "/orders/7"), r));
         assertEquals(
-                List.of(new Edge(req("GET", "/orders/:id"), r)), join(req("GET", "/orders/:id"), r));
+                List.of(new Edge(req("GET", "/orders/7"), r)), join(req("GET", "/orders/7"), r));
+        assertEquals(
+                List.of(new Edge(req("GET", "/orders/:id"), r)),
+                join(req("GET", "/orders/:id"), r));
     }
 
     @Test
@@ -45,6 +48,13 @@ class JoinTest {
         Route r = route("GET", "/orders/{id}");
         assertEquals(
                 List.of(new Edge(req("GET", "/orders/{}"), r)), join(req("GET", "/orders/{}"), r));
+    }
+
+    @Test
+    void unknownPartNeverStandsForALiteralRouteSegmentInAStrictJoin() {
+        Route r = route("GET", "/orders/new");
+        assertTrue(Join.joinStrict(List.of(req("GET", "/orders/{}")), List.of(r)).isEmpty());
+        assertEquals(1, join(req("GET", "/orders/{}"), r).size());
     }
 
     @Test
@@ -98,15 +108,15 @@ class JoinTest {
         Route components = route("GET", "/api/components/{componentType}");
         Route groups = route("GET", "/api/entityGroupInfos/{groupType}");
         Route alarms = route("GET", "/api/alarms");
-        assertTrue(
-                join(req("GET", "/api/tenant/edgeInfos{}&type={}"), tenant).isEmpty());
+        assertTrue(join(req("GET", "/api/tenant/edgeInfos{}&type={}"), tenant).isEmpty());
         assertEquals(
                 List.of(new Edge(req("GET", "/api/tenant/edgeInfos{}&type={}"), edgeInfos)),
                 join(req("GET", "/api/tenant/edgeInfos{}&type={}"), tenant, edgeInfos));
-        assertTrue(
-                join(req("GET", "/api/components/{}&ruleChainType={}"), components).isEmpty());
+        assertTrue(join(req("GET", "/api/components/{}&ruleChainType={}"), components).isEmpty());
         assertEquals(
-                List.of(new Edge(req("GET", "/api/entityGroupInfos/{}{}&includeShared={}"), groups)),
+                List.of(
+                        new Edge(
+                                req("GET", "/api/entityGroupInfos/{}{}&includeShared={}"), groups)),
                 join(req("GET", "/api/entityGroupInfos/{}{}&includeShared={}"), groups));
         assertEquals(
                 List.of(new Edge(req("GET", "/api/alarms{}&type={}"), alarms)),
@@ -118,10 +128,10 @@ class JoinTest {
 
     @Test
     void routeHiddenFromBothSidesIsNoEdge() {
-        assertTrue(join(req("GET", "/api/rpc/persistent/{}"), route("GET", "/api/{type}/{id}/fields")).isEmpty());
-        assertEquals(
-                1,
-                join(req("GET", "/api/rpc/{}/x"), route("GET", "/api/rpc/{id}/x")).size());
+        assertTrue(
+                join(req("GET", "/api/rpc/persistent/{}"), route("GET", "/api/{type}/{id}/fields"))
+                        .isEmpty());
+        assertEquals(1, join(req("GET", "/api/rpc/{}/x"), route("GET", "/api/rpc/{id}/x")).size());
     }
 
     @Test
@@ -135,17 +145,21 @@ class JoinTest {
     void tieOfOneVerbAndPathJoins() {
         Route a = new Route("GET", "/orders/{id}", "A.java", 20, "orders", "Odd");
         Route b = new Route("GET", "/orders/{id}", "B.java", 20, "customers", "Odd");
-        assertEquals(List.of(new Edge(req("GET", "/orders/7"), a)), join(req("GET", "/orders/7"), b, a));
+        assertEquals(
+                List.of(new Edge(req("GET", "/orders/7"), a)), join(req("GET", "/orders/7"), b, a));
     }
 
     @Test
     void trailingSlashAndRepeatedSlashDrop() {
         Route r = route("GET", "/orders/7");
-        assertEquals(List.of(new Edge(req("GET", "/orders/7/"), r)), join(req("GET", "/orders/7/"), r));
+        assertEquals(
+                List.of(new Edge(req("GET", "/orders/7/"), r)), join(req("GET", "/orders/7/"), r));
         assertEquals(
                 List.of(new Edge(req("GET", "/orders//7"), r)), join(req("GET", "/orders//7"), r));
         Route slash = route("GET", "/orders/7/");
-        assertEquals(List.of(new Edge(req("GET", "/orders/7"), slash)), join(req("GET", "/orders/7"), slash));
+        assertEquals(
+                List.of(new Edge(req("GET", "/orders/7"), slash)),
+                join(req("GET", "/orders/7"), slash));
     }
 
     @Test
@@ -172,12 +186,36 @@ class JoinTest {
     }
 
     @Test
-    void contextPathIsPrefixed() {
+    void contextPathMatchesPrefixedAndBarePaths() {
         Route r = route("GET", "/orders/7");
         assertEquals(
                 List.of(new Edge(req("GET", "/api/orders/7"), r)),
                 Join.join(List.of(req("GET", "/api/orders/7")), List.of(r), "/api"));
-        assertTrue(Join.join(List.of(req("GET", "/orders/7")), List.of(r), "/api").isEmpty());
+        assertEquals(
+                List.of(new Edge(req("GET", "/orders/7"), r)),
+                Join.join(List.of(req("GET", "/orders/7")), List.of(r), "/api"));
+    }
+
+    @Test
+    void routesOfModulesWithDifferentContextPathsDoNotMix() {
+        Route a = new Route("GET", "/orders/7", "a/A.java", 20, "orders", "A");
+        Route b = new Route("GET", "/orders/7", "b/B.java", 20, "orders", "B");
+        assertEquals(
+                List.of(new Edge(req("GET", "/a/orders/7"), a)),
+                Join.join(
+                        List.of(req("GET", "/a/orders/7")),
+                        List.of(a, b),
+                        r -> {
+                            return r == a ? "/a" : "/b";
+                        }));
+        assertEquals(
+                List.of(new Edge(req("GET", "/b/orders/7"), b)),
+                Join.join(
+                        List.of(req("GET", "/b/orders/7")),
+                        List.of(a, b),
+                        r -> {
+                            return r == a ? "/a" : "/b";
+                        }));
     }
 
     @Test
@@ -194,5 +232,20 @@ class JoinTest {
         Request first = new Request("GET", "/orders", "src/a.ts", 9, "load");
         List<Edge> edges = Join.join(List.of(second, first), List.of(r));
         assertEquals(List.of(new Edge(first, r), new Edge(second, r)), edges);
+    }
+
+    @Test
+    void catchAllRoutePatternsMatchDeeperPaths() {
+        Route search = route("GET", "/search/**");
+        Route files = route("GET", "/files/{*path}");
+        assertEquals(
+                List.of(new Edge(req("GET", "/search/a/b"), search)),
+                join(req("GET", "/search/a/b"), search));
+        assertEquals(
+                List.of(new Edge(req("GET", "/files/a/b/c"), files)),
+                join(req("GET", "/files/a/b/c"), files));
+        assertEquals(
+                List.of(new Edge(req("GET", "/search"), search)),
+                join(req("GET", "/search"), search));
     }
 }

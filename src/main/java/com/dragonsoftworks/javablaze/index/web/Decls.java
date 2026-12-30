@@ -2,13 +2,8 @@ package com.dragonsoftworks.javablaze.index.web;
 
 import com.dragonsoftworks.javablaze.model.web.WebDecl;
 import com.dragonsoftworks.javablaze.model.web.WebNode;
-import com.dragonsoftworks.javablaze.model.web.WebUse;
 import com.dragonsoftworks.javablaze.rules.web.Schemas;
 
-import org.jspecify.annotations.Nullable;
-
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -19,9 +14,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Top-level TypeScript {@code type} and {@code interface} declarations and schema consts
- * ({@code const X = z.object(...)}), and the web files that use a declared name. Names only: no
- * type is resolved.
+ * Top-level TypeScript {@code type} and {@code interface} declarations and schema consts ({@code
+ * const X = z.object(...)}). Names only: no type is resolved.
  */
 public final class Decls {
 
@@ -38,10 +32,13 @@ public final class Decls {
                     + " (variable_declarator name: (identifier) @n"
                     + " value: (call_expression function: (_) @fn)))))";
 
-    /** {@code type X = z.infer<typeof S>}: the alias and the schema it names. */
-    private static final String ALIASES =
+    private static final String ALIAS =
             "(type_alias_declaration name: (type_identifier) @n value: (generic_type name: (_) @g"
                     + " type_arguments: (type_arguments (type_query (identifier) @q))))";
+
+    /** {@code type X = z.infer<typeof S>}, at the top of the file: the alias and its schema. */
+    private static final String ALIASES =
+            "(program " + ALIAS + ") (program (export_statement declaration: " + ALIAS + "))";
 
     private static final String IMPORTS =
             "(import_statement (import_clause) @c source: (string (string_fragment) @src))";
@@ -61,20 +58,24 @@ public final class Decls {
     }
 
     private static List<WebDecl> of(Syntax syntax, Path root, String file) {
-        String text = read(root, file);
+        String text = RepoFiles.read(root, file);
         Syntax.Lang lang = Syntax.langOf(file);
         if (text == null || lang == null || lang == Syntax.Lang.HTML || !mayDeclare(text)) {
             return List.of();
         }
         List<WebDecl> out = new ArrayList<>();
         Set<String> builders = null;
+        Set<String> bare = null;
         Map<String, String> aliases = aliases(syntax, file, text);
         for (Map<String, WebNode> row : syntax.query(file, text, DECLS)) {
             WebNode fn = row.get("fn");
             if (fn != null && builders == null) {
                 builders = builders(syntax, file, text);
+                bare = bareBuilders(syntax, file, text);
             }
-            if (fn == null || builders.contains(root(fn))) {
+            // a call of a name itself must be a builder; a chain only starts from the library
+            Set<String> from = fn != null && "identifier".equals(fn.kind()) ? bare : builders;
+            if (fn == null || from.contains(root(fn))) {
                 String name = row.get("n").text();
                 out.add(new WebDecl(name, file, row.get("n").line(), aliases.get(name)));
             }
@@ -128,6 +129,28 @@ public final class Decls {
         return names;
     }
 
+    /** The local names of the builder functions this file imports by name. */
+    private static Set<String> bareBuilders(Syntax syntax, String file, String text) {
+        Set<String> names = new HashSet<>();
+        for (Map<String, WebNode> row : syntax.query(file, text, IMPORTS)) {
+            if (Schemas.LIBRARIES.contains(row.get("src").text().split("/")[0])) {
+                named(row.get("c"), names);
+            }
+        }
+        return names;
+    }
+
+    private static void named(WebNode n, Set<String> out) {
+        if ("import_specifier".equals(n.kind())) {
+            WebNode name = n.child("name");
+            if (name != null && Schemas.BUILDERS.contains(name.text())) {
+                locals(n, out);
+            }
+        } else {
+            n.children().forEach(c -> named(c, out));
+        }
+    }
+
     /** Identifiers an import clause binds: the alias of a specifier when it has one. */
     private static void locals(WebNode n, Set<String> out) {
         if ("import_specifier".equals(n.kind())) {
@@ -143,77 +166,17 @@ public final class Decls {
         }
     }
 
-    /** The identifier a call chain starts from ({@code z} in {@code z.object({}).strict}), or "". */
+    /**
+     * The identifier a call chain starts from ({@code z} in {@code z.object({}).strict}), or "".
+     */
     private static String root(WebNode n) {
         WebNode at = n;
-        boolean member = false;
         while (at != null) {
             if ("identifier".equals(at.kind())) {
-                return member ? at.text() : "";
+                return at.text();
             }
-            member |= "member_expression".equals(at.kind());
             at = "member_expression".equals(at.kind()) ? at.child("object") : at.child("function");
         }
         return "";
-    }
-
-    /** The uses of a declared name in other files that import it, and in its own file. */
-    public static List<WebUse> uses(Syntax syntax, Path root, List<String> files, WebDecl decl) {
-        if (!decl.name().matches("[A-Za-z0-9_$]+")) {
-            return List.of();
-        }
-        String pattern =
-                "((identifier) @id (#eq? @id \"" + decl.name() + "\"))"
-                        + " ((type_identifier) @id (#eq? @id \"" + decl.name() + "\"))"
-                        + " (import_specifier name: (identifier) @imp (#eq? @imp \""
-                        + decl.name()
-                        + "\"))";
-        return files.parallelStream()
-                .flatMap(f -> usesIn(syntax, root, f, decl, pattern).stream())
-                .sorted(
-                        Comparator.comparing(WebUse::file)
-                                .thenComparingInt(WebUse::line)
-                                .thenComparing(WebUse::who))
-                .toList();
-    }
-
-    private static List<WebUse> usesIn(
-            Syntax syntax, Path root, String file, WebDecl decl, String pattern) {
-        String text = read(root, file);
-        Syntax.Lang lang = Syntax.langOf(file);
-        if (text == null || lang == null || lang == Syntax.Lang.HTML || !text.contains(decl.name())) {
-            return List.of();
-        }
-        boolean own = file.equals(decl.file());
-        boolean imported = own;
-        List<WebNode> ids = new ArrayList<>();
-        List<Integer> imports = new ArrayList<>();
-        for (Map<String, WebNode> row : syntax.query(file, text, pattern)) {
-            if (row.containsKey("imp")) {
-                imported = true;
-                imports.add(row.get("imp").start());
-            } else if (!(own && row.get("id").line() == decl.line())) {
-                ids.add(row.get("id"));
-            }
-        }
-        if (!imported) {
-            return List.of();
-        }
-        FileInfo info = FileInfo.read(syntax, file, text).info();
-        List<WebUse> out = new ArrayList<>();
-        for (WebNode id : ids) {
-            if (!imports.contains(id.start())) {
-                out.add(new WebUse(file, id.line(), info.functionAt(id.start())));
-            }
-        }
-        return out;
-    }
-
-    private static @Nullable String read(Path root, String file) {
-        try {
-            return Files.readString(root.resolve(file));
-        } catch (IOException | RuntimeException e) {
-            return null;
-        }
     }
 }

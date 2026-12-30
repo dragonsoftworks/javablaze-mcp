@@ -6,115 +6,52 @@
  */
 package com.dragonsoftworks.javablaze.index;
 
-import com.dragonsoftworks.javablaze.index.web.Decls;
-import com.dragonsoftworks.javablaze.index.web.Syntax;
 import com.dragonsoftworks.javablaze.index.web.PathRefs;
+import com.dragonsoftworks.javablaze.index.web.RepoFiles;
+import com.dragonsoftworks.javablaze.index.web.Syntax;
 import com.dragonsoftworks.javablaze.index.web.WebIndex;
-import com.dragonsoftworks.javablaze.model.web.PathRef;
-import com.dragonsoftworks.javablaze.model.web.WebDecl;
-import com.dragonsoftworks.javablaze.model.web.WebUse;
+import com.dragonsoftworks.javablaze.index.web.ts.Parses;
+import com.dragonsoftworks.javablaze.index.web.ts.Symbols;
 import com.dragonsoftworks.javablaze.model.Corpus;
-import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.MemberUse;
 import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.model.Site;
-import com.dragonsoftworks.javablaze.model.TExpr;
-import com.dragonsoftworks.javablaze.model.TExpr.Applied;
-import com.dragonsoftworks.javablaze.model.TExpr.CallOf;
-import com.dragonsoftworks.javablaze.model.TExpr.FieldOf;
-import com.dragonsoftworks.javablaze.model.TExpr.Implicit;
-import com.dragonsoftworks.javablaze.model.TExpr.Array;
-import com.dragonsoftworks.javablaze.model.TExpr.Element;
-import com.dragonsoftworks.javablaze.model.TExpr.LambdaParam;
-import com.dragonsoftworks.javablaze.model.TExpr.Name;
-import com.dragonsoftworks.javablaze.model.TExpr.Named;
-import com.dragonsoftworks.javablaze.model.TExpr.QName;
-import com.dragonsoftworks.javablaze.model.TExpr.Super;
-import com.dragonsoftworks.javablaze.model.TExpr.This;
-import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
 import com.dragonsoftworks.javablaze.model.TypeUse;
+import com.dragonsoftworks.javablaze.model.web.PathRef;
+import com.dragonsoftworks.javablaze.model.web.WebDecl;
 import com.dragonsoftworks.javablaze.model.web.WebNode;
 import com.dragonsoftworks.javablaze.rules.Endpoint;
 import com.dragonsoftworks.javablaze.rules.Lombok;
-import com.dragonsoftworks.javablaze.rules.spring.SpringFunctional;
 import com.dragonsoftworks.javablaze.rules.spring.SpringMounts;
 import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
 import com.dragonsoftworks.javablaze.rules.support.GeneratedSources;
-import com.dragonsoftworks.javablaze.rules.support.Literals;
-import com.dragonsoftworks.javablaze.rules.support.Names;
+import com.dragonsoftworks.javablaze.rules.support.InheritedRoutes;
 
-import org.eclipse.jdt.internal.compiler.ASTVisitor;
-import org.eclipse.jdt.internal.compiler.CompilationResult;
 import org.eclipse.jdt.internal.compiler.DefaultErrorHandlingPolicies;
-import org.eclipse.jdt.internal.compiler.ast.ASTNode;
-import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.AllocationExpression;
-import org.eclipse.jdt.internal.compiler.ast.Annotation;
-import org.eclipse.jdt.internal.compiler.ast.Argument;
-import org.eclipse.jdt.internal.compiler.ast.ArrayReference;
-import org.eclipse.jdt.internal.compiler.ast.ArrayQualifiedTypeReference;
-import org.eclipse.jdt.internal.compiler.ast.ArrayTypeReference;
-import org.eclipse.jdt.internal.compiler.ast.Block;
-import org.eclipse.jdt.internal.compiler.ast.CastExpression;
-import org.eclipse.jdt.internal.compiler.ast.ClassLiteralAccess;
-import org.eclipse.jdt.internal.compiler.ast.CompilationUnitDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.CaseStatement;
-import org.eclipse.jdt.internal.compiler.ast.Expression;
-import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.FieldReference;
-import org.eclipse.jdt.internal.compiler.ast.ForStatement;
-import org.eclipse.jdt.internal.compiler.ast.ForeachStatement;
-import org.eclipse.jdt.internal.compiler.ast.ImportReference;
-import org.eclipse.jdt.internal.compiler.ast.LambdaExpression;
-import org.eclipse.jdt.internal.compiler.ast.LocalDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.MessageSend;
-import org.eclipse.jdt.internal.compiler.ast.MethodDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.ParameterizedQualifiedTypeReference;
-import org.eclipse.jdt.internal.compiler.ast.ParameterizedSingleTypeReference;
-import org.eclipse.jdt.internal.compiler.ast.QualifiedNameReference;
-import org.eclipse.jdt.internal.compiler.ast.QualifiedTypeReference;
-import org.eclipse.jdt.internal.compiler.ast.ReferenceExpression;
-import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
-import org.eclipse.jdt.internal.compiler.ast.SingleTypeReference;
-import org.eclipse.jdt.internal.compiler.ast.StringLiteral;
-import org.eclipse.jdt.internal.compiler.ast.SuperReference;
-import org.eclipse.jdt.internal.compiler.ast.SwitchExpression;
-import org.eclipse.jdt.internal.compiler.ast.SwitchStatement;
-import org.eclipse.jdt.internal.compiler.ast.ThisReference;
-import org.eclipse.jdt.internal.compiler.ast.TryStatement;
-import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.TypeReference;
-import org.eclipse.jdt.internal.compiler.batch.CompilationUnit;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
-import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
-import org.eclipse.jdt.internal.compiler.lookup.ClassScope;
-import org.eclipse.jdt.internal.compiler.lookup.CompilationUnitScope;
-import org.eclipse.jdt.internal.compiler.lookup.MethodScope;
 import org.eclipse.jdt.internal.compiler.parser.Parser;
 import org.eclipse.jdt.internal.compiler.problem.DefaultProblemFactory;
 import org.eclipse.jdt.internal.compiler.problem.ProblemReporter;
 import org.eclipse.jdt.internal.compiler.util.Util;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -125,50 +62,58 @@ import java.util.stream.Stream;
 public final class SourceIndex implements Corpus {
 
     /** One parsed file with what is held beside it until the index is assembled. */
-    private record Parsed(
+    record Parsed(
             FFile file,
             List<Site> sites,
             List<TypeUse> uses,
             List<MemberUse> memberUses,
-            SpringRules.Result spring) {}
+            SpringRules.Result spring,
+            Map<Site, List<ArgExpr>> args,
+            Map<FType, Map<String, ArgExpr>> consts,
+            Map<FMethod, Map<String, ArgExpr>> locals,
+            List<WrittenUses.Written> written,
+            Map<FMethod, ArgExpr> returns) {}
 
     final List<Route> routes = new ArrayList<>();
+    private final Map<FMethod, List<FMethod.Run>> resolvedRuns = new IdentityHashMap<>();
+    private final Map<FType, String> resolvedChannels = new IdentityHashMap<>();
     boolean spring;
 
     public final String root;
     private final Path rootPath;
-    private final Freshness freshness;
     private final Syntax syntax;
-
-    /** Web files listed: parsed on ask by {@link #web}, never held. */
-    private final List<String> webFiles = new ArrayList<>();
-
-    private WebIndex web;
+    private final Snapshot snapshot;
 
     final List<FFile> files = new ArrayList<>();
 
     /** Application and bootstrap config files outside test folders, relative to the root. */
-    final List<String> configFiles = new ArrayList<>();
+    private final List<String> configFiles;
 
     final Map<String, List<FType>> typesBySimple = new HashMap<>();
-    final Map<String, FType> typesByFqn = new HashMap<>();
+    final Map<String, List<FType>> typesByFqn = new HashMap<>();
     final Map<String, List<FMethod>> methodsByName = new HashMap<>();
     final Map<String, List<Site>> sitesByName = new HashMap<>();
     final Map<String, List<Site>> testSitesByName = new HashMap<>();
     final Map<String, List<MemberUse>> memberUsesByName = new HashMap<>();
     final Map<String, List<MemberUse>> testMemberUses = new HashMap<>();
     final Map<String, List<TypeUse>> typeUses = new HashMap<>();
-    final Set<String> packages = new TreeSet<>();
+    final Map<String, List<TypeUse>> testTypeUses = new HashMap<>();
+
+    /** Types of test files: seen only when resolving inside a test file, never as targets. */
+    private final Map<String, List<FType>> testTypesBySimple = new HashMap<>();
+
+    private final Map<String, List<FType>> testTypesByFqn = new HashMap<>();
 
     /** The endpoint interpreter every file is read with. */
     private final Endpoint endpoint;
 
-    private SourceIndex(Path root, Endpoint endpoint, Syntax syntax) {
+    private SourceIndex(Path root, Endpoint endpoint, Syntax syntax, Snapshot snapshot) {
         this.endpoint = endpoint;
         this.syntax = syntax;
         this.root = root.toString();
         this.rootPath = root;
-        this.freshness = new Freshness(root);
+        this.snapshot = snapshot;
+        this.configFiles = snapshot.listing.configs();
     }
 
     /** Parses every listed file on {@code threads} threads and assembles the index. */
@@ -188,45 +133,119 @@ public final class SourceIndex implements Corpus {
      */
     public static SourceIndex build(Path root, int threads, Endpoint endpoint, Syntax syntax)
             throws IOException, InterruptedException {
-        Sources.Listing listing = Sources.list(root);
-        SourceIndex index = new SourceIndex(root, endpoint, syntax);
-        index.freshness.recordDirs(listing);
-        for (String rel : listing.configs()) {
-            index.configFiles.add(rel);
-            index.freshness.record(rel, false);
-        }
-        for (String rel : listing.web()) {
-            index.webFiles.add(rel);
-            index.freshness.record(rel, false);
-        }
-        List<Parsed> parsed = new ArrayList<>();
-        List<Parsed> generated = new ArrayList<>();
-        try (ExecutorService pool = Executors.newFixedThreadPool(threads)) {
-            List<Future<Parsed>> futures = new ArrayList<>();
-            for (String rel : listing.sources()) {
-                futures.add(pool.submit(() -> index.parseListed(rel)));
-            }
-            for (Future<Parsed> f : futures) {
-                index.sort(f, parsed, generated);
-            }
-        }
-        index.assemble(parsed, generated);
-        return index;
+        return new Reader(root, endpoint, syntax, null).index(threads);
     }
 
-    /** Files a parsed result into project or generated; a failed parse is unknown and left out. */
-    private void sort(Future<Parsed> f, List<Parsed> parsed, List<Parsed> generated)
-            throws InterruptedException {
-        Parsed p;
+    /**
+     * The index of the tree as it is now, taking over what has not changed since the snapshot of an
+     * earlier index of the same root.
+     */
+    public static SourceIndex update(Path root, int threads, Snapshot earlier)
+            throws IOException, InterruptedException {
+        return new Reader(root, Endpoint.ALL, earlier.web.syntax(), earlier).index(threads);
+    }
+
+    /** What this index read, for the next one of the same root. */
+    public Snapshot snapshot() {
+        return snapshot;
+    }
+
+    /** Reads a tree into a snapshot, over an earlier one of the same root when there is one. */
+    private record Reader(Path root, Endpoint endpoint, Syntax syntax, @Nullable Snapshot earlier) {
+
+        SourceIndex index(int threads) throws IOException, InterruptedException {
+            Sources.Listing listing = Sources.list(root);
+            Freshness freshness = new Freshness(root, listing.folders());
+            try (ExecutorService pool = Executors.newFixedThreadPool(threads)) {
+                Map<String, Future<Optional<Parsed>>> reads = new LinkedHashMap<>();
+                for (String rel : listing.sources()) {
+                    reads.put(rel, pool.submit(() -> java(rel, freshness)));
+                }
+                listing.configs().forEach(rel -> kept(rel, freshness));
+                WebFacts web = web(listing, freshness);
+                Map<String, Parsed> parsed = new LinkedHashMap<>();
+                for (Map.Entry<String, Future<Optional<Parsed>>> read : reads.entrySet()) {
+                    result(read.getKey(), read.getValue())
+                            .ifPresent(p -> parsed.put(read.getKey(), p));
+                }
+                Snapshot now = new Snapshot(listing, freshness, parsed, web);
+                SourceIndex index = new SourceIndex(root, endpoint, syntax, now);
+                index.assemble(parsed.values(), pool);
+                return index;
+            }
+        }
+
+        /** Whether a file stands as it was; one that does not is recorded as it is now. */
+        private boolean kept(String rel, Freshness freshness) {
+            if (earlier != null && freshness.keep(rel, earlier.freshness)) {
+                return true;
+            }
+            try {
+                freshness.read(rel);
+            } catch (IOException e) {
+                // recorded as unreadable: it counts as changed once it can be read
+                return false;
+            }
+            return false;
+        }
+
+        /**
+         * The web facts: the earlier ones when no web file and no setting has changed; else a new
+         * set over the files whose text stood, with the changed and gone ones dropped.
+         */
+        private WebFacts web(Sources.Listing listing, Freshness freshness) {
+            List<String> files =
+                    Stream.concat(listing.web().stream(), listing.webTests().stream()).toList();
+            List<String> changed = new ArrayList<>();
+            for (String rel : files) {
+                if (!kept(rel, freshness)) {
+                    changed.add(rel);
+                }
+            }
+            boolean settings = false;
+            for (String rel : listing.settings()) {
+                if (!kept(rel, freshness)) {
+                    settings = true;
+                }
+            }
+            if (earlier != null && changed.isEmpty() && !settings && earlier.sameWeb(listing)) {
+                return earlier.web;
+            }
+            if (earlier != null) {
+                syntax.keep(files, changed);
+            }
+            Parses parses = earlier == null ? new Parses() : earlier.web.parses();
+            return new WebFacts(syntax, parses, root, listing.web(), listing.webTests());
+        }
+
+        private Optional<Parsed> java(String rel, Freshness freshness) {
+            if (earlier != null
+                    && earlier.parsed.containsKey(rel)
+                    && freshness.keep(rel, earlier.freshness)) {
+                return Optional.of(earlier.parsed.get(rel));
+            }
+            try {
+                byte[] bytes = freshness.read(rel);
+                // a parser that met a syntax error skips the bodies of later files: one per file
+                return Optional.of(
+                        Extractor.extract(parser(), rel, RepoFiles.decode(bytes), endpoint));
+            } catch (IOException e) {
+                // unreadable or not UTF-8: left out, the other files still count. The parser
+                // recovers from broken source itself, so anything else it or we throw is a bug
+                return Optional.empty();
+            }
+        }
+    }
+
+    /**
+     * What a file parsed to; a failure names the file, as a silent gap would look like an answer.
+     */
+    private static <T> T result(String rel, Future<T> read) throws InterruptedException {
         try {
-            p = f.get();
+            return read.get();
         } catch (ExecutionException e) {
-            return;
+            throw new IllegalStateException("reading " + rel + " failed: " + e.getCause(), e);
         }
-        if (p == null) {
-            return;
-        }
-        (Sources.isGenerated(p.file().path) ? generated : parsed).add(p);
     }
 
     /**
@@ -234,37 +253,31 @@ public final class SourceIndex implements Corpus {
      * empty when the file is not listed or cannot be read.
      */
     public List<Map<String, WebNode>> web(String rel, String pattern) {
-        if (!webFiles.contains(rel)) {
+        if (!webFiles().contains(rel)) {
             return List.of();
         }
         try {
-            return syntax.query(rel, Files.readString(rootPath.resolve(rel)), pattern);
-        } catch (IOException | RuntimeException e) {
+            String text = RepoFiles.decode(Files.readAllBytes(rootPath.resolve(rel)));
+            return syntax.query(rel, text, pattern);
+        } catch (IOException e) {
             return List.of();
         }
     }
 
-    /** The web facts, read on the first ask for them and kept until the index is rebuilt. */
-    public synchronized WebIndex web() {
-        if (web == null) {
-            web = WebIndex.build(syntax, rootPath, webFiles);
-        }
-        return web;
+    /** The web requests and screens, read on the first ask for them. */
+    public WebIndex web() {
+        return snapshot.web.index();
     }
 
-    private List<WebDecl> webDecls;
-
     /** The web type declarations and schema consts, found once on the first ask. */
-    public synchronized List<WebDecl> webDecls() {
-        if (webDecls == null) {
-            webDecls = Decls.find(syntax, rootPath, webFiles);
-        }
-        return webDecls;
+    public List<WebDecl> webDecls() {
+        return snapshot.web.decls();
     }
 
     /**
      * The declarations linked to a name declared once: the schema an alias {@code type X =
-     * z.infer<typeof S>} names, and the aliases of a schema. A linked name declared twice is left out.
+     * z.infer<typeof S>} names, and the aliases of a schema. A linked name declared twice is left
+     * out.
      */
     public List<WebDecl> webLinks(String name) {
         List<WebDecl> all = webDecls();
@@ -280,26 +293,9 @@ public final class SourceIndex implements Corpus {
                 .toList();
     }
 
-    /**
-     * The web uses of a name declared once in web code, and of the declarations linked to it (an
-     * alias and its schema); none when two declare the name.
-     */
-    public List<WebUse> webUses(String name) {
-        List<WebDecl> same = webDecls().stream().filter(d -> d.name().equals(name)).toList();
-        if (same.size() != 1) {
-            return List.of();
-        }
-        List<WebUse> out = new ArrayList<>(Decls.uses(syntax, rootPath, webFiles, same.get(0)));
-        for (WebDecl l : webLinks(name)) {
-            out.addAll(Decls.uses(syntax, rootPath, webFiles, l));
-        }
-        return out.stream()
-                .distinct()
-                .sorted(
-                        Comparator.comparing(WebUse::file)
-                                .thenComparingInt(WebUse::line)
-                                .thenComparing(WebUse::who))
-                .toList();
+    /** The names of the web code and what uses them. */
+    public Symbols symbols() {
+        return snapshot.web.symbols();
     }
 
     private List<PathRef> pathRefs;
@@ -307,63 +303,92 @@ public final class SourceIndex implements Corpus {
     /** The web string literals that equal a Java route path, found once on the first ask. */
     public synchronized List<PathRef> pathRefs() {
         if (pathRefs == null) {
-            pathRefs = PathRefs.find(syntax, rootPath, webFiles, routes(), web().requests());
+            pathRefs = PathRefs.find(syntax, rootPath, webFiles(), routes(), web().requests());
         }
         return pathRefs;
     }
 
     /** The web files listed, relative to the root. */
     public List<String> webFiles() {
-        return webFiles;
+        return snapshot.web.files();
     }
 
-    private Parsed parseListed(String rel) {
-        try {
-            // stat before the read: a change during the read shows at the next check
-            byte[] bytes = freshness.record(rel, true);
-            // a parser that met a syntax error skips the bodies of later files: one per file
-            String text =
-                    StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
-            return extract(parser(), rel, text, endpoint);
-        } catch (RuntimeException | IOException e) {
-            // an unreadable file is left out; the other files still count
-            return null;
+    /** The spec files listed, relative to the root. */
+    public List<String> webTestFiles() {
+        return snapshot.listing.webTests();
+    }
+
+    private void assemble(Collection<Parsed> read, ExecutorService pool)
+            throws InterruptedException {
+        List<Parsed> parsed = new ArrayList<>();
+        List<Parsed> generated = new ArrayList<>();
+        for (Parsed p : read) {
+            (Sources.isGenerated(p.file().path, p.file().pkg) ? generated : parsed).add(p);
         }
-    }
-
-    private void assemble(List<Parsed> parsed, List<Parsed> generated) {
         Set<String> memberNames = new HashSet<>();
         for (Parsed p : parsed) {
             p.file().types.forEach(t -> t.members.forEach(m -> memberNames.add(m.name())));
         }
+        Set<String> typeNames = new HashSet<>();
+        parsed.forEach(p -> p.file().types.forEach(t -> typeNames.add(t.simple)));
         for (Parsed p : parsed) {
             add(p, memberNames);
+            keepTypeUses(p, typeNames, p.file().test ? testTypeUses : typeUses);
         }
+        MapStructExpressions.inherit(this, parsed, memberNames);
+        RecordPatterns.index(this, parsed);
+        new WrittenUses(this, memberNames).add(parsed);
+        inheritLombokBuilders(parsed);
+        readRoutes(parsed, generated, pool);
+    }
+
+    /** Gives each {@code @SuperBuilder} subclass the builder methods of its superclasses. */
+    private void inheritLombokBuilders(List<Parsed> parsed) {
+        List<FFile> files = parsed.stream().map(Parsed::file).toList();
+        TypeScope scope = new TypeScope(this);
+        Lombok.inheritSuperBuilders(files, scope::ancestry);
+        methodsByName.clear();
+        for (FFile f : files) {
+            for (FType t : f.types) {
+                for (FMethod m : t.methods) {
+                    methodsByName.computeIfAbsent(m.name, k -> new ArrayList<>()).add(m);
+                }
+            }
+        }
+    }
+
+    private void readRoutes(List<Parsed> parsed, List<Parsed> generated, ExecutorService pool)
+            throws InterruptedException {
         // test sources add call sites only: their routes are never entries
         List<Parsed> project = parsed.stream().filter(p -> !p.file().test).toList();
         spring =
                 SpringRules.buildFileMentionsSpring(rootPath)
                         || project.stream()
                                 .anyMatch(p -> p.spring() != null && p.spring().springMarker);
-        List<SpringRules.Result> results = inherit(project);
+        List<SpringRules.Result> results = inherit(project, pool);
         for (SpringRules.Result r : results) {
             // a functional route is Spring's: it counts only in a Spring project
             r.routes.stream().filter(x -> spring || !x.functional()).forEach(routes::add);
         }
-        if (!spring) {
-            return;
+        collectDetails(project, results);
+        Map<String, SpringRules.TypeFacts> facts = SpringRules.context(results);
+        InheritedRoutes.apply(
+                this, name -> facts.containsKey(name) ? facts.get(name).prefix() : null);
+        if (spring) {
+            Map<FFile, List<Route>> generatedRoutes = new IdentityHashMap<>();
+            for (Parsed g : generated) {
+                generatedRoutes.put(g.file(), g.spring() == null ? List.of() : g.spring().routes);
+            }
+            GeneratedSources.apply(
+                    this, generated.stream().map(Parsed::file).toList(), generatedRoutes::get);
+            SpringMounts.apply(this);
         }
-        Map<FFile, List<Route>> generatedRoutes = new IdentityHashMap<>();
-        for (Parsed g : generated) {
-            generatedRoutes.put(g.file(), g.spring() == null ? List.of() : g.spring().routes);
-        }
-        GeneratedSources.apply(
-                this, generated.stream().map(Parsed::file).toList(), generatedRoutes::get);
-        SpringMounts.apply(this);
+        RoutePlaceholders.apply(this);
     }
 
     /** A second read of the mapped files that have a project supertype, with what it hands down. */
-    private List<SpringRules.Result> inherit(List<Parsed> parsed) {
+    private List<SpringRules.Result> inherit(List<Parsed> parsed, ExecutorService pool)
+            throws InterruptedException {
         List<SpringRules.Result> results = new ArrayList<>();
         for (Parsed p : parsed) {
             results.add(p.spring());
@@ -377,14 +402,30 @@ public final class SourceIndex implements Corpus {
                 break;
             }
             ctx = next;
-            for (int i = 0; i < parsed.size(); i++) {
-                SpringRules.Result r = results.get(i);
-                if (r != null && SpringRules.needsReread(r, ctx)) {
-                    results.set(i, reread(parsed.get(i).file(), ctx, r));
-                }
-            }
+            round(parsed, results, next, pool);
         }
         return results.stream().filter(Objects::nonNull).toList();
+    }
+
+    /** Reads the files that need the context once more, side by side: a round changes no input. */
+    private void round(
+            List<Parsed> parsed,
+            List<SpringRules.Result> results,
+            Map<String, SpringRules.TypeFacts> ctx,
+            ExecutorService pool)
+            throws InterruptedException {
+        Map<Integer, Future<SpringRules.Result>> reads = new LinkedHashMap<>();
+        for (int i = 0; i < parsed.size(); i++) {
+            SpringRules.Result r = results.get(i);
+            if (r != null && SpringRules.needsReread(r, ctx)) {
+                FFile file = parsed.get(i).file();
+                reads.put(i, pool.submit(() -> reread(file, ctx, r)));
+            }
+        }
+        for (Map.Entry<Integer, Future<SpringRules.Result>> read : reads.entrySet()) {
+            int at = read.getKey();
+            results.set(at, result(parsed.get(at).file().path, read.getValue()));
+        }
     }
 
     /**
@@ -395,34 +436,64 @@ public final class SourceIndex implements Corpus {
     private SpringRules.Result reread(
             FFile f, Map<String, SpringRules.TypeFacts> ctx, SpringRules.Result first) {
         try {
-            char[] chars =
-                    StandardCharsets.UTF_8
-                            .newDecoder()
-                            .decode(ByteBuffer.wrap(Files.readAllBytes(rootPath.resolve(f.path))))
-                            .toString()
-                            .toCharArray();
-            CompilationResult result =
-                    new CompilationResult(new CompilationUnit(chars, f.path, "UTF-8"), 0, 1, 100);
-            CompilationUnitDeclaration cu =
-                    parser().parse(new CompilationUnit(chars, f.path, "UTF-8"), result);
-            int[] ends = lineEnds(result);
+            String source = RepoFiles.decode(Files.readAllBytes(rootPath.resolve(f.path)));
+            Extractor.Unit unit = Extractor.parse(parser(), f.path, source);
+            int[] ends = unit.lineEnds();
             return SpringRules.extract(
-                    cu,
+                    unit.tree(),
                     f,
                     f.path.replace('\\', '/'),
-                    chars,
+                    unit.chars(),
                     pos -> Util.getLineNumber(pos, ends, 0, ends.length - 1),
                     ctx,
                     endpoint);
-        } catch (RuntimeException | IOException e) {
+        } catch (IOException e) {
             // the first read stands: no inherited routes is unknown, not wrong
             return first;
         }
     }
 
+    /** The listener and background annotations of a method, with project constants resolved. */
+    public List<FMethod.Run> runsOf(FMethod m) {
+        return resolvedRuns.containsKey(m) ? resolvedRuns.get(m) : m.runs;
+    }
+
+    /** The broker listener detail of a type, with project constants resolved. */
+    public String channelOf(FType t) {
+        return resolvedChannels.containsKey(t) ? resolvedChannels.get(t) : t.channel;
+    }
+
+    private void collectDetails(List<Parsed> project, List<SpringRules.Result> results) {
+        for (int i = 0; i < project.size() && i < results.size(); i++) {
+            collectFile(project.get(i).file(), results.get(i));
+        }
+    }
+
+    private void collectFile(FFile file, SpringRules.Result r) {
+        if (r == null) {
+            return;
+        }
+        for (FType t : file.types) {
+            collectType(t, r);
+        }
+    }
+
+    private void collectType(FType t, SpringRules.Result r) {
+        String owner = t.display();
+        if (r.channels.containsKey(owner)) {
+            resolvedChannels.put(t, r.channels.get(owner));
+        }
+        for (FMethod m : t.methods) {
+            List<FMethod.Run> runs = r.runs.get(SpringRules.detailKey(owner, m.name, m.line));
+            if (runs != null) {
+                resolvedRuns.put(m, runs);
+            }
+        }
+    }
+
     /** Whether the tree differs from this index; see {@link Freshness#changed}. */
     public boolean changed() throws IOException {
-        return freshness.changed();
+        return snapshot.freshness.changed();
     }
 
     static Parser parser() {
@@ -443,29 +514,37 @@ public final class SourceIndex implements Corpus {
     private void add(Parsed p, Set<String> memberNames) {
         FFile file = p.file();
         if (file.test) {
-            for (Site s : p.sites()) {
+            for (Site s : RecordPatterns.written(p.sites())) {
                 testSitesByName.computeIfAbsent(s.name, k -> new ArrayList<>()).add(s);
             }
             keepUses(p, memberNames, testMemberUses);
+            for (FType t : file.types) {
+                testTypesBySimple.computeIfAbsent(t.simple, k -> new ArrayList<>()).add(t);
+                testTypesByFqn.computeIfAbsent(t.fqn, k -> new ArrayList<>()).add(t);
+            }
             return;
         }
         files.add(file);
-        if (!file.pkg.isEmpty()) {
-            packages.add(file.pkg);
-        }
         for (FType t : file.types) {
             typesBySimple.computeIfAbsent(t.simple, k -> new ArrayList<>()).add(t);
-            typesByFqn.put(t.fqn, t);
+            typesByFqn.computeIfAbsent(t.fqn, k -> new ArrayList<>()).add(t);
             for (FMethod m : t.methods) {
                 methodsByName.computeIfAbsent(m.name, k -> new ArrayList<>()).add(m);
             }
         }
-        for (Site s : p.sites()) {
+        for (Site s : RecordPatterns.written(p.sites())) {
             sitesByName.computeIfAbsent(s.name, k -> new ArrayList<>()).add(s);
         }
         keepUses(p, memberNames, memberUsesByName);
+    }
+
+    /** A name in value position is a type use only when some type has that name. */
+    private static void keepTypeUses(
+            Parsed p, Set<String> typeNames, Map<String, List<TypeUse>> into) {
         for (TypeUse u : p.uses()) {
-            typeUses.computeIfAbsent(u.simple(), k -> new ArrayList<>()).add(u);
+            if (!u.expression() || typeNames.contains(u.simple())) {
+                into.computeIfAbsent(u.simple(), k -> new ArrayList<>()).add(u);
+            }
         }
     }
 
@@ -478,775 +557,80 @@ public final class SourceIndex implements Corpus {
         }
     }
 
-    /** Parses one file with the JDT compiler parser (no bindings) and extracts its rows. */
-    static Parsed extract(Parser parser, String path, String source, Endpoint endpoint) {
-        char[] chars = source.toCharArray();
-        CompilationUnit unit = new CompilationUnit(chars, path, "UTF-8");
-        CompilationResult result = new CompilationResult(unit, 0, 1, 100);
-        CompilationUnitDeclaration cu = parser.parse(unit, result);
-        FFile file = new FFile(path);
-        file.test = Sources.isTest(path);
-        if (cu.currentPackage != null) {
-            file.pkg = join(cu.currentPackage.tokens);
-        }
-        readImports(file, cu.imports);
-        Extractor ex = new Extractor(file, lineEnds(result), chars);
-        cu.traverse(ex, cu.scope);
-        String slashed = path.replace('\\', '/');
-        return new Parsed(
-                file,
-                ex.sites,
-                ex.uses,
-                ex.memberUses,
-                SpringRules.extract(cu, file, slashed, chars, ex::line, Map.of(), endpoint));
-    }
-
-    private static int[] lineEnds(CompilationResult result) {
-        return result.lineSeparatorPositions == null ? new int[0] : result.lineSeparatorPositions;
-    }
-
-    private static void readImports(FFile file, ImportReference[] imports) {
-        if (imports == null) {
-            return;
-        }
-        for (ImportReference imp : imports) {
-            addImport(file, join(imp.tokens), imp.isStatic(), (imp.bits & ASTNode.OnDemand) != 0);
-        }
-    }
-
-    private static void addImport(FFile file, String name, boolean isStatic, boolean star) {
-        if (!isStatic) {
-            if (star) {
-                file.demand.add(name);
-            } else {
-                file.single.put(Names.simple(name), name);
-            }
-            return;
-        }
-        if (star) {
-            file.staticOwners.add(Names.simple(name));
-            return;
-        }
-        String owner = name.substring(0, Math.max(0, name.lastIndexOf('.')));
-        file.staticMembers.put(Names.simple(name), Names.simple(owner));
-    }
-
-    static String join(char[][] tokens) {
-        StringBuilder b = new StringBuilder();
-        for (char[] t : tokens) {
-            if (b.length() > 0) {
-                b.append('.');
-            }
-            b.append(t);
-        }
-        return b.toString();
-    }
-
-    private static final class Extractor extends ASTVisitor {
-        final FFile file;
-        final int[] lineEnds;
-        final List<Site> sites = new ArrayList<>();
-        final List<TypeUse> uses = new ArrayList<>();
-        final List<MemberUse> memberUses = new ArrayList<>();
-        final Set<String> useKeys = new HashSet<>();
-        final Map<MessageSend, Site> siteOf = new IdentityHashMap<>();
-        final List<FType> typeStack = new ArrayList<>();
-        final List<Ctx> ctxStack = new ArrayList<>();
-
-        final char[] src;
-        final Map<String, String> consts = new HashMap<>();
-        final ConfigKeys.Binder binder;
-
-        Extractor(FFile file, int[] lineEnds, char[] src) {
-            this.file = file;
-            this.lineEnds = lineEnds;
-            this.src = src;
-            this.binder = new ConfigKeys.Binder(file, src, consts, this::line);
-        }
-
-        int line(int pos) {
-            return Util.getLineNumber(pos, lineEnds, 0, lineEnds.length - 1);
-        }
-
-        Ctx ctx() {
-            return ctxStack.get(ctxStack.size() - 1);
-        }
-
-        boolean enterType(TypeDeclaration td) {
-            FType t = header(td);
-            t.annotations.addAll(Names.annotationNames(td.annotations));
-            t.configPrefix = binder.prefix(td);
-            consts.putAll(Literals.consts(td, src));
-            binder.typeKeys(t, td);
-            t.beanName = SpringRules.writtenName(td.annotations, SpringRules.BEAN_NAMERS, src);
-            addFields(t, td);
-            typeStack.add(t);
-            file.types.add(t);
-            ctxStack.add(new Ctx(file, t, null));
-            addMethods(t, td);
-            Lombok.synthesize(td, t, file, this::line);
-            return true;
-        }
-
-        /** The type's name, place and supertypes. */
-        private FType header(TypeDeclaration td) {
-            FType t = new FType();
-            FType outer = typeStack.isEmpty() ? null : typeStack.get(typeStack.size() - 1);
-            boolean anon = (td.bits & ASTNode.IsAnonymousType) != 0;
-            t.simple = anon ? "<anon@" + line(td.sourceStart) + ">" : new String(td.name);
-            t.outer = outer;
-            t.file = file;
-            t.fqn =
-                    outer != null
-                            ? outer.fqn + "." + t.simple
-                            : (file.pkg.isEmpty() ? t.simple : file.pkg + "." + t.simple);
-            t.line = line(td.sourceStart);
-            t.firstLine = line(td.declarationSourceStart);
-            t.lastLine = line(td.declarationSourceEnd);
-            t.typeParams.putAll(Names.typeParams(td.typeParameters));
-            t.isInterface = TypeDeclaration.kind(td.modifiers) == TypeDeclaration.INTERFACE_DECL;
-            t.isAnnotation =
-                    TypeDeclaration.kind(td.modifiers) == TypeDeclaration.ANNOTATION_TYPE_DECL;
-            t.isEnum = TypeDeclaration.kind(td.modifiers) == TypeDeclaration.ENUM_DECL;
-            if (anon && td.allocation != null && td.allocation.type != null) {
-                addSuper(t, td.allocation.type);
-            }
-            if (td.superclass != null) {
-                addSuper(t, td.superclass);
-            }
-            if (td.superInterfaces != null) {
-                for (TypeReference s : td.superInterfaces) {
-                    addSuper(t, s);
-                }
-            }
-            return t;
-        }
-
-        private static void addSuper(FType t, TypeReference ref) {
-            t.supers.add(Names.typeName(ref));
-            t.superPaths.add(Names.typePath(ref));
-        }
-
-        private void addFields(FType t, TypeDeclaration td) {
-            if (td.fields == null) {
-                return;
-            }
-            for (FieldDeclaration f : td.fields) {
-                if (f.name == null) {
-                    continue;
-                }
-                String name = new String(f.name);
-                boolean constant = f.type == null;
-                boolean plain = !constant && f.type.dimensions() == 0;
-                t.addMember(
-                        name,
-                        plain ? Names.typeName(f.type) : null,
-                        line(f.sourceStart),
-                        plain ? Names.typeArgs(f.type) : List.of());
-                if (constant) {
-                    continue;
-                }
-                binder.field(t, f);
-                String wire = SpringRules.writtenName(f.annotations, SpringRules.WIRE_NAMERS, src);
-                if (wire != null) {
-                    t.wires.put(name, wire);
-                }
-            }
-        }
-
-        private void addMethods(FType t, TypeDeclaration td) {
-            if (td.methods == null) {
-                return;
-            }
-            for (AbstractMethodDeclaration md : td.methods) {
-                if (!md.isClinit() && !md.isDefaultConstructor()) {
-                    addMethod(t, md);
-                }
-            }
-        }
-
-        private void addMethod(FType t, AbstractMethodDeclaration md) {
-            FMethod m = new FMethod();
-            m.owner = t;
-            m.name = md instanceof ConstructorDeclaration ? "<init>" : new String(md.selector);
-            if (md instanceof MethodDeclaration mdd) {
-                m.ret = returnType(mdd);
-                m.retArgs = m.ret == null ? List.of() : Names.typeArgs(mdd.returnType);
-            }
-            addParams(m, md);
-            m.typeParams.putAll(Names.typeParams(md.typeParameters()));
-            m.isStatic = md.isStatic();
-            m.line = line(md.sourceStart);
-            m.annotations.addAll(Names.annotationNames(md.annotations));
-            if (md.annotations != null) {
-                for (Annotation a : md.annotations) {
-                    String name = Names.annotationName(a);
-                    if (name != null) {
-                        m.annotationLines.putIfAbsent(name, line(a.sourceStart));
-                    }
-                }
-            }
-            m.listens.addAll(SpringRules.listenedClasses(md.annotations));
-            if (md instanceof MethodDeclaration) {
-                binder.methodKeys(t, md, m.name);
-                m.schedule = SpringRules.schedule(md.annotations, binder.src(), binder.consts());
-            }
-            m.mount = m.params.isEmpty() ? SpringFunctional.returnedLiteralCall(md) : null;
-            m.ctx = new Ctx(file, t, m);
-            t.methods.add(m);
-            METHOD_OF.put(md, m);
-        }
-
-        private static String returnType(MethodDeclaration mdd) {
-            return mdd.returnType == null || mdd.returnType.dimensions() > 0
-                    ? null
-                    : Names.typeName(mdd.returnType);
-        }
-
-        private void addParams(FMethod m, AbstractMethodDeclaration md) {
-            if (md.arguments == null) {
-                return;
-            }
-            for (Argument a : md.arguments) {
-                boolean array = a.type.dimensions() > 0 && !a.isVarArgs();
-                m.params.add(Names.typeName(a.type) + (array ? "[]" : ""));
-                m.paramArgs.add(Names.typeArgs(a.type));
-                observed(m, a);
-            }
-            m.varargs = md.arguments[md.arguments.length - 1].isVarArgs();
-        }
-
-        /**
-         * A CDI observer marks its parameter, not the method: the method then listens to that type.
-         */
-        private void observed(FMethod m, Argument a) {
-            for (String name : Names.annotationNames(a.annotations)) {
-                if (SpringRules.OBSERVES.contains(name)) {
-                    m.annotations.add(name);
-                    m.annotationLines.putIfAbsent(name, line(a.sourceStart));
-                    m.listens.add(Names.typeName(a.type));
-                }
-            }
-        }
-
-        final Map<AbstractMethodDeclaration, FMethod> METHOD_OF = new IdentityHashMap<>();
-
-        void exitType() {
-            typeStack.remove(typeStack.size() - 1);
-            ctxStack.remove(ctxStack.size() - 1);
-        }
-
-        @Override
-        public boolean visit(TypeDeclaration td, CompilationUnitScope s) {
-            return enterType(td);
-        }
-
-        @Override
-        public void endVisit(TypeDeclaration td, CompilationUnitScope s) {
-            exitType();
-        }
-
-        @Override
-        public boolean visit(TypeDeclaration td, ClassScope s) {
-            return enterType(td);
-        }
-
-        @Override
-        public void endVisit(TypeDeclaration td, ClassScope s) {
-            exitType();
-        }
-
-        @Override
-        public boolean visit(TypeDeclaration td, BlockScope s) {
-            return enterType(td);
-        }
-
-        @Override
-        public void endVisit(TypeDeclaration td, BlockScope s) {
-            exitType();
-        }
-
-        boolean enterMethod(AbstractMethodDeclaration md) {
-            FMethod m = METHOD_OF.get(md);
-            Ctx c = m != null ? m.ctx : new Ctx(file, typeStack.get(typeStack.size() - 1), null);
-            if (md.arguments != null) {
-                for (Argument a : md.arguments) {
-                    c.declare(
-                            new String(a.name),
-                            declaredOrArray(a.type),
-                            0,
-                            Integer.MAX_VALUE);
-                }
-            }
-            ctxStack.add(c);
-            return true;
-        }
-
-        @Override
-        public boolean visit(MethodDeclaration md, ClassScope s) {
-            return enterMethod(md);
-        }
-
-        @Override
-        public void endVisit(MethodDeclaration md, ClassScope s) {
-            ctxStack.remove(ctxStack.size() - 1);
-        }
-
-        @Override
-        public boolean visit(ConstructorDeclaration md, ClassScope s) {
-            return enterMethod(md);
-        }
-
-        @Override
-        public void endVisit(ConstructorDeclaration md, ClassScope s) {
-            ctxStack.remove(ctxStack.size() - 1);
-        }
-
-        /** Ends of the open scopes: a name declared now is visible to the innermost one's end. */
-        final List<Integer> scopeEnds = new ArrayList<>();
-
-        final Set<Argument> catchArgs = Collections.newSetFromMap(new IdentityHashMap<>());
-        final Set<Argument> lambdaArgs = Collections.newSetFromMap(new IdentityHashMap<>());
-
-        /** A lambda written as a call argument, to the call's site and the argument's position. */
-        final Map<LambdaExpression, Object[]> lambdaAt = new IdentityHashMap<>();
-
-        void local(String name, TExpr type, int from) {
-            int end = scopeEnds.isEmpty() ? Integer.MAX_VALUE : scopeEnds.get(scopeEnds.size() - 1);
-            ctx().declare(name, type, from, end);
-        }
-
-        boolean open(ASTNode n) {
-            scopeEnds.add(n.sourceEnd);
-            return true;
-        }
-
-        void close() {
-            scopeEnds.remove(scopeEnds.size() - 1);
-        }
-
-        @Override
-        public boolean visit(Block b, BlockScope s) {
-            return open(b);
-        }
-
-        @Override
-        public void endVisit(Block b, BlockScope s) {
-            close();
-        }
-
-        @Override
-        public boolean visit(LambdaExpression l, BlockScope s) {
-            boolean opened = open(l);
-            Object[] at = lambdaAt.get(l);
-            if (at != null && l.arguments() != null) {
-                for (int i = 0; i < l.arguments().length; i++) {
-                    Argument a = l.arguments()[i];
-                    if (a.type == null) {
-                        lambdaArgs.add(a);
-                        local(
-                                new String(a.name),
-                                new LambdaParam((Site) at[0], (Integer) at[1], i),
-                                a.sourceStart);
-                    }
-                }
-            }
-            return opened;
-        }
-
-        @Override
-        public void endVisit(LambdaExpression l, BlockScope s) {
-            close();
-        }
-
-        @Override
-        public boolean visit(ForStatement f, BlockScope s) {
-            return open(f);
-        }
-
-        @Override
-        public void endVisit(ForStatement f, BlockScope s) {
-            close();
-        }
-
-        @Override
-        public boolean visit(ForeachStatement f, BlockScope s) {
-            return open(f);
-        }
-
-        @Override
-        public void endVisit(ForeachStatement f, BlockScope s) {
-            close();
-        }
-
-        @Override
-        public boolean visit(SwitchStatement f, BlockScope s) {
-            caseNames(f);
-            return open(f);
-        }
-
-        @Override
-        public boolean visit(SwitchExpression f, BlockScope s) {
-            caseNames(f);
-            return open(f);
-        }
-
-        @Override
-        public void endVisit(SwitchExpression f, BlockScope s) {
-            close();
-        }
-
-        /** A bare case label names a member of the selector's type: remember it with that owner. */
-        private void caseNames(SwitchStatement f) {
-            if (f.statements == null) {
-                return;
-            }
-            for (var st : f.statements) {
-                if (st instanceof CaseStatement c && c.constantExpressions != null) {
-                    for (Expression e : c.constantExpressions) {
-                        if (e instanceof SingleNameReference n) {
-                            caseOwner.put(n, f.expression);
-                        }
-                    }
-                }
-            }
-        }
-
-        @Override
-        public void endVisit(SwitchStatement f, BlockScope s) {
-            close();
-        }
-
-        @Override
-        public boolean visit(TryStatement t, BlockScope s) {
-            if (t.catchArguments != null) {
-                for (int i = 0; i < t.catchArguments.length; i++) {
-                    Argument a = t.catchArguments[i];
-                    catchArgs.add(a);
-                    TExpr ty = a.type == null ? new Unknown() : declared(a.type);
-                    ctx().declare(
-                                    new String(a.name),
-                                    ty,
-                                    a.sourceStart,
-                                    t.catchBlocks[i].sourceEnd);
-                }
-            }
-            return open(t);
-        }
-
-        @Override
-        public void endVisit(TryStatement t, BlockScope s) {
-            close();
-        }
-
-        @Override
-        public boolean visit(LocalDeclaration ld, BlockScope s) {
-            String t = Names.typeName(ld.type);
-            TExpr te;
-            if (ld.type == null) {
-                te = new Unknown();
-            } else if (ld.type.dimensions() > 0) {
-                te = declaredOrArray(ld.type);
-            } else if ("var".equals(t)) {
-                te = expr(ld.initialization);
-            } else {
-                te = declared(ld.type);
-            }
-            local(new String(ld.name), te, ld.sourceStart);
-            return true;
-        }
-
-        @Override
-        public boolean visit(Argument a, BlockScope s) {
-            if (catchArgs.contains(a) || lambdaArgs.contains(a)) {
-                return true;
-            }
-            if (a.type == null) {
-                local(new String(a.name), new Unknown(), a.sourceStart);
-            } else {
-                local(new String(a.name), declaredOrArray(a.type), a.sourceStart);
-            }
-            return true;
-        }
-
-        /** A written type; an array type wraps the element type once per dimension. */
-        private static TExpr declaredOrArray(TypeReference tr) {
-            TExpr out = declared(tr);
-            for (int i = 0; i < tr.dimensions(); i++) {
-                out = new Array(out);
-            }
-            return out;
-        }
-
-        /** A written type, with its type arguments when it has any. */
-        private static TExpr declared(TypeReference tr) {
-            List<String> args = Names.typeArgs(tr);
-            String name = Names.typeName(tr);
-            return args.isEmpty() ? new Named(name) : new Applied(name, args);
-        }
-
-        Site site(MessageSend ms) {
-            return siteOf.computeIfAbsent(ms, k -> new Site());
-        }
-
-        TExpr expr(Expression e) {
-            if (e == null) {
-                return new Unknown();
-            }
-            if (e instanceof MessageSend ms) {
-                return new CallOf(site(ms));
-            }
-            if (e instanceof ArrayReference ar) {
-                return new Element(expr(ar.receiver));
-            }
-            if (e instanceof FieldReference f) {
-                return new FieldOf(expr(f.receiver), new String(f.token));
-            }
-            TExpr ref = reference(e);
-            return ref != null ? ref : typed(e);
-        }
-
-        /** A this, super or name; null when {@code e} is none of them. */
-        private static TExpr reference(Expression e) {
-            if (e instanceof SuperReference) {
-                return new Super();
-            }
-            if (e instanceof ThisReference tr) {
-                return tr.isImplicitThis() ? new Implicit() : new This();
-            }
-            if (e instanceof SingleNameReference n) {
-                return new Name(new String(n.token), n.sourceStart);
-            }
-            if (e instanceof QualifiedNameReference q) {
-                List<String> ids = new ArrayList<>();
-                for (char[] t : q.tokens) {
-                    ids.add(new String(t));
-                }
-                return new QName(ids, q.sourceStart);
-            }
-            return null;
-        }
-
-        /** The type an expression builds or is written as, else unknown. */
-        private static TExpr typed(Expression e) {
-            if (e instanceof AllocationExpression a && a.type != null) {
-                return new Named(Names.typeName(a.type));
-            }
-            if (e instanceof CastExpression c && c.type != null) {
-                return new Named(Names.typeName(c.type));
-            }
-            if (e instanceof StringLiteral) {
-                return new Named("String");
-            }
-            if (e instanceof ClassLiteralAccess) {
-                return new Named("Class");
-            }
-            return new Unknown();
-        }
-
-        @Override
-        public boolean visit(MessageSend ms, BlockScope s) {
-            Site site = site(ms);
-            site.ctx = ctx();
-            // the exact engine's line: where the method name is, not where the expression starts
-            site.line = line((int) (ms.nameSourcePosition >>> 32));
-            site.name = new String(ms.selector);
-            site.argc = ms.arguments == null ? 0 : ms.arguments.length;
-            site.recv = expr(ms.receiver);
-            if (ms.arguments != null) {
-                for (int i = 0; i < ms.arguments.length; i++) {
-                    Expression a = ms.arguments[i];
-                    site.args.add(expr(a));
-                    if (a instanceof LambdaExpression l) {
-                        lambdaAt.put(l, new Object[] {site, i});
-                    }
-                }
-            }
-            sites.add(site);
-            return true;
-        }
-
-        @Override
-        public boolean visit(ReferenceExpression re, BlockScope s) {
-            Site site = new Site();
-            site.ctx = ctx();
-            site.line = line(re.sourceStart);
-            site.name = re.isConstructorReference() ? "<init>" : new String(re.selector);
-            site.argc = -1;
-            site.methodRef = true;
-            Expression lhs = re.lhs;
-            if (lhs instanceof TypeReference tr) {
-                site.recv = new Named(Names.typeName(tr));
-            } else {
-                site.recv = expr(lhs);
-            }
-            sites.add(site);
-            return true;
-        }
-
-        void use(TypeReference tr) {
-            if (ctxStack.isEmpty()) {
-                return;
-            }
-            String n = Names.typeName(tr);
-            int line = line(tr.sourceStart);
-            if (useKeys.add(n + ":" + line)) {
-                uses.add(new TypeUse(ctx(), line, n));
-            }
-        }
-
-        @Override
-        public boolean visit(SingleTypeReference tr, BlockScope s) {
-            use(tr);
-            return true;
-        }
-
-        @Override
-        public boolean visit(SingleTypeReference tr, ClassScope s) {
-            use(tr);
-            return true;
-        }
-
-        @Override
-        public boolean visit(QualifiedTypeReference tr, BlockScope s) {
-            use(tr);
-            return true;
-        }
-
-        @Override
-        public boolean visit(QualifiedTypeReference tr, ClassScope s) {
-            use(tr);
-            return true;
-        }
-
-        @Override
-        public boolean visit(ParameterizedSingleTypeReference tr, BlockScope s) {
-            use(tr);
-            return true;
-        }
-
-        @Override
-        public boolean visit(ParameterizedSingleTypeReference tr, ClassScope s) {
-            use(tr);
-            return true;
-        }
-
-        @Override
-        public boolean visit(ParameterizedQualifiedTypeReference tr, BlockScope s) {
-            use(tr);
-            return true;
-        }
-
-        @Override
-        public boolean visit(ParameterizedQualifiedTypeReference tr, ClassScope s) {
-            use(tr);
-            return true;
-        }
-
-        @Override
-        public boolean visit(ArrayTypeReference tr, BlockScope s) {
-            use(tr);
-            return true;
-        }
-
-        @Override
-        public boolean visit(ArrayTypeReference tr, ClassScope s) {
-            use(tr);
-            return true;
-        }
-
-        @Override
-        public boolean visit(ArrayQualifiedTypeReference tr, BlockScope s) {
-            use(tr);
-            return true;
-        }
-
-        @Override
-        public boolean visit(ArrayQualifiedTypeReference tr, ClassScope s) {
-            use(tr);
-            return true;
-        }
-
-        private final Map<SingleNameReference, Expression> caseOwner = new IdentityHashMap<>();
-
-        /** A name that may be a member; a local or parameter is never one. */
-        private void memberUse(String name, int pos, TExpr owner, int nameAt) {
-            if (ctxStack.isEmpty() || (owner == null && ctx().localAt(name, pos) != null)) {
-                return;
-            }
-            memberUses.add(new MemberUse(ctx(), line(nameAt), name, owner));
-        }
-
-        private boolean single(SingleNameReference n) {
-            Expression sel = caseOwner.get(n);
-            memberUse(
-                    new String(n.token),
-                    n.sourceStart,
-                    sel == null ? null : expr(sel),
-                    n.sourceStart);
-            return true;
-        }
-
-        private boolean qualified(QualifiedNameReference q) {
-            List<String> ids = new ArrayList<>();
-            for (char[] t : q.tokens) {
-                ids.add(new String(t));
-            }
-            for (int i = 1; i < ids.size(); i++) {
-                TExpr owner =
-                        i == 1
-                                ? new Name(ids.get(0), q.sourceStart)
-                                : new QName(List.copyOf(ids.subList(0, i)), q.sourceStart);
-                memberUse(ids.get(i), q.sourceStart, owner, (int) (q.sourcePositions[i] >>> 32));
-            }
-            return true;
-        }
-
-        private boolean field(FieldReference f) {
-            memberUse(
-                    new String(f.token), 0, expr(f.receiver), (int) (f.nameSourcePosition >>> 32));
-            return true;
-        }
-
-        @Override
-        public boolean visit(SingleNameReference n, BlockScope s) {
-            return single(n);
-        }
-
-        @Override
-        public boolean visit(SingleNameReference n, ClassScope s) {
-            return single(n);
-        }
-
-        @Override
-        public boolean visit(QualifiedNameReference q, BlockScope s) {
-            return qualified(q);
-        }
-
-        @Override
-        public boolean visit(QualifiedNameReference q, ClassScope s) {
-            return qualified(q);
-        }
-
-        @Override
-        public boolean visit(FieldReference f, BlockScope s) {
-            return field(f);
-        }
-
-        @Override
-        public boolean visit(FieldReference f, ClassScope s) {
-            return field(f);
-        }
-
-        @Override
-        public boolean visit(FieldDeclaration fd, MethodScope s) {
-            return true;
-        }
-    }
-
     @Override
     public List<FType> types(String simple) {
         return typesBySimple.getOrDefault(simple, List.of());
+    }
+
+    /** The types of test files with that name; answered only where test code is asked for. */
+    public List<FType> testTypes(String simple) {
+        return testTypesBySimple.getOrDefault(simple, List.of());
+    }
+
+    /** Every type of test files. */
+    public Stream<FType> testTypes() {
+        return testTypesBySimple.values().stream().flatMap(List::stream);
+    }
+
+    /** The types of that name; a test file sees those of test files too. */
+    List<FType> types(String simple, FFile from) {
+        List<FType> test = from.test ? testTypesBySimple.get(simple) : null;
+        if (test == null) {
+            return types(simple);
+        }
+        List<FType> all = new ArrayList<>(types(simple));
+        all.addAll(test);
+        return all;
+    }
+
+    /** The copy of that full name a file means; null when two are equally near. */
+    @Nullable FType type(String fqn, FFile from) {
+        List<FType> all = new ArrayList<>(typesByFqn.getOrDefault(fqn, List.of()));
+        if (from.test) {
+            all.addAll(testTypesByFqn.getOrDefault(fqn, List.of()));
+        }
+        return nearest(all, from);
+    }
+
+    /**
+     * The only candidate, else the one in the file's source root, else the one whose path shares
+     * the longest run of leading folders with it; null when two are equally near.
+     */
+    static @Nullable FType nearest(List<FType> all, FFile from) {
+        FType best = null;
+        int most = -1;
+        for (FType t : all) {
+            int near = nearness(t.file, from);
+            if (near == most) {
+                best = null;
+            } else if (near > most) {
+                best = t;
+                most = near;
+            }
+        }
+        return best;
+    }
+
+    private static int nearness(FFile a, FFile b) {
+        if (sourceRoot(a).equals(sourceRoot(b))) {
+            return Integer.MAX_VALUE;
+        }
+        String[] one = a.path.split("/");
+        String[] two = b.path.split("/");
+        int same = 0;
+        while (same < Math.min(one.length, two.length) && one[same].equals(two[same])) {
+            same++;
+        }
+        return same;
+    }
+
+    /** A file's path without its package folders and file name. */
+    private static String sourceRoot(FFile f) {
+        String folder = f.path.substring(0, f.path.lastIndexOf('/') + 1);
+        String pkg = f.pkg.replace('.', '/') + "/";
+        return folder.endsWith("/" + pkg)
+                ? folder.substring(0, folder.length() - pkg.length())
+                : folder;
     }
 
     @Override
@@ -1264,6 +648,11 @@ public final class SourceIndex implements Corpus {
         return typeUses.getOrDefault(simple, List.of());
     }
 
+    /** The same in test code. */
+    public List<TypeUse> testTypeUses(String simple) {
+        return testTypeUses.getOrDefault(simple, List.of());
+    }
+
     @Override
     public List<Route> routes() {
         return routes;
@@ -1276,6 +665,11 @@ public final class SourceIndex implements Corpus {
     /** Call sites in project code with this method name. */
     public List<Site> sites(String name) {
         return sitesByName.getOrDefault(name, List.of());
+    }
+
+    /** Every call site in test code. */
+    public Stream<Site> allTestSites() {
+        return testSitesByName.values().stream().flatMap(List::stream);
     }
 
     /** Every call site in project code. */
@@ -1296,10 +690,6 @@ public final class SourceIndex implements Corpus {
     /** Call sites in test code with this method name. */
     public List<Site> testSites(String name) {
         return testSitesByName.getOrDefault(name, List.of());
-    }
-
-    public Set<String> packages() {
-        return packages;
     }
 
     public List<String> configFiles() {

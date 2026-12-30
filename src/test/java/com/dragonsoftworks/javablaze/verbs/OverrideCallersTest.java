@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.verbs;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
@@ -15,11 +16,13 @@ class OverrideCallersTest {
 
     @Test
     void siblingReceiverOfTheInheritedBaseMethodIsNoCaller(@TempDir Path root) throws Exception {
-        Fixtures.write(root, "p/Base.java", "package p; public class Base { int id() { return 1; } }");
+        Fixtures.write(
+                root, "p/Base.java", "package p; public class Base { int id() { return 1; } }");
         Fixtures.write(
                 root,
                 "p/A.java",
-                "package p; public class A extends Base { @Override int id() { return super.id(); } }");
+                "package p; public class A extends Base { @Override int id() { return super.id(); }"
+                        + " }");
         Fixtures.write(root, "p/B.java", "package p; public class B extends Base {}");
         Fixtures.write(
                 root,
@@ -29,7 +32,7 @@ class OverrideCallersTest {
                         + "  void b(B b) { b.id(); }\n"
                         + "  void c(Base x) { x.id(); }\n"
                         + "}");
-        String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by A.id");
+        String out = FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("used_by A.id"));
         assertTrue(out.contains("Use.java:2"), out);
         assertFalse(out.contains("Use.java:3"), out);
         assertTrue(out.contains("Use.java:4"), out);
@@ -37,7 +40,8 @@ class OverrideCallersTest {
 
     @Test
     void superCallInASiblingOverrideIsNoCaller(@TempDir Path root) throws Exception {
-        Fixtures.write(root, "p/Base.java", "package p; public class Base { int id() { return 1; } }");
+        Fixtures.write(
+                root, "p/Base.java", "package p; public class Base { int id() { return 1; } }");
         Fixtures.write(
                 root,
                 "p/A.java",
@@ -48,13 +52,14 @@ class OverrideCallersTest {
                 "package p; public class B extends Base {\n"
                         + "  @Override int id() { return super.id(); }\n"
                         + "}");
-        String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by A.id");
+        String out = FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("used_by A.id"));
         assertFalse(out.contains("B.java"), out);
     }
 
     @Test
     void receiverOfUnknownTypeDoesNotReachTheOverride(@TempDir Path root) throws Exception {
-        Fixtures.write(root, "p/Base.java", "package p; public class Base { int id() { return 1; } }");
+        Fixtures.write(
+                root, "p/Base.java", "package p; public class Base { int id() { return 1; } }");
         Fixtures.write(
                 root,
                 "p/A.java",
@@ -66,7 +71,7 @@ class OverrideCallersTest {
                         + "  void a(lib.Thing t) { t.next().id(); }\n"
                         + "  void b(Base x) { x.id(); }\n"
                         + "}");
-        String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by A.id");
+        String out = FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("used_by A.id"));
         assertFalse(out.contains("Use.java:2"), out);
         assertTrue(out.contains("Use.java:3"), out);
     }

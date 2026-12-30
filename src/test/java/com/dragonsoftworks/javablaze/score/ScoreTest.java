@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 class ScoreTest {
 
@@ -84,8 +85,10 @@ class ScoreTest {
                         + row("T.java", 7, "java", caller, target));
         Files.writeString(
                 graph.resolve("nodes.ndjson"),
-                "{\"kind\":\"entry\",\"sub\":\"http\",\"name\":\"GET /x\",\"cites\":[\"A.java:3\"],\"confidence\":\"resolved\"}\n"
-                        + "{\"kind\":\"entry\",\"sub\":\"http\",\"name\":\"GET /y\",\"cites\":[\"A.java:4\"],\"confidence\":\"unknown\"}\n");
+                "{\"kind\":\"entry\",\"sub\":\"http\",\"name\":\"GET"
+                        + " /x\",\"cites\":[\"A.java:3\"],\"confidence\":\"resolved\"}\n"
+                        + "{\"kind\":\"entry\",\"sub\":\"http\",\"name\":\"GET"
+                        + " /y\",\"cites\":[\"A.java:4\"],\"confidence\":\"unknown\"}\n");
         Files.writeString(
                 graph.resolve("edges.ndjson"),
                 "{\"kind\":\"consumes\",\"from\":\"a/topic:event:E\",\"sites\":[{\"cites\":[\"A.java:8\"]}]}\n");
@@ -158,25 +161,20 @@ class ScoreTest {
     }
 
     @Test
-    @SuppressWarnings("PMD.CloseResource")
     void timingGrowthPastTheFactorAndTheNoiseFails() {
-        ByteArrayOutputStream err = new ByteArrayOutputStream();
-        PrintStream saved = System.err;
-        try (PrintStream capture = new PrintStream(err)) {
-            System.setErr(capture);
-            assertEquals(1, Score.slower("a", "build", 1000, 500, 1.5));
-            assertEquals(0, Score.slower("a", "build", 700, 500, 1.5));
-            assertEquals(0, Score.slower("a", "warm ask", 9, 3, 2.0));
-        } finally {
-            System.setErr(saved);
+        ByteArrayOutputStream said = new ByteArrayOutputStream();
+        try (PrintStream out = new PrintStream(said)) {
+            assertEquals(1, Score.slower(out, "a", "build", 1000, 500, 1.5));
+            assertEquals(0, Score.slower(out, "a", "build", 700, 500, 1.5));
+            assertEquals(0, Score.slower(out, "a", "warm ask", 9, 3, 2.0));
         }
         assertTrue(
-                err.toString().contains("FAIL a: build 1000 ms over 1.5x of 500 ms"),
-                err.toString());
+                said.toString().contains("FAIL a: build 1000 ms over 1.5x of 500 ms"),
+                said.toString());
     }
 
-    @Test
-    void anAppIsCheckedOutAtItsPinAndTheCacheStaysBounded() throws Exception {
+    /** One app of a new git remote, pinned at its commit, with an empty cache. */
+    private Apps pinnedApp() throws Exception {
         Path remote = Files.createDirectories(dir.resolve("remote"));
         Files.writeString(remote.resolve("A.java"), "class A {}");
         run(remote, "init", "-q");
@@ -187,8 +185,13 @@ class ScoreTest {
         Files.writeString(
                 pins,
                 "[{\"name\":\"app\",\"remote\":\"" + remote + "\",\"commit\":\"" + commit + "\"}]");
-        Path cache = dir.resolve("cache");
-        Apps apps = new Apps(pins, cache);
+        return new Apps(pins, dir.resolve("cache"));
+    }
+
+    @Test
+    void anAppIsCheckedOutAtItsPinAndTheCacheStaysBounded() throws Exception {
+        Apps apps = pinnedApp();
+        Path cache = apps.cache();
         Path checkout = apps.checkout("app").orElseThrow();
         assertTrue(Files.exists(checkout.resolve("A.java")));
         Files.createDirectories(cache.resolve("dead-1"));
@@ -196,7 +199,7 @@ class ScoreTest {
             Files.createFile(Files.createDirectories(cache.resolve("old" + i)).resolve(".done"));
         }
         assertTrue(apps.checkout("app").isPresent());
-        try (var left = Files.list(cache)) {
+        try (Stream<Path> left = Files.list(cache)) {
             assertEquals(Apps.KEEP, left.count());
         }
         assertTrue(apps.checkout("missing").isEmpty());
@@ -204,18 +207,8 @@ class ScoreTest {
 
     @Test
     void theUsedCheckoutSurvivesCleaningWhenTiedOrOldest() throws Exception {
-        Path remote = Files.createDirectories(dir.resolve("remote"));
-        Files.writeString(remote.resolve("A.java"), "class A {}");
-        run(remote, "init", "-q");
-        run(remote, "add", ".");
-        run(remote, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x");
-        String commit = run(remote, "rev-parse", "HEAD");
-        Path pins = dir.resolve("apps.json");
-        Files.writeString(
-                pins,
-                "[{\"name\":\"app\",\"remote\":\"" + remote + "\",\"commit\":\"" + commit + "\"}]");
-        Path cache = dir.resolve("cache");
-        Apps apps = new Apps(pins, cache);
+        Apps apps = pinnedApp();
+        Path cache = apps.cache();
         Path checkout = apps.checkout("app").orElseThrow();
         for (long age : new long[] {0, 100_000}) {
             // age 0: every dir ties with the used one; age 100000: the used one is the oldest
@@ -231,7 +224,7 @@ class ScoreTest {
             Files.setLastModifiedTime(checkout, FileTime.fromMillis(base.toMillis() - age));
             assertEquals(checkout, apps.checkout("app").orElseThrow());
             assertTrue(Files.exists(checkout.resolve("marker" + age)));
-            try (var left = Files.list(cache)) {
+            try (Stream<Path> left = Files.list(cache)) {
                 assertEquals(Apps.KEEP, left.count());
             }
         }
@@ -257,9 +250,9 @@ class ScoreTest {
         Oracle.read(run).save(Files.createDirectories(dir.resolve("truth")).resolve("tiny.json"));
         Score.Config cfg = Score.Config.local(dir, true);
         assertEquals(List.of("tiny"), Apps.names(dir.resolve("apps.json")));
-        assertTrue(Score.run(List.of("tiny"), cfg));
+        assertTrue(Score.run(List.of("tiny"), cfg, System.out));
         assertTrue(Files.readString(dir.resolve("baseline.json")).contains("tiny"));
-        assertTrue(Score.run(List.of("tiny"), Score.Config.local(dir, false)));
+        assertTrue(Score.run(List.of("tiny"), Score.Config.local(dir, false), System.out));
     }
 
     private static String run(Path in, String... args) throws Exception {

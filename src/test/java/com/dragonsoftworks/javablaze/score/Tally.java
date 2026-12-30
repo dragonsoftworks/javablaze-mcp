@@ -16,6 +16,7 @@ final class Tally {
     final List<String> misses = new ArrayList<>();
     final List<String> extras = new ArrayList<>();
     private static final boolean ALL = Boolean.getBoolean("corpus.extras");
+
     /** {@code -Dcorpus.misses=all} keeps every miss, not the first few. */
     private static final boolean ALL_MISSES = "all".equals(System.getProperty("corpus.misses"));
 

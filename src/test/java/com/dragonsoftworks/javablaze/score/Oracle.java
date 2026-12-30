@@ -3,6 +3,8 @@ package com.dragonsoftworks.javablaze.score;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.json.McpJsonMapper;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -12,6 +14,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -20,9 +23,7 @@ import java.util.stream.Stream;
 
 /**
  * The truth of one app: read once from the engine's NDJSON ({@link #read}), kept as a checked-in
- * file ({@link #save}, {@link #load}). What the NDJSON says, as {@code file:line} keys. Row fields
- * used: calls {@code origin, kind, file, line, method, targets[].id}; members {@code owner}; files
- * {@code path, test}; graph nodes {@code kind, sub, name, cites}.
+ * file ({@link #save}, {@link #load}). What the NDJSON says, as {@code file:line} keys.
  */
 record Oracle(
         List<List<String>> routes,
@@ -50,27 +51,68 @@ record Oracle(
 
     private static final Set<String> UNRESOLVED = Set.of("unresolved", "error");
 
+    private record FileRow(String path, Boolean test) {}
+
+    private record MemberRow(String owner) {}
+
+    private record Target(String id) {}
+
+    private record CallRow(
+            String origin,
+            String kind,
+            String file,
+            int line,
+            String method,
+            List<Target> targets) {}
+
+    private record NodeRow(String kind, String sub, List<String> cites, String confidence) {}
+
+    private record Site(List<String> cites) {}
+
+    private record EdgeRow(String kind, String from, List<Site> sites) {}
+
+    /** The checked-in file; the request rows are left out of it when there are none. */
+    private record Stored(
+            List<List<String>> routes,
+            List<List<String>> listeners,
+            Map<String, List<String>> callers,
+            Map<String, List<String>> calls,
+            List<String> tests,
+            @Nullable List<String> requests,
+            @Nullable List<String> requestTypes) {}
+
     static Oracle read(Path run) {
         Set<String> tests = new TreeSet<>();
         each(
                 run.resolve("index/files.ndjson"),
+                FileRow.class,
                 r -> {
-                    if (Boolean.TRUE.equals(r.get("test"))) {
-                        tests.add((String) r.get("path"));
+                    if (Boolean.TRUE.equals(r.test())) {
+                        tests.add(r.path());
                     }
                 });
         Set<String> owners = new HashSet<>();
-        each(run.resolve("index/members.ndjson"), r -> owners.add((String) r.get("owner")));
+        each(run.resolve("index/members.ndjson"), MemberRow.class, r -> owners.add(r.owner()));
         Map<String, Set<String>> callers = new TreeMap<>();
         Map<String, Set<String>> calls = new TreeMap<>();
-        each(run.resolve("index/calls.ndjson"), r -> call(r, owners, tests, callers, calls));
+        each(
+                run.resolve("index/calls.ndjson"),
+                CallRow.class,
+                r -> call(r, owners, tests, callers, calls));
         List<List<String>> routes = new ArrayList<>();
         List<List<String>> listeners = new ArrayList<>();
-        each(run.resolve("graph/nodes.ndjson"), r -> entry(r, routes, listeners));
-        each(run.resolve("graph/edges.ndjson"), r -> consumer(r, listeners));
+        each(run.resolve("graph/nodes.ndjson"), NodeRow.class, r -> entry(r, routes, listeners));
+        each(run.resolve("graph/edges.ndjson"), EdgeRow.class, r -> consumer(r, listeners));
         routes.sort(Comparator.comparing(List::toString));
         listeners.sort(Comparator.comparing(List::toString));
-        return new Oracle(routes, listeners, cap(callers), cap(calls), tests, new TreeSet<>(), new TreeSet<>());
+        return new Oracle(
+                routes,
+                listeners,
+                cap(callers),
+                cap(calls),
+                tests,
+                new TreeSet<>(),
+                new TreeSet<>());
     }
 
     private static Map<String, Set<String>> cap(Map<String, Set<String>> all) {
@@ -116,18 +158,16 @@ record Oracle(
         Files.writeString(file, out.append("\n}\n"));
     }
 
-    @SuppressWarnings("unchecked")
     static Oracle load(Path file) throws IOException {
-        Map<String, Object> m =
-                McpJsonDefaults.getMapper().readValue(Files.readString(file), Map.class);
+        Stored s = McpJsonDefaults.getMapper().readValue(Files.readString(file), Stored.class);
         return new Oracle(
-                (List<List<String>>) m.get("routes"),
-                (List<List<String>>) m.get("listeners"),
-                sets((Map<String, List<String>>) m.get("callers")),
-                sets((Map<String, List<String>>) m.get("calls")),
-                new TreeSet<>((List<String>) m.get("tests")),
-                new TreeSet<>((List<String>) m.getOrDefault("requests", List.of())),
-                new TreeSet<>((List<String>) m.getOrDefault("requestTypes", List.of())));
+                s.routes(),
+                s.listeners(),
+                sets(s.callers()),
+                sets(s.calls()),
+                new TreeSet<>(s.tests()),
+                new TreeSet<>(Objects.requireNonNullElse(s.requests(), List.of())),
+                new TreeSet<>(Objects.requireNonNullElse(s.requestTypes(), List.of())));
     }
 
     /** The same truth with these request rows: the engine does not export them. */
@@ -142,27 +182,23 @@ record Oracle(
     }
 
     private static void call(
-            Map<String, Object> r,
+            CallRow r,
             Set<String> owners,
             Set<String> tests,
             Map<String, Set<String>> callers,
             Map<String, Set<String>> calls) {
-        String file = (String) r.get("file");
-        if (UNRESOLVED.contains(r.get("origin"))
-                || "new".equals(r.get("kind"))
-                || tests.contains(file)) {
+        if (UNRESOLVED.contains(r.origin()) || "new".equals(r.kind()) || tests.contains(r.file())) {
             return;
         }
-        String site = file + ":" + ((Number) r.get("line")).intValue();
-        String caller = key((String) r.get("method"), null);
-        for (Object t : (List<?>) r.get("targets")) {
-            String id = (String) ((Map<?, ?>) t).get("id");
-            String called = key(id, owners);
+        String site = r.file() + ":" + r.line();
+        String caller = key(r.method(), null);
+        for (Target t : r.targets()) {
+            String called = key(t.id(), owners);
             if (called != null) {
                 callers.computeIfAbsent(called, k -> new TreeSet<>()).add(site);
             }
             // the fact is "caller calls called": distinct, and only into indexed code
-            String full = caller == null ? null : name(id, owners);
+            String full = caller == null ? null : name(t.id(), owners);
             if (full != null) {
                 calls.computeIfAbsent(caller, k -> new TreeSet<>())
                         .add(full.substring(full.indexOf('.') + 1));
@@ -196,43 +232,32 @@ record Oracle(
         return simple + "." + name;
     }
 
-    private static void entry(
-            Map<String, Object> r, List<List<String>> routes, List<List<String>> listeners) {
-        List<?> cites = (List<?>) r.get("cites");
+    private static void entry(NodeRow r, List<List<String>> routes, List<List<String>> listeners) {
         // an entry the engine itself marks unknown (path not resolved) is no truth to score
-        if (!"entry".equals(r.get("kind"))
-                || cites.isEmpty()
-                || "unknown".equals(r.get("confidence"))) {
+        if (!"entry".equals(r.kind()) || r.cites().isEmpty() || "unknown".equals(r.confidence())) {
             return;
         }
-        String sub = (String) r.get("sub");
         // the cites are unordered: any of them may be the one the index reports
-        List<String> sites = cites.stream().map(String.class::cast).sorted().toList();
-        if ("http".equals(sub)) {
+        List<String> sites = r.cites().stream().sorted().toList();
+        if ("http".equals(r.sub())) {
             routes.add(sites);
-        } else if ("job".equals(sub)) {
+        } else if ("job".equals(r.sub())) {
             listeners.add(sites);
         }
     }
 
     /** An event consumer: the edge from an event topic, one row per site. */
-    private static void consumer(Map<String, Object> r, List<List<String>> listeners) {
-        if ("consumes".equals(r.get("kind"))
-                && ((String) r.get("from")).contains("/topic:event:")) {
-            for (Object site : (List<?>) r.get("sites")) {
-                listeners.add(
-                        ((List<?>) ((Map<?, ?>) site).get("cites"))
-                                .stream().map(String.class::cast).sorted().toList());
-            }
+    private static void consumer(EdgeRow r, List<List<String>> listeners) {
+        if ("consumes".equals(r.kind()) && r.from().contains("/topic:event:")) {
+            r.sites().forEach(site -> listeners.add(site.cites().stream().sorted().toList()));
         }
     }
 
-    @SuppressWarnings("unchecked")
-    static void each(Path file, Consumer<Map<String, Object>> row) {
+    private static <T> void each(Path file, Class<T> type, Consumer<T> row) {
         try (Stream<String> lines = Files.lines(file)) {
             lines.forEach(l -> {
                 try {
-                    row.accept(McpJsonDefaults.getMapper().readValue(l, Map.class));
+                    row.accept(McpJsonDefaults.getMapper().readValue(l, type));
                 } catch (IOException e) {
                     throw new UncheckedIOException(e);
                 }
