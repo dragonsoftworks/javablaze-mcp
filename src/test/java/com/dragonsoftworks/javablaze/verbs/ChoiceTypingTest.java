@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 /** The overload a conditional or a switch expression picks, as javac picks it. */
@@ -122,5 +123,101 @@ class ChoiceTypingTest {
                     rows(g, "calls Pick.c" + i),
                     choice);
         }
+    }
+
+    private static Grammar shapes(Path root, String use) throws Exception {
+        Fixtures.write(root, "p/Shape.java", "package p; interface Shape { void draw(); }");
+        Fixtures.write(root, "p/Named.java", "package p; interface Named { void name(); }");
+        for (String type : List.of("Circle", "Square")) {
+            Fixtures.write(
+                    root,
+                    "p/" + type + ".java",
+                    "package p; class "
+                            + type
+                            + " implements Shape, Named { public void draw() {}"
+                            + " public void name() {} }");
+        }
+        Fixtures.write(
+                root,
+                "p/Use.java",
+                "package p; import java.util.*; import java.util.stream.*;\n"
+                        + "class Use {\n"
+                        + use
+                        + "}");
+        return new Grammar(SourceIndex.build(root, 2));
+    }
+
+    @Test
+    void anElementOfAChoiceHasTheTypeItsBranchesShare(@TempDir Path root) throws Exception {
+        List<String> forms =
+                List.of(
+                        "(f ? circles : squares).get(0).",
+                        "(f ? circles : squares).iterator().next().",
+                        "(f ? byC : byS).get(1).",
+                        "(f ? byC : byS).values().iterator().next().",
+                        "(f ? oc : os).get().",
+                        "(f ? oc : os).orElseThrow().",
+                        "(f ? circles : squares).stream().findFirst().get().",
+                        "(switch (k) { case 1 -> circles; default -> squares; }).get(0).",
+                        "var x = f ? circles : squares; x.get(0).",
+                        "var y = f ? circles : squares; for (var e : y) e.",
+                        "for (var e : f ? circles : squares) e.",
+                        "(f ? circles : squares).forEach(e -> e.",
+                        "(f ? circles : squares).stream().forEach(e -> e.",
+                        "(f ? ac : as)[0].",
+                        "(f ? nested : other).get(0).get(0).");
+        StringBuilder use = new StringBuilder();
+        for (int i = 0; i < forms.size(); i++) {
+            for (String called : List.of("draw", "name")) {
+                String body = forms.get(i);
+                use.append("  void ").append(called).append(i);
+                use.append(
+                        "(boolean f, int k, List<Circle> circles, List<Square> squares,"
+                                + " Map<Integer, Circle> byC, Map<Integer, Square> byS,"
+                                + " Optional<Circle> oc, Optional<Square> os, Circle[] ac,"
+                                + " Square[] as, List<List<Circle>> nested,"
+                                + " List<List<Square>> other) { ");
+                use.append(body).append(called).append("()");
+                use.append(body.endsWith("e -> e.") ? ");" : ";").append(" }\n");
+            }
+        }
+        Grammar g = shapes(root, use.toString());
+        for (String called : List.of("Shape.draw", "Named.name")) {
+            String users = g.answer("used_by " + called);
+            String method = called.substring(called.indexOf('.') + 1);
+            List<String> missing = new ArrayList<>();
+            for (int i = 0; i < forms.size(); i++) {
+                if (!users.contains("Use." + method + i + "(")) {
+                    missing.add(forms.get(i));
+                }
+            }
+            assertEquals(List.of(), missing, users);
+        }
+    }
+
+    @Test
+    void aChoiceFitsTheOverloadsThatItsSharedTypesFit(@TempDir Path root) throws Exception {
+        Grammar g =
+                shapes(
+                        root,
+                        "  void any(Object o) {}\n"
+                                + "  void any(String s) {}\n"
+                                + "  void shape(Object o) {}\n"
+                                + "  void shape(Shape s) {}\n"
+                                + "  void all(Iterable<? extends Shape> s) {}\n"
+                                + "  void all(String s) {}\n"
+                                + "  void use(boolean f, Circle c, Square s, List<Circle> cs,"
+                                + " Set<Square> ss) {\n"
+                                + "    any(f ? c : s);\n"
+                                + "    shape(f ? c : s);\n"
+                                + "    all(f ? cs : ss);\n"
+                                + "    (f ? (f ? c : s) : c).draw();\n"
+                                + "  }\n");
+        List<String> rows = rows(g, "calls Use.use");
+        String out = String.join("\n", rows);
+        assertTrue(out.contains("Use.any(Object)") && !out.contains("any(String)"), out);
+        assertTrue(out.contains("Use.shape(Shape)") && !out.contains("shape(Object)"), out);
+        assertTrue(out.contains("Use.all(Iterable)"), out);
+        assertTrue(out.contains("Shape.draw"), out);
     }
 }
