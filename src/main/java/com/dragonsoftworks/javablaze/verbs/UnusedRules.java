@@ -440,7 +440,7 @@ final class UnusedRules {
                 || Sources.readsAsTestPath(t.file.path.replace('\\', '/'))) {
             return true;
         }
-        if (Sources.isGenerated(t.file.path)) {
+        if (Sources.isGenerated(t.file.path, t.file.pkg)) {
             return true;
         }
         if (blocked.contains(t.simple)) {

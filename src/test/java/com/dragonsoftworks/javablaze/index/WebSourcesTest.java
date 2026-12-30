@@ -65,6 +65,18 @@ class WebSourcesTest {
     }
 
     @Test
+    void outputFolderNamesUnderWebSrcStaySources() throws Exception {
+        write("web/package.json", "{}");
+        write("web/src/build/thing.ts", "export const a = 1;");
+        write("web/src/target/widget.ts", "export const b = 1;");
+        write("web/dist/main.js", "x");
+        write("web/build/out.js", "x");
+        assertEquals(
+                List.of("web/src/build/thing.ts", "web/src/target/widget.ts"),
+                Sources.list(root).web());
+    }
+
+    @Test
     void anIgnoredGeneratedFolderIsKeptAndAnIgnoredDistIsNot() throws Exception {
         write("web/package.json", "{}");
         write("web/.gitignore", "src/generated-sources/\ndist/\n");

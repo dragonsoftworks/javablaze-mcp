@@ -619,6 +619,32 @@ class OverloadTest {
     }
 
     @Test
+    void numericConditionalsAndSwitchesFollowPromotionAndConstants(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(
+                root,
+                "p/Calc.java",
+                """
+                package p; class Calc {
+                  void arith(double d) {} void arith(Integer i) {} void arith(int i) {} void num(short s) {} void num(char c) {} void num(int i) {}
+                  void run(boolean flag, int k) {
+                    arith(flag ? 1 : 1.0); arith(flag ? 1 : null); num(flag ? (short) 1 : (byte) 2); num(flag ? 'a' : 65); num(flag ? (short) 1 : 2);
+                    arith(switch (k) { case 1 -> 1; default -> 1.0; }); arith(switch (k) { case 1 -> 1; default -> null; }); num(switch (k) { case 1 -> 'a'; default -> 65; }); num(switch (k) { case 1 -> (short) 1; default -> 2; });
+                    arith(flag ? Integer.valueOf(1) : 2); } }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertEquals(
+                List.of(
+                        "p/Calc.java:4  Calc.arith(Integer) x2  [also :5]",
+                        "p/Calc.java:4  Calc.arith(double) x2  [also :5]",
+                        "p/Calc.java:4  Calc.num(char) x2  [also :5]",
+                        "p/Calc.java:4  Calc.num(short) x2  [also :5]",
+                        "p/Calc.java:6  Calc.arith(int)"),
+                rows(g, "calls Calc.run"));
+        assertTrue(rows(g, "used_by Calc.arith(Integer)").get(0).startsWith("p/Calc.java:4"));
+    }
+
+    @Test
     void anExceptionGoesToTheNearestHandler(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,

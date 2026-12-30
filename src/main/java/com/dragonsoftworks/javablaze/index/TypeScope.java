@@ -14,6 +14,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -221,6 +222,22 @@ final class TypeScope {
     }
 
     private final Map<FFile, Map<String, @Nullable FType>> library = new IdentityHashMap<>();
+
+    private Set<String> packages;
+
+    /** Whether the project has a type in that package. */
+    boolean hasPackage(String pkg) {
+        if (packages == null) {
+            Set<String> found = new HashSet<>();
+            for (FFile file : index.files()) {
+                if (!file.pkg.isEmpty()) {
+                    found.add(file.pkg);
+                }
+            }
+            packages = found;
+        }
+        return packages.contains(pkg);
+    }
 
     private static @Nullable FType outside(String name, FFile file) {
         int dot = name.indexOf('.');
