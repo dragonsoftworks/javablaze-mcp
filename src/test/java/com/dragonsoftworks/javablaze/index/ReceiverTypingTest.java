@@ -160,6 +160,46 @@ class ReceiverTypingTest {
     }
 
     @Test
+    void anOverriddenGenericDeclarationIsNoOverload() throws Exception {
+        String[] src = {
+            "class Foo {}",
+            "abstract class Base<E> { abstract void handle(E e); }",
+            "class H extends Base<Foo> { void handle(Foo f) {} }",
+            "interface Sink<E> { void put(E e); }",
+            "class S implements Sink<Foo> {\n public void put(Foo f) {}\n void put(String s) {}\n}",
+            "class Use {\n void f(H h, S s, Foo x) {\n h.handle(x);\n s.put(x);\n }\n}"
+        };
+        assertEquals(List.of(4), boundTo("H", "handle", src));
+        assertEquals(List.of(5), boundTo("S", "put", src));
+    }
+
+    @Test
+    void theOverloadOfTheArgumentsOwnTypeWins() throws Exception {
+        String object = " void save(Object o) {}\n";
+        String string = " void save(String s) {}\n";
+        String lit = " void lit() {\n save(\"s\");\n }\n}";
+        assertEquals(List.of(), boundTo("Ov", "save", "class Ov {\n" + object + string + lit));
+        assertEquals(List.of(6), boundTo("Ov", "save", "class Ov {\n" + string + object + lit));
+        assertEquals(
+                List.of("Ov.save(String)"),
+                targets("save", "class Ov {\n" + object + string + lit));
+    }
+
+    @Test
+    void aQualifiedSuperCallsTheNamedSupertype() throws Exception {
+        List<String> got =
+                targets(
+                        "greet",
+                        "interface Greeter { default void greet() {} }",
+                        "class Loud implements Greeter {\n public void greet() {\n"
+                                + " Greeter.super.greet();\n }\n}",
+                        "class Base { void greet() {} }",
+                        "class Outer extends Base {\n void greet() {}\n class In {\n"
+                                + " void f() { Outer.super.greet(); }\n }\n}");
+        assertEquals(List.of("Greeter.greet()", "Base.greet()"), got);
+    }
+
+    @Test
     void anElementOfAnArrayIsTypedAsItsElementType() throws Exception {
         List<String> got =
                 targets(

@@ -33,6 +33,7 @@ import org.eclipse.jdt.internal.compiler.ast.MessageSend;
 import org.eclipse.jdt.internal.compiler.ast.NullLiteral;
 import org.eclipse.jdt.internal.compiler.ast.OperatorIds;
 import org.eclipse.jdt.internal.compiler.ast.QualifiedNameReference;
+import org.eclipse.jdt.internal.compiler.ast.QualifiedSuperReference;
 import org.eclipse.jdt.internal.compiler.ast.ReferenceExpression;
 import org.eclipse.jdt.internal.compiler.ast.ReturnStatement;
 import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
@@ -119,7 +120,11 @@ final class ExpressionReader {
     /** A this, super or name; null when {@code e} is none of them. */
     private static TExpr reference(Expression e) {
         if (e instanceof SuperReference) {
-            return new Super();
+            return new Super(null);
+        }
+        // a QualifiedSuperReference is a ThisReference to the compiler
+        if (e instanceof QualifiedSuperReference q) {
+            return new Super(Names.typePath(q.qualification));
         }
         if (e instanceof ThisReference tr) {
             return tr.isImplicitThis() ? new Implicit() : new This();
