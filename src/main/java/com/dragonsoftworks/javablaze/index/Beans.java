@@ -1,0 +1,102 @@
+package com.dragonsoftworks.javablaze.index;
+
+import com.dragonsoftworks.javablaze.model.FMember;
+import com.dragonsoftworks.javablaze.model.FMethod;
+import com.dragonsoftworks.javablaze.model.FType;
+import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+
+/** The beans Spring registers, and which of them it puts in a field. */
+final class Beans {
+
+    private final SourceIndex index;
+    private final TypeScope scope;
+    private List<Bean> all;
+
+    Beans(SourceIndex index, TypeScope scope) {
+        this.index = Objects.requireNonNull(index);
+        this.scope = Objects.requireNonNull(scope);
+    }
+
+    /** A class with a stereotype or a {@code @Bean} method; optional under a condition. */
+    private record Bean(FType type, String name, boolean primary, boolean optional) {}
+
+    /**
+     * Whether a field holds a bean that is no {@code type}: the one its qualifier names, else the
+     * {@code @Primary} one of the field's type. False when that is not certain.
+     */
+    boolean otherThan(FType type, FType declaring, String field) {
+        String wire = declaring.wires.get(field);
+        if (wire != null) {
+            List<Bean> named = all().stream().filter(b -> wire.equals(b.name())).toList();
+            return !named.isEmpty() && named.stream().noneMatch(b -> mayBe(b, type));
+        }
+        FMember member = declaring.member(field);
+        if (member == null || member.type() == null || !injected(declaring, member)) {
+            return false;
+        }
+        List<FType> written = scope.named(member.type(), declaring.file, declaring);
+        if (written.size() != 1) {
+            return false;
+        }
+        List<Bean> primary =
+                all().stream()
+                        .filter(b -> b.primary() && scope.isSubtype(b.type(), written.get(0)))
+                        .toList();
+        return primary.size() == 1 && !primary.get(0).optional() && !mayBe(primary.get(0), type);
+    }
+
+    /** Spring fills a field that asks for it, and one a bean leaves for its constructor. */
+    private static boolean injected(FType declaring, FMember field) {
+        return field.annotationLines().keySet().stream().anyMatch(SpringRules.INJECTORS::contains)
+                || declaring.beanName != null && !declaring.initialized.contains(field.name());
+    }
+
+    private boolean mayBe(Bean bean, FType type) {
+        return scope.isSubtype(bean.type(), type) || scope.isSubtype(type, bean.type());
+    }
+
+    private synchronized List<Bean> all() {
+        if (all == null) {
+            List<Bean> out = new ArrayList<>();
+            index.typesBySimple.values().forEach(ts -> ts.forEach(t -> add(t, out)));
+            all = List.copyOf(out);
+        }
+        return all;
+    }
+
+    private void add(FType t, List<Bean> out) {
+        if (t.file.test) {
+            // a fake that only the tests register
+            return;
+        }
+        if (t.beanName != null) {
+            out.add(bean(t, t.beanName, t.annotations, false));
+        }
+        for (FMethod m : t.methods) {
+            String name = t.beanMethods.get(m.name);
+            List<FType> made =
+                    name == null || m.ret == null ? List.of() : scope.named(m.ret, t.file, t);
+            if (made.size() == 1) {
+                out.add(bean(made.get(0), name, m.annotations, optional(t.annotations)));
+            }
+        }
+    }
+
+    private static Bean bean(FType type, String name, Set<String> annotations, boolean optional) {
+        return new Bean(
+                type,
+                name,
+                annotations.contains(SpringRules.PRIMARY),
+                optional || optional(annotations));
+    }
+
+    private static boolean optional(Set<String> annotations) {
+        return annotations.stream()
+                .anyMatch(a -> "Profile".equals(a) || a.startsWith("Conditional"));
+    }
+}

@@ -187,6 +187,15 @@ final class DeclarationReader {
         t.superArgs.add(List.of());
     }
 
+    private static void addState(FType t, FieldDeclaration f, String name) {
+        if (f.isStatic()) {
+            t.statics.add(name);
+        }
+        if (f.initialization != null) {
+            t.initialized.add(name);
+        }
+    }
+
     private void captureConst(FType t, TypeDeclaration td, FieldDeclaration f, String name) {
         if (!stringConst(f, td)) {
             return;
@@ -257,9 +266,7 @@ final class DeclarationReader {
                 continue;
             }
             t.writtenTypes.putIfAbsent(name, f.type.toString());
-            if (f.isStatic()) {
-                t.statics.add(name);
-            }
+            addState(t, f, name);
             binder.field(t, f);
             String wire =
                     SpringRules.writtenName(f.annotations, SpringRules.WIRE_NAMERS, cursor.src);

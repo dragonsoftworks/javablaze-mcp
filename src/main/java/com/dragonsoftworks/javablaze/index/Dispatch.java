@@ -1,16 +1,13 @@
 package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.index.ReceiverTyping.Bound;
-import com.dragonsoftworks.javablaze.model.FMember;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr.Name;
 import com.dragonsoftworks.javablaze.model.TExpr.Super;
 import com.dragonsoftworks.javablaze.rules.spring.SpringData;
-import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
 
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
@@ -23,6 +20,7 @@ final class Dispatch {
     private final FieldTypes fields;
     private final ExpressionTypes values;
     private final MethodSearch methods;
+    private final Beans beans;
 
     Dispatch(
             SourceIndex index,
@@ -35,97 +33,19 @@ final class Dispatch {
         this.fields = Objects.requireNonNull(fields);
         this.values = Objects.requireNonNull(values);
         this.methods = Objects.requireNonNull(methods);
+        this.beans = new Beans(index, scope);
     }
 
-    /** A bean Spring registers from a stereotype or a {@code @Bean} method. */
-    private record BeanDef(FType type, String name, boolean primary) {}
-
-    private List<BeanDef> beans;
-
     /**
-     * The site calls through a field Spring injects with a bean unrelated to the target's owner: an
-     * explicit qualifier names that bean, else a {@code @Primary} bean of the field's type wins.
+     * The site calls through a field that Spring fills with a bean unrelated to the target's owner.
      */
     boolean wiredElsewhere(Site s, FMethod target) {
         if (!(s.recv instanceof Name n) || LocalScopes.is(s.ctx, n.id(), n.pos())) {
             return false;
         }
         FType owner = fields.fieldOwner(n.id(), s.ctx);
-        if (owner == null) {
-            return false;
-        }
-        FType declaring = scope.declarer(owner, n.id()).orElse(null);
-        if (declaring == null) {
-            return false;
-        }
-        String wire = declaring.wires.get(n.id());
-        if (wire != null) {
-            List<BeanDef> named = beansNamed(wire);
-            return !named.isEmpty() && named.stream().noneMatch(b -> mayBe(b.type(), target.owner));
-        }
-        FType fieldType = fieldType(declaring, n.id());
-        if (fieldType == null) {
-            return false;
-        }
-        List<BeanDef> primary =
-                beans().stream()
-                        .filter(b -> b.primary() && scope.isSubtype(b.type(), fieldType))
-                        .toList();
-        return primary.size() == 1 && !mayBe(primary.get(0).type(), target.owner);
-    }
-
-    private boolean mayBe(FType bean, FType target) {
-        return scope.isSubtype(bean, target) || scope.isSubtype(target, bean);
-    }
-
-    private FType fieldType(FType declaring, String field) {
-        FMember member = declaring.member(field);
-        if (member == null || member.type() == null) {
-            return null;
-        }
-        List<FType> types = scope.named(member.type(), declaring.file, declaring);
-        return types.size() == 1 ? types.get(0) : null;
-    }
-
-    private List<BeanDef> beansNamed(String name) {
-        return beans().stream().filter(b -> name.equals(b.name())).toList();
-    }
-
-    private List<BeanDef> beans() {
-        if (beans == null) {
-            beans = collectBeans();
-        }
-        return beans;
-    }
-
-    private List<BeanDef> collectBeans() {
-        List<BeanDef> out = new ArrayList<>();
-        for (List<FType> ts : index.typesBySimple.values()) {
-            for (FType t : ts) {
-                addBeans(t, out);
-            }
-        }
-        return out;
-    }
-
-    private void addBeans(FType t, List<BeanDef> out) {
-        if (t.beanName != null) {
-            out.add(new BeanDef(t, t.beanName, t.annotations.contains(SpringRules.PRIMARY)));
-        }
-        for (FMethod m : t.methods) {
-            addMethodBean(t, m, out);
-        }
-    }
-
-    private void addMethodBean(FType owner, FMethod m, List<BeanDef> out) {
-        String name = owner.beanMethods.get(m.name);
-        if (name == null || m.ret == null) {
-            return;
-        }
-        List<FType> types = scope.named(m.ret, owner.file, owner);
-        if (types.size() == 1) {
-            out.add(new BeanDef(types.get(0), name, m.annotations.contains(SpringRules.PRIMARY)));
-        }
+        FType declaring = owner == null ? null : scope.declarer(owner, n.id()).orElse(null);
+        return declaring != null && beans.otherThan(target.owner, declaring, n.id());
     }
 
     /** True when c is a same-arity overload of target in one hierarchy. */
@@ -285,10 +205,13 @@ final class Dispatch {
         return scope.isSubtype(c.owner, target.owner) || scope.isSubtype(target.owner, c.owner);
     }
 
-    /** The methods of other types that implement the bodyless target methods, by place. */
+    /**
+     * The methods of other types that implement a target without a body or override a default one,
+     * by place.
+     */
     List<FMethod> implementations(List<FMethod> targets) {
         return targets.stream()
-                .filter(t -> t.isAbstract)
+                .filter(t -> t.isAbstract || t.owner.isInterface)
                 .flatMap(t ->
                         index.methods(t.name).stream()
                                 .filter(m -> m.owner != t.owner && reaches(m, t)))

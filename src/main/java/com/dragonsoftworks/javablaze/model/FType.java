@@ -84,6 +84,9 @@ public final class FType {
     /** The names of the static fields. */
     public final Set<String> statics = new HashSet<>();
 
+    /** The names of the fields that are given a value where they are declared. */
+    public final Set<String> initialized = new HashSet<>();
+
     /** Adds a member with its first and last source line, unless one of that name is there. */
     public void addMember(
             String name, String type, int line, List<String> args, int firstLine, int lastLine) {

@@ -31,6 +31,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -227,6 +228,9 @@ public final class SpringRules {
     /** Annotations that pick a bean by name on an injected field. */
     public static final Set<String> WIRE_NAMERS = Set.of("Resource", "Qualifier", "Named");
 
+    /** Annotations that ask for a bean on a field. */
+    public static final Set<String> INJECTORS = Set.of("Autowired", "Inject", "Resource");
+
     private SpringRules() {}
 
     /** The explicit or default bean name of a stereotype on a class; null when it names none. */
@@ -235,19 +239,19 @@ public final class SpringRules {
         if (written != null) {
             return written;
         }
-        boolean bean = false;
-        if (anns != null) {
-            for (Annotation a : anns) {
-                if (BEAN_NAMERS.contains(String.valueOf(Names.annotationName(a)))) {
-                    bean = true;
-                    break;
-                }
-            }
-        }
+        boolean bean =
+                anns != null
+                        && Arrays.stream(anns)
+                                .map(Names::annotationName)
+                                .anyMatch(n -> n != null && BEAN_NAMERS.contains(n));
         if (!bean || simple == null || simple.isEmpty()) {
             return null;
         }
-        return Character.toLowerCase(simple.charAt(0)) + simple.substring(1);
+        // Spring keeps a name that starts with two capitals: URLSender
+        boolean capitals = simple.length() > 1 && Character.isUpperCase(simple.charAt(1));
+        return capitals && Character.isUpperCase(simple.charAt(0))
+                ? simple
+                : Character.toLowerCase(simple.charAt(0)) + simple.substring(1);
     }
 
     /** The written name an annotation of the given catalog carries as value/name, or null. */

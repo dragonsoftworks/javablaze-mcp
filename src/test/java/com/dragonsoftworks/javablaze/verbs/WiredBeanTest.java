@@ -87,7 +87,7 @@ class WiredBeanTest {
         Fixtures.write(
                 root,
                 "p/OrderService.java",
-                "package p; public class OrderService {\n"
+                "package p; @Service public class OrderService {\n"
                         + "  private final NotificationSender sender;\n"
                         + "  public OrderService(NotificationSender sender) { this.sender ="
                         + " sender; }\n"
@@ -140,7 +140,7 @@ class WiredBeanTest {
                 root,
                 "p/OrderService.java",
                 "package p; import lombok.*;\n"
-                        + "@RequiredArgsConstructor public class OrderService {\n"
+                        + "@Service @RequiredArgsConstructor public class OrderService {\n"
                         + "  private final NotificationSender sender;\n"
                         + "  public void order() { sender.send(\"o\"); }\n"
                         + "}");
@@ -160,5 +160,88 @@ class WiredBeanTest {
         String email = g.answer("used_by EmailSender.send(String)");
         assertTrue(email.contains("OrderService.order"), email);
         assertFalse(email.contains("SmsNotifyService.notifyUser"), email);
+    }
+
+    /** A primary and a second sender; what else is written decides which one a call reaches. */
+    private static void twoBeans(Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/Sender.java",
+                "package p; public interface Sender { void send(String m); }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/SmsSender.java",
+                "package p; @Component public class SmsSender implements Sender {"
+                        + " public void send(String m) {} }");
+    }
+
+    @Test
+    void aPrimaryBeanOfTheTestsHidesNoCallerInMain(@TempDir Path root) throws Exception {
+        twoBeans(root);
+        Fixtures.write(
+                root,
+                "src/main/java/p/OrderService.java",
+                "package p; @Service public class OrderService {\n"
+                        + "  private final Sender sender;\n"
+                        + "  OrderService(Sender sender) { this.sender = sender; }\n"
+                        + "  void order() { sender.send(\"o\"); }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "src/test/java/p/FakeConfig.java",
+                "package p; @TestConfiguration class FakeConfig {\n"
+                        + "  static class FakeSender implements Sender {"
+                        + " public void send(String m) {} }\n"
+                        + "  @Bean @Primary FakeSender fake() { return new FakeSender(); }\n"
+                        + "}");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by SmsSender.send");
+        assertTrue(out.contains("OrderService.order"), out);
+    }
+
+    @Test
+    void aFieldTheClassFillsItselfIsNotGivenThePrimaryBean(@TempDir Path root) throws Exception {
+        twoBeans(root);
+        Fixtures.write(
+                root,
+                "src/main/java/p/EmailSender.java",
+                "package p; @Primary @Component public class EmailSender implements Sender {"
+                        + " public void send(String m) {} }");
+        Fixtures.write(
+                root,
+                "src/test/java/p/SmsSenderTest.java",
+                "package p; class SmsSenderTest {\n"
+                        + "  private final Sender sender = new SmsSender();\n"
+                        + "  void sends() { sender.send(\"o\"); }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "src/main/java/p/SmsJob.java",
+                "package p; @Component class SmsJob {\n"
+                        + "  private final Sender sender = new SmsSender();\n"
+                        + "  void remind() { sender.send(\"o\"); }\n"
+                        + "}");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by SmsSender.send");
+        assertTrue(out.contains("SmsSenderTest.sends"), out);
+        assertTrue(out.contains("SmsJob.remind"), out);
+    }
+
+    @Test
+    void aPrimaryBeanOfOneProfileLeavesTheOthersReachable(@TempDir Path root) throws Exception {
+        twoBeans(root);
+        Fixtures.write(
+                root,
+                "src/main/java/p/EmailSender.java",
+                "package p; @Primary @Profile(\"prod\") @Component"
+                        + " public class EmailSender implements Sender {"
+                        + " public void send(String m) {} }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/OrderService.java",
+                "package p; @Service public class OrderService {\n"
+                        + "  @Autowired Sender sender;\n"
+                        + "  void order() { sender.send(\"o\"); }\n"
+                        + "}");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by SmsSender.send");
+        assertTrue(out.contains("OrderService.order"), out);
     }
 }

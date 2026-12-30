@@ -393,4 +393,20 @@ class CallsTargetsTest {
         assertTrue(out.contains("Op.<anon@3>.apply"), out);
         assertTrue(out.contains("Op.<anon@4>.apply"), out);
     }
+
+    @Test
+    void aDefaultMethodStillListsTheMethodsThatOverrideIt(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/Rule.java",
+                "package p; interface Rule { default void check() { note(); } void note(); }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/Strict.java",
+                "package p; class Strict implements Rule { public void check() {} public void"
+                        + " note() {} }");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("calls Rule.check");
+        assertTrue(out.contains("Strict.check()"), out);
+        assertTrue(out.contains("Rule.note()"), out);
+    }
 }
