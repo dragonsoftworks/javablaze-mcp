@@ -106,7 +106,7 @@ public final class FMethod {
     /** The annotations of each annotated parameter with their values, by parameter name. */
     public final Map<String, List<Marker>> paramMarkers = new HashMap<>();
 
-    /** The annotations of a {@code @Bean} method with their values; empty for other methods. */
+    /** The annotations with their values. */
     public final List<Marker> markers = new ArrayList<>();
 
     /** What the body of a {@code @Bean} method returns, and where; empty for other methods. */

@@ -454,8 +454,8 @@ final class DeclarationReader {
         m.annotations.addAll(Names.annotationNames(md.annotations));
         m.valueLiteral = SpringRules.valueLiteral(md.annotations, cursor.src);
         addAnnotations(m.annotationLines, md.annotations);
+        m.markers.addAll(markers(md.annotations));
         if (m.annotations.contains(SpringRules.BEAN)) {
-            m.markers.addAll(markers(md.annotations));
             m.configPrefix = binder.prefix(md.annotations);
         }
         m.mappings.addAll(MapStruct.mappings(md.annotations, cursor.consts::get, cursor.src));

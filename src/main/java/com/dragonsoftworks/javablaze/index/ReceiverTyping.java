@@ -15,6 +15,8 @@ import com.dragonsoftworks.javablaze.model.MemberUse;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TypeUse;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.List;
 import java.util.Objects;
 
@@ -62,11 +64,12 @@ public final class ReceiverTyping {
     private final CallTargets targets;
     private final Dispatch dispatch;
     private final TypedBean.Typing beans;
+    private final WrittenTypes written;
 
     public ReceiverTyping(SourceIndex index) {
         Objects.requireNonNull(index);
         scope = new TypeScope(index);
-        WrittenTypes written = new WrittenTypes(scope);
+        written = new WrittenTypes(scope);
         TypeArguments arguments = new TypeArguments(scope, written);
         fields = new FieldTypes(index, scope, written, arguments);
         beans = new TypedBean.Typing(scope, written, arguments, fields);
@@ -103,6 +106,95 @@ public final class ReceiverTyping {
     /** The type as a framework reads it by name, its own type variables unknown. */
     public Bean bean(FType type) {
         return new TypedBean(beans, new T(type.simple, type));
+    }
+
+    /** A declared type as a value type. */
+    public T type(FType type) {
+        return new T(type.simple, type);
+    }
+
+    /** The types a written type name stands for inside a method. */
+    public List<T> writtenTypes(String path, List<String> args, FMethod method) {
+        if (path == null) {
+            return List.of();
+        }
+        return written.declared(path, args, method.ctx, Substitution.NONE);
+    }
+
+    /** The parameter types a method declares, as written. */
+    public List<T> parameterTypes(FMethod method, int at) {
+        return at < 0 || at >= method.params.size()
+                ? List.of()
+                : written.declared(
+                        method.pathOf(at), method.argsOf(at), method.ctx, Substitution.NONE);
+    }
+
+    /** The return type a method declares, as written; empty for a constructor or void. */
+    public List<T> returnTypes(FMethod method) {
+        return method.ret == null
+                ? List.of()
+                : written.declared(method.ret, method.retArgs, method.ctx, Substitution.NONE);
+    }
+
+    /** The types a property of a bean holds, resolved where the property is declared. */
+    public List<T> propertyTypes(Bean.Property property) {
+        if (property.member() != null) {
+            String path = property.member().type();
+            if (path == null) {
+                return List.of();
+            }
+            return written.declared(
+                    path,
+                    property.member().args(),
+                    new Ctx(property.owner().file, property.owner(), null),
+                    Substitution.NONE);
+        }
+        FMethod accessor = property.accessor();
+        if (accessor == null) {
+            return List.of();
+        }
+        if (accessor.params.isEmpty()) {
+            return returnTypes(accessor);
+        }
+        return parameterTypes(accessor, 0);
+    }
+
+    /** The types a written name stands for inside a type. */
+    public List<FType> namedTypes(String name, FType at) {
+        return scope.named(name, at.file, at);
+    }
+
+    /** Whether a value of one written type can be passed where the other is expected. */
+    public boolean assignable(T from, @Nullable T to) {
+        if (from == null || to == null) {
+            return false;
+        }
+        if (boxed(from.simple()).equals(boxed(to.simple()))) {
+            return true;
+        }
+        FType source = from.decl() != null ? from.decl() : from.library();
+        FType target = to.decl() != null ? to.decl() : to.library();
+        if (source != null && target != null && source.fqn.equals(target.fqn)) {
+            return true;
+        }
+        if (source != null && target != null && !source.file.library && !target.file.library) {
+            return scope.isSubtype(source, target);
+        }
+        return false;
+    }
+
+    private static String boxed(String primitive) {
+        return switch (primitive) {
+            case "int" -> "Integer";
+            case "long" -> "Long";
+            case "boolean" -> "Boolean";
+            case "double" -> "Double";
+            case "float" -> "Float";
+            case "short" -> "Short";
+            case "byte" -> "Byte";
+            case "char" -> "Character";
+            default -> primitive;
+        };
     }
 
     /** Whether the class implements a fragment of the Spring Data repository by its name. */

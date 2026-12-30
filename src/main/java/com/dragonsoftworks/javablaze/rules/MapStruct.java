@@ -45,7 +45,7 @@ public final class MapStruct {
     public record PropertyUse(FType owner, FMember member) {}
 
     /** A parameter a method reads. */
-    private record Source(Bean mapper, FMethod method, int at) {
+    record Source(Bean mapper, FMethod method, int at) {
 
         String name() {
             return method.paramNames.get(at);
@@ -111,6 +111,7 @@ public final class MapStruct {
         String source = null;
         String target = null;
         String expression = null;
+        String qualified = null;
         boolean ignore = false;
         for (MemberValuePair p : na.memberValuePairs) {
             String name = new String(p.name);
@@ -120,12 +121,16 @@ public final class MapStruct {
                 target = Literals.concat(p.value, consts, src);
             } else if ("expression".equals(name)) {
                 expression = Literals.concat(p.value, consts, src);
+            } else if ("qualifiedByName".equals(name)) {
+                List<String> names = new ArrayList<>();
+                Literals.strings(p.value, consts, src, names);
+                qualified = names.stream().filter(n -> !n.isBlank()).findFirst().orElse(null);
             } else if ("ignore".equals(name)) {
                 ignore = p.value instanceof TrueLiteral;
             }
         }
         if (target != null || source != null || expression != null) {
-            out.add(new FieldMapping(source, target, ignore, expression));
+            out.add(new FieldMapping(source, target, ignore, expression, qualified));
         }
     }
 
@@ -251,7 +256,7 @@ public final class MapStruct {
     }
 
     /** A method's own mappings, then those its named configuration or inverse give it. */
-    private static List<FieldMapping> effectiveMappings(List<FMethod> methods, FMethod method) {
+    static List<FieldMapping> effectiveMappings(List<FMethod> methods, FMethod method) {
         return effectiveMappings(
                 methods, method, Collections.newSetFromMap(new IdentityHashMap<>()));
     }
@@ -321,7 +326,7 @@ public final class MapStruct {
     }
 
     /** What the method fills: its target parameter, else the object it returns. */
-    private static Optional<Bean> target(Bean mapper, FMethod method) {
+    static Optional<Bean> target(Bean mapper, FMethod method) {
         for (int i = 0; i < method.params.size(); i++) {
             if (method.paramAnnotations.get(i).containsKey(TARGET)) {
                 return mapper.parameter(method, i);
@@ -330,7 +335,7 @@ public final class MapStruct {
         return mapper.returned(method);
     }
 
-    private static List<Source> sources(Bean mapper, FMethod method) {
+    static List<Source> sources(Bean mapper, FMethod method) {
         List<Source> out = new ArrayList<>();
         for (int i = 0; i < method.params.size(); i++) {
             if (Collections.disjoint(method.paramAnnotations.get(i).keySet(), NO_SOURCE)) {
