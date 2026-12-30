@@ -481,6 +481,21 @@ class WebTypeTest {
         assertTrue(type.contains("web/src/use.ts:3  y"), type);
     }
 
+    @Test
+    void aLazyImportUsesTheDefaultExport(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(root, "web/src/Page.ts", "export default function Page() {}\n");
+        Fixtures.write(
+                root,
+                "web/src/routes.ts",
+                "import { lazy } from 'react';\n"
+                        + "export const LazyPage = lazy(() => import('./Page'));\n"
+                        + "export const named = () => import('./Page').then((m) => m.other);\n");
+        String got = FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("used_by Page"));
+        assertTrue(got.contains("web/src/routes.ts:2  LazyPage"), got);
+        assertFalse(got.contains("routes.ts:3"), got);
+    }
+
     private static String component(String name, String selector, String uses, String template) {
         String imported =
                 uses.isEmpty()

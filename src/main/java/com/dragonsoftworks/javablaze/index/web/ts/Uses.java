@@ -117,7 +117,7 @@ final class Uses {
     }
 
     private static final Pattern MODULE_SPEC =
-            Pattern.compile("\\b(?:from|import)\\s*['\"]([^'\"]+)['\"]");
+            Pattern.compile("\\b(?:from|import)\\s*\\(?\\s*['\"]([^'\"]+)['\"]");
 
     private void nameUses(WebSymbol target, Set<WebUse> out) {
         Symbol wanted = new Symbol(target.file(), target.name(), false);
@@ -125,7 +125,8 @@ final class Uses {
         Set<Source> files = new LinkedHashSet<>();
         names.forEach(n -> files.addAll(holding(n)));
         // importers name a default export as they like; any other name stands in their text
-        if (names.contains("default") || wanted.equals(project.export(target.file(), "default"))) {
+        boolean byDefault = wanted.equals(project.export(target.file(), "default"));
+        if (names.contains("default") || byDefault) {
             files.addAll(importing(target.file()));
         }
         for (Source s : files) {
@@ -136,12 +137,40 @@ final class Uses {
                 }
             }
         }
+        if (byDefault) {
+            lazyImports(files, target.file(), out);
+        }
         for (Node d : project.decls(wanted)) {
             Component c = d.is(Scopes.CLASSES) ? components.all().get(d) : null;
             if (c != null) {
                 templateUses(c, out);
             }
         }
+    }
+
+    /** The {@code () => import('./x')} handed to a lazy loader, which takes the default export. */
+    private void lazyImports(Set<Source> files, String module, Set<WebUse> out) {
+        for (Source s : files) {
+            s.root.walk(n -> {
+                if (handedOff(n) && loads(n, module)) {
+                    add(n, out);
+                }
+            });
+        }
+    }
+
+    private static boolean handedOff(Node call) {
+        Node f = call.get("function");
+        return f != null
+                && f.is("import")
+                && ("body".equals(call.field) && call.parent.is("arrow_function")
+                        || call.parent.is("return_statement"));
+    }
+
+    private boolean loads(Node call, String module) {
+        return types.of(call) instanceof Ty.Ext e
+                && e.arg(0) instanceof Ty.Module m
+                && m.file().equals(module);
     }
 
     /** Files that import or re-export the module, or a barrel passing it on. */
