@@ -22,6 +22,9 @@ import java.util.stream.Stream;
 /** Finds the method of a name on a type, its supertypes and its overloads. */
 final class MethodSearch {
 
+    /** The phase of the overload choice that lets arguments fill a varargs parameter. */
+    private static final int VARARGS = 3;
+
     private final SourceIndex index;
     private final TypeScope scope;
     private final FieldTypes fields;
@@ -52,7 +55,8 @@ final class MethodSearch {
 
     /**
      * The method of the site's name among these: a fitting arity first; among several, the one Java
-     * picks by the argument types; none when the argument types leave several.
+     * picks by the argument types, or the first of those they leave: a call of an overload that is
+     * not known is still a call, and #select tells whether it is known.
      */
     private FMethod nearest(List<FMethod> methods, Site s) {
         FMethod only = handed(methods, s);
@@ -78,7 +82,7 @@ final class MethodSearch {
         if (fitting.size() == 1 || s.args.isEmpty()) {
             return fitting.get(0);
         }
-        return choose(fitting, args(s));
+        return left(fitting, args(s)).get(0);
     }
 
     /** One argument's types; empty types means an unknown argument. */
@@ -100,67 +104,48 @@ final class MethodSearch {
 
     /**
      * The overload Java picks for these arguments, by primitive widening, then boxing and unboxing,
-     * then varargs; null when several remain.
+     * then varargs; several when the arguments leave them open.
      */
-    private FMethod choose(List<FMethod> fitting, List<Arg> args) {
-        if (fitting.isEmpty()) {
-            return null;
-        }
-        for (int phase = 1; phase <= 3; phase++) {
+    private List<FMethod> left(List<FMethod> fitting, List<Arg> args) {
+        for (int phase = 1; phase <= VARARGS; phase++) {
             int at = phase;
-            List<FMethod> applicable = fitting.stream().filter(m -> applies(m, args, at)).toList();
-            if (!applicable.isEmpty()) {
-                return pick(applicable, args, at);
+            List<FMethod> kept = fitting.stream().filter(m -> applies(m, args, at)).toList();
+            if (!kept.isEmpty()) {
+                return mostSpecific(kept, args, phase);
             }
         }
-        return fitting.get(0);
+        return fitting.subList(0, 1);
     }
 
-    private FMethod pick(List<FMethod> applicable, List<Arg> args, int phase) {
-        if (applicable.size() == 1) {
-            return applicable.get(0);
-        }
-        if (args.stream().anyMatch(Arg::unknown)) {
-            return null;
+    private List<FMethod> mostSpecific(List<FMethod> kept, List<Arg> args, int phase) {
+        if (kept.size() == 1 || args.stream().anyMatch(Arg::unknown)) {
+            return kept;
         }
         List<FMethod> best =
-                applicable.stream()
+                kept.stream()
                         .filter(m ->
-                                applicable.stream()
+                                kept.stream()
                                         .allMatch(n ->
                                                 n == m || moreSpecific(m, n, phase, args.size())))
                         .toList();
-        return best.size() == 1 ? best.get(0) : null;
+        return best.size() == 1 ? best : kept;
     }
 
     /** The method among candidates Java picks for the site's arguments, or null when undecided. */
     FMethod select(List<FMethod> candidates, Site s) {
-        return choose(candidates, args(s));
+        List<FMethod> left = candidates.isEmpty() ? candidates : left(candidates, args(s));
+        return left.size() == 1 ? left.get(0) : null;
     }
 
     private boolean applies(FMethod m, List<Arg> args, int phase) {
         int argc = args.size();
-        if (phase < 3) {
-            if (argc != m.params.size()) {
-                return false;
-            }
-            for (int i = 0; i < argc; i++) {
-                if (!accepts(args.get(i), paramAt(m, i, phase), phase)) {
-                    return false;
-                }
-            }
-            return true;
-        }
-        if (!m.varargs || argc < m.params.size() - 1) {
-            return false;
-        }
-        for (int i = 0; i < argc; i++) {
-            String p = i < m.params.size() - 1 ? m.params.get(i) : varargElement(m);
-            if (!accepts(args.get(i), p, 2)) {
-                return false;
-            }
-        }
-        return true;
+        boolean spread = phase == VARARGS;
+        boolean fits = spread ? m.varargs && argc >= m.params.size() - 1 : argc == m.params.size();
+        // arguments that fill a varargs parameter may be boxed too
+        int as = spread ? VARARGS - 1 : phase;
+        return fits
+                && IntStream.range(0, argc)
+                        .allMatch(i -> accepts(args.get(i), paramAt(m, i, phase), as));
     }
 
     /** One argument can be passed as that parameter type in this phase. */
@@ -207,7 +192,7 @@ final class MethodSearch {
 
     /** The parameter that takes argument {@code i} in this phase; varargs the last alone. */
     private static String paramAt(FMethod m, int i, int phase) {
-        if (phase == 3 && m.varargs) {
+        if (phase == VARARGS && m.varargs) {
             return i < m.params.size() - 1 ? m.params.get(i) : varargElement(m);
         }
         if (m.varargs && i == m.params.size() - 1) {

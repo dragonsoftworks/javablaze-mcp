@@ -112,4 +112,16 @@ class InheritedCallersTest {
         String out = g.answer("used_by b.OrderRepo.save");
         assertFalse(out.contains("Use.java"), out);
     }
+
+    @Test
+    void theBodiesOfEnumConstantsAreNoTargetsOfTheirOwn(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Status.java",
+                "package p; enum Status { A { void go() {} }, B; void go() {} }\n"
+                        + "class Use { void f(Status s) { s.go(); } }");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by Status.go");
+        assertTrue(out.contains("Use.f"), out);
+        assertFalse(out.contains("=="), out);
+    }
 }

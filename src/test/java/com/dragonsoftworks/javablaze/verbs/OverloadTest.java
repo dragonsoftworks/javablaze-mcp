@@ -179,4 +179,31 @@ class OverloadTest {
                                 .answer("calls Gram.answer(String)"));
         assertTrue(out.contains("Gram.answer(Call)"), out);
     }
+
+    @Test
+    void aCallThatLeavesTheOverloadOpenIsStillACall(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/U.java",
+                """
+                package p;
+                class Item { void touch() {} }
+                class B { B add(String s) { return this; } B add(Integer i) { return this; } Item build() { return null; } }
+                class U {
+                  void open(ext.Foreign f) { new B().add(f.x()).build().touch(); }
+                  void sum(Integer n) { new B().add(n + 1).build().touch(); }
+                }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String touch = g.answer("used_by Item.touch");
+        assertTrue(touch.contains("U.open") && touch.contains("U.sum"), touch);
+        String add = g.answer("used_by B.add");
+        assertTrue(add.contains("U.open") && add.contains("U.sum"), add);
+        String number = g.answer("used_by B.add(Integer)");
+        assertTrue(number.contains("U.sum") && !number.contains("U.open"), number);
+        String open = g.answer("calls U.open");
+        assertTrue(open.contains("B.add(String) or another overload"), open);
+        String sum = g.answer("calls U.sum");
+        assertTrue(sum.contains("B.add(Integer)") && !sum.contains("another"), sum);
+    }
 }

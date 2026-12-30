@@ -139,8 +139,13 @@ final class UsedTargets {
         return new Resolved(List.of(), methods, List.of(), List.of(), members, false);
     }
 
+    /** The type that names a target: the bodies of enum constants belong to their enum. */
     private static String ownerKey(FType owner) {
-        return owner.fqn == null ? owner.display() : owner.fqn;
+        FType named = owner;
+        while (named.outer != null && named.simple.startsWith("<anon")) {
+            named = named.outer;
+        }
+        return named.fqn == null ? named.display() : named.fqn;
     }
 
     private static String label(Part part, boolean qualified) {

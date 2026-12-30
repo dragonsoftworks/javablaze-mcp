@@ -120,21 +120,21 @@ final class ExpressionTypes {
             return primitive("boolean");
         }
         T operand = one(u.operand(), ctx);
-        if (operand == null || !numeric(operand.simple())) {
+        String own = operand == null ? "" : Primitives.unboxed(operand);
+        if (!numeric(own)) {
             return List.of();
         }
         if ("~".equals(op)) {
-            return primitive("long".equals(operand.simple()) ? "long" : "int");
+            return primitive("long".equals(own) ? "long" : "int");
         }
-        String type = operand.simple();
         return primitive(
-                switch (type) {
+                switch (own) {
                     case "byte", "short", "char" -> "int";
-                    default -> type;
+                    default -> own;
                 });
     }
 
-    /** A binary expression's type: string concatenation, comparisons or numeric promotion. */
+    /** A binary expression's own: string concatenation, comparisons or numeric promotion. */
     private List<T> binary(Binary b, Ctx ctx) {
         String op = b.op();
         T left = one(b.left(), ctx);
@@ -147,8 +147,8 @@ final class ExpressionTypes {
         if (left == null || right == null) {
             return List.of();
         }
-        String l = left.simple();
-        String r = right.simple();
+        String l = Primitives.unboxed(left);
+        String r = Primitives.unboxed(right);
         if ("&".equals(op) || "|".equals(op) || "^".equals(op)) {
             if ("boolean".equals(l) && "boolean".equals(r)) {
                 return primitive("boolean");
@@ -164,9 +164,11 @@ final class ExpressionTypes {
                         default -> l;
                     });
         }
-        if (!numeric(l) || !numeric(r)) {
-            return List.of();
-        }
+        return numeric(l) && numeric(r) ? promoted(l, r) : List.of();
+    }
+
+    /** Binary numeric promotion: the wider of the two, at least int. */
+    private static List<T> promoted(String l, String r) {
         if ("double".equals(l) || "double".equals(r)) {
             return primitive("double");
         }

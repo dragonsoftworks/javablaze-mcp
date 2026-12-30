@@ -40,8 +40,8 @@ final class Primitives {
         return "void".equals(type.simple()) ? null : type;
     }
 
-    /** The primitive types a value of the type, primitive or a box, can be passed as. */
-    static List<String> passedAs(T type) {
+    /** The primitive a box holds; the name of any other type. */
+    static String unboxed(T type) {
         String own = type.simple();
         String box = type.type() == null ? null : type.type().fqn;
         for (Map.Entry<String, String> e : BOXES.entrySet()) {
@@ -49,6 +49,12 @@ final class Primitives {
                 own = e.getKey();
             }
         }
+        return own;
+    }
+
+    /** The primitive types a value of the type, primitive or a box, can be passed as. */
+    static List<String> passedAs(T type) {
+        String own = unboxed(type);
         if (!is(own)) {
             return List.of();
         }
