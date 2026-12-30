@@ -190,10 +190,7 @@ record Calls(Lookup lookup) {
                     level.add(m);
                 }
             }
-            // a mapper's generated implementation calls its helpers and callbacks
-            if (t.isAbstract
-                    && lookup.mapperCalls().stream().anyMatch(c -> c.caller() == t)
-                    && seen.add(t)) {
+            if (generated(t) && seen.add(t)) {
                 level.add(t);
             }
         }
@@ -297,6 +294,22 @@ record Calls(Lookup lookup) {
                 next.add(m);
             }
         }
+        if (generated(called) && seen.add(called)) {
+            next.add(called);
+        }
+    }
+
+    /**
+     * Whether a mapper's generated implementation of this method calls something: helpers,
+     * callbacks, or what its expressions say.
+     */
+    private boolean generated(FMethod m) {
+        if (!m.isAbstract) {
+            return false;
+        }
+        boolean configured = !m.mappings.isEmpty() || m.inheritForward != null;
+        return configured && !lookup.sitesOf(m).isEmpty()
+                || lookup.mapperCalls().stream().anyMatch(c -> c.caller() == m);
     }
 
     /** A no-body call runs its implementation: list it at the call's depth, once. */

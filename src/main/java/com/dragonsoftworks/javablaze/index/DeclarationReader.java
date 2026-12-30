@@ -459,6 +459,7 @@ final class DeclarationReader {
             m.configPrefix = binder.prefix(md.annotations);
         }
         m.mappings.addAll(MapStruct.mappings(md.annotations, cursor.consts::get, cursor.src));
+        MapStruct.elementQualifiers(m, md.annotations, cursor.consts::get, cursor.src);
         m.inheritInverse = MapStruct.inheritInverse(md.annotations, cursor.consts::get, cursor.src);
         m.inheritForward =
                 MapStruct.inheritConfiguration(md.annotations, cursor.consts::get, cursor.src);

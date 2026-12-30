@@ -118,6 +118,14 @@ public final class FMethod {
     /** The property mappings a mapper annotation on the method names. */
     public final List<FieldMapping> mappings = new ArrayList<>();
 
+    /** The qualifier {@code @IterableMapping} picks the element's method by, or null. */
+    public String elementQualifier;
+
+    /** The qualifiers {@code @MapMapping} picks the key's and the value's method by, or null. */
+    public String keyQualifier;
+
+    public String valueQualifier;
+
     /** The method named by {@code @InheritInverseConfiguration}, or null when absent. */
     public String inheritInverse;
 

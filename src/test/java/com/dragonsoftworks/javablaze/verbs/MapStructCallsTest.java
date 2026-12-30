@@ -297,4 +297,72 @@ class MapStructCallsTest {
         assertTrue(label.contains("ImageMapper.toResponse"), label);
         assertTrue(label.contains("ImageMapper.toNoted"), label);
     }
+
+    private static final String EXPRESSIONS =
+            """
+            package app;
+            import org.mapstruct.*;
+            record Order(String tag) { String place() { return tag; } }
+            record Dto(String place, String tag) {}
+            class Tags { static String fallback() { return "none"; } }
+            @Mapper
+            interface Mapping1 {
+                @Mapping(target = "place", expression = "java(order.place())")
+                @Mapping(target = "tag", source = "tag", defaultExpression = "java(Tags.fallback())")
+                Dto toDto(Order order);
+            }
+            class Service {
+                Mapping1 mapper;
+                Dto run(Order o) { return mapper.toDto(o); }
+            }
+            """;
+
+    @Test
+    void callsListsWhatAnExpressionCallsAlsoThroughACaller(@TempDir Path root) throws Exception {
+        Grammar g = project(root, EXPRESSIONS);
+        String direct = FlatRows.of(g.answer("calls Mapping1.toDto"));
+        assertTrue(direct.contains("Order.place"), direct);
+        String through = FlatRows.of(g.answer("calls Service.run"));
+        assertTrue(through.contains("Order.place"), through);
+    }
+
+    @Test
+    void aDefaultExpressionIsReadAndItsSourceStaysRead(@TempDir Path root) throws Exception {
+        Grammar g = project(root, EXPRESSIONS);
+        String used = FlatRows.of(g.answer("used_by Tags.fallback"));
+        assertTrue(used.contains("Mapping1.toDto"), used);
+        String calls = FlatRows.of(g.answer("calls Mapping1.toDto"));
+        assertTrue(calls.contains("Tags.fallback"), calls);
+        String tag = FlatRows.of(g.answer("used_by Order.tag"));
+        assertTrue(tag.contains("Mapping1.toDto"), tag);
+    }
+
+    @Test
+    void iterableAndMapQualifiersCallTheNamedHelpers(@TempDir Path root) throws Exception {
+        String source =
+                """
+                package app;
+                import java.util.*;
+                import org.mapstruct.*;
+                @Mapper
+                interface Names {
+                    @IterableMapping(qualifiedByName = "upper")
+                    List<String> all(List<String> in);
+                    @MapMapping(keyQualifiedByName = "upper", valueQualifiedByName = "lower")
+                    Map<String, String> both(Map<String, String> in);
+                    @Named("upper") default String up(String s) { return s.toUpperCase(); }
+                    @Named("lower") default String down(String s) { return s.toLowerCase(); }
+                }
+                """;
+        Grammar g = project(root, source);
+        String up = FlatRows.of(g.answer("used_by Names.up"));
+        assertTrue(up.contains("Names.all") && up.contains("Names.both"), up);
+        assertTrue(up.contains("[by name]"), up);
+        String down = FlatRows.of(g.answer("used_by Names.down"));
+        assertTrue(down.contains("Names.both") && !down.contains("Names.all"), down);
+        String all = FlatRows.of(g.answer("calls Names.all"));
+        assertTrue(all.contains("Names.up") && all.contains("[by name]"), all);
+        String both = FlatRows.of(g.answer("calls Names.both"));
+        assertTrue(both.contains("Names.up") && both.contains("Names.down"), both);
+    }
 }

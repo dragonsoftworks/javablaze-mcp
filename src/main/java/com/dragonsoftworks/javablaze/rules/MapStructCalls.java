@@ -45,7 +45,7 @@ public final class MapStructCalls {
         void map(Bean.Declared declared, List<FMethod> methods) {
             FMethod method = declared.method();
             List<MapStruct.Source> sources = MapStruct.sources(declared.holder(), method);
-            if (mapsElements(declared, sources)) {
+            if (mapsEntries(declared, sources) || mapsElements(declared, sources)) {
                 return;
             }
             Optional<Bean> target = MapStruct.target(declared.holder(), method);
@@ -84,9 +84,36 @@ public final class MapStructCalls {
                     only(typing.parameterTypes(declared, sources.get(0).at()))
                             .flatMap(typing::element);
             Optional<T> to = only(typing.returnTypes(declared)).flatMap(typing::element);
+            String qualifier = declared.method().elementQualifier;
+            if (qualifier != null) {
+                convert(declared, qualifier, from.stream().toList(), to.stream().toList());
+                return true;
+            }
             return from.isPresent()
                     && to.isPresent()
                     && convert(declared, null, List.of(from.get()), List.of(to.get()));
+        }
+
+        /** A map method with a qualifier calls one method for the keys and one for the values. */
+        private boolean mapsEntries(Bean.Declared declared, List<MapStruct.Source> sources) {
+            FMethod method = declared.method();
+            if (sources.size() != 1
+                    || method.keyQualifier == null && method.valueQualifier == null) {
+                return false;
+            }
+            Optional<T> from = only(typing.parameterTypes(declared, sources.get(0).at()));
+            Optional<T> to = only(typing.returnTypes(declared));
+            convert(
+                    declared,
+                    method.keyQualifier,
+                    from.flatMap(MapStructCalls::key).stream().toList(),
+                    to.flatMap(MapStructCalls::key).stream().toList());
+            convert(
+                    declared,
+                    method.valueQualifier,
+                    from.flatMap(typing::element).stream().toList(),
+                    to.flatMap(typing::element).stream().toList());
+            return true;
         }
 
         private void explicit(
@@ -212,6 +239,13 @@ public final class MapStructCalls {
             }
             return true;
         }
+    }
+
+    /** What a map is keyed by; empty for another type. */
+    private static Optional<T> key(T map) {
+        return map.decl() == null && map.args().size() == 2
+                ? Optional.ofNullable(map.args().getFirst())
+                : Optional.empty();
     }
 
     private static String first(String path) {

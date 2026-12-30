@@ -32,6 +32,8 @@ public final class MapStruct {
     private static final String MAPPER = "Mapper";
     private static final String MAPPING = "Mapping";
     private static final String MAPPINGS = "Mappings";
+    private static final String ITERABLE_MAPPING = "IterableMapping";
+    private static final String MAP_MAPPING = "MapMapping";
     private static final String INHERIT_INVERSE = "InheritInverseConfiguration";
     private static final String INHERIT_CONFIGURATION = "InheritConfiguration";
 
@@ -112,6 +114,7 @@ public final class MapStruct {
         String target = null;
         String expression = null;
         String qualified = null;
+        String fallback = null;
         boolean ignore = false;
         for (MemberValuePair p : na.memberValuePairs) {
             String name = new String(p.name);
@@ -121,26 +124,62 @@ public final class MapStruct {
                 target = Literals.concat(p.value, consts, src);
             } else if ("expression".equals(name)) {
                 expression = Literals.concat(p.value, consts, src);
+            } else if ("defaultExpression".equals(name)) {
+                fallback = Literals.concat(p.value, consts, src);
             } else if ("qualifiedByName".equals(name)) {
-                List<String> names = new ArrayList<>();
-                Literals.strings(p.value, consts, src, names);
-                qualified = names.stream().filter(n -> !n.isBlank()).findFirst().orElse(null);
+                qualified = qualifier(p.value, consts, src);
             } else if ("ignore".equals(name)) {
                 ignore = p.value instanceof TrueLiteral;
             }
         }
         if (target != null || source != null || expression != null) {
-            out.add(new FieldMapping(source, target, ignore, expression, qualified));
+            out.add(new FieldMapping(source, target, ignore, expression, qualified, fallback));
         }
     }
 
-    /** The Java code of each {@code expression = "java(...)"} mapping, in order. */
+    private static String qualifier(Expression value, UnaryOperator<String> consts, char[] src) {
+        List<String> names = new ArrayList<>();
+        Literals.strings(value, consts, src, names);
+        return names.stream().filter(n -> !n.isBlank()).findFirst().orElse(null);
+    }
+
+    /** Sets the qualifiers a method's collection or map annotation names. */
+    public static void elementQualifiers(
+            FMethod method, Annotation[] anns, UnaryOperator<String> consts, char[] src) {
+        if (anns == null) {
+            return;
+        }
+        for (Annotation a : anns) {
+            String annotation = Names.annotationName(a);
+            boolean iterable = ITERABLE_MAPPING.equals(annotation);
+            if ((!iterable && !MAP_MAPPING.equals(annotation))
+                    || !(a instanceof NormalAnnotation na)
+                    || na.memberValuePairs == null) {
+                continue;
+            }
+            for (MemberValuePair p : na.memberValuePairs) {
+                String name = new String(p.name);
+                if (iterable && "qualifiedByName".equals(name)) {
+                    method.elementQualifier = qualifier(p.value, consts, src);
+                } else if (!iterable && "keyQualifiedByName".equals(name)) {
+                    method.keyQualifier = qualifier(p.value, consts, src);
+                } else if (!iterable && "valueQualifiedByName".equals(name)) {
+                    method.valueQualifier = qualifier(p.value, consts, src);
+                }
+            }
+        }
+    }
+
+    /** The Java code of each {@code java(...)} expression and default expression, in order. */
     public static List<String> javaExpressions(List<FieldMapping> mappings) {
         List<String> out = new ArrayList<>();
         for (FieldMapping mapping : mappings) {
-            String code = javaCode(mapping.expression());
-            if (code != null) {
-                out.add(code);
+            for (String written :
+                    new String[] {mapping.expression(), mapping.defaultExpression()}) {
+                String code = javaCode(written);
+                if (code != null) {
+                    out.add(code);
+                }
             }
         }
         return out;
