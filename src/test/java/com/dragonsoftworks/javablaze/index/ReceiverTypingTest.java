@@ -1,6 +1,7 @@
 package com.dragonsoftworks.javablaze.index;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.Site;
@@ -120,6 +121,40 @@ class ReceiverTypingTest {
         };
         assertEquals(List.of(3), callersOf("ShapeBase", "draw", src));
         assertEquals(List.of(4), callersOf("ShapeMid", "draw", src));
+    }
+
+    @Test
+    void aPrivateMethodIsNoOverride() throws Exception {
+        String[] src = {
+            "class Base {\n  private void help() {}\n  void b() {\n    help();\n  }\n}",
+            "class Sub extends Base {\n  private void help() {}\n  void s() { help(); }\n}"
+        };
+        assertEquals(List.of(5), callersOf("Base", "help", src));
+        assertEquals(List.of(4), callersOf("Sub", "help", src));
+    }
+
+    @Test
+    void packagePrivateMethodsOverrideOnlyInOnePackage() throws Exception {
+        Files.createDirectories(root.resolve("a"));
+        Files.createDirectories(root.resolve("b"));
+        Files.writeString(
+                root.resolve("a/Base.java"),
+                "package a;\npublic class Base {\n  void help() {}\n}");
+        Files.writeString(
+                root.resolve("b/Sub.java"),
+                "package b;\npublic class Sub extends a.Base {\n  void help() {}\n}");
+        SourceIndex index = SourceIndex.build(root, 2);
+        FMethod base =
+                index.methodsByName.get("help").stream()
+                        .filter(m -> "Base".equals(m.owner.simple))
+                        .findFirst()
+                        .orElseThrow();
+        FMethod sub =
+                index.methodsByName.get("help").stream()
+                        .filter(m -> "Sub".equals(m.owner.simple))
+                        .findFirst()
+                        .orElseThrow();
+        assertFalse(sub.overrides(base));
     }
 
     @Test

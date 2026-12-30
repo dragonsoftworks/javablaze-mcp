@@ -150,14 +150,21 @@ public final class FMethod {
 
     /**
      * True when either method can override the other: same name, matching parameters, neither
-     * static, not a constructor. A type variable on either side matches any type.
+     * static, neither private, package-private only in the same package, not a constructor. A type
+     * variable on either side matches any type.
      */
     public boolean overrides(FMethod other) {
         if (!name.equals(other.name)
                 || "<init>".equals(name)
                 || isStatic
                 || other.isStatic
+                || access == Access.PRIVATE
+                || other.access == Access.PRIVATE
                 || params.size() != other.params.size()) {
+            return false;
+        }
+        if ((access == Access.PACKAGE || other.access == Access.PACKAGE)
+                && !packageOf(this).equals(packageOf(other))) {
             return false;
         }
         for (int i = 0; i < params.size(); i++) {
@@ -168,6 +175,10 @@ public final class FMethod {
             }
         }
         return true;
+    }
+
+    private static String packageOf(FMethod m) {
+        return m.owner != null && m.owner.file != null ? m.owner.file.pkg : "";
     }
 
     public String display() {
