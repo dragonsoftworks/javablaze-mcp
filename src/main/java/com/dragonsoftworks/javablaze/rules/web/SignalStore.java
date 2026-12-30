@@ -14,6 +14,12 @@ public final class SignalStore {
     /** Feature calls that give state or props keys from an object or a factory. */
     public static final Set<String> STATE = Set.of("withState", "withProps");
 
+    /** Those of them whose keys the store holds as signals. */
+    public static final Set<String> SIGNALS = Set.of("withState");
+
+    /** The function that changes the state of a store. */
+    public static final String PATCH = "patchState";
+
     /** Feature calls that return computed keys in an object. */
     public static final Set<String> COMPUTED = Set.of("withComputed");
 

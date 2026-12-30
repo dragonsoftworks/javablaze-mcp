@@ -559,7 +559,8 @@ class WebTypeTest {
         Fixtures.write(
                 root,
                 "web/src/repo.ts",
-                "export interface Item { name: string }\n"
+                "import { HttpClient } from '@angular/common/http';\n"
+                        + "export interface Item { name: string }\n"
                         + "export class Repo<T> { http: HttpClient; items: T[] = [];\n"
                         + "  all() { return this.http.get<T[]>('/items'); }\n"
                         + "  held() { return this.items; } }\n"

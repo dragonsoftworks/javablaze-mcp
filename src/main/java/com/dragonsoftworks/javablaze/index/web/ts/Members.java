@@ -105,6 +105,8 @@ final class Members {
             return;
         }
         if (!o.node().is("object")) {
+            // a type mapped over the keys of another has the members of that one
+            members(types.mappedOver(o.node(), o.env()), name, out, depth + 1);
             return;
         }
         for (Node c : o.node().children) {
@@ -152,11 +154,40 @@ final class Members {
             // an observer object takes in its next what a plain callback takes
             return "next".equals(name) ? t : null;
         }
-        Ty out = null;
-        for (Member m : members(t, name)) {
-            out = Types.union(out, memberType(m));
+        if (t instanceof Ty.Obj o && types.mappedOver(o.node(), o.env()) != null) {
+            return types.mappedAt(o.node(), o.env(), name);
         }
-        return out;
+        return declaredMember(t, name);
+    }
+
+    /** What the members of a type say of a name, else its index signature. */
+    private @Nullable Ty declaredMember(Ty t, String name) {
+        Ty out = null;
+        List<Member> found = members(t, name);
+        for (Member m : found) {
+            Ty one = memberType(m);
+            boolean state =
+                    t instanceof Ty.Group g && g.state().contains(m.decls().get(0)) && one != null;
+            out = Types.union(out, state ? Library.signal(one) : one);
+        }
+        return found.isEmpty() && t instanceof Ty.Obj ? element(t, null) : out;
+    }
+
+    /** A value as the class or interface it is or extends, with its arguments, or null. */
+    Ty.@Nullable Inst as(@Nullable Ty t, Node declaration, int depth) {
+        if (!(t instanceof Ty.Inst i) || depth > Types.DEPTH) {
+            return null;
+        }
+        if (i.decl() == declaration) {
+            return i;
+        }
+        for (Base b : bases(i.decl(), WrittenTypes.environment(i.decl(), i.args()), true)) {
+            Ty.Inst up = as(new Ty.Inst(b.decl(), b.args()), declaration, depth + 1);
+            if (up != null) {
+                return up;
+            }
+        }
+        return null;
     }
 
     private @Nullable Ty memberType(Member m) {

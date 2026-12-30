@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.index.web.ts;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /** The types that patterns and parameters take from where they stand, and what a place asks for. */
@@ -60,9 +61,17 @@ final class Places {
 
     private @Nullable Ty item(Node p, Node up) {
         Ty all = pattern(up);
-        int at = up.parts().indexOf(p);
         if (all instanceof Ty.Tuple t) {
-            return at < t.of().size() ? t.of().get(at) : null;
+            // a place may be left empty: [, second]
+            int at = 0;
+            for (Node c : up.children.subList(0, up.children.indexOf(p))) {
+                at += c.is(",") ? 1 : 0;
+            }
+            List<Ty> rest = t.of().subList(Math.min(at, t.of().size()), t.of().size());
+            if (p.is("rest_pattern")) {
+                return Types.widened(new Ty.Tuple(rest));
+            }
+            return rest.isEmpty() ? null : rest.get(0);
         }
         return p.is("rest_pattern") ? all : types.element(all, null);
     }
@@ -95,18 +104,27 @@ final class Places {
             }
             return out;
         }
-        if (f instanceof Ty.Ext e
-                && ("FC".equals(e.name()) || "FunctionComponent".equals(e.name()))) {
-            return at == 0 ? e.arg(0) : null;
-        }
         if (f instanceof Ty.Callback c) {
             return at >= 0 && at < c.params().size() ? c.params().get(at) : null;
         }
-        return f instanceof Ty.Fn g ? writtenParameter(g, at) : null;
+        Ty.Fn g = types.callable(f, "call_signature");
+        return g == null ? null : writtenParameter(g, at);
     }
 
-    private @Nullable Ty writtenParameter(Ty.Fn g, int at) {
+    /** What a stream or an output hands to those who subscribe to it, or null. */
+    @Nullable Ty emitted(@Nullable Ty t) {
+        if (t instanceof Ty.Ext e) {
+            return e.arg(0);
+        }
+        return parameterOf(parameterOf(types.member(t, "subscribe"), 0), 0);
+    }
+
+    @Nullable Ty writtenParameter(Ty.Fn g, int at) {
         List<Node> ps = Scopes.parameters(g.node());
+        int last = ps.size() - 1;
+        if (last >= 0 && at >= last && Scopes.pattern(ps.get(last)).is("rest_pattern")) {
+            return types.element(types.type(ps.get(last).get("type"), g.env()), null);
+        }
         return at >= 0 && at < ps.size() && ps.get(at).get("type") != null
                 ? types.type(ps.get(at).get("type"), g.env())
                 : null;
@@ -122,7 +140,7 @@ final class Places {
         }
         Node tag = attribute.parent.get("name");
         // a lower-case tag is an element of the page, not a component
-        if (tag == null || Character.isLowerCase(tag.text.charAt(0)) && tag.is("identifier")) {
+        if (tag == null || tag.is("identifier") && Character.isLowerCase(tag.text.charAt(0))) {
             return null;
         }
         return parameterOf(types.of(tag), 0);
@@ -130,22 +148,31 @@ final class Places {
 
     /** The type the place of an expression asks for, or null. */
     @Nullable Ty expected(Node e) {
+        return expected(e, e);
+    }
+
+    /** What the place of an expression asks for, when a node inside it asks. */
+    private @Nullable Ty expected(Node e, Node asking) {
         Node up = e.parent;
         if (up == null) {
             return null;
         }
         return switch (up.kind) {
-            case "arguments" -> argument(up.parent, up.parts().indexOf(e));
-            case "pair" -> pairValue(e, up);
-            case "array" -> types.element(expected(up), null);
+            case "arguments" -> argument(up.parent, up.parts().indexOf(e), asking);
+            case "pair" -> pairValue(e, up, asking);
+            case "object" ->
+                    e.is("method_definition")
+                            ? types.member(expected(up, asking), Scopes.nameText(e.get("name")))
+                            : null;
+            case "array" -> types.element(expected(up, asking), null);
             case "variable_declarator",
                     "public_field_definition",
                     "required_parameter",
                     "optional_parameter" ->
                     annotation(up);
             case "parenthesized_expression", "non_null_expression", "ternary_expression" ->
-                    passedOn(e, up);
-            case "binary_expression" -> operand(e, up);
+                    passedOn(e, up, asking);
+            case "binary_expression" -> operand(e, up, asking);
             case "as_expression", "satisfies_expression" -> asserted(up);
             case "return_statement" -> returnedTo(up);
             case "arrow_function" -> "body".equals(e.field) ? wanted(up) : null;
@@ -154,9 +181,9 @@ final class Places {
         };
     }
 
-    private @Nullable Ty pairValue(Node e, Node pair) {
+    private @Nullable Ty pairValue(Node e, Node pair, Node asking) {
         return "value".equals(e.field)
-                ? types.member(expected(pair.parent), Scopes.nameText(pair.get("key")))
+                ? types.member(expected(pair.parent, asking), Scopes.nameText(pair.get("key")))
                 : null;
     }
 
@@ -165,17 +192,17 @@ final class Places {
         return written == null ? null : types.type(written, Types.NO_ENV);
     }
 
-    private @Nullable Ty passedOn(Node e, Node up) {
-        return "condition".equals(e.field) ? null : expected(up);
+    private @Nullable Ty passedOn(Node e, Node up, Node asking) {
+        return "condition".equals(e.field) ? null : expected(up, asking);
     }
 
     private @Nullable Ty assigned(Node e, Node up) {
         return "right".equals(e.field) ? types.of(up.get("left")) : null;
     }
 
-    private @Nullable Ty operand(Node e, Node up) {
+    private @Nullable Ty operand(Node e, Node up, Node asking) {
         boolean passed = "right".equals(e.field) || up.get("operator").is("??", "||");
-        return passed ? expected(up) : null;
+        return passed ? expected(up, asking) : null;
     }
 
     private @Nullable Ty asserted(Node up) {
@@ -204,7 +231,7 @@ final class Places {
         return async ? Types.unwrap(out, "Promise") : out;
     }
 
-    private @Nullable Ty argument(@Nullable Node call, int at) {
+    private @Nullable Ty argument(@Nullable Node call, int at, Node asking) {
         if (call == null || at < 0) {
             return null;
         }
@@ -215,7 +242,7 @@ final class Places {
         }
         List<Node> args = Types.arguments(call);
         if (made) {
-            return constructorArgument(fn, at);
+            return constructorArgument(call, fn, at, asking);
         }
         if (fn.is("member_expression")) {
             Ty o = types.of(fn.get("object"));
@@ -224,64 +251,33 @@ final class Places {
                 return known;
             }
         }
-        // rxjs: an operator inside pipe(...) gets what the operator before it gives
-        Ty op = operator(call);
-        return op != null ? op : calledArgument(types.of(fn), call, args, at);
+        return calledArgument(types.of(fn), call, args, at, asking);
     }
 
-    private @Nullable Ty constructorArgument(Node fn, int at) {
-        if (!(types.of(fn) instanceof Ty.Stat s)) {
-            return null;
+    private @Nullable Ty constructorArgument(Node call, Node fn, int at, Node asking) {
+        Ty made = types.of(fn);
+        if (!(made instanceof Ty.Stat s)) {
+            Ty.Fn signature = types.callable(made, "construct_signature");
+            return signature == null
+                    ? null
+                    : parameterOf(
+                            types.instantiated(signature, call, Types.arguments(call), asking), at);
         }
+        Map<String, Ty> env = WrittenTypes.environment(s.decl(), types.typeArguments(call));
         List<Node> ctor = Scopes.members(s.decl(), "constructor");
-        return ctor.isEmpty()
-                ? null
-                : parameterOf(new Ty.Fn(ctor.get(ctor.size() - 1), Types.NO_ENV), at);
+        return ctor.isEmpty() ? null : parameterOf(new Ty.Fn(ctor.get(ctor.size() - 1), env), at);
     }
 
     /** What the function a value stands for takes at a place. */
-    private @Nullable Ty calledArgument(@Nullable Ty f, Node call, List<Node> args, int at) {
+    private @Nullable Ty calledArgument(
+            @Nullable Ty f, Node call, List<Node> args, int at, Node asking) {
         if (f instanceof Ty.Ext e && e.name().startsWith("library:")) {
             return Library.libraryArgument(types, e.name().substring(8), call, args, at);
         }
         if (f instanceof Ty.Ext e && "Signal".equals(e.name())) {
             return null;
         }
-        if (f instanceof Ty.Fn g) {
-            return parameterOf(types.instantiated(g, call, args, args.get(at)), at);
-        }
-        return null;
-    }
-
-    private @Nullable Ty operator(Node call) {
-        Node list = call.parent;
-        if (list == null || !list.is("arguments") || list.parent == null) {
-            return null;
-        }
-        Node outer = list.parent;
-        Node fn = outer.get("function");
-        if (fn == null || !fn.is("member_expression") || !"pipe".equals(fn.get("property").text)) {
-            return null;
-        }
-        if (!(types.of(fn.get("object")) instanceof Ty.Ext o) || !"Observable".equals(o.name())) {
-            return null;
-        }
-        List<Node> operators = Types.arguments(outer);
-        Ty in = stage(o, operators, operators.indexOf(call));
-        return in instanceof Ty.Ext i ? new Ty.Callback(Types.listOf(i.arg(0))) : null;
-    }
-
-    /** What an observable is after the first operators of a pipe. */
-    Ty stage(Ty.Ext source, List<Node> operators, int until) {
-        Ty now = source;
-        for (int i = 0; i < until; i++) {
-            Node op = operators.get(i);
-            Node f = op.is("call_expression") ? op.get("function") : null;
-            now =
-                    f == null || !f.is("identifier")
-                            ? new Ty.Ext("Observable", Types.listOf(null))
-                            : Library.operator(types, now, f.text, Types.arguments(op));
-        }
-        return now;
+        Ty.Fn g = types.callable(f, "call_signature");
+        return g == null ? null : parameterOf(types.instantiated(g, call, args, asking), at);
     }
 }

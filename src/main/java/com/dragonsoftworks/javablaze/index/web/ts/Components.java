@@ -279,7 +279,19 @@ final class Components {
                 }
             }
         }
+        for (Component u : t.pipes.isEmpty() ? Set.<Component>of() : imported(c)) {
+            if (!u.pipe.isEmpty()) {
+                s.pipes.put(PipeCalls.PIPE + u.pipe, u.decl);
+            }
+        }
+        t.events.forEach(
+                (name, e) -> s.events.put(name, new Source.Event(on(c, e.on()), e.name())));
         return s;
+    }
+
+    /** The classes of the component and the directives an element of a template stands for. */
+    private List<Node> on(Component c, Template.Element e) {
+        return imported(c).stream().filter(u -> u.selector.matches(e)).map(u -> u.decl).toList();
     }
 
     private Ty ref(Component c, Template.Element e) {

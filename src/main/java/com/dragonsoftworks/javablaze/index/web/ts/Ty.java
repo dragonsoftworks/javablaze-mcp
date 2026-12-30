@@ -2,6 +2,7 @@ package com.dragonsoftworks.javablaze.index.web.ts;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** What an expression is, as far as it can be read from source; null stands for unknown. */
 sealed interface Ty {
@@ -37,6 +38,9 @@ sealed interface Ty {
     /** A tuple or an array literal of unlike values. */
     record Tuple(List<Ty> of) implements Ty {}
 
-    /** A value whose members are gathered from declarations elsewhere. */
-    record Group(Node owner, List<Node> decls) implements Ty {}
+    /**
+     * A value whose members are gathered from declarations elsewhere; those that are state are read
+     * as signals.
+     */
+    record Group(Node owner, List<Node> decls, Set<Node> state) implements Ty {}
 }

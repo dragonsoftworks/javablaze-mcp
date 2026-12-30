@@ -131,10 +131,9 @@ final class Uses {
         }
         for (Source s : files) {
             useLeaves(s, localNames(s, target, wanted), out);
-            for (Node n : s.leaves(target.name())) {
-                if (wanted.equals(viaModule(n))) {
-                    add(n, out);
-                }
+            moduleUses(s, target.name(), wanted, out);
+            if (byDefault) {
+                moduleUses(s, "default", wanted, out);
             }
         }
         if (byDefault) {
@@ -144,6 +143,15 @@ final class Uses {
             Component c = d.is(Scopes.CLASSES) ? components.all().get(d) : null;
             if (c != null) {
                 templateUses(c, out);
+            }
+        }
+    }
+
+    /** Where a file reads the wanted declaration off a whole module by this name. */
+    private void moduleUses(Source s, String name, Symbol wanted, Set<WebUse> out) {
+        for (Node n : s.leaves(name)) {
+            if (wanted.equals(viaModule(n))) {
+                add(n, out);
             }
         }
     }
@@ -332,10 +340,16 @@ final class Uses {
                     out.add(new WebUse(c.file, e.line(), c.name, home, test, true));
                 }
             }
-            for (Template.Pipe p : c.template.pipes) {
-                if (p.name().equals(target.pipe)) {
-                    out.add(new WebUse(c.file, p.line(), c.name, home, test, true));
-                }
+            pipeUses(target, c, out);
+        }
+    }
+
+    /** The places where the template of a component uses a pipe. */
+    private void pipeUses(Component pipe, Component in, Set<WebUse> out) {
+        String home = in.decl.source.path;
+        for (Template.Pipe p : in.template.pipes) {
+            if (p.name().equals(pipe.pipe)) {
+                out.add(new WebUse(in.file, p.line(), in.name, home, project.test(home), true));
             }
         }
     }
@@ -356,7 +370,24 @@ final class Uses {
                 }
             }
         }
-        bindingUses(owners, boundAs(name, decls), out);
+        bindingUses(owners, Bindings.names(name, decls), out);
+        if ("transform".equals(name)) {
+            transformUses(owners, out);
+        }
+    }
+
+    /** The templates that call the method of a pipe by the name of the pipe. */
+    private void transformUses(Set<Node> owners, Set<WebUse> out) {
+        for (Component pipe : components.all().values()) {
+            if (pipe.pipe.isEmpty() || !owners.contains(pipe.decl)) {
+                continue;
+            }
+            for (Component c : components.all().values()) {
+                if (c.template != null && components.imported(c).contains(pipe)) {
+                    pipeUses(pipe, c, out);
+                }
+            }
+        }
     }
 
     /** The template bindings of the components that have the member. */
@@ -507,85 +538,6 @@ final class Uses {
         return false;
     }
 
-    /**
-     * The attribute names that bind a member: its alias or its name, and the change event of a
-     * model.
-     */
-    private static Set<String> boundAs(String name, Set<Node> decls) {
-        Set<String> out = new HashSet<>();
-        for (Node d : decls) {
-            Binding b = binding(d);
-            if (Set.of("input", "output", "model", "outputFromObservable").contains(b.maker())) {
-                String bound = b.alias() == null ? name : b.alias();
-                out.add(bound);
-                if ("model".equals(b.maker())) {
-                    out.add(bound + "Change");
-                }
-            }
-        }
-        return out;
-    }
-
-    /** What makes a property, and the alias it is bound by when one is written. */
-    private record Binding(String maker, @Nullable String alias) {}
-
-    /** Read from the call that gives a property its value, then from its decorators. */
-    private static Binding binding(Node d) {
-        Node call = d.get("value");
-        String maker = "";
-        String as = null;
-        if (call != null && call.is("call_expression")) {
-            Node f = call.get("function");
-            maker = f.is("member_expression") ? f.get("object").text : f.text;
-            as = optionAlias(call);
-        }
-        for (Node deco : decorators(d)) {
-            Node in = deco.first();
-            if (in != null && isInput(in)) {
-                maker = "input";
-                String option = decoratorAlias(in);
-                as = option == null ? as : option;
-            }
-        }
-        return new Binding(maker, as);
-    }
-
-    private static boolean isInput(Node call) {
-        return call.is("call_expression") && call.get("function").text.matches("Input|Output");
-    }
-
-    /** {@code @Input('name')} or {@code @Input({alias: 'name'})}, or null. */
-    private static @Nullable String decoratorAlias(Node call) {
-        List<Node> args = Types.arguments(call);
-        String written = args.isEmpty() ? null : args.get(0).string();
-        return written == null ? optionAlias(call) : written;
-    }
-
-    /** A field holds its decorators; those of a method or accessor stand before it in the body. */
-    private static List<Node> decorators(Node d) {
-        List<Node> out = new ArrayList<>(d.children);
-        List<Node> siblings = d.parent.children;
-        for (int i = siblings.indexOf(d) - 1; i >= 0; i--) {
-            Node before = siblings.get(i);
-            if (!before.is("decorator", "comment")) {
-                break;
-            }
-            out.add(before);
-        }
-        out.removeIf(n -> !n.is("decorator"));
-        return out;
-    }
-
-    /** The {@code alias} option of a call, or null. */
-    private static @Nullable String optionAlias(Node call) {
-        String as = null;
-        for (Node a : Types.arguments(call)) {
-            Node alias = a.is("object") ? Components.value(a, "alias") : null;
-            as = alias == null ? as : alias.string();
-        }
-        return as;
-    }
-
     /** The templates that bind an input, output or model of a component. */
     private void inputs(Component target, Set<String> bound, Set<WebUse> out) {
         for (Component c : components.all().values()) {
@@ -594,8 +546,7 @@ final class Uses {
             }
             for (Template.Element e : c.template.elements) {
                 for (Template.Attribute a : e.attributes()) {
-                    String plain = Selector.plain(a.name());
-                    if (bound.contains(plain) && target.selector.matches(e)) {
+                    if (Bindings.binds(a.name(), bound) && target.selector.matches(e)) {
                         String home = c.decl.source.path;
                         out.add(
                                 new WebUse(

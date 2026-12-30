@@ -15,7 +15,8 @@ import java.util.function.Function;
 
 /**
  * What an expression is, read from declarations: annotations, initializers, returns, and the few
- * library calls {@link Library} names. What it cannot read is null, never a guess.
+ * library functions that {@link Declarations} and {@link Library} know. What it cannot read is
+ * null, never a guess.
  */
 final class Types {
 
@@ -37,6 +38,7 @@ final class Types {
     private final Members memberTable;
     private Map<Node, Ty> bound = Map.of();
     private @Nullable Map<Node, Ty> memo;
+    private boolean apart;
 
     Types(Project project) {
         this.project = Objects.requireNonNull(project);
@@ -81,6 +83,31 @@ final class Types {
         }
     }
 
+    /**
+     * Reads an expression by itself, asking nothing of the place it stands in: that place is being
+     * read. What comes out holds here only and is not kept.
+     */
+    @Nullable Ty apart(Node n) {
+        if (memo == null && n.typed) {
+            return n.type;
+        }
+        Map<Node, Ty> outer = memo;
+        boolean before = apart;
+        memo = new HashMap<>();
+        apart = true;
+        try {
+            return of(n);
+        } finally {
+            memo = outer;
+            apart = before;
+        }
+    }
+
+    /** Whether an expression is read by itself. */
+    boolean apart() {
+        return apart;
+    }
+
     /** What a type parameter of a class stands for in the method being read, or null. */
     @Nullable Ty boundTo(Node typeParameter) {
         return bound.get(typeParameter);
@@ -108,7 +135,7 @@ final class Types {
             case "new_expression" -> created(e);
             case "await_expression" -> unwrap(of(e.first()), "Promise");
             case "parenthesized_expression", "non_null_expression" -> of(e.first());
-            case "sequence_expression" -> sequence(e);
+            case "sequence_expression" -> of(e.first());
             case "as_expression" -> {
                 List<Node> p = e.parts();
                 yield p.size() < 2 ? of(e.first()) : type(p.get(1), NO_ENV);
@@ -145,22 +172,6 @@ final class Types {
         return c == null ? null : new Ty.Inst(c, List.of());
     }
 
-    private @Nullable Ty sequence(Node e) {
-        List<Node> p = e.parts();
-        Ty t = p.isEmpty() ? null : of(p.get(0));
-        for (Node n : p) {
-            // a template pipe, as Template writes it
-            if (n.is("identifier") && n.text.startsWith(Template.PIPE)) {
-                String pipe = n.text.substring(Template.PIPE.length());
-                t =
-                        "async".equals(pipe)
-                                ? unwrap(unwrap(t, "Observable"), "Promise")
-                                : "slice".equals(pipe) ? t : null;
-            }
-        }
-        return t;
-    }
-
     private @Nullable Ty binary(Node e) {
         String o = e.kindAt("operator");
         if ("??".equals(o) || "||".equals(o)) {
@@ -175,10 +186,26 @@ final class Types {
     private @Nullable Ty array(Node e) {
         List<Ty> all = new ArrayList<>();
         Ty one = null;
+        boolean unlike = false;
+        boolean spread = false;
         for (Node n : e.parts()) {
+            spread |= n.is("spread_element");
             Ty t = n.is("spread_element") ? element(of(n.first()), null) : of(n);
+            unlike |= !all.isEmpty() && !Objects.equals(all.get(0), t);
             all.add(t);
             one = union(one, t);
+        }
+        return unlike && !spread ? new Ty.Tuple(all) : new Ty.Ext("Array", listOf(one));
+    }
+
+    /** A tuple as the array of what its items are. */
+    static @Nullable Ty widened(@Nullable Ty t) {
+        if (!(t instanceof Ty.Tuple p)) {
+            return t;
+        }
+        Ty one = null;
+        for (Ty x : p.of()) {
+            one = union(one, x);
         }
         return new Ty.Ext("Array", listOf(one));
     }
@@ -229,9 +256,33 @@ final class Types {
         Source s = at.source;
         if (s.component != null) {
             Ty ref = s.refs.get(name);
-            return ref != null ? ref : member(new Ty.Inst(s.component, List.of()), name);
+            return ref != null ? ref : templateName(s, name);
         }
         return value(project.top(s, name));
+    }
+
+    /** A name in a template: a pipe, an event, else a member of the component. */
+    private @Nullable Ty templateName(Source s, String name) {
+        if (name.startsWith(PipeCalls.PIPE)) {
+            Node pipe = s.pipes.get(name);
+            Ty made =
+                    pipe == null
+                            ? instance(value(Declarations.pipe(name)))
+                            : new Ty.Inst(pipe, List.of());
+            return member(made, "transform");
+        }
+        Source.Event event = s.events.get(name);
+        return event == null ? member(new Ty.Inst(s.component, List.of()), name) : event(event);
+    }
+
+    private @Nullable Ty event(Source.Event e) {
+        for (Node on : e.on()) {
+            String output = Bindings.member(this, on, e.name(), 0);
+            if (output != null) {
+                return places.emitted(member(new Ty.Inst(on, List.of()), output));
+            }
+        }
+        return null;
     }
 
     @Nullable Ty value(@Nullable Symbol s) {
@@ -241,15 +292,12 @@ final class Types {
         if ("*".equals(s.name())) {
             return s.library() ? null : new Ty.Module(s.file());
         }
-        if (s.library()) {
-            return ext("library:" + s.name());
-        }
-        for (Node d : project.decls(s)) {
+        for (Node d : project.known(s)) {
             if (!d.is("interface_declaration", "type_alias_declaration")) {
                 return declared(d, NO_ENV);
             }
         }
-        return null;
+        return s.library() ? ext("library:" + s.name()) : null;
     }
 
     /** What a declaration holds as a value. */
@@ -277,7 +325,11 @@ final class Types {
         Ty t = of(c);
         List<Ty> args = typeArguments(e);
         if (t instanceof Ty.Stat s) {
-            return new Ty.Inst(s.decl(), args);
+            return new Ty.Inst(
+                    s.decl(), args.isEmpty() ? generics.made(s.decl(), arguments(e)) : args);
+        }
+        if (t != null && callable(t, "construct_signature") instanceof Ty.Fn made) {
+            return returned(instantiated(made, e, arguments(e), null));
         }
         if (c == null) {
             return null;
@@ -286,7 +338,7 @@ final class Types {
                 c.is("identifier")
                         ? c.text
                         : c.is("member_expression") ? c.get("property").text : "";
-        return name.isEmpty() ? null : Library.created(this, name, args, arguments(e));
+        return name.isEmpty() ? null : Library.named(name, args);
     }
 
     private @Nullable Ty call(Node e) {
@@ -303,9 +355,6 @@ final class Types {
         if (fn.is("member_expression")) {
             Ty o = of(fn.get("object"));
             String name = fn.get("property").text;
-            if ("pipe".equals(name) && o instanceof Ty.Ext x && "Observable".equals(x.name())) {
-                return places.stage(x, args, args.size());
-            }
             Ty known = Library.call(this, o, name, e, args);
             if (known != null) {
                 return known;
@@ -331,18 +380,42 @@ final class Types {
                     ? Library.library(this, e.name().substring(8), call, args)
                     : null;
         }
-        if (f instanceof Ty.Fn g) {
-            return returned(instantiated(g, call, args, null));
+        return callable(f, "call_signature") instanceof Ty.Fn g
+                ? returned(instantiated(g, call, args, null))
+                : null;
+    }
+
+    /** A function, or the signature a value is called or constructed by; null for another type. */
+    Ty.@Nullable Fn callable(@Nullable Ty t, String signature) {
+        if (t instanceof Ty.Fn f) {
+            return f;
         }
-        return null;
+        if (t instanceof Ty.Inst i) {
+            return signature(
+                    i.decl().get("body"), signature, WrittenTypes.environment(i.decl(), i.args()));
+        }
+        return t instanceof Ty.Obj o ? signature(o.node(), signature, o.env()) : null;
+    }
+
+    private static Ty.@Nullable Fn signature(
+            @Nullable Node body, String kind, Map<String, Ty> env) {
+        if (body == null || body.of(kind) == null) {
+            return null;
+        }
+        return new Ty.Fn(body.of(kind), env);
+    }
+
+    /** The return type a function or a signature writes, or null. */
+    static @Nullable Node returnType(Node f) {
+        return f.is("construct_signature") ? f.get("type") : f.get("return_type");
     }
 
     /** What a function gives back: its annotation, else its body. */
     @Nullable Ty returned(Ty.Fn f) {
         Node n = f.node();
-        Node written = n.get("return_type");
-        if (written != null) {
-            return type(written, f.env());
+        Node gives = returnType(n);
+        if (gives != null) {
+            return type(gives, f.env());
         }
         Node body = n.get("body");
         if (body == null || n.busy) {
@@ -439,13 +512,40 @@ final class Types {
         return written.type(t, env);
     }
 
+    /** The type whose keys an object type is mapped over, or null. */
+    @Nullable Ty mappedOver(Node objectType, Map<String, Ty> env) {
+        return written.mappedOver(objectType, env);
+    }
+
+    /** What a mapped type holds at a key. */
+    @Nullable Ty mappedAt(Node objectType, Map<String, Ty> env, String key) {
+        return written.mappedAt(objectType, env, key);
+    }
+
+    /** The class, interface or alias a type name stands for where it is written, or null. */
+    @Nullable Node declaration(Node at, String name) {
+        return written.declaration(at, name);
+    }
+
+    /** A value as the class or interface it is or extends, with its arguments, or null. */
+    Ty.@Nullable Inst as(@Nullable Ty t, Node declaration) {
+        return memberTable.as(t, declaration, 0);
+    }
+
+    /** What a function takes at a place, as its parameter writes it, or null. */
+    @Nullable Ty parameter(Ty.Fn f, int at) {
+        return places.writtenParameter(f, at);
+    }
+
     List<Ty> typeArguments(Node call) {
         return written.typeArguments(call);
     }
 
-    /** The members a name reaches on a type; several for a union. */
+    /** The members of the project a name reaches on a type; several for a union. */
     List<Member> members(@Nullable Ty t, String name) {
-        return memberTable.members(t, name);
+        List<Member> out = memberTable.members(t, name);
+        out.removeIf(m -> Declarations.holds(m.owner().source.path));
+        return out;
     }
 
     @Nullable Ty member(@Nullable Ty t, String name) {

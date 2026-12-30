@@ -1,0 +1,143 @@
+import { Observable, OperatorFunction } from 'rxjs';
+import { Signal } from '@angular/core';
+
+export type Selector<S, R> = (state: S) => R;
+export type MemoizedSelector<S, R> = (state: S) => R;
+export type ActionReducer<S> = (state: S, action: Action) => S;
+
+export interface Action {
+  type: string;
+}
+
+export interface Props<P> {
+  _as: 'props';
+  _p: P;
+}
+
+export interface ReducerTypes<S> {
+  reducer: (state: S, action: Action) => S;
+}
+
+export declare class Store<T> extends Observable<T> {
+  select<K>(selector: (state: T) => K): Observable<K>;
+  select<K extends keyof T>(key: K): Observable<T[K]>;
+  selectSignal<K>(selector: (state: T) => K, options?: any): Signal<K>;
+  dispatch(action: any): void;
+}
+
+export declare function select<T, K>(selector: (state: T) => K): OperatorFunction<T, K>;
+export declare function select<T, K extends keyof T>(key: K): OperatorFunction<T, T[K]>;
+export declare function props<P>(): Props<P>;
+export declare function createAction(type: string): () => Action;
+export declare function createAction<C>(
+  type: string,
+  config: C,
+): C extends Props<infer P> ? (props: P) => P & Action : C;
+export declare function createFeatureSelector<R>(name: string): MemoizedSelector<object, R>;
+export declare function createFeatureSelector<S, R>(name: string): MemoizedSelector<S, R>;
+export declare function createReducer<S>(initial: S, ...ons: ReducerTypes<S>[]): ActionReducer<S>;
+
+export declare class Actions<A> extends Observable<A> {}
+export declare function ofType<C>(...creators: C[]): OperatorFunction<any, ReturnType<C>>;
+export declare function concatLatestFrom<T, R>(
+  read: (value: T) => R,
+): OperatorFunction<T, [T, R extends Observable<infer V> ? V : never]>;
+export declare function createSelector<S, A, Result>(
+  a: Selector<S, A>,
+  projector: (a: A) => Result,
+): MemoizedSelector<S, Result>;
+export declare function createSelector<S, A, B, Result>(
+  a: Selector<S, A>,
+  b: Selector<S, B>,
+  projector: (a: A, b: B) => Result,
+): MemoizedSelector<S, Result>;
+export declare function createSelector<S, A, B, C, Result>(
+  a: Selector<S, A>,
+  b: Selector<S, B>,
+  c: Selector<S, C>,
+  projector: (a: A, b: B, c: C) => Result,
+): MemoizedSelector<S, Result>;
+export declare function createSelector<S, A, B, C, D, Result>(
+  a: Selector<S, A>,
+  b: Selector<S, B>,
+  c: Selector<S, C>,
+  d: Selector<S, D>,
+  projector: (a: A, b: B, c: C, d: D) => Result,
+): MemoizedSelector<S, Result>;
+export declare function createSelector<S, A, B, C, D, E, Result>(
+  a: Selector<S, A>,
+  b: Selector<S, B>,
+  c: Selector<S, C>,
+  d: Selector<S, D>,
+  e: Selector<S, E>,
+  projector: (a: A, b: B, c: C, d: D, e: E) => Result,
+): MemoizedSelector<S, Result>;
+export declare function createSelector<S, A, B, C, D, E, F, Result>(
+  a: Selector<S, A>,
+  b: Selector<S, B>,
+  c: Selector<S, C>,
+  d: Selector<S, D>,
+  e: Selector<S, E>,
+  f: Selector<S, F>,
+  projector: (a: A, b: B, c: C, d: D, e: E, f: F) => Result,
+): MemoizedSelector<S, Result>;
+export declare function createSelector<S, A, B, C, D, E, F, G, Result>(
+  a: Selector<S, A>,
+  b: Selector<S, B>,
+  c: Selector<S, C>,
+  d: Selector<S, D>,
+  e: Selector<S, E>,
+  f: Selector<S, F>,
+  g: Selector<S, G>,
+  projector: (a: A, b: B, c: C, d: D, e: E, f: F, g: G) => Result,
+): MemoizedSelector<S, Result>;
+export declare function createSelector<S, A, B, C, D, E, F, G, H, Result>(
+  a: Selector<S, A>,
+  b: Selector<S, B>,
+  c: Selector<S, C>,
+  d: Selector<S, D>,
+  e: Selector<S, E>,
+  f: Selector<S, F>,
+  g: Selector<S, G>,
+  h: Selector<S, H>,
+  projector: (a: A, b: B, c: C, d: D, e: E, f: F, g: G, h: H) => Result,
+): MemoizedSelector<S, Result>;
+export declare function on<S, A>(
+  a: A,
+  reducer: (state: S, action: ReturnType<A>) => S,
+): ReducerTypes<S>;
+export declare function on<S, A, B>(
+  a: A,
+  b: B,
+  reducer: (state: S, action: ReturnType<A> | ReturnType<B>) => S,
+): ReducerTypes<S>;
+export declare function on<S, A, B, C>(
+  a: A,
+  b: B,
+  c: C,
+  reducer: (state: S, action: ReturnType<A> | ReturnType<B> | ReturnType<C>) => S,
+): ReducerTypes<S>;
+export declare function on<S, A, B, C, D>(
+  a: A,
+  b: B,
+  c: C,
+  d: D,
+  reducer: (state: S, action: ReturnType<A> | ReturnType<B> | ReturnType<C> | ReturnType<D>) => S,
+): ReducerTypes<S>;
+export declare function on<S, A, B, C, D, E>(
+  a: A,
+  b: B,
+  c: C,
+  d: D,
+  e: E,
+  reducer: (state: S, action: ReturnType<A> | ReturnType<B> | ReturnType<C> | ReturnType<D> | ReturnType<E>) => S,
+): ReducerTypes<S>;
+export declare function on<S, A, B, C, D, E, F>(
+  a: A,
+  b: B,
+  c: C,
+  d: D,
+  e: E,
+  f: F,
+  reducer: (state: S, action: ReturnType<A> | ReturnType<B> | ReturnType<C> | ReturnType<D> | ReturnType<E> | ReturnType<F>) => S,
+): ReducerTypes<S>;

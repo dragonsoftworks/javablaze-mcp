@@ -72,8 +72,10 @@ depends only on the file text, language and pattern, so `Syntax` keeps it, immut
 `Requests`, `Routes`, `Wrappers`, `Resolve` and `FileInfo` turn nodes into `Request` and `UiRoute` rows. `Resolve`
 follows imports by path and name (tsconfig `paths`, `baseUrl`, barrels to a fixed depth) without types; a relative path
 to no file means the one file that ends in most of it. Inside a file a name means what the innermost block or function
-around it binds (`Scopes`), else the top level. Where tree-sitter has no native library the frontend is off and Java
-answers do not change.
+around it binds (`Scopes`), else the top level. What a library declares is TypeScript too: one resource per library
+beside `Declarations`, read by the same `Types` as project code, with `Generics` and `Unifier` finding the type
+arguments of a call. `Library` holds what a declaration cannot say, such as `inject` and signal queries. Where tree-
+sitter has no native library the frontend is off and Java answers do not change.
 
 Config keys (`ConfigKeys`) are read from the files on the first question that names a key. A key is bound by
 `@ConfigurationProperties` (nested project types included), `@Value` on a field or parameter, `@Scheduled` and

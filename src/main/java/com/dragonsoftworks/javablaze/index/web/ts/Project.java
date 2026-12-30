@@ -108,7 +108,11 @@ final class Project {
 
     /** The parsed file, or null when it is no TypeScript or does not parse. */
     @Nullable Source source(String file) {
-        return sources.computeIfAbsent(file, f -> new Parsed(parse(f, texts.get(f)))).source();
+        return sources.computeIfAbsent(file, f -> new Parsed(parse(f, text(f)))).source();
+    }
+
+    private @Nullable String text(String file) {
+        return Declarations.holds(file) ? Declarations.text(file) : texts.get(file);
     }
 
     /** Parses many files side by side, ahead of a walk over them. */
@@ -232,10 +236,22 @@ final class Project {
             return new Symbol(s.path, name, false);
         }
         Source.Import i = s.imports.get(name);
-        return i == null ? global(name) : imported(s.path, i, way);
+        return i == null ? global(s, name) : imported(s.path, i, way);
     }
 
-    /** What a {@code .d.ts} without imports or exports declares for every file, or null. */
+    /**
+     * What a {@code .d.ts} without imports or exports declares for every file, else what JavaScript
+     * does, or null.
+     */
+    private @Nullable Symbol global(Source from, String name) {
+        Symbol own = Declarations.holds(from.path) ? null : global(name);
+        if (own != null) {
+            return own;
+        }
+        Source js = source(Declarations.GLOBALS);
+        return js != null && js.declared.containsKey(name) ? new Symbol("", name, true) : null;
+    }
+
     private @Nullable Symbol global(String name) {
         for (String file : declarationFiles) {
             if (texts.get(file).contains(name)) {
@@ -252,7 +268,7 @@ final class Project {
     }
 
     private @Nullable Symbol imported(String from, Source.Import i, Way way) {
-        String file = resolve.module(from, i.spec());
+        String file = Declarations.holds(from) ? null : resolve.module(from, i.spec());
         if (file == null) {
             return new Symbol(i.spec(), i.name(), true);
         }
@@ -347,6 +363,15 @@ final class Project {
     private boolean mayExport(String file, String name) {
         String t = texts.get(file);
         return t != null && (t.contains(name) || t.contains("export *"));
+    }
+
+    /** The declarations of a symbol, those written for a library's included. */
+    List<Node> known(@Nullable Symbol s) {
+        if (s == null || !s.library()) {
+            return decls(s);
+        }
+        String file = "*".equals(s.name()) ? null : Declarations.of(s.file());
+        return file == null ? List.of() : decls(export(file, s.name()));
     }
 
     /**
