@@ -1,5 +1,6 @@
 package com.dragonsoftworks.javablaze.rules;
 
+import com.dragonsoftworks.javablaze.model.Access;
 import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.FMethod;
@@ -156,6 +157,7 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         for (FMethod m : new FMethod[] {values, valueOf}) {
             if (m != null) {
                 m.isStatic = true;
+                m.access = Access.PUBLIC;
             }
         }
     }
@@ -178,6 +180,7 @@ public record Lombok(FFile file, IntUnaryOperator line) {
             FMethod acc = synth(t, name, List.of(), ty, line.applyAsInt(rc.sourceStart), taken);
             if (acc != null) {
                 acc.recordAccessor = true;
+                acc.access = Access.PUBLIC;
                 acc.retArgs = Names.typeArgs(rc.type);
             }
         }
