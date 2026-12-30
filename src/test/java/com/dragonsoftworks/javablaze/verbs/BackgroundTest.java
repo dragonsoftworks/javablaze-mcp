@@ -115,4 +115,59 @@ class BackgroundTest {
         assertTrue(ask.answer("search shop.order-limit").startsWith("Not found"));
         assertTrue(ask.answer("search shop.fake-rate").startsWith("Not found"));
     }
+
+    @Test
+    void aClassListenerGivesARowPerHandlerWithItsTopic(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Multi.java",
+                "package p;\n"
+                        + "@KafkaListener(topics = \"p\")\n"
+                        + "class Multi {\n"
+                        + "  @KafkaHandler void text(String s) {}\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/Rab.java",
+                "package p;\n"
+                        + "@RabbitListener(queues = {\"q\", \"r\"})\n"
+                        + "class Rab {\n"
+                        + "  @RabbitHandler void on(String s) {}\n"
+                        + "}");
+        Grammar ask = new Grammar(SourceIndex.build(root, 2));
+        String out = ask.answer("entry_points listeners");
+        assertTrue(
+                out.contains("p/Multi.java:4  KafkaListener -> Multi.text(String)  topics=p"), out);
+        assertTrue(out.contains("p/Rab.java:4  RabbitListener -> Rab.on(String)  queues=q,r"), out);
+        String unused = ask.answer("unused");
+        assertFalse(unused.contains("Multi.text") || unused.contains("Rab.on"), unused);
+    }
+
+    @Test
+    void eachRepeatedAnnotationIsARowWithItsOwnTiming(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Jobs.java",
+                "package p;\n"
+                        + "class Jobs {\n"
+                        + "  @Scheduled(fixedRate = 5000)\n"
+                        + "  @Scheduled(cron = \"@daily\")\n"
+                        + "  void twice() {}\n"
+                        + "  @Schedules({\n"
+                        + "      @Scheduled(fixedDelay = 1), @Scheduled(fixedDelay = 2)})\n"
+                        + "\n"
+                        + "  void listed() {}\n"
+                        + "  @KafkaListener(topics = \"x\")\n"
+                        + "  @KafkaListener(topics = \"y\")\n"
+                        + "  void heard(String s) {}\n"
+                        + "}");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("entry_points");
+        assertTrue(out.contains("p/Jobs.java") && out.contains("scheduled (4)"), out);
+        assertTrue(out.contains(":3  Scheduled -> Jobs.twice()  fixedRate=5000"), out);
+        assertTrue(out.contains(":4  Scheduled -> Jobs.twice()  cron=@daily"), out);
+        assertTrue(out.contains(":7  Scheduled -> Jobs.listed()  fixedDelay=1"), out);
+        assertTrue(out.contains(":7  Scheduled -> Jobs.listed()  fixedDelay=2"), out);
+        assertTrue(out.contains(":10  KafkaListener -> Jobs.heard(String)"), out);
+        assertTrue(out.contains(":11  KafkaListener -> Jobs.heard(String)"), out);
+    }
 }

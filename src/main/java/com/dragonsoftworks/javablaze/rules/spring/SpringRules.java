@@ -7,6 +7,7 @@
 package com.dragonsoftworks.javablaze.rules.spring;
 
 import com.dragonsoftworks.javablaze.model.FFile;
+import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.rules.Endpoint;
 import com.dragonsoftworks.javablaze.rules.support.Literals;
@@ -153,6 +154,13 @@ public final class SpringRules {
                                     + "KafkaListener RabbitListener "
                                     + "JmsListener SqsListener"),
                     OBSERVES);
+
+    /** The method annotation of a class listener, to the class annotation it serves. */
+    public static final Map<String, String> HANDLERS =
+            Map.of("KafkaHandler", "KafkaListener", "RabbitHandler", "RabbitListener");
+
+    /** The attributes of a broker listener that name what it consumes. */
+    private static final List<String> CHANNEL_ATTRS = List.of("topics", "topicPattern", "queues");
 
     /** The background annotation that has a timing; entry_points groups it apart. */
     public static final Set<String> SCHEDULED = Set.of("Scheduled", "Schedule");
@@ -448,19 +456,91 @@ public final class SpringRules {
     }
 
     /**
-     * The first timing attribute of a {@code @Scheduled} as written, {@code name=value}; null when
-     * it is no literal or folded string constant, or there is no {@code @Scheduled}.
+     * The listener and background annotations as written, those inside {@code @Schedules} too. A
+     * timing is the first timing attribute, {@code name=value}; null when it is no literal or
+     * folded string constant.
      */
-    public static String schedule(Annotation[] anns, char[] src, UnaryOperator<String> consts) {
+    public static List<FMethod.Run> runs(
+            Annotation[] anns, char[] src, UnaryOperator<String> consts, IntUnaryOperator line) {
+        List<FMethod.Run> out = new ArrayList<>();
+        for (Annotation a : unpacked(anns)) {
+            String name = Names.annotationName(a);
+            if (LISTENERS.contains(name) || BACKGROUND.contains(name)) {
+                String timing =
+                        "Scheduled".equals(name) && a instanceof NormalAnnotation na
+                                ? firstTiming(na, src, consts)
+                                : null;
+                out.add(new FMethod.Run(name, line.applyAsInt(a.sourceStart), timing));
+            }
+        }
+        return out;
+    }
+
+    /** The annotations, each {@code @Schedules} replaced by its members. */
+    private static List<Annotation> unpacked(Annotation[] anns) {
+        List<Annotation> out = new ArrayList<>();
+        for (Annotation a : anns == null ? new Annotation[0] : anns) {
+            if ("Schedules".equals(Names.annotationName(a))) {
+                for (MemberValuePair p : a.memberValuePairs()) {
+                    addAnnotationValues(p.value, out);
+                }
+            } else {
+                out.add(a);
+            }
+        }
+        return out;
+    }
+
+    private static void addAnnotationValues(Expression e, List<Annotation> out) {
+        if (e instanceof ArrayInitializer ai && ai.expressions != null) {
+            for (Expression x : ai.expressions) {
+                addAnnotationValues(x, out);
+            }
+        } else if (e instanceof Annotation a) {
+            out.add(a);
+        }
+    }
+
+    /** What the class-level broker listener consumes, {@code name=value}; null when unread. */
+    public static String channel(Annotation[] anns, char[] src, UnaryOperator<String> consts) {
         if (anns == null) {
             return null;
         }
         for (Annotation a : anns) {
-            if ("Scheduled".equals(Names.annotationName(a))) {
-                return a instanceof NormalAnnotation na ? firstTiming(na, src, consts) : null;
+            if (HANDLERS.containsValue(Names.annotationName(a))
+                    && a instanceof NormalAnnotation na) {
+                return firstChannel(na, src, consts);
             }
         }
         return null;
+    }
+
+    private static String firstChannel(
+            NormalAnnotation na, char[] src, UnaryOperator<String> consts) {
+        for (MemberValuePair p : pairs(na)) {
+            String name = new String(p.name);
+            String v = CHANNEL_ATTRS.contains(name) ? joined(p.value, consts, src) : null;
+            if (v != null) {
+                return name + "=" + v;
+            }
+        }
+        return null;
+    }
+
+    /** A literal or an array of literals, comma-separated; null when any part is unknown. */
+    private static String joined(Expression e, UnaryOperator<String> consts, char[] src) {
+        if (!(e instanceof ArrayInitializer ai)) {
+            return Literals.concat(e, consts, src);
+        }
+        List<String> out = new ArrayList<>();
+        for (Expression x : ai.expressions == null ? new Expression[0] : ai.expressions) {
+            String v = Literals.concat(x, consts, src);
+            if (v == null) {
+                return null;
+            }
+            out.add(v);
+        }
+        return out.isEmpty() ? null : String.join(",", out);
     }
 
     private static String firstTiming(

@@ -75,4 +75,28 @@ class OverloadTest {
         assertTrue(out.contains("Calc.chk(Money)"), out);
         assertFalse(out.contains("Calc.chk(Box)"), out);
     }
+
+    @Test
+    void callsPicksTheOverloadAReferenceIsHanded(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Call.java",
+                "package p; class Call {\n"
+                        + "  static java.util.Optional<Call> parse(String s) { return null; }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/Gram.java",
+                "package p; class Gram {\n"
+                        + "  String answer(String q) {\n"
+                        + "    return Call.parse(q).map(this::answer).orElse(\"\");\n"
+                        + "  }\n"
+                        + "  String answer(Call c) { return \"\"; }\n"
+                        + "}");
+        String out =
+                FlatRows.of(
+                        new Grammar(SourceIndex.build(root, 2))
+                                .answer("calls Gram.answer(String)"));
+        assertTrue(out.contains("Gram.answer(Call)"), out);
+    }
 }

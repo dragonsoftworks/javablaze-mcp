@@ -5,7 +5,6 @@ import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr.Name;
-import com.dragonsoftworks.javablaze.model.TExpr.Named;
 import com.dragonsoftworks.javablaze.model.TExpr.Super;
 
 import java.util.ArrayList;
@@ -95,7 +94,7 @@ final class Dispatch {
         if (siblings.size() < 2) {
             return new Bound(true, null);
         }
-        if (s.args.isEmpty() || (s.methodRef && !target.isStatic && namesType(s))) {
+        if (s.args.isEmpty() || (s.methodRef && methods.unbound(s, target))) {
             return new Bound(true, null);
         }
         List<List<String>> names = methods.argNames(s);
@@ -105,8 +104,10 @@ final class Dispatch {
         }
         List<FMethod> kept =
                 siblings.stream()
-                        .filter(m -> !reference || m.params.size() == names.size())
-                        .filter(m -> MethodSearch.fits(m, names))
+                        .filter(m ->
+                                reference
+                                        ? MethodSearch.takes(m, names)
+                                        : MethodSearch.fits(m, names))
                         .toList();
         // a generic declaration the target overrides is no overload of it
         if (MethodSearch.fits(target, names)
@@ -156,15 +157,6 @@ final class Dispatch {
                 kept.stream()
                         .allMatch(m -> targets.stream().anyMatch(t -> t.params.equals(m.params)));
         return kept.isEmpty() || (fitting && all);
-    }
-
-    /** Whether a reference is written on a type, as {@code Type::method}. */
-    private boolean namesType(Site s) {
-        return s.recv instanceof Named
-                || (s.recv instanceof Name n
-                        && !LocalScopes.is(s.ctx, n.id(), n.pos())
-                        && fields.fieldOwner(n.id(), s.ctx) == null
-                        && !scope.typeInScope(n.id(), s.ctx.file, s.ctx.type).isEmpty());
     }
 
     /**

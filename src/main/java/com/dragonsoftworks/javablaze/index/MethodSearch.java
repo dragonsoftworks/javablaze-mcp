@@ -5,6 +5,8 @@ import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr;
+import com.dragonsoftworks.javablaze.model.TExpr.Name;
+import com.dragonsoftworks.javablaze.model.TExpr.Named;
 import com.dragonsoftworks.javablaze.rules.JdkLambdas;
 
 import java.util.ArrayList;
@@ -19,11 +21,13 @@ final class MethodSearch {
 
     private final SourceIndex index;
     private final TypeScope scope;
+    private final FieldTypes fields;
     private final ExpressionTypes values;
 
-    MethodSearch(SourceIndex index, TypeScope scope, ExpressionTypes values) {
+    MethodSearch(SourceIndex index, TypeScope scope, FieldTypes fields, ExpressionTypes values) {
         this.index = Objects.requireNonNull(index);
         this.scope = Objects.requireNonNull(scope);
+        this.fields = Objects.requireNonNull(fields);
         this.values = Objects.requireNonNull(values);
     }
 
@@ -41,6 +45,10 @@ final class MethodSearch {
      * known argument types pick when they pick exactly one, else the first.
      */
     private FMethod nearest(List<FMethod> methods, Site s) {
+        FMethod only = handed(methods, s);
+        if (only != null) {
+            return only;
+        }
         FMethod first = null;
         List<FMethod> fitting = new ArrayList<>();
         for (FMethod m : methods) {
@@ -57,7 +65,7 @@ final class MethodSearch {
         if (fitting.isEmpty()) {
             return first;
         }
-        if (fitting.size() > 1 && !s.methodRef && !s.args.isEmpty()) {
+        if (fitting.size() > 1 && !s.args.isEmpty()) {
             List<List<String>> names = argNames(s);
             List<FMethod> kept =
                     exact(fitting.stream().filter(m -> fits(m, names)).toList(), names);
@@ -151,6 +159,42 @@ final class MethodSearch {
                                                                 .equals(m.params.get(i))))
                         .toList();
         return own.size() == 1 ? own : fitting;
+    }
+
+    /** Whether the lambda's types alone give a reference this method's parameters. */
+    static boolean takes(FMethod m, List<List<String>> lambda) {
+        return m.params.size() == lambda.size() && fits(m, lambda);
+    }
+
+    /**
+     * Whether a reference is written on a type, as {@code Type::method}, and names an instance
+     * method: the lambda's first argument is then the receiver, so its types pick no parameters.
+     */
+    boolean unbound(Site s, FMethod m) {
+        return !m.isStatic
+                && (s.recv instanceof Named
+                        || (s.recv instanceof Name n
+                                && !LocalScopes.is(s.ctx, n.id(), n.pos())
+                                && fields.fieldOwner(n.id(), s.ctx) == null
+                                && !scope.typeInScope(n.id(), s.ctx.file, s.ctx.type).isEmpty()));
+    }
+
+    /** The only one of these the reference's lambda can call, or null. */
+    private FMethod handed(List<FMethod> methods, Site s) {
+        if (!s.methodRef || s.args.isEmpty()) {
+            return null;
+        }
+        List<List<String>> names = argNames(s);
+        if (names.get(0).isEmpty()) {
+            return null;
+        }
+        List<FMethod> kept =
+                exact(
+                        methods.stream()
+                                .filter(m -> m.name.equals(s.name) && takes(m, names))
+                                .toList(),
+                        names);
+        return kept.size() == 1 && !unbound(s, kept.get(0)) ? kept.get(0) : null;
     }
 
     static boolean fits(FMethod m, List<List<String>> args) {

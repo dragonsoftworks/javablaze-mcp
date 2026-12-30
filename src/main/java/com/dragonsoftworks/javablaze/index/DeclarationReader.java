@@ -53,6 +53,7 @@ final class DeclarationReader {
         cursor.consts.putAll(Literals.consts(td, cursor.src));
         binder.typeKeys(t, td);
         t.beanName = SpringRules.writtenName(td.annotations, SpringRules.BEAN_NAMERS, cursor.src);
+        t.channel = SpringRules.channel(td.annotations, cursor.src, cursor.consts::get);
         addFields(t, td);
         cursor.types.add(t);
         cursor.file.types.add(t);
@@ -377,9 +378,8 @@ final class DeclarationReader {
         addAnnotations(m.annotationLines, md.annotations);
         m.listens.addAll(SpringRules.listenedClasses(md.annotations));
         binder.methodKeys(t, md, m.name);
-        if (md instanceof MethodDeclaration) {
-            m.schedule = SpringRules.schedule(md.annotations, binder.src(), binder.consts());
-        }
+        m.runs.addAll(
+                SpringRules.runs(md.annotations, binder.src(), binder.consts(), cursor::line));
         m.mount = m.params.isEmpty() ? SpringFunctional.returnedLiteralCall(md) : null;
         m.ctx = new Ctx(cursor.file, t, m, cursor.ctx());
         t.methods.add(m);

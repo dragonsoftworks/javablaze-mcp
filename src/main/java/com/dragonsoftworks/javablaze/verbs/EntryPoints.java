@@ -60,12 +60,16 @@ record EntryPoints(Lookup lookup) {
                     entry(l, filter).ifPresent(e -> listeners.put(e.key(), e.row()));
                 }
                 for (FMethod m : t.methods) {
-                    listener(t, m, filter)
-                            .ifPresent(e ->
+                    methodRows(t, m, filter)
+                            .forEach(e ->
                                     (e.scheduled() ? scheduled : listeners).put(e.key(), e.row()));
                 }
             }
         }
+    }
+
+    private Stream<Entry> methodRows(FType t, FMethod m, String filter) {
+        return Stream.concat(listener(t, m, filter).stream(), handler(t, m, filter).stream());
     }
 
     /** The type listener row when its kind or owner matches the filter. */
@@ -135,22 +139,39 @@ record EntryPoints(Lookup lookup) {
 
     private record Entry(String key, Reply.Row row, boolean scheduled) {}
 
-    private Optional<Entry> listener(FType t, FMethod m, String substring) {
-        return kinds(t, m).stream()
-                .filter(a -> (m.display() + a).contains(substring))
-                .findFirst()
-                .map(a -> entry(t, m, simple(a), m.annotationLine(simple(a))));
+    /** A row for each written annotation of the first kind that matches. */
+    private List<Entry> listener(FType t, FMethod m, String substring) {
+        List<FMethod.Run> matching =
+                kinds(t, m).stream()
+                        .filter(r -> (m.display() + r.name()).contains(substring))
+                        .toList();
+        List<Entry> out = new ArrayList<>();
+        for (FMethod.Run r : matching) {
+            if (r.name().equals(matching.get(0).name())) {
+                out.add(entry(t, m, r.name(), r.line(), r.timing(), out.size()));
+            }
+        }
+        return out;
     }
 
-    private static Entry entry(FType t, FMethod m, String name, int line) {
+    /** The row of a handler method of a class-level broker listener. */
+    private Optional<Entry> handler(FType t, FMethod m, String substring) {
+        return SpringRules.HANDLERS.entrySet().stream()
+                .filter(h -> m.annotations.contains(h.getKey()))
+                .filter(h -> t.annotations.contains(h.getValue()))
+                .filter(h -> (m.display() + h.getValue()).contains(substring))
+                .findFirst()
+                .map(h -> {
+                    int line = m.annotationLine(h.getKey());
+                    return entry(t, m, h.getValue(), line, t.channel, 0);
+                });
+    }
+
+    private static Entry entry(FType t, FMethod m, String name, int line, String detail, int nth) {
         String file = Lookup.rel(t.file.path);
-        String key = file + ":" + String.format("%07d", line) + m.name;
+        String key = file + ":" + String.format("%07d", line) + m.name + "#" + nth;
+        String subject = name + " -> " + m.display() + (detail != null ? "  " + detail : "");
         boolean scheduled = SpringRules.SCHEDULED.contains(name);
-        String subject =
-                name
-                        + " -> "
-                        + m.display()
-                        + (scheduled && m.schedule != null ? "  " + m.schedule : "");
         return new Entry(key, Lookup.row(file, line, subject), scheduled);
     }
 
@@ -158,16 +179,20 @@ record EntryPoints(Lookup lookup) {
         return Names.simple(annotation.startsWith("@") ? annotation.substring(1) : annotation);
     }
 
-    /** The annotations (or the interface) that make the method run on its own, by name. */
-    private static List<String> kinds(FType t, FMethod m) {
-        List<String> kinds = new ArrayList<>();
+    /** The annotations (or the interface) that make the method run on its own. */
+    private static List<FMethod.Run> kinds(FType t, FMethod m) {
+        List<FMethod.Run> all = new ArrayList<>(m.runs);
+        // a CDI observer is written on a parameter, so it is not among the method's own
         for (String a : m.annotations) {
             String name = simple(a);
-            if (SpringRules.LISTENERS.contains(name)
-                    || SpringRules.backgroundAnnotation(t.file, name)) {
-                kinds.add(a);
+            if (SpringRules.OBSERVES.contains(name)) {
+                all.add(new FMethod.Run(name, m.annotationLine(name), null));
             }
         }
-        return kinds;
+        return all.stream()
+                .filter(r ->
+                        SpringRules.LISTENERS.contains(r.name())
+                                || SpringRules.backgroundAnnotation(t.file, r.name()))
+                .toList();
     }
 }
