@@ -52,8 +52,7 @@ public final class FType {
     /** The names of the static fields. */
     public final Set<String> statics = new HashSet<>();
 
-    /** Adds a member with its declaration's first and last source line unless that name is there. */
-    /** Adds a member with its declaration's first and last source line. */
+    /** Adds a member with its first and last source line, unless one of that name is there. */
     public void addMember(
             String name, String type, int line, List<String> args, int firstLine, int lastLine) {
         if (!memberByName.containsKey(name)) {
@@ -71,8 +70,7 @@ public final class FType {
     /** The method of that name whose declaration or annotation is on that line, or null. */
     public FMethod methodAt(String name, int line) {
         for (FMethod m : methods) {
-            if (m.name.equals(name)
-                    && (m.line == line || m.annotationLines.containsValue(line))) {
+            if (m.name.equals(name) && (m.line == line || m.annotationLines.containsValue(line))) {
                 return m;
             }
         }
