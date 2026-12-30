@@ -158,4 +158,43 @@ class WebCallsTest {
         assertTrue(second.contains("web/src/page.ts:2  show"), second);
         assertFalse(second.contains("web/src/store.ts"), second);
     }
+
+    @Test
+    void signalStoreFeaturesDeclareItsMembers(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"@angular/core\": \"20.0.0\" } }");
+        Fixtures.write(
+                root,
+                "web/src/store.ts",
+                "import { computed } from '@angular/core';\n"
+                        + "import { signalStore, withMethods, withState, withComputed } from"
+                        + " '@ngrx/signals';\n"
+                        + "export const TaskStore = signalStore(\n"
+                        + "  withState({ filter: '' }),\n"
+                        + "  withComputed(({ filter }) => ({ upper: computed(() =>"
+                        + " filter().toUpperCase()) })),\n"
+                        + "  withMethods(() => ({ load() { return 1; } }))\n"
+                        + ");\n");
+        Fixtures.write(
+                root,
+                "web/src/task.component.ts",
+                "import { Component, inject } from '@angular/core';\n"
+                        + "import { TaskStore } from './store';\n"
+                        + "@Component({ selector: 'app-task', template: `{{ store.filter() }}{{"
+                        + " store.upper() }}` })\n"
+                        + "export class TaskComponent {\n"
+                        + "  store = inject(TaskStore);\n"
+                        + "  ngOnInit() { this.store.load(); }\n"
+                        + "}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String load = FlatRows.of(g.answer("used_by TaskStore.load"));
+        assertTrue(load.contains("web/src/task.component.ts:6  TaskComponent.ngOnInit"), load);
+        String calls = FlatRows.of(g.answer("calls TaskComponent.ngOnInit"));
+        assertTrue(calls.contains("TaskStore.load"), calls);
+        String filter = FlatRows.of(g.answer("used_by TaskStore.filter"));
+        assertTrue(
+                filter.contains("web/src/task.component.ts:3  TaskComponent  [template]"), filter);
+    }
 }

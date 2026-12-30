@@ -79,7 +79,21 @@ final class Members {
                             depth);
             case Ty.Stat s -> inherited(s.decl(), Types.NO_ENV, name, out, depth);
             case Ty.Obj o -> objectMembers(o, name, out, depth);
+            case Ty.Group g -> groupMembers(g, name, out);
             default -> {}
+        }
+    }
+
+    private static void groupMembers(Ty.Group g, String name, List<Member> out) {
+        List<Node> own = new ArrayList<>();
+        for (Node m : g.decls()) {
+            Node n = Scopes.memberName(m);
+            if (n != null && name.equals(Scopes.nameText(n))) {
+                own.add(m);
+            }
+        }
+        if (!own.isEmpty()) {
+            out.add(new Member(g.owner(), own, Types.NO_ENV));
         }
     }
 

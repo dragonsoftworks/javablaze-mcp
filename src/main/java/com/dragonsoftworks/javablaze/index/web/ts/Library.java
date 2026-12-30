@@ -1,5 +1,7 @@
 package com.dragonsoftworks.javablaze.index.web.ts;
 
+import com.dragonsoftworks.javablaze.rules.web.SignalStore;
+
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -185,8 +187,70 @@ final class Library {
                     Types.ext("Observable", Types.unwrap(types.returnedBy(args, 0), "Observable"));
             case "merge", "concat", "race" -> observable(first);
             case "untracked", "runInInjectionContext" -> ran(types, args, first);
+            case SignalStore.STORE -> store(call);
             default -> react(types, name, args, typed, first);
         };
+    }
+
+    /** The members a signal store gathers from the feature calls it is built with. */
+    private static @Nullable Ty store(Node call) {
+        List<Node> members = new ArrayList<>();
+        for (Node arg : Types.arguments(call)) {
+            Node fn = arg.is("call_expression") ? arg.get("function") : null;
+            if (fn == null || !fn.is("identifier")) {
+                continue;
+            }
+            String name = fn.text;
+            if (SignalStore.STATE.contains(name)) {
+                Types.arguments(arg).forEach(a -> addObject(a, members));
+            } else if (SignalStore.COMPUTED.contains(name) || SignalStore.METHODS.contains(name)) {
+                Types.arguments(arg).forEach(a -> addReturned(a, members));
+            }
+        }
+        if (members.isEmpty()) {
+            return null;
+        }
+        Node owner =
+                call.parent != null && call.parent.is("variable_declarator") ? call.parent : call;
+        return new Ty.Group(owner, List.copyOf(members));
+    }
+
+    private static void addObject(Node n, List<Node> out) {
+        Node object = unwrap(n);
+        if (object != null && object.is("object")) {
+            out.addAll(Scopes.members(object));
+        }
+    }
+
+    private static void addReturned(Node fn, List<Node> out) {
+        Node function = unwrap(fn);
+        if (function == null
+                || !function.is("arrow_function", "function_expression", "function_declaration")) {
+            return;
+        }
+        Node body = function.get("body");
+        if (body == null) {
+            return;
+        }
+        if (!body.is("statement_block")) {
+            addObject(body, out);
+            return;
+        }
+        List<Node> returns = new ArrayList<>();
+        Types.returns(body, returns);
+        returns.forEach(r -> addObject(r, out));
+    }
+
+    private static @Nullable Node unwrap(@Nullable Node n) {
+        while (n != null
+                && n.is(
+                        "parenthesized_expression",
+                        "as_expression",
+                        "satisfies_expression",
+                        "non_null_expression")) {
+            n = n.first();
+        }
+        return n;
     }
 
     private static @Nullable Ty react(
