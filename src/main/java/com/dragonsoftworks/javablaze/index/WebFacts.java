@@ -31,6 +31,11 @@ final class WebFacts {
         this.tests = List.copyOf(tests);
     }
 
+    /** The query reader and its per-file results, kept by the next index of the same tree. */
+    Syntax syntax() {
+        return syntax;
+    }
+
     /** The web files listed, tests aside, relative to the root. */
     List<String> files() {
         return files;

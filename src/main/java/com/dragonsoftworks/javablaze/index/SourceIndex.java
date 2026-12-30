@@ -138,7 +138,7 @@ public final class SourceIndex implements Corpus {
      */
     public static SourceIndex update(Path root, int threads, Snapshot earlier)
             throws IOException, InterruptedException {
-        return new Reader(root, Endpoint.ALL, Syntax.standard(), earlier).index(threads);
+        return new Reader(root, Endpoint.ALL, earlier.web.syntax(), earlier).index(threads);
     }
 
     /** What this index read, for the next one of the same root. */
@@ -185,16 +185,27 @@ public final class SourceIndex implements Corpus {
             return false;
         }
 
-        /** The web facts: the earlier ones when no web file and no setting has changed. */
+        /**
+         * The web facts: the earlier ones when no web file and no setting has changed; else a new
+         * set over the files whose text stood, with the changed and gone ones dropped.
+         */
         private WebFacts web(Sources.Listing listing, Freshness freshness) {
-            long changed =
-                    Stream.of(listing.web(), listing.webTests(), listing.settings())
-                            .flatMap(List::stream)
-                            .filter(rel -> !kept(rel, freshness))
-                            .count();
-            return earlier != null && changed == 0 && earlier.sameWeb(listing)
-                    ? earlier.web
-                    : new WebFacts(syntax, root, listing.web(), listing.webTests());
+            List<String> files =
+                    Stream.concat(listing.web().stream(), listing.webTests().stream()).toList();
+            List<String> changed = new ArrayList<>();
+            for (String rel : files) {
+                if (!kept(rel, freshness)) {
+                    changed.add(rel);
+                }
+            }
+            boolean settings = listing.settings().stream().anyMatch(rel -> !kept(rel, freshness));
+            if (earlier != null && changed.isEmpty() && !settings && earlier.sameWeb(listing)) {
+                return earlier.web;
+            }
+            if (earlier != null) {
+                syntax.keep(files, changed);
+            }
+            return new WebFacts(syntax, root, listing.web(), listing.webTests());
         }
 
         private Optional<Parsed> java(String rel, Freshness freshness) {
