@@ -154,6 +154,13 @@ public final class SpringRules {
                                     + "JmsListener SqsListener"),
                     OBSERVES);
 
+    /** The method annotation of a class listener, to the class annotation it serves. */
+    public static final Map<String, String> HANDLERS =
+            Map.of("KafkaHandler", "KafkaListener", "RabbitHandler", "RabbitListener");
+
+    /** The attributes of a broker listener that name what it consumes. */
+    private static final List<String> CHANNEL_ATTRS = List.of("topics", "topicPattern", "queues");
+
     /** The background annotation that has a timing; entry_points groups it apart. */
     public static final Set<String> SCHEDULED = Set.of("Scheduled", "Schedule");
 
@@ -461,6 +468,48 @@ public final class SpringRules {
             }
         }
         return null;
+    }
+
+    /** What the class-level broker listener consumes, {@code name=value}; null when unread. */
+    public static String channel(Annotation[] anns, char[] src, UnaryOperator<String> consts) {
+        if (anns == null) {
+            return null;
+        }
+        for (Annotation a : anns) {
+            if (HANDLERS.containsValue(Names.annotationName(a))
+                    && a instanceof NormalAnnotation na) {
+                return firstChannel(na, src, consts);
+            }
+        }
+        return null;
+    }
+
+    private static String firstChannel(
+            NormalAnnotation na, char[] src, UnaryOperator<String> consts) {
+        for (MemberValuePair p : pairs(na)) {
+            String name = new String(p.name);
+            String v = CHANNEL_ATTRS.contains(name) ? joined(p.value, consts, src) : null;
+            if (v != null) {
+                return name + "=" + v;
+            }
+        }
+        return null;
+    }
+
+    /** A literal or an array of literals, comma-separated; null when any part is unknown. */
+    private static String joined(Expression e, UnaryOperator<String> consts, char[] src) {
+        if (!(e instanceof ArrayInitializer ai)) {
+            return Literals.concat(e, consts, src);
+        }
+        List<String> out = new ArrayList<>();
+        for (Expression x : ai.expressions == null ? new Expression[0] : ai.expressions) {
+            String v = Literals.concat(x, consts, src);
+            if (v == null) {
+                return null;
+            }
+            out.add(v);
+        }
+        return out.isEmpty() ? null : String.join(",", out);
     }
 
     private static String firstTiming(

@@ -53,6 +53,7 @@ final class DeclarationReader {
         cursor.consts.putAll(Literals.consts(td, cursor.src));
         binder.typeKeys(t, td);
         t.beanName = SpringRules.writtenName(td.annotations, SpringRules.BEAN_NAMERS, cursor.src);
+        t.channel = SpringRules.channel(td.annotations, cursor.src, cursor.consts::get);
         addFields(t, td);
         cursor.types.add(t);
         cursor.file.types.add(t);

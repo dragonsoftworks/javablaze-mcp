@@ -60,6 +60,9 @@ public final class FType {
     /** The bean name written on the class ({@code @Service("x")}), or null. */
     public String beanName;
 
+    /** The topics or queues of a class-level broker listener, name=value; null when none. */
+    public String channel;
+
     /** Field name to the bean name its injection annotation writes. */
     public final Map<String, String> wires = new HashMap<>();
 

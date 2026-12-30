@@ -63,6 +63,7 @@ record EntryPoints(Lookup lookup) {
                     listener(t, m, filter)
                             .ifPresent(e ->
                                     (e.scheduled() ? scheduled : listeners).put(e.key(), e.row()));
+                    handler(t, m, filter).ifPresent(e -> listeners.put(e.key(), e.row()));
                 }
             }
         }
@@ -139,18 +140,28 @@ record EntryPoints(Lookup lookup) {
         return kinds(t, m).stream()
                 .filter(a -> (m.display() + a).contains(substring))
                 .findFirst()
-                .map(a -> entry(t, m, simple(a), m.annotationLine(simple(a))));
+                .map(a -> {
+                    String name = simple(a);
+                    String timing = SpringRules.SCHEDULED.contains(name) ? m.schedule : null;
+                    return entry(t, m, name, m.annotationLine(name), timing);
+                });
     }
 
-    private static Entry entry(FType t, FMethod m, String name, int line) {
+    /** The row of a handler method of a class-level broker listener. */
+    private Optional<Entry> handler(FType t, FMethod m, String substring) {
+        return SpringRules.HANDLERS.entrySet().stream()
+                .filter(h -> m.annotations.contains(h.getKey()))
+                .filter(h -> t.annotations.contains(h.getValue()))
+                .filter(h -> (m.display() + h.getValue()).contains(substring))
+                .findFirst()
+                .map(h -> entry(t, m, h.getValue(), m.annotationLine(h.getKey()), t.channel));
+    }
+
+    private static Entry entry(FType t, FMethod m, String name, int line, String detail) {
         String file = Lookup.rel(t.file.path);
         String key = file + ":" + String.format("%07d", line) + m.name;
+        String subject = name + " -> " + m.display() + (detail != null ? "  " + detail : "");
         boolean scheduled = SpringRules.SCHEDULED.contains(name);
-        String subject =
-                name
-                        + " -> "
-                        + m.display()
-                        + (scheduled && m.schedule != null ? "  " + m.schedule : "");
         return new Entry(key, Lookup.row(file, line, subject), scheduled);
     }
 

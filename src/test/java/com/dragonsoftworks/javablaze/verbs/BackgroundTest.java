@@ -115,4 +115,31 @@ class BackgroundTest {
         assertTrue(ask.answer("search shop.order-limit").startsWith("Not found"));
         assertTrue(ask.answer("search shop.fake-rate").startsWith("Not found"));
     }
+
+    @Test
+    void aClassListenerGivesARowPerHandlerWithItsTopic(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Multi.java",
+                "package p;\n"
+                        + "@KafkaListener(topics = \"p\")\n"
+                        + "class Multi {\n"
+                        + "  @KafkaHandler void text(String s) {}\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/Rab.java",
+                "package p;\n"
+                        + "@RabbitListener(queues = {\"q\", \"r\"})\n"
+                        + "class Rab {\n"
+                        + "  @RabbitHandler void on(String s) {}\n"
+                        + "}");
+        Grammar ask = new Grammar(SourceIndex.build(root, 2));
+        String out = ask.answer("entry_points listeners");
+        assertTrue(
+                out.contains("p/Multi.java:4  KafkaListener -> Multi.text(String)  topics=p"), out);
+        assertTrue(out.contains("p/Rab.java:4  RabbitListener -> Rab.on(String)  queues=q,r"), out);
+        String unused = ask.answer("unused");
+        assertFalse(unused.contains("Multi.text") || unused.contains("Rab.on"), unused);
+    }
 }
