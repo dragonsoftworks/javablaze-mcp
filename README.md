@@ -217,6 +217,11 @@ uncommitted and new files included, with where the branch left the main one; `ch
 comments do not count. Removed declarations are not listed, and changed files that are neither Java nor web code are only
 counted.
 
+`ask --source <repo> unused` lists the Java declarations nothing uses, those only tests use, and, when the repo has web
+code, the routes nothing in it calls; `unused com.shop.orders` keeps to a package or a type. It leaves out whatever a
+framework, a mapper, a string or a resource file may reach, so a row is a strong hint and a missing row says nothing. A
+route can still be called from outside, as a webhook is: check before you delete.
+
 An Angular selector (`app-row`, `appIcon`) or a pipe name stands for its class in `search`, `used_by` and `source`.
 
 All tools take `root` (another repository to query). All except `source` take `page`. A tag prints only where it changes

@@ -32,10 +32,6 @@ public final class Ctx {
         locals.computeIfAbsent(name, k -> new ArrayList<>()).add(new Decl(type, from, to));
     }
 
-    public boolean hasLocal(String name) {
-        return locals.containsKey(name);
-    }
-
     /**
      * The type of the latest declaration covering {@code pos}; null when none; Unknown when two of
      * the latest differ.

@@ -16,6 +16,7 @@ public final class Grammar {
 
     private static final String PAGE = " page ";
     private static final String BRIEF = "brief";
+    private static final String UNUSED = "unused";
     private static final String CHANGED = "changed";
     private static final String DEPTH = " depth ";
     private static final Set<String> HTTP_VERBS =
@@ -77,6 +78,7 @@ public final class Grammar {
     private final EntryPoints entries;
     private final Changed changed;
     private final Brief brief;
+    private final Unused unused;
 
     public Grammar(SourceIndex index) {
         Lookup lookup = new Lookup(index);
@@ -85,6 +87,7 @@ public final class Grammar {
         this.search = new Search(lookup);
         this.source = new Source(lookup);
         this.brief = new Brief(lookup, source, usedBy);
+        this.unused = new Unused(lookup);
         this.entries = new EntryPoints(lookup);
         this.changed = new Changed(lookup, source, usedBy);
     }
@@ -92,20 +95,42 @@ public final class Grammar {
     /** The reply to a question of ask alone; failed when the text only says what is wrong. */
     public record Briefed(String text, boolean failed) {}
 
-    /** The answer to a {@code brief} or {@code changed} question; empty for any other. */
+    /**
+     * The answer to a {@code brief}, {@code changed} or {@code unused} question; empty for any
+     * other.
+     */
     public Optional<Briefed> brief(String question) {
         String q = question.strip();
-        if (CHANGED.equals(q) || q.startsWith(CHANGED + " ")) {
-            int at = q.lastIndexOf(PAGE);
-            boolean paged = at > 0 && q.substring(at + PAGE.length()).matches("[1-9]\\d{0,5}");
-            int page = paged ? Integer.parseInt(q.substring(at + PAGE.length())) : 1;
-            String base = q.substring(CHANGED.length(), paged ? at : q.length()).strip();
-            return Optional.of(changed.of(base, page));
+        Optional<Rest> change = Rest.of(q, CHANGED);
+        if (change.isPresent()) {
+            return change.map(r -> changed.of(r.text(), r.page()));
+        }
+        Optional<Rest> dead = Rest.of(q, UNUSED);
+        if (dead.isPresent()) {
+            return dead.map(r -> new Briefed(unused.of(r.text(), r.page()), false));
         }
         if (!BRIEF.equals(q) && !q.startsWith(BRIEF + " ")) {
             return Optional.empty();
         }
         return Optional.of(brief.of(splitTargets(q.substring(BRIEF.length()).strip())));
+    }
+
+    /** What follows the word of a question, and the page it asks for. */
+    private record Rest(String text, int page) {
+
+        /** Empty when the question starts with another word. */
+        static Optional<Rest> of(String question, String word) {
+            if (!question.equals(word) && !question.startsWith(word + " ")) {
+                return Optional.empty();
+            }
+            int at = question.lastIndexOf(PAGE);
+            // regex: a page number
+            boolean paged =
+                    at > 0 && question.substring(at + PAGE.length()).matches("[1-9]\\d{0,5}");
+            int page = paged ? Integer.parseInt(question.substring(at + PAGE.length())) : 1;
+            int end = paged ? at : question.length();
+            return Optional.of(new Rest(question.substring(word.length(), end).strip(), page));
+        }
     }
 
     /** The reply to a question written as a call. */

@@ -159,6 +159,10 @@ one text, nothing twice.
 `changed` is a question of `ask` only too. `GitChanges` reads the diff since the merge base; `Changed` maps its lines to
 declarations, asks `UsedBy` for their users and `Tests` for the tests, forty declarations a walk.
 
+`unused` is a question of `ask` only too. `Unused` lists what has no use: `UnusedUse` finds the resolved uses,
+`UnusedRules` holds what is left out because a framework reaches it, and `UnusedText` the names and paths written in
+strings, templates and resources. In doubt a declaration is left out.
+
 `search`, `used_by` and `source` also take an Angular element or attribute selector, or a pipe's name, and answer for
 the class; a declaration of exactly that name wins.
 
