@@ -76,12 +76,12 @@ public enum Tool {
             null,
             "Outline of a file or type, or the code of one method. Ask this before reading a file."
                 + " A type or path lists members with signatures and doc sentences; `:3-9` is a"
-                + " declaration of several lines. A method or constructor gives its lines with"
-                + " annotations and Javadoc, then `uses` rows for its own type's fields; an"
-                + " overload without parameters gives all; an interface method adds"
-                + " implementations. A field gives its lines. TypeScript works the same. At most"
-                + " 400 code lines per reply. Arguments: `target` (required), `root`. Examples:"
-                + " `source` with `target`=`Order.place(Order)`; `target`=`Order`."),
+                + " declaration of several lines, a nested type is one row. A method or constructor"
+                + " gives its lines with annotations and Javadoc, then `uses` rows for its own"
+                + " type's fields; an overload without parameters gives all; an interface method"
+                + " adds implementations. A field gives its lines. TypeScript works the same. At"
+                + " most 400 code lines per reply. Arguments: `target` (required), `root`."
+                + " Examples: `source` with `target`=`Order.place(Order)`; `target`=`Order`."),
     ENTRY_POINTS(
             "entry_points",
             "filter",

@@ -343,10 +343,21 @@ record Source(Lookup lookup) {
                             Outline.line(Outline.field(t, f), Outline.doc(lines, f.firstLine()))));
         }
         for (FMethod m : t.methods) {
+            // nobody wrote it: the component's row says it
+            if (m.recordAccessor) {
+                continue;
+            }
             String doc = m.implicit ? "" : Outline.doc(lines, m.firstLine);
             rows.add(
                     new MemberRow(
                             m.line, m.lastLine, m.display(), Outline.line(Outline.method(m), doc)));
+        }
+        for (FType n : t.file.types) {
+            if (n.outer == t && !n.local) {
+                rows.add(
+                        new MemberRow(
+                                n.line, n.synthetic ? n.line : n.lastLine, n.simple, nested(n)));
+            }
         }
         rows.sort(Comparator.comparingInt(MemberRow::line).thenComparing(MemberRow::name));
         List<Reply.Row> printed = new ArrayList<>();
@@ -356,6 +367,25 @@ record Source(Lookup lookup) {
         rows.forEach(
                 r -> printed.add(Lookup.row(t.file.path, r.line(), r.subject()).until(r.last())));
         return printed;
+    }
+
+    /** A nested type's row: its kind, name and how many members its own outline lists. */
+    private static String nested(FType t) {
+        long count =
+                t.members.size()
+                        + t.methods.stream().filter(m -> !m.implicit && !m.recordAccessor).count();
+        String kind = "class";
+        if (t.isAnnotation) {
+            kind = "@interface";
+        } else if (t.isInterface) {
+            kind = "interface";
+        } else if (t.isEnum) {
+            kind = "enum";
+        } else if (t.isRecord) {
+            kind = "record";
+        }
+        String members = count == 1 ? " (1 member)" : " (" + count + " members)";
+        return kind + " " + t.simple + (count == 0 ? "" : members);
     }
 
     /** A field: its declaration lines. */

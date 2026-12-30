@@ -143,7 +143,9 @@ section.
 
 A path (whole, or an ending that names one indexed file) gives `source` the outline of the file's top-level types and
 functions; an `.html` template gives its component's. In the outline of a type or file a declaration longer than one
-line reads `:first-last`, from the line it is shown at.
+line reads `:first-last`, from the line it is shown at. It gives each type nested in the outlined one a row with its
+kind and member count (no anonymous or local ones), leaves out record accessors nobody wrote, and reads the entities in
+a doc sentence as their characters.
 
 `search`, `used_by` and `source` also take an Angular element or attribute selector, or a pipe's name, and answer for
 the class; a declaration of exactly that name wins.

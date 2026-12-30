@@ -104,7 +104,16 @@ final class Outline {
             out.append(text, from, open).append(text, space + 1, close);
             from = close + 1;
         }
-        return out.append(text.substring(from)).toString().replace("<p>", "").strip();
+        return characters(out.append(text.substring(from)).toString().replace("<p>", "")).strip();
+    }
+
+    /** The HTML entities a doc comment writes for characters; {@code &amp;} last. */
+    private static String characters(String text) {
+        return text.replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&quot;", "\"")
+                .replace("&#64;", "@")
+                .replace("&amp;", "&");
     }
 
     private static int closing(String text, int open) {

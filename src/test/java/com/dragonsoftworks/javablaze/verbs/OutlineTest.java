@@ -63,4 +63,76 @@ class OutlineTest {
         assertTrue(g.answer("source row.ts").contains(":7-8  function add"), row);
         assertFalse(g.answer("search A.f").contains(":7-8"));
     }
+
+    @Test
+    void nestedTypesAreOneRowAndLocalAndAnonymousOnesNone(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/A.java",
+                """
+                package p;
+
+                class A {
+                    record Row(String a, int b, int c) {}
+
+                    static {
+                        class Early {}
+                    }
+
+                    void f() {
+                        class Local {}
+                        new Object() {
+                            int hidden;
+                        };
+                    }
+
+                    enum Kind {
+                        ONE {},
+                        TWO;
+
+                        class Deep {}
+                    }
+
+                    Runnable r = () -> {
+                        class InLambda {}
+                    };
+
+                    @interface Mark {}
+
+                    interface Port {
+                        void open();
+                    }
+                }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 1));
+        String a = FlatRows.of(g.answer("source A"));
+        assertTrue(a.contains("p/A.java:4  record Row (3 members)\n"), a);
+        assertTrue(a.contains("p/A.java:17-22  enum Kind (4 members)\n"), a);
+        assertTrue(a.contains("p/A.java:28  @interface Mark\n"), a);
+        assertTrue(a.contains("p/A.java:30-32  interface Port (1 member)\n"), a);
+        assertFalse(a.contains("Early") || a.contains("Local") || a.contains("InLambda"), a);
+        assertFalse(a.contains("anon") || a.contains("Deep") || a.contains("open"), a);
+    }
+
+    @Test
+    void recordAccessorsNobodyWroteAreLeftOut(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/R.java",
+                "package p;\nrecord R(int a, int b) {\n  public int b() { return b; }\n}\n");
+        String r = new Grammar(SourceIndex.build(root, 1)).answer("source R");
+        assertFalse(r.contains("a(): int"), r);
+        assertTrue(r.contains("b(): int"), r);
+    }
+
+    @Test
+    void docSentencesReadEntitiesAsCharacters(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/D.java",
+                "package p;\nclass D {\n  /** A &lt;T&gt; &quot;x&quot; &#64;y &amp;lt; z. */\n"
+                        + "  void f() {}\n}\n");
+        String d = new Grammar(SourceIndex.build(root, 1)).answer("source D");
+        assertTrue(d.contains("A <T> \"x\" @y &lt; z."), d);
+    }
 }
