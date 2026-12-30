@@ -27,6 +27,7 @@ public final class Session {
      * The reply to a question written as a call; every throw becomes one reply. One ask runs at a
      * time: the index memoises what it resolves and is replaced when the tree changes.
      */
+    @SuppressWarnings("PMD.AvoidCatchingGenericException") // every throw becomes one reply
     public synchronized Answer ask(Path root, String question) {
         if (Runtime.getRuntime().maxMemory() < MIN_HEAP_BYTES) {
             return new Answer("javablaze: needs at least 512 MB of heap", true);
@@ -35,6 +36,7 @@ public final class Session {
             Grammar grammar = grammarFor(root);
             return grammar.brief(question)
                     .map(b -> new Answer(b.text(), b.failed()))
+                    .or(() -> grammar.unused(question).map(b -> new Answer(b.text(), b.failed())))
                     .orElseGet(() -> new Answer(grammar.answer(question), false));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

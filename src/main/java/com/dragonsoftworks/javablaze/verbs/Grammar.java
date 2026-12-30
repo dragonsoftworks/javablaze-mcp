@@ -16,6 +16,7 @@ public final class Grammar {
 
     private static final String PAGE = " page ";
     private static final String BRIEF = "brief";
+    private static final String UNUSED = "unused";
     private static final String DEPTH = " depth ";
     private static final Set<String> HTTP_VERBS =
             Set.of("ANY", "GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS");
@@ -75,6 +76,7 @@ public final class Grammar {
     private final Source source;
     private final EntryPoints entries;
     private final Brief brief;
+    private final Unused unused;
 
     public Grammar(SourceIndex index) {
         Lookup lookup = new Lookup(index);
@@ -83,6 +85,7 @@ public final class Grammar {
         this.search = new Search(lookup);
         this.source = new Source(lookup);
         this.brief = new Brief(lookup, source, usedBy);
+        this.unused = new Unused(lookup);
         this.entries = new EntryPoints(lookup);
     }
 
@@ -98,10 +101,42 @@ public final class Grammar {
         return Optional.of(brief.of(splitTargets(q.substring(BRIEF.length()).strip())));
     }
 
+    /** The unused report the text asks for; empty when it is no {@code unused} question. */
+    public Optional<Briefed> unused(String question) {
+        String q = question.strip();
+        if (!UNUSED.equals(q) && !q.startsWith(UNUSED + " ")) {
+            return Optional.empty();
+        }
+        String rest = q.substring(UNUSED.length()).strip();
+        int page = 1;
+        if (rest.startsWith("page ")) {
+            String number = rest.substring("page ".length()).strip();
+            if (isNumber(number)) {
+                page = Integer.parseInt(number);
+                rest = "";
+            }
+        } else {
+            int at = rest.lastIndexOf(PAGE);
+            if (at >= 0 && isNumber(rest.substring(at + PAGE.length()).strip())) {
+                page = Integer.parseInt(rest.substring(at + PAGE.length()).strip());
+                rest = rest.substring(0, at).strip();
+            }
+        }
+        return Optional.of(new Briefed(unused.of(rest, page), false));
+    }
+
+    private static boolean isNumber(String s) {
+        return !s.isEmpty()
+                && s.length() < 10
+                && s.chars().allMatch(Character::isDigit)
+                && Integer.parseInt(s) >= 1;
+    }
+
     /** The reply to a question written as a call. */
     public String answer(String question) {
         return brief(question)
                 .map(Briefed::text)
+                .or(() -> unused(question).map(Briefed::text))
                 .or(() -> Call.parse(question).map(this::answer))
                 .orElse("Unknown question: " + question.strip());
     }

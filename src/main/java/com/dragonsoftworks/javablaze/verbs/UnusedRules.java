@@ -1,0 +1,518 @@
+package com.dragonsoftworks.javablaze.verbs;
+
+import com.dragonsoftworks.javablaze.index.Sources;
+import com.dragonsoftworks.javablaze.model.Access;
+import com.dragonsoftworks.javablaze.model.FMember;
+import com.dragonsoftworks.javablaze.model.FMethod;
+import com.dragonsoftworks.javablaze.model.FType;
+import com.dragonsoftworks.javablaze.model.Route;
+import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
+import com.dragonsoftworks.javablaze.rules.support.Names;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Predicate;
+
+/**
+ * What {@code unused} leaves out: things a framework, a bean, an override or a supertype reaches.
+ */
+final class UnusedRules {
+
+    private static final Set<String> ALLOWED_ANNOTATIONS =
+            Set.of(
+                    "Deprecated",
+                    "Override",
+                    "SuppressWarnings",
+                    "Nullable",
+                    "NonNull",
+                    "SafeVarargs",
+                    "FunctionalInterface");
+
+    private static final Set<String> BEAN_ANNOTATIONS =
+            union(
+                    SpringRules.BEAN_NAMERS,
+                    Set.of(
+                            "SpringBootApplication",
+                            "SpringBootConfiguration",
+                            "ControllerAdvice",
+                            "RestControllerAdvice",
+                            "Bean",
+                            "Mapper"));
+
+    private static final Set<String> HTTP_CLIENT_ANNOTATIONS =
+            Set.of(
+                    "FeignClient",
+                    "HttpExchange",
+                    "GetExchange",
+                    "PostExchange",
+                    "PutExchange",
+                    "DeleteExchange",
+                    "PatchExchange",
+                    "RequestLine");
+
+    private static final Set<String> SPRING_DATA =
+            Set.of(
+                    "JpaRepository",
+                    "CrudRepository",
+                    "PagingAndSortingRepository",
+                    "ListCrudRepository",
+                    "ListPagingAndSortingRepository",
+                    "ReactiveCrudRepository",
+                    "RxJava3CrudRepository",
+                    "MongoRepository",
+                    "ReactiveMongoRepository",
+                    "ElasticsearchRepository",
+                    "CassandraRepository",
+                    "CouchbaseRepository",
+                    "R2dbcRepository",
+                    "Neo4jRepository",
+                    "JpaSpecificationExecutor",
+                    "QuerydslPredicateExecutor",
+                    "KeyValueRepository");
+
+    private static final Set<String> IMPLICIT_SUPERS =
+            Set.of("Object", "Record", "Enum", "Serializable", "Cloneable");
+
+    private final Lookup lookup;
+    private final Set<FType> framework = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<FType> frameworkMembers = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Map<FType, Boolean> outsideSupers = new IdentityHashMap<>();
+    private final Map<FType, Boolean> serialized = new IdentityHashMap<>();
+    private final Map<FType, Boolean> springData = new IdentityHashMap<>();
+    private final Map<FType, Boolean> httpClient = new IdentityHashMap<>();
+
+    UnusedRules(Lookup lookup) {
+        this.lookup = Objects.requireNonNull(lookup);
+    }
+
+    /** Types a framework reads: annotated types, and the records a config or JSON type names. */
+    void findFrameworkTypes(List<FType> mainTypes) {
+        Map<String, List<FType>> bySimple = new HashMap<>();
+        for (FType t : mainTypes) {
+            bySimple.computeIfAbsent(t.simple, k -> new ArrayList<>()).add(t);
+        }
+        Deque<FType> queue = new ArrayDeque<>();
+        for (FType t : mainTypes) {
+            boolean annotated =
+                    annotatedOtherThanAllowed(t.annotations, t.annotationLines, null) || bean(t);
+            if (annotated) {
+                framework.add(t);
+                if (readsBoundData(t)) {
+                    queue.add(t);
+                }
+            }
+        }
+        while (!queue.isEmpty()) {
+            FType t = queue.poll();
+            for (String name : typeNames(t)) {
+                queueNamed(bySimple.getOrDefault(name, List.of()), queue);
+            }
+        }
+    }
+
+    private void queueNamed(List<FType> types, Deque<FType> queue) {
+        for (FType u : types) {
+            if (frameworkMembers.add(u)) {
+                queue.add(u);
+            }
+        }
+    }
+
+    private static Set<String> typeNames(FType t) {
+        Set<String> named = new HashSet<>();
+        for (FMember f : t.members) {
+            UnusedText.identifiers(f.type(), named);
+            for (String arg : f.args()) {
+                UnusedText.identifiers(arg, named);
+            }
+        }
+        for (FMethod m : t.methods) {
+            UnusedText.identifiers(m.ret, named);
+            UnusedText.identifiers(m.writtenReturn, named);
+            for (String p : m.params) {
+                UnusedText.identifiers(p, named);
+            }
+            for (String p : m.writtenParams) {
+                UnusedText.identifiers(p, named);
+            }
+        }
+        return named;
+    }
+
+    private static boolean readsBoundData(FType t) {
+        return annotationNames(t).stream()
+                .anyMatch(a -> "ConfigurationProperties".equals(a) || a.startsWith("Json"));
+    }
+
+    private static Set<String> annotationNames(FType t) {
+        Set<String> out = new HashSet<>();
+        addNames(t.annotations, out);
+        addNames(t.annotationLines.keySet(), out);
+        return out;
+    }
+
+    private boolean memberFramework(FType t) {
+        for (FType x = t; x != null; x = x.outer) {
+            if (frameworkMembers.contains(x)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void collectAnnotations(FType t, Set<String> names) {
+        addAnnotations(t.annotations, null, null, names);
+        addAnnotations(null, t.annotationLines, null, names);
+        for (FMember f : t.members) {
+            addAnnotations(null, f.annotationLines(), null, names);
+        }
+        for (FMethod m : t.methods) {
+            addAnnotations(m.annotations, m.annotationLines, m.paramAnnotations, names);
+        }
+    }
+
+    private static void addAnnotations(
+            Set<String> set,
+            Map<String, Integer> lines,
+            List<Map<String, Integer>> params,
+            Set<String> out) {
+        if (set != null) {
+            addNames(set, out);
+        }
+        if (lines != null) {
+            addNames(lines.keySet(), out);
+        }
+        if (params != null) {
+            for (Map<String, Integer> p : params) {
+                addNames(p.keySet(), out);
+            }
+        }
+    }
+
+    private static void addNames(Iterable<String> names, Set<String> out) {
+        for (String a : names) {
+            out.add(Names.simple(a));
+        }
+    }
+
+    Set<FMethod> overrides(Set<FType> allTypes) {
+        Set<FMethod> out = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (FType t : allTypes) {
+            List<FType> ancestry = lookup.typing.ancestry(t);
+            for (FType up : ancestry.subList(1, ancestry.size())) {
+                addOverrides(t, up, out);
+            }
+        }
+        return out;
+    }
+
+    private static void addOverrides(FType t, FType up, Set<FMethod> out) {
+        for (FMethod m : t.methods) {
+            if ("<init>".equals(m.name) || m.isStatic) {
+                continue;
+            }
+            for (FMethod parent : up.methods) {
+                if (!parent.isStatic && m.overrides(parent)) {
+                    out.add(m);
+                    out.add(parent);
+                }
+            }
+        }
+    }
+
+    Set<FType> sensitiveTypes(List<FType> mainTypes) {
+        Set<String> routeTypes = new HashSet<>();
+        for (Route r : lookup.index.routes()) {
+            for (FMethod m : lookup.handlerMethods(r)) {
+                addParamNames(m, routeTypes);
+            }
+        }
+        Set<FType> out = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (FType t : mainTypes) {
+            if (routeTypes.contains(t.simple) || implementsSerializable(t)) {
+                out.add(t);
+            }
+        }
+        return out;
+    }
+
+    private static void addParamNames(FMethod m, Set<String> into) {
+        UnusedText.identifiers(m.ret, into);
+        UnusedText.identifiers(m.writtenReturn, into);
+        for (String p : m.params) {
+            UnusedText.identifiers(p, into);
+        }
+        for (String p : m.writtenParams) {
+            UnusedText.identifiers(p, into);
+        }
+    }
+
+    private boolean implementsSerializable(FType t) {
+        Boolean cached = serialized.get(t);
+        if (cached != null) {
+            return cached;
+        }
+        boolean found =
+                anySuper(
+                        t,
+                        s -> {
+                            String simple = Names.simple(s);
+                            return "Serializable".equals(simple) || "Externalizable".equals(simple);
+                        });
+        serialized.put(t, found);
+        return found;
+    }
+
+    private boolean anySuper(FType t, Predicate<String> match) {
+        for (FType a : lookup.typing.ancestry(t)) {
+            for (String s : a.supers) {
+                if (s != null && match.test(s)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    boolean skipType(FType t, Set<String> blocked) {
+        if (!Unused.standalone(t)) {
+            return true;
+        }
+        if ("package-info".equals(t.simple)
+                || "module-info".equals(t.simple)
+                || Sources.readsAsTestPath(t.file.path.replace('\\', '/'))) {
+            return true;
+        }
+        if (Sources.isGenerated(t.file.path)) {
+            return true;
+        }
+        if (blocked.contains(t.simple)) {
+            return true;
+        }
+        for (FType x = t; x != null; x = x.outer) {
+            if (framework.contains(x)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean bean(FType t) {
+        if (t.beanName != null) {
+            return true;
+        }
+        return hasAny(t.annotations, BEAN_ANNOTATIONS)
+                || hasAny(t.annotationLines.keySet(), BEAN_ANNOTATIONS);
+    }
+
+    boolean candidateMethod(
+            FType t,
+            FMethod m,
+            Set<String> blocked,
+            Set<FMethod> overrides,
+            boolean sensitiveType) {
+        if (excludedMethod(t, m, blocked, overrides)) {
+            return false;
+        }
+        if (t.isInterface && (isSpringData(t) || isHttpClient(t))) {
+            return false;
+        }
+        if (outsidePublic(t, m)) {
+            return false;
+        }
+        if ("<init>".equals(m.name)) {
+            return constructorVisible(t, m, sensitiveType);
+        }
+        return !sensitiveType || !isAccessor(t, m);
+    }
+
+    private boolean excludedMethod(
+            FType t, FMethod m, Set<String> blocked, Set<FMethod> overrides) {
+        return m.firstLine <= 0
+                || m.implicit
+                || m.recordAccessor
+                || m.lombokField != null
+                || memberFramework(t)
+                || "main".equals(m.name)
+                || blocked.contains(m.name)
+                || annotatedOtherThanAllowed(m.annotations, m.annotationLines, m.paramAnnotations)
+                || m.annotations.contains("Override")
+                || overrides.contains(m);
+    }
+
+    private boolean outsidePublic(FType t, FMethod m) {
+        if (m.isStatic || "<init>".equals(m.name)) {
+            return false;
+        }
+        boolean open =
+                m.access == Access.PUBLIC || m.access == Access.PROTECTED || m.access == null;
+        return open && outsideSuper(t);
+    }
+
+    private boolean constructorVisible(FType t, FMethod m, boolean sensitiveType) {
+        if (m.params.isEmpty() && m.access == Access.PRIVATE) {
+            return false;
+        }
+        return !utilityConstructor(t, m) && !sensitiveType;
+    }
+
+    private static boolean utilityConstructor(FType t, FMethod m) {
+        if (!"<init>".equals(m.name)) {
+            return false;
+        }
+        boolean onlyStatic =
+                t.methods.stream().allMatch(x -> x.isStatic || "<init>".equals(x.name));
+        boolean hasStatic = t.methods.stream().anyMatch(x -> x.isStatic) || !t.statics.isEmpty();
+        boolean noInstanceFields =
+                t.members.stream()
+                        .allMatch(f ->
+                                f.type() == null
+                                        || t.statics.contains(f.name())
+                                        || "serialVersionUID".equals(f.name()));
+        return onlyStatic && hasStatic && noInstanceFields;
+    }
+
+    private static boolean isAccessor(FType t, FMethod m) {
+        if (m.isStatic) {
+            return false;
+        }
+        for (FMember f : t.members) {
+            if (f.type() == null || t.isRecord && !t.statics.contains(f.name())) {
+                continue;
+            }
+            String name = f.name();
+            String cap = Character.toUpperCase(name.charAt(0)) + name.substring(1);
+            if (m.params.isEmpty()
+                    && (m.name.equals(name)
+                            || m.name.equals("get" + cap)
+                            || m.name.equals("is" + cap))) {
+                return true;
+            }
+            if (m.params.size() == 1 && m.name.equals("set" + cap)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    boolean candidateMember(FType t, FMember f, Set<String> blocked, boolean sensitiveType) {
+        if (f.type() == null || memberFramework(t)) {
+            return false;
+        }
+        if (t.isRecord && !t.statics.contains(f.name())) {
+            return false;
+        }
+        if ("serialVersionUID".equals(f.name())) {
+            return false;
+        }
+        if (blocked.contains(f.name())) {
+            return false;
+        }
+        if (annotatedOtherThanAllowed(null, f.annotationLines(), null)) {
+            return false;
+        }
+        return !sensitiveType || t.statics.contains(f.name());
+    }
+
+    private static boolean annotatedOtherThanAllowed(
+            Set<String> annotations,
+            Map<String, Integer> lines,
+            List<Map<String, Integer>> params) {
+        if (annotations != null && anyDisallowed(annotations)) {
+            return true;
+        }
+        if (lines != null && anyDisallowed(lines.keySet())) {
+            return true;
+        }
+        if (params == null) {
+            return false;
+        }
+        for (Map<String, Integer> p : params) {
+            if (anyDisallowed(p.keySet())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean anyDisallowed(Iterable<String> names) {
+        for (String a : names) {
+            if (!ALLOWED_ANNOTATIONS.contains(Names.simple(a))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isSpringData(FType t) {
+        Boolean cached = springData.get(t);
+        if (cached != null) {
+            return cached;
+        }
+        boolean found = anySuper(t, s -> SPRING_DATA.contains(Names.simple(s)));
+        springData.put(t, found);
+        return found;
+    }
+
+    private boolean isHttpClient(FType t) {
+        Boolean cached = httpClient.get(t);
+        if (cached != null) {
+            return cached;
+        }
+        boolean found =
+                hasAny(t.annotations, HTTP_CLIENT_ANNOTATIONS)
+                        || hasAny(t.annotationLines.keySet(), HTTP_CLIENT_ANNOTATIONS);
+        if (!found) {
+            found =
+                    t.methods.stream()
+                            .anyMatch(m ->
+                                    hasAny(m.annotations, HTTP_CLIENT_ANNOTATIONS)
+                                            || hasAny(
+                                                    m.annotationLines.keySet(),
+                                                    HTTP_CLIENT_ANNOTATIONS));
+        }
+        httpClient.put(t, found);
+        return found;
+    }
+
+    private static boolean hasAny(Iterable<String> names, Set<String> wanted) {
+        for (String a : names) {
+            if (wanted.contains(Names.simple(a))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean outsideSuper(FType t) {
+        Boolean cached = outsideSupers.get(t);
+        if (cached != null) {
+            return cached;
+        }
+        boolean found =
+                anySuper(
+                        t,
+                        s -> {
+                            String simple = Names.simple(s);
+                            return !IMPLICIT_SUPERS.contains(simple)
+                                    && lookup.index.types(simple).isEmpty();
+                        });
+        outsideSupers.put(t, found);
+        return found;
+    }
+
+    private static Set<String> union(Set<String> a, Set<String> b) {
+        Set<String> out = new HashSet<>(a);
+        out.addAll(b);
+        return Set.copyOf(out);
+    }
+}
