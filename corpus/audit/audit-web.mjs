@@ -424,7 +424,7 @@ function reactRoutes() {
     run.stdout.split('\n').filter(Boolean).forEach((r) => want.add(r));
   }
   if (!angular) reactRoutes().forEach((r) => want.add(r));
-  const got = new Set((await ask('entry_points', { filter: 'ui routes' })).map((r) => r.text.replace(/ {2}\[.*/, '')));
+  const got = new Set((await ask('entry_points', { filter: 'ui routes' })).filter((r) => !r.text.includes('not mounted')).map((r) => r.text.replace(/ {2}\[.*/, '')));
   for (const one of new Set([...want, ...got])) s.add('entry_points ui routes', want.has(one) ? new Set([one]) : new Set(), new Set(), got.has(one) ? new Set([one]) : new Set());
   s.print();
 }
