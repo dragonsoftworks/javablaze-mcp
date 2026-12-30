@@ -142,24 +142,32 @@ public final class SpringRules {
         return out;
     }
 
-    /** Listener annotations that run on their own, by simple name. */
-    public static final Set<String> LISTENERS =
-            Names.words(
-                    "EventListener TransactionalEventListener ApplicationModuleListener "
-                            + "KafkaListener RabbitListener "
-                            + "JmsListener SqsListener Observes ObservesAsync");
-
     /** CDI observer annotations: they sit on the event parameter. */
     public static final Set<String> OBSERVES = Set.of("Observes", "ObservesAsync");
+
+    /** Listener annotations that run on their own, by simple name. */
+    public static final Set<String> LISTENERS =
+            union(
+                    Names.words(
+                            "EventListener TransactionalEventListener ApplicationModuleListener "
+                                    + "KafkaListener RabbitListener "
+                                    + "JmsListener SqsListener"),
+                    OBSERVES);
+
+    /** The background annotation that has a timing; entry_points groups it apart. */
+    public static final Set<String> SCHEDULED = Set.of("Scheduled", "Schedule");
 
     /**
      * Annotations that run a method on their own without an event: schedules and bean lifecycle.
      */
     public static final Set<String> BACKGROUND =
-            Set.of("Scheduled", "Schedule", "PostConstruct", "PreDestroy");
+            union(SCHEDULED, Set.of("PostConstruct", "PreDestroy"));
 
-    /** The background annotation that has a timing; entry_points groups it apart. */
-    public static final Set<String> SCHEDULED = Set.of("Scheduled", "Schedule");
+    private static Set<String> union(Set<String> a, Set<String> b) {
+        Set<String> out = new HashSet<>(a);
+        out.addAll(b);
+        return Set.copyOf(out);
+    }
 
     /** String attributes of @Scheduled that carry a placeholder key. */
     private static final Set<String> SCHEDULED_KEYS =

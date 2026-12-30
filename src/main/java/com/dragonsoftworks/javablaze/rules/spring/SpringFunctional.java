@@ -40,7 +40,8 @@ import java.util.function.IntUnaryOperator;
  */
 public final class SpringFunctional {
 
-    static final String OUTSIDE = "(initializer)";
+    /** The enclosing name of code outside every method. */
+    public static final String OUTSIDE = "(initializer)";
 
     private static final Set<String> VERBS =
             Set.of("GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS");

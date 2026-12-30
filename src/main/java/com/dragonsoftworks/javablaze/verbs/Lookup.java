@@ -14,6 +14,7 @@ import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TypeUse;
 import com.dragonsoftworks.javablaze.model.web.WebSymbol;
+import com.dragonsoftworks.javablaze.rules.spring.SpringFunctional;
 import com.dragonsoftworks.javablaze.rules.spring.SpringListeners;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
@@ -599,7 +600,7 @@ final class Lookup {
                         .filter(s ->
                                 s.methodRef
                                         && rel(s.ctx.file.path).equals(rel(r.file()))
-                                        && ("(initializer)".equals(r.enclosing())
+                                        && (SpringFunctional.OUTSIDE.equals(r.enclosing())
                                                 ? s.ctx.method == null
                                                 : s.ctx.method != null
                                                         && r.enclosing().equals(s.ctx.method.name))

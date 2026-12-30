@@ -1,6 +1,8 @@
 package com.dragonsoftworks.javablaze.rules.web;
 
 import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -10,15 +12,19 @@ import java.util.stream.Collectors;
 public final class HttpRules {
 
     /** The method names of an HTTP client and the verb each sends. */
-    public static final Map<String, String> VERBS =
-            Map.of(
-                    "get", "GET",
-                    "post", "POST",
-                    "put", "PUT",
-                    "delete", "DELETE",
-                    "patch", "PATCH",
-                    "head", "HEAD",
-                    "options", "OPTIONS");
+    public static final Map<String, String> VERBS = verbs();
+
+    private static Map<String, String> verbs() {
+        Map<String, String> verbs = new LinkedHashMap<>();
+        verbs.put("get", "GET");
+        verbs.put("post", "POST");
+        verbs.put("put", "PUT");
+        verbs.put("delete", "DELETE");
+        verbs.put("patch", "PATCH");
+        verbs.put("head", "HEAD");
+        verbs.put("options", "OPTIONS");
+        return Collections.unmodifiableMap(verbs);
+    }
 
     /** The HTTP methods a {@code method} property may state. */
     public static final Set<String> METHODS = Set.copyOf(VERBS.values());
@@ -46,23 +52,36 @@ public final class HttpRules {
             "[(string) (template_string) (binary_expression) (identifier) (member_expression)"
                     + " (parenthesized_expression) (call_expression) (object)%s]";
 
+    private static final String CLIENT_CALLS = FETCH + "|" + AXIOS;
+
+    private static final String VERB_METHODS =
+            String.join("|", VERBS.keySet()) + "|" + REQUEST;
+
     private static final String CALLS =
-            "(call_expression function: (identifier) @fn (#match? @fn \"^(fetch|axios)$\")"
+            "(call_expression function: (identifier) @fn (#match? @fn \"^("
+                    + CLIENT_CALLS
+                    + ")$\")"
                     + " arguments: (arguments . %1$s @url . (_)? @opts))"
                     + " (call_expression function: (member_expression object: [(identifier) @recv"
                     + " (member_expression object: (this) property: [(property_identifier)"
                     + " (private_property_identifier)] @field)]"
                     + " property: (property_identifier) @verb (#match? @verb"
-                    + " \"^(get|post|put|delete|patch|head|options|request)$\")) @span_fn"
+                    + " \"^("
+                    + VERB_METHODS
+                    + ")$\")) @span_fn"
                     + " arguments: (arguments . %1$s @url))"
                     + " (call_expression function: (member_expression object: [(identifier) @recv"
                     + " (member_expression object: (this) property: [(property_identifier)"
                     + " (private_property_identifier)] @field)]"
-                    + " property: (property_identifier) @verb (#eq? @verb \"request\")) @span_fn"
+                    + " property: (property_identifier) @verb (#eq? @verb \""
+                    + REQUEST
+                    + "\")) @span_fn"
                     + " arguments: (arguments . (string) @rm . %1$s @url))"
                     // request by object: this.request({path, method, ...}) in a client class
                     + " (call_expression function: (member_expression object: (this) @self"
-                    + " property: (property_identifier) @verb (#eq? @verb \"request\")) @span_fn"
+                    + " property: (property_identifier) @verb (#eq? @verb \""
+                    + REQUEST
+                    + "\")) @span_fn"
                     + " arguments: (arguments . (object) @url))";
 
     /**
@@ -77,7 +96,9 @@ public final class HttpRules {
                 + " (property_identifier) @gkey (#eq? @gkey \"method\") value: (string) @gverb)"
                 + " (call_expression function: (member_expression object: [(identifier)"
                 + " (member_expression object: (this) property: (property_identifier))] property:"
-                + " (property_identifier) @greq (#eq? @greq \"request\")) arguments: (arguments ."
+                + " (property_identifier) @greq (#eq? @greq \""
+                + REQUEST
+                + "\")) arguments: (arguments ."
                 + " (string) @gverb))"
                     // the operation an object-literal arrow stands for: its key and its extent
                     + " (pair key: (property_identifier) @gop value: (arrow_function) @gspan)"
@@ -136,20 +157,28 @@ public final class HttpRules {
     private static final String INSTANCES =
             "(variable_declarator name: (identifier) @name value: (call_expression function:"
                     + " (member_expression object: (identifier) @o property: (property_identifier)"
-                    + " @p) (#eq? @o \"axios\") (#eq? @p \"create\") arguments: (arguments"
+                    + " @p) (#eq? @o \""
+                    + AXIOS
+                    + "\") (#eq? @p \"create\") arguments: (arguments"
                     + " (object)? @config)))";
 
     /** Fields and parameters whose stated type is the angular client (typescript only). */
     private static final String HTTP_CLIENTS =
             "(required_parameter pattern: (identifier) @name type: (type_annotation"
-                    + " (type_identifier) @t (#eq? @t \"HttpClient\")))"
+                    + " (type_identifier) @t (#eq? @t \""
+                    + HTTP_CLIENT
+                    + "\")))"
                     + " (public_field_definition name: [(property_identifier)"
                     + " (private_property_identifier)] @name type:"
-                    + " (type_annotation (type_identifier) @t (#eq? @t \"HttpClient\")))"
+                    + " (type_annotation (type_identifier) @t (#eq? @t \""
+                    + HTTP_CLIENT
+                    + "\")))"
                     + " (public_field_definition name: [(property_identifier)"
                     + " (private_property_identifier)] @name value:"
                     + " (call_expression function: (identifier) @inj (#eq? @inj \"inject\")"
-                    + " arguments: (arguments (identifier) @t (#eq? @t \"HttpClient\"))))";
+                    + " arguments: (arguments (identifier) @t (#eq? @t \""
+                    + HTTP_CLIENT
+                    + "\"))))";
 
     /**
      * A text a file must hold to send a request: a client word or the name of an axios instance. No
@@ -163,13 +192,13 @@ public final class HttpRules {
                         .collect(Collectors.joining("|"));
         // regex: a text test before the parse, not code reading
         return Pattern.compile(
-                "fetch|axios|this\\.request\\b|"
+                FETCH + "|" + AXIOS + "|this\\." + REQUEST + "\\b|"
                         + HTTP_CLIENT
                         + (names.isEmpty() ? "" : "|\\b(?:" + names + ")\\b"));
     }
 
     /** A text an axios instance is declared with. */
-    public static final String INSTANCE_HINT = "axios.create";
+    public static final String INSTANCE_HINT = AXIOS + ".create";
 
     private HttpRules() {}
 
@@ -241,7 +270,9 @@ public final class HttpRules {
 
     /** The calls of a plain name with a config object, or a conditional one, as their argument. */
     public static String configCalls() {
-        return "(call_expression function: (identifier) @fn (#not-match? @fn \"^(fetch|axios)$\")"
+        return "(call_expression function: (identifier) @fn (#not-match? @fn \"^("
+                + CLIENT_CALLS
+                + ")$\")"
                 + " arguments: (arguments . [(object) (ternary_expression)] @cfg))";
     }
 
