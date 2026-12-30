@@ -429,9 +429,6 @@ final class Lookup {
     /** The hit when a candidate is a target or an overload of one that the site binds to. */
     private Optional<Hit> reaching(Site s, ReceiverTyping.Res r, List<FMethod> targets) {
         for (FMethod t : targets) {
-            if (typing.wiredElsewhere(s, t)) {
-                continue;
-            }
             boolean near =
                     r.candidates().stream()
                             .anyMatch(c ->
@@ -442,7 +439,10 @@ final class Lookup {
                     s.methodRef
                             && r.candidates().stream()
                                     .anyMatch(c -> c.owner == t.owner && c.name.equals(t.name));
-            ReceiverTyping.Bound b = near ? typing.bindOverload(s, t, targets) : null;
+            ReceiverTyping.Bound b =
+                    near && !typing.wiredElsewhere(s, t)
+                            ? typing.bindOverload(s, t, targets)
+                            : null;
             if (b != null && b.binds()) {
                 return Optional.of(new Hit(s, r, b.tag()));
             }
