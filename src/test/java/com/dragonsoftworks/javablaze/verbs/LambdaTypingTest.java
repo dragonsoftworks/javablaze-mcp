@@ -568,6 +568,47 @@ class LambdaTypingTest {
         assertTrue(calls.contains("Line.t") && !calls.contains("Noise.t"), calls);
     }
 
+    private static final String PERSISTENCE_CALLS =
+            """
+            jdbc.queryForObject("q", Line.class).t();
+            jdbc.queryForList("q", Line.class, 1).get(0).t();
+            jdbc.query("q", (rs, i) -> new Line()).get(0).t();
+            jdbc.query("q", new LineMapper(), 1).forEach(l -> l.t());
+            jdbc.queryForObject("q", new LineMapper(), 1).t();
+            jdbc.query("q", rs -> { return new Line(); }).t();
+            named.query("q", Map.of(), new LineMapper()).get(0).t();
+            named.queryForObject("q", Map.of(), Line.class).t();
+            client.sql("q").param(1).query(Line.class).single().t();
+            client.sql("q").param("a", 1).query(new LineMapper()).list().forEach(l -> l.t());
+            client.sql("q").query(Line.class).optional().orElseThrow().t();
+            tx.execute(status -> new Line()).t();
+            em.merge(made).t();
+            em.createQuery("q", Line.class).getResultList().get(0).t();
+            em.createNamedQuery("q", Line.class).setParameter("a", 1).setMaxResults(1).getSingleResult().t();
+            old.createQuery("q", Line.class).getResultStream().forEach(l -> l.t());
+            """;
+
+    @Test
+    void callsOfJdbcTransactionsAndJpaKeepTheirTypes(@TempDir Path root) throws Exception {
+        String members =
+                """
+                import java.util.*; import jakarta.persistence.EntityManager;
+                import org.springframework.jdbc.core.*; import org.springframework.jdbc.core.namedparam.*;
+                import org.springframework.jdbc.core.simple.JdbcClient;
+                import org.springframework.transaction.support.TransactionTemplate;
+                class Line { int t() { return 1; } } class Noise { int t() { return 2; } }
+                class LineMapper implements RowMapper<Line> {
+                  public Line mapRow(java.sql.ResultSet rs, int i) { return null; }
+                }
+                class Use {
+                  JdbcTemplate jdbc; NamedParameterJdbcTemplate named; JdbcClient client;
+                  TransactionTemplate tx; EntityManager em; javax.persistence.EntityManager old; Line made;
+                """;
+        assertEquals(List.of(), untyped(root, members, PERSISTENCE_CALLS));
+        String calls = new Grammar(SourceIndex.build(root, 2)).answer("calls Use.c8");
+        assertTrue(calls.contains("Line.t") && !calls.contains("Noise.t"), calls);
+    }
+
     @Test
     void aTypeVariableInATypeArgumentIsItsBound(@TempDir Path root) throws Exception {
         String members =
