@@ -118,9 +118,19 @@ final class Dispatch {
                 && siblings.stream().allMatch(m -> m == target || overridden(m, List.of(target)));
     }
 
+    /** Whether the expected functional type tells the arguments a reference hands its method. */
+    boolean hasReferenceArgs(Site s) {
+        return methods.hasReferenceArgs(s);
+    }
+
     /** The overloads that compete with the target at this site. */
     private List<FMethod> rivals(Site s, FMethod target) {
         List<FMethod> siblings = methods.methodsIn(target.owner, target.name, s.argc);
+        // constructors are not inherited: a reference names the type's own
+        if (s.methodRef && "<init>".equals(target.name)) {
+            siblings.removeIf(m -> m.owner != target.owner);
+            return siblings;
+        }
         // overloads the receiver's own ancestry adds are rivals of the target too
         for (FType r : values.receiverTypes(s)) {
             for (FMethod m : methods.methodsIn(r, target.name, s.argc)) {

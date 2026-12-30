@@ -466,6 +466,149 @@ class LambdaTypingTest {
                         "json.readValue(\"[]\", new Lines()).get(0).t();"));
     }
 
+    private static final String REPOSITORY_CALLS =
+            """
+            rs.findById(1L).orElseThrow().t();
+            rs.findById(1L).map(l -> l.t());
+            rs.save(new Line()).t();
+            rs.save(unknown()).t();
+            rs.saveAll(made).get(0).t();
+            rs.findAll().getFirst().t();
+            rs.findAll(Sort.by("t")).get(0).t();
+            rs.findAll(PageRequest.of(0, 1)).getContent().get(0).t();
+            rs.findAll(Example.of(new Line())).get(0).t();
+            rs.findOne(Example.of(new Line())).orElseThrow().t();
+            rs.findBy(Example.of(new Line()), q -> q.first()).orElseThrow().t();
+            Objects.requireNonNull(rs.saveAndFlush(made.get(0)).t());
+            rs.getReferenceById(1L).t();
+            specs.findAll(spec).get(0).t();
+            specs.findAll(spec, PageRequest.of(0, 1)).forEach(l -> l.t());
+            mine.findById(1L).orElseThrow().t();
+            based.findAll().forEach(l -> l.t());
+            based.findFirst().t();
+            crud.findAll().forEach(l -> l.t());
+            for (Line l : paged.findAll(Sort.unsorted())) { l.t(); }
+            mongo.insert(new Line()).t();
+            reactive.findById(1L).block().t();
+            reactive.save(new Line()).map(l -> l.t());
+            docs.findAll().blockFirst().t();
+            """;
+
+    @Test
+    void callsOfSpringDataRepositoriesKeepTheirTypes(@TempDir Path root) throws Exception {
+        String members =
+                """
+                import java.util.*; import org.springframework.data.domain.*;
+                import org.springframework.data.jpa.domain.Specification;
+                import org.springframework.data.jpa.repository.*;
+                import org.springframework.data.repository.*;
+                import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+                import org.springframework.data.mongodb.repository.*;
+                class Line { int t() { return 1; } } class Noise { int t() { return 2; } }
+                class Ord {}
+                interface Rs extends JpaRepository<Line, Long> {}
+                interface Specs extends JpaRepository<Line, Long>, JpaSpecificationExecutor<Line> {}
+                interface Mine extends JpaRepository<Ord, Long> { Optional<Line> findById(Long id); }
+                interface Base<E> extends JpaRepository<E, Long> { default E findFirst() { return null; } }
+                interface Based extends Base<Line> {}
+                interface Crud extends CrudRepository<Line, Long> {}
+                interface Paged extends PagingAndSortingRepository<Line, Long> {}
+                interface Mongo extends MongoRepository<Line, Long> {}
+                interface Reactive extends ReactiveCrudRepository<Line, Long> {}
+                interface Docs extends ReactiveMongoRepository<Line, Long> {}
+                class Use {
+                  Rs rs; Specs specs; Mine mine; Based based; Crud crud; Paged paged; Mongo mongo;
+                  Reactive reactive; Docs docs; List<Line> made; Specification<Line> spec;
+                """;
+        assertEquals(List.of(), untyped(root, members, REPOSITORY_CALLS));
+        String calls = new Grammar(SourceIndex.build(root, 2)).answer("calls Use.c0");
+        assertTrue(calls.contains("Line.t") && !calls.contains("Noise.t"), calls);
+    }
+
+    private static final String ASSERTJ_CALLS =
+            """
+            assertThat(o.line()).satisfies(l -> l.t());
+            assertThat(o.line()).isNotNull().extracting(l -> l.t());
+            assertThat(o.ls()).singleElement().satisfies(l -> assertThat(l.t()).isEqualTo(1));
+            assertThat(o.ls()).hasSize(1).first().satisfies(l -> l.t());
+            assertThat(o.ls()).as("x").last().matches(l -> l.t() > 0);
+            assertThat(o.ls()).element(0).satisfies(l -> l.t());
+            assertThat(o.ls()).allSatisfy(l -> l.t()).anySatisfy(l -> l.t());
+            assertThat(o.ls()).allMatch(l -> l.t() > 0);
+            assertThat(o.ls()).filteredOn(l -> l.t() > 0).isNotEmpty();
+            assertThat(o.ls()).extracting(l -> l.t());
+            assertThat(o.ls()).satisfiesExactly(l -> l.t(), m -> m.t());
+            assertThat(many).singleElement().satisfies(l -> l.t());
+            assertThat(many.stream()).first().satisfies(l -> l.t());
+            assertThat(one).isPresent().get().satisfies(l -> l.t());
+            assertThat(one).hasValueSatisfying(l -> l.t());
+            assertThat(map).isNotNull().allSatisfy((k, v) -> v.t());
+            assertThat(map).hasEntrySatisfying("a", v -> v.t());
+            assertThat(o).extracting(Ord::line).satisfies(l -> l.t());
+            assertThat(o.ls()).extracting(x -> x).first().satisfies(l -> l.t());
+            Assertions.assertThat(o.ls()).first().satisfies(l -> l.t());
+            assertThat(raw).asInstanceOf(type(Line.class)).satisfies(l -> l.t());
+            assertThat(raw).asInstanceOf(InstanceOfAssertFactories.list(Line.class)).first().satisfies(l -> l.t());
+            """;
+
+    @Test
+    void assertionsOfAssertJKeepTheTypeOfWhatTheyAreHanded(@TempDir Path root) throws Exception {
+        String members =
+                """
+                import static org.assertj.core.api.Assertions.assertThat;
+                import static org.assertj.core.api.InstanceOfAssertFactories.type;
+                import org.assertj.core.api.*; import java.util.*;
+                class Line { int t() { return 1; } } class Noise { int t() { return 2; } }
+                class Ord { List<Line> ls() { return null; } Line line() { return null; } }
+                class Use {
+                  Ord o; Set<Line> many; Optional<Line> one; Map<String, Line> map; Object raw;
+                """;
+        assertEquals(List.of(), untyped(root, members, ASSERTJ_CALLS));
+        String calls = new Grammar(SourceIndex.build(root, 2)).answer("calls Use.c2");
+        assertTrue(calls.contains("Line.t") && !calls.contains("Noise.t"), calls);
+    }
+
+    private static final String PERSISTENCE_CALLS =
+            """
+            jdbc.queryForObject("q", Line.class).t();
+            jdbc.queryForList("q", Line.class, 1).get(0).t();
+            jdbc.query("q", (rs, i) -> new Line()).get(0).t();
+            jdbc.query("q", new LineMapper(), 1).forEach(l -> l.t());
+            jdbc.queryForObject("q", new LineMapper(), 1).t();
+            jdbc.query("q", rs -> { return new Line(); }).t();
+            named.query("q", Map.of(), new LineMapper()).get(0).t();
+            named.queryForObject("q", Map.of(), Line.class).t();
+            client.sql("q").param(1).query(Line.class).single().t();
+            client.sql("q").param("a", 1).query(new LineMapper()).list().forEach(l -> l.t());
+            client.sql("q").query(Line.class).optional().orElseThrow().t();
+            tx.execute(status -> new Line()).t();
+            em.merge(made).t();
+            em.createQuery("q", Line.class).getResultList().get(0).t();
+            em.createNamedQuery("q", Line.class).setParameter("a", 1).setMaxResults(1).getSingleResult().t();
+            old.createQuery("q", Line.class).getResultStream().forEach(l -> l.t());
+            """;
+
+    @Test
+    void callsOfJdbcTransactionsAndJpaKeepTheirTypes(@TempDir Path root) throws Exception {
+        String members =
+                """
+                import java.util.*; import jakarta.persistence.EntityManager;
+                import org.springframework.jdbc.core.*; import org.springframework.jdbc.core.namedparam.*;
+                import org.springframework.jdbc.core.simple.JdbcClient;
+                import org.springframework.transaction.support.TransactionTemplate;
+                class Line { int t() { return 1; } } class Noise { int t() { return 2; } }
+                class LineMapper implements RowMapper<Line> {
+                  public Line mapRow(java.sql.ResultSet rs, int i) { return null; }
+                }
+                class Use {
+                  JdbcTemplate jdbc; NamedParameterJdbcTemplate named; JdbcClient client;
+                  TransactionTemplate tx; EntityManager em; javax.persistence.EntityManager old; Line made;
+                """;
+        assertEquals(List.of(), untyped(root, members, PERSISTENCE_CALLS));
+        String calls = new Grammar(SourceIndex.build(root, 2)).answer("calls Use.c8");
+        assertTrue(calls.contains("Line.t") && !calls.contains("Noise.t"), calls);
+    }
+
     @Test
     void aTypeVariableInATypeArgumentIsItsBound(@TempDir Path root) throws Exception {
         String members =
