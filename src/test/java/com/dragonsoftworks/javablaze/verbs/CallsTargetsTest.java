@@ -376,4 +376,21 @@ class CallsTargetsTest {
         assertTrue(out.contains("Base.step()") && out.contains("Base.baseOnly()"), out);
         assertFalse(out.contains("Sub.step") || out.contains("Sub.subOnly"), out);
     }
+
+    @Test
+    void enumConstantBodiesAreImplementationsOfTheirInterface(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root, "p/Calc.java", "package p; interface Calc { int apply(int a, int b); }");
+        Fixtures.write(
+                root,
+                "p/Op.java",
+                "package p;\n"
+                        + "enum Op implements Calc {\n"
+                        + "  ADD { public int apply(int a, int b) { return a + b; } },\n"
+                        + "  MUL { public int apply(int a, int b) { return a * b; } }\n"
+                        + "}\n");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("calls Calc.apply");
+        assertTrue(out.contains("Op.<anon@3>.apply"), out);
+        assertTrue(out.contains("Op.<anon@4>.apply"), out);
+    }
 }

@@ -149,8 +149,8 @@ final class DeclarationReader {
                                 || t.isRecord);
         t.local = (td.bits & ASTNode.IsLocalType) != 0 || anon;
         t.access = access(td.modifiers, unwritten(outer));
-        if (anon && td.allocation != null && td.allocation.type != null) {
-            addSuper(t, td.allocation.type);
+        if (anon) {
+            addAllocationSuper(t, td, outer);
         }
         if (td.superclass != null) {
             addSuper(t, td.superclass);
@@ -163,10 +163,28 @@ final class DeclarationReader {
         return t;
     }
 
+    /** An anonymous type's supertype: what it was allocated from, else the enum of its body. */
+    private static void addAllocationSuper(FType t, TypeDeclaration td, FType outer) {
+        if (td.allocation == null) {
+            return;
+        }
+        if (td.allocation.type != null) {
+            addSuper(t, td.allocation.type);
+        } else if (td.allocation.enumConstant != null && outer != null) {
+            addSuper(t, outer);
+        }
+    }
+
     private static void addSuper(FType t, TypeReference ref) {
         t.supers.add(Names.typeName(ref));
         t.superPaths.add(Names.typePath(ref));
         t.superArgs.add(Names.typeArgs(ref));
+    }
+
+    private static void addSuper(FType t, FType supertype) {
+        t.supers.add(supertype.simple);
+        t.superPaths.add(supertype.fqn);
+        t.superArgs.add(List.of());
     }
 
     private void captureConst(FType t, TypeDeclaration td, FieldDeclaration f, String name) {
