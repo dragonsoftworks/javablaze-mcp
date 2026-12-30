@@ -274,4 +274,45 @@ class SourceTest {
         assertTrue(row.contains(":12  method save(a: string, b = 2): Promise<X>\n"), row);
         assertTrue(g.answer("source ShortPipe").contains("ShortPipe  pipe short\n"));
     }
+
+    @Test
+    void aFilePathGivesTheOutlineOfTheFile(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root, "a/p/A.java", "package p;\npublic class A { void f() {} }\nclass B {}\n");
+        Fixtures.write(root, "a/p/Same.java", "package p; class Same {}");
+        Fixtures.write(root, "b/p/Same.java", "package p; class Same {}");
+        Fixtures.write(root, "web/package.json", "{\"name\":\"w\"}");
+        Fixtures.write(root, "web/src/row.html", "<div></div>");
+        Fixtures.write(
+                root,
+                "web/src/row.ts",
+                """
+                import { Component } from '@angular/core';
+                @Component({ selector: 'app-row', templateUrl: './row.html' })
+                export class Row { n = 1; }
+                /** Adds one. */
+                export function add(n: number): number { return n + 1; }
+                export const twice = (n: number) => n * 2;
+                export interface Item { id: number; }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 1));
+        String java = FlatRows.of(g.answer("source p/A.java"));
+        assertTrue(java.contains("a/p/A.java:2  A\n"), java);
+        assertTrue(java.contains("a/p/A.java:2  f(): void\n"), java);
+        assertTrue(java.contains("a/p/A.java:3  B\n"), java);
+        assertTrue(g.answer("source a/p/A.java").equals(g.answer("source A.java")), java);
+        String ts = FlatRows.of(g.answer("source row.ts"));
+        assertTrue(ts.contains(":3  Row  <app-row>  template: web/src/row.html\n"), ts);
+        assertTrue(ts.contains(":3  n = 1\n"), ts);
+        assertTrue(ts.contains(":5  function add(n: number): number  Adds one.\n"), ts);
+        assertTrue(ts.contains(":6  const twice(n: number)\n"), ts);
+        assertTrue(ts.contains(":7  Item\n"), ts);
+        assertTrue(ts.contains(":7  id: number\n"), ts);
+        String html = FlatRows.of(g.answer("source web/src/row.html"));
+        assertTrue(html.contains("web/src/row.ts:3  Row  <app-row>"), html);
+        String several = g.answer("source Same.java");
+        assertTrue(several.contains("  a/p/Same.java\n  b/p/Same.java\n"), several);
+        assertTrue(g.answer("source p/Nope.java").startsWith("Not found: p/Nope.java"));
+        assertTrue(g.answer("used_by a/p/A.java").startsWith("Not found"));
+    }
 }

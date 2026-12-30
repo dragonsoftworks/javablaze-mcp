@@ -18,6 +18,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -263,6 +264,21 @@ public final class Symbols {
     /** The members of a class as written, by {@code line:name}. */
     public synchronized Map<String, Signatures.Signature> signatures(WebSymbol owner) {
         return new Signatures(project).of(owner);
+    }
+
+    /** A top-level function or constant as written; null for another kind. */
+    public synchronized Signatures.@Nullable Signature signature(WebSymbol declared) {
+        return new Signatures(project).top(declared);
+    }
+
+    /** The components whose template stands in that file of its own, by place. */
+    public synchronized List<WebSymbol> templateOwners(String html) {
+        return components.all().values().stream()
+                .filter(c -> c.file.equals(html) && !c.decl.source.path.equals(html))
+                .map(c -> named(c.decl.source.path, c.name))
+                .filter(Objects::nonNull)
+                .sorted(Comparator.comparing(WebSymbol::file).thenComparingInt(WebSymbol::line))
+                .toList();
     }
 
     /** The selector or pipe name, template and styles of an Angular class; "" when it is none. */

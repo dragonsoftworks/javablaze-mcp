@@ -66,9 +66,10 @@ public enum Tool {
     SOURCE(
             "source",
             "target",
-            "What to read: a method, constructor such as `Month(LocalDate)`, field or type, such as"
-                + " `Order.place(Order)`, `Order`, `Order.status`. Give up to 10 targets separated"
-                + " by commas (commas inside (), <> or {} do not split).",
+            "What to read: a method, constructor such as `Month(LocalDate)`, field, type or file"
+                + " path, such as `Order.place(Order)`, `shop/Order.java`,, `Order`,"
+                + " `Order.status`. Give up to 10 targets separated by commas (commas inside (), <>"
+                + " or {} do not split).",
             null,
             "Returns code and its place: a method or constructor gives its declaration lines,"
                 + " annotations and Javadoc, then `uses` rows for the fields of its own type it"

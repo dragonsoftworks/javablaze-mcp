@@ -21,6 +21,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /** {@code source}: declarations and code of a method, constructor, field or type. */
 record Source(Lookup lookup) {
@@ -30,6 +31,10 @@ record Source(Lookup lookup) {
 
     String of(String target, int[] budget) {
         String asked = target.strip();
+        String outline = ofPath(asked);
+        if (outline != null) {
+            return outline;
+        }
         List<FMethod> methods = distinctMethods(lookup.findMethods(asked));
         List<FType> types =
                 methods.isEmpty() ? distinctTypes(lookup.findTypes(asked)) : new ArrayList<>();
@@ -60,7 +65,7 @@ record Source(Lookup lookup) {
             appendMethod(out, m, budget);
         }
         for (FType t : types) {
-            appendType(out, t);
+            Reply.rows(out, typeRows(t));
         }
         for (Lookup.Member m : members) {
             appendMember(out, m, budget);
@@ -75,7 +80,7 @@ record Source(Lookup lookup) {
     /** A web declaration: its code; a class by its members' rows, as a Java type. */
     private void appendWeb(StringBuilder out, WebSymbol d, int[] budget) {
         if ("class".equals(d.kind())) {
-            appendWebClass(out, d);
+            Reply.rows(out, webRows(d));
             return;
         }
         for (WebSpan s : lookup.index.symbols().spans(d)) {
@@ -97,32 +102,99 @@ record Source(Lookup lookup) {
         }
     }
 
-    /** A web class: what Angular knows of it, then one row per member with its signature. */
-    private void appendWebClass(StringBuilder out, WebSymbol d) {
+    /** A web declaration's row, and for a class or interface one row per member. */
+    private List<Reply.Row> webRows(WebSymbol d) {
         Symbols symbols = lookup.index.symbols();
-        Map<String, Signature> signatures = symbols.signatures(d);
+        List<WebSymbol> members =
+                symbols.declared().stream()
+                        .filter(m ->
+                                m.file().equals(d.file()) && m.name().startsWith(d.name() + "."))
+                        .toList();
         List<Reply.Row> rows = new ArrayList<>();
-        String angular = symbols.angular(d);
-        rows.add(
-                Lookup.row(
-                        d.file(),
-                        d.line(),
-                        angular.isEmpty() ? d.name() : d.name() + "  " + angular));
-        symbols.declared().stream()
-                .filter(m -> m.file().equals(d.file()) && m.name().startsWith(d.name() + "."))
-                .forEach(m -> {
-                    String name = m.name().substring(d.name().length() + 1);
-                    Signature s = signatures.get(m.line() + ":" + name);
-                    rows.add(
-                            Lookup.row(
-                                    m.file(),
-                                    m.line(),
-                                    s == null
-                                            ? name
-                                            : Outline.line(
-                                                    s.text(), Outline.sentence(s.comment()))));
-                });
+        rows.add(Lookup.row(d.file(), d.line(), heading(d)));
+        Map<String, Signature> signatures = members.isEmpty() ? Map.of() : symbols.signatures(d);
+        for (WebSymbol m : members) {
+            String name = m.name().substring(d.name().length() + 1);
+            Signature s = signatures.get(m.line() + ":" + name);
+            rows.add(Lookup.row(m.file(), m.line(), s == null ? name : text(s)));
+        }
+        return rows;
+    }
+
+    private String heading(WebSymbol d) {
+        Symbols symbols = lookup.index.symbols();
+        if ("class".equals(d.kind())) {
+            String angular = symbols.angular(d);
+            return angular.isEmpty() ? d.name() : d.name() + "  " + angular;
+        }
+        Signature s = symbols.signature(d);
+        return s == null ? d.name() : text(s);
+    }
+
+    private static String text(Signature s) {
+        return Outline.line(s.text(), Outline.sentence(s.comment()));
+    }
+
+    /** The outline of the file a path names; null when the text is no path to answer. */
+    private String ofPath(String asked) {
+        // regex: tells a file path from a declared name
+        boolean path =
+                asked.indexOf(' ') < 0
+                        && asked.indexOf('(') < 0
+                        && (asked.indexOf('/') >= 0
+                                || asked.matches(".+\\.(java|tsx?|jsx?|mjs|cjs|html)"));
+        if (!path) {
+            return null;
+        }
+        List<String> files = filesNamed(asked);
+        if (files.size() > 1) {
+            return "Several files match " + asked + ":\n  " + String.join("\n  ", files) + "\n";
+        }
+        String outline = files.isEmpty() ? "" : outline(files.get(0));
+        if (!outline.isEmpty()) {
+            return outline;
+        }
+        // without a folder the text may still be a name such as Config.html
+        return files.isEmpty() && asked.indexOf('/') < 0 ? null : "Not found: " + asked;
+    }
+
+    /** The indexed files that are the path, else those that end in it. */
+    private List<String> filesNamed(String asked) {
+        List<String> all =
+                Stream.concat(
+                                lookup.index.files().stream().map(f -> Lookup.rel(f.path)),
+                                lookup.index.webFiles().stream().map(Lookup::rel))
+                        .sorted()
+                        .distinct()
+                        .toList();
+        return all.contains(asked)
+                ? List.of(asked)
+                : all.stream().filter(f -> f.endsWith("/" + asked)).toList();
+    }
+
+    /** One file's top-level types and functions; "" when it declares none. */
+    private String outline(String file) {
+        List<Reply.Row> rows = new ArrayList<>();
+        if (file.endsWith(".java")) {
+            lookup.index.files().stream()
+                    .filter(f -> Lookup.rel(f.path).equals(file))
+                    .flatMap(f -> f.types.stream())
+                    .filter(t -> t.outer == null)
+                    .forEach(t -> rows.addAll(typeRows(t)));
+        } else {
+            Symbols symbols = lookup.index.symbols();
+            List<WebSymbol> top =
+                    file.endsWith(".html")
+                            ? symbols.templateOwners(file)
+                            : symbols.declared().stream()
+                                    .filter(d ->
+                                            d.file().equals(file) && !"member".equals(d.kind()))
+                                    .toList();
+            top.forEach(d -> rows.addAll(webRows(d)));
+        }
+        StringBuilder out = new StringBuilder();
         Reply.rows(out, rows);
+        return out.toString();
     }
 
     private static List<FMethod> distinctMethods(List<FMethod> methods) {
@@ -248,7 +320,7 @@ record Source(Lookup lookup) {
      * A type: its declaration row, then one row per field and method with its signature, with lines
      * and no bodies.
      */
-    private void appendType(StringBuilder out, FType t) {
+    private List<Reply.Row> typeRows(FType t) {
         record MemberRow(int line, String name, String subject) {}
         List<String> lines = readLines(t.file.path);
         List<MemberRow> rows = new ArrayList<>();
@@ -267,7 +339,7 @@ record Source(Lookup lookup) {
         List<Reply.Row> printed = new ArrayList<>();
         printed.add(Lookup.row(t.file.path, t.line, t.display()));
         rows.forEach(r -> printed.add(Lookup.row(t.file.path, r.line(), r.subject())));
-        Reply.rows(out, printed);
+        return printed;
     }
 
     /** A field: its declaration lines. */

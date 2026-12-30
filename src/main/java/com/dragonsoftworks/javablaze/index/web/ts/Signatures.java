@@ -56,9 +56,45 @@ public final class Signatures {
         }
     }
 
+    /** A top-level function or constant as written; null for a declaration of another kind. */
+    @Nullable Signature top(WebSymbol d) {
+        for (Node decl : project.decls(new Symbol(d.file(), d.name(), false))) {
+            Signature s =
+                    top(d, decl, project.texts.get(d.file()).getBytes(StandardCharsets.UTF_8));
+            if (s != null) {
+                return s;
+            }
+        }
+        return null;
+    }
+
+    private static @Nullable Signature top(WebSymbol d, Node decl, byte[] bytes) {
+        if (decl.is("function_declaration", "generator_function_declaration")) {
+            return new Signature(callable("function", d.name(), decl, bytes), over(decl, bytes));
+        }
+        Node declarator = decl.parent;
+        if (declarator == null || !declarator.is("variable_declarator")) {
+            return null;
+        }
+        Node value = declarator.get("value");
+        boolean function =
+                value != null && value.is("arrow_function", "function_expression", "function");
+        String text =
+                function
+                        ? callable("const", d.name(), value, bytes)
+                        : "const " + property(declarator, d.name(), bytes);
+        return new Signature(text, over(declarator.parent, bytes));
+    }
+
+    /** The doc comment of a top-level statement, which may stand before its export. */
+    private static String over(Node statement, byte[] bytes) {
+        Node outer = statement.parent;
+        return comment(outer != null && outer.is("export_statement") ? outer : statement, bytes);
+    }
+
     private List<Node> classes(WebSymbol owner) {
         return project.decls(new Symbol(owner.file(), owner.name(), false)).stream()
-                .filter(d -> d.is(Scopes.CLASSES))
+                .filter(d -> d.is(Scopes.CLASSES) || d.is("interface_declaration"))
                 .toList();
     }
 
@@ -76,8 +112,19 @@ public final class Signatures {
         if (m.of("set") != null) {
             kind = "set";
         }
+        return callable(kind, name, m, bytes);
+    }
+
+    /** {@code kind name(params): Return}; an arrow function may write one bare parameter. */
+    private static String callable(String kind, String name, Node m, byte[] bytes) {
         Node params = m.get("parameters");
-        String list = params == null ? "()" : written(params, bytes);
+        Node bare = m.get("parameter");
+        String list = "()";
+        if (params != null) {
+            list = written(params, bytes);
+        } else if (bare != null) {
+            list = "(" + written(bare, bytes) + ")";
+        }
         String ret = type(m.get("return_type"), bytes);
         return kind + " " + name + list + (ret.isEmpty() ? "" : ": " + ret);
     }
