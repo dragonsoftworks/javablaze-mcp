@@ -10,9 +10,9 @@ import com.dragonsoftworks.javablaze.index.web.Decls;
 import com.dragonsoftworks.javablaze.index.web.Syntax;
 import com.dragonsoftworks.javablaze.index.web.PathRefs;
 import com.dragonsoftworks.javablaze.index.web.WebIndex;
+import com.dragonsoftworks.javablaze.index.web.ts.Symbols;
 import com.dragonsoftworks.javablaze.model.web.PathRef;
 import com.dragonsoftworks.javablaze.model.web.WebDecl;
-import com.dragonsoftworks.javablaze.model.web.WebUse;
 import com.dragonsoftworks.javablaze.model.Corpus;
 import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FFile;
@@ -143,6 +143,7 @@ public final class SourceIndex implements Corpus {
 
     /** Web files listed: parsed on ask by {@link #web}, never held. */
     private final List<String> webFiles = new ArrayList<>();
+    private final List<String> webTests = new ArrayList<>();
 
     private WebIndex web;
 
@@ -198,6 +199,10 @@ public final class SourceIndex implements Corpus {
         }
         for (String rel : listing.web()) {
             index.webFiles.add(rel);
+            index.freshness.record(rel, false);
+        }
+        for (String rel : listing.webTests()) {
+            index.webTests.add(rel);
             index.freshness.record(rel, false);
         }
         List<Parsed> parsed = new ArrayList<>();
@@ -281,26 +286,14 @@ public final class SourceIndex implements Corpus {
                 .toList();
     }
 
-    /**
-     * The web uses of a name declared once in web code, and of the declarations linked to it (an
-     * alias and its schema); none when two declare the name.
-     */
-    public List<WebUse> webUses(String name) {
-        List<WebDecl> same = webDecls().stream().filter(d -> d.name().equals(name)).toList();
-        if (same.size() != 1) {
-            return List.of();
+    private Symbols symbols;
+
+    /** The names of the web code and what uses them; files are parsed as questions reach them. */
+    public synchronized Symbols symbols() {
+        if (symbols == null) {
+            symbols = new Symbols(syntax, rootPath, webFiles, webTests);
         }
-        List<WebUse> out = new ArrayList<>(Decls.uses(syntax, rootPath, webFiles, same.get(0)));
-        for (WebDecl l : webLinks(name)) {
-            out.addAll(Decls.uses(syntax, rootPath, webFiles, l));
-        }
-        return out.stream()
-                .distinct()
-                .sorted(
-                        Comparator.comparing(WebUse::file)
-                                .thenComparingInt(WebUse::line)
-                                .thenComparing(WebUse::who))
-                .toList();
+        return symbols;
     }
 
     private List<PathRef> pathRefs;

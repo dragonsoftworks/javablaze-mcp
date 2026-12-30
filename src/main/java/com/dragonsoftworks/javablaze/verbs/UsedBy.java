@@ -1,6 +1,7 @@
 package com.dragonsoftworks.javablaze.verbs;
 
 import com.dragonsoftworks.javablaze.index.web.Join;
+import com.dragonsoftworks.javablaze.index.web.ts.Symbols;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.MemberUse;
@@ -10,6 +11,7 @@ import com.dragonsoftworks.javablaze.model.TypeUse;
 import com.dragonsoftworks.javablaze.model.web.PathRef;
 import com.dragonsoftworks.javablaze.model.web.Request;
 import com.dragonsoftworks.javablaze.model.web.WebDecl;
+import com.dragonsoftworks.javablaze.model.web.WebSymbol;
 import com.dragonsoftworks.javablaze.model.web.WebUse;
 import com.dragonsoftworks.javablaze.rules.spring.SpringListeners;
 
@@ -19,10 +21,12 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /** {@code used_by}: what uses a method, route, type or config key, level by level upward. */
@@ -64,6 +68,7 @@ record UsedBy(Lookup lookup) {
         final List<FMethod> frontier = new ArrayList<>();
         final List<FMethod> later = new ArrayList<>();
         List<FType> named = List.of();
+        final List<Reach> webTests = new ArrayList<>();
     }
 
     /** What a target names: a route, methods, types, inherited library calls or a config key. */
@@ -113,7 +118,8 @@ record UsedBy(Lookup lookup) {
         int max = Math.max(1, Math.min(depth == 0 ? 1 : depth, DEPTH));
         Resolved r = resolve(target);
         List<WebDecl> webTypes = webTypes(target, r);
-        if (r.none() && webTypes.isEmpty()) {
+        List<WebSymbol> web = webSymbols(target, r);
+        if (r.none() && webTypes.isEmpty() && web.isEmpty()) {
             return lookup.notFound(target);
         }
         StringBuilder out = new StringBuilder();
@@ -130,6 +136,9 @@ record UsedBy(Lookup lookup) {
                             out.append(
                                     Lookup.targetRow(
                                             m.display(), m.owner().file.path, m.member().line())));
+        }
+        if (r.none() && webTypes.isEmpty() && web.size() > 1) {
+            web.forEach(d -> out.append(Lookup.targetRow(d.name(), d.file(), d.line())));
         }
         List<FMethod> generated = generatedFor(r.members());
         Walk w = new Walk();
@@ -152,6 +161,7 @@ record UsedBy(Lookup lookup) {
         webTypeRows(target, webTypes, w);
         pathRefRows(r.routes()::contains, 1, w);
         r.methods().forEach(m -> handlerRequests(m, 1, max, w));
+        webUses(web, webTypes, max, w);
         if (r.key()) {
             lookup.config
                     .linesOf(target)
@@ -169,7 +179,12 @@ record UsedBy(Lookup lookup) {
                 .forEach(h -> tests.add(Reach.at(h.site(), 1, "test")));
         lookup.testCallers(generated).forEach(h -> tests.add(Reach.at(h.site(), 1, "test")));
         lookup.memberUses(r.members(), true).forEach(u -> tests.add(Reach.at(u, "test")));
+        tests.addAll(w.webTests);
         rows.addAll(fold(tests));
+        if (rows.isEmpty() && r.none() && web.size() == 1) {
+            WebSymbol d = web.get(0);
+            out.append(Lookup.targetRow(d.name(), d.file(), d.line()));
+        }
         if (rows.isEmpty() && r.members().size() == 1 && r.methods().isEmpty()) {
             Lookup.Member m = r.members().get(0);
             out.append(Lookup.targetRow(m.display(), m.owner().file.path, m.member().line()));
@@ -245,7 +260,7 @@ record UsedBy(Lookup lookup) {
         return lookup.index.webDecls().stream().filter(d -> d.name().equals(target)).toList();
     }
 
-    /** The declaration rows of a web type, and the web files that use it (none on a name tie). */
+    /** The declaration rows of a web type and of the schema it stands for. */
     private void webTypeRows(String target, List<WebDecl> decls, Walk w) {
         decls.forEach(d -> w.rows.add(new Reach(d.file(), d.line(), d.name(), 1, "type")));
         if (decls.size() == 1) {
@@ -254,16 +269,71 @@ record UsedBy(Lookup lookup) {
                     .webLinks(target)
                     .forEach(d -> w.rows.add(new Reach(d.file(), d.line(), d.name(), 1, "type")));
         }
-        for (WebUse u : lookup.index.webUses(target)) {
-            w.rows.add(
-                    new Reach(
-                            u.file(),
-                            u.line(),
-                            u.who().isEmpty() ? target : u.who(),
-                            1,
-                            null,
-                            true));
+    }
+
+    /**
+     * The TypeScript declarations a target names. Beside a Java member only the fields of a
+     * generated client model count: they are the same field on the wire.
+     */
+    private List<WebSymbol> webSymbols(String target, Resolved r) {
+        if (!r.routes().isEmpty() || r.key() || lookup.index.webFiles().isEmpty()) {
+            return List.of();
         }
+        List<WebSymbol> all = lookup.index.symbols().find(target);
+        if (r.none() || !r.types().isEmpty()) {
+            return all;
+        }
+        boolean field = !r.members().isEmpty();
+        return field ? all.stream().filter(d -> lookup.index.symbols().generated(d)).toList() : List.of();
+    }
+
+    /** The uses of web declarations, then of what uses them, level by level. */
+    private void webUses(List<WebSymbol> targets, List<WebDecl> types, int max, Walk w) {
+        if (lookup.index.webFiles().isEmpty()) {
+            return;
+        }
+        Symbols symbols = lookup.index.symbols();
+        List<WebSymbol> level = new ArrayList<>(targets);
+        if (types.size() == 1) {
+            lookup.index.webLinks(types.get(0).name()).forEach(l -> level.addAll(symbols.find(l.name())));
+        }
+        Set<WebSymbol> seen = new HashSet<>(level);
+        Map<Integer, List<WebSymbol>> byDepth = new HashMap<>();
+        byDepth.put(1, level);
+        if (max > 1) {
+            // the functions that send a request the Java walk reached
+            for (Reach r : List.copyOf(w.rows)) {
+                WebSymbol by = r.depth() < max ? symbols.around(r.file(), r.line()) : null;
+                if (by != null && seen.add(by)) {
+                    byDepth.computeIfAbsent(r.depth() + 1, k -> new ArrayList<>()).add(by);
+                }
+            }
+        }
+        for (int depth = 1; depth <= max && w.rows.size() <= ROW_BUDGET; depth++) {
+            for (WebSymbol t : byDepth.getOrDefault(depth, List.of())) {
+                String of = targets.size() > 1 && depth == 1 ? "of " + t.file() + ":" + t.line() : null;
+                for (WebUse u : symbols.uses(t)) {
+                    String how = join(of, u.template() ? "template" : null, u.test() ? "test" : null);
+                    Reach row = new Reach(u.file(), u.line(), u.who(), depth, how, true);
+                    if (u.test()) {
+                        if (depth == 1) {
+                            w.webTests.add(row);
+                        }
+                        continue;
+                    }
+                    w.rows.add(row);
+                    WebSymbol by = depth < max ? symbols.around(u) : null;
+                    if (by != null && seen.add(by)) {
+                        byDepth.computeIfAbsent(depth + 1, k -> new ArrayList<>()).add(by);
+                    }
+                }
+            }
+        }
+    }
+
+    private static String join(String... tags) {
+        String all = Stream.of(tags).filter(Objects::nonNull).collect(Collectors.joining("; "));
+        return all.isEmpty() ? null : all;
     }
 
     /** Joined web calls that literally name the type. */

@@ -2,7 +2,6 @@ package com.dragonsoftworks.javablaze.index.web;
 
 import com.dragonsoftworks.javablaze.model.web.UiRoute;
 import com.dragonsoftworks.javablaze.model.web.WebNode;
-import com.dragonsoftworks.javablaze.rules.web.AngularRouter;
 import com.dragonsoftworks.javablaze.rules.web.Fold;
 import com.dragonsoftworks.javablaze.rules.web.HttpRules;
 import com.dragonsoftworks.javablaze.rules.web.ReactRouter;
@@ -21,7 +20,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Matcher;
 
 /**
  * The React Router routes of a web file: {@code <Route>} elements and route objects, nested paths
@@ -60,7 +58,6 @@ final class Routes {
         final List<Item> elements = new ArrayList<>();
         final List<int[]> allowed = new ArrayList<>();
         final Map<String, int[]> decls = new HashMap<>();
-        final List<String> imports = new ArrayList<>();
         Set<String> linked = Set.of();
         List<Item> live = List.of();
 
@@ -91,9 +88,9 @@ final class Routes {
         sample.values().parallelStream()
                 .forEach(
                         f -> {
-                            syntax.warm(f, objectsQuery());
+                            syntax.warm(f, ReactRouter.objects());
                             syntax.warm(f, ReactRouter.decls());
-                            syntax.warm(f, callsQuery(Syntax.langOf(f)));
+                            syntax.warm(f, ReactRouter.calls());
                             syntax.warm(f, HttpRules.wrapperContext());
                             syntax.warm(f, HttpRules.wrapperTypes());
                             if (Syntax.langOf(f) != Syntax.Lang.TS) {
@@ -138,18 +135,10 @@ final class Routes {
         if (text == null || lang == null || lang == Syntax.Lang.HTML) {
             return null;
         }
-        boolean routes = ReactRouter.HINT.matcher(text).find();
-        boolean module = lang == Syntax.Lang.TS && AngularRouter.MODULE.matcher(text).find();
-        if (!routes && !module) {
+        if (!ReactRouter.HINT.matcher(text).find() || text.contains("@angular/router")) {
             return null;
         }
         Parsed p = new Parsed(file);
-        if (module) {
-            p.imports.addAll(AngularRouter.imports(text));
-        }
-        if (!routes) {
-            return p;
-        }
         read(p, text, lang);
         return p;
     }
@@ -166,7 +155,7 @@ final class Routes {
             p.decls.put(m.get("dn").text(), new int[] {v.start(), v.end()});
         }
         Set<String> passed = new HashSet<>();
-        for (Map<String, WebNode> m : syntax.query(file, text, callsQuery(lang))) {
+        for (Map<String, WebNode> m : syntax.query(file, text, ReactRouter.calls())) {
             WebNode args = m.get("args");
             p.allowed.add(new int[] {args.start(), args.end()});
             for (WebNode a : args.children()) {
@@ -176,18 +165,6 @@ final class Routes {
             }
         }
         passed.forEach(n -> addDecl(p, n));
-    }
-
-    /** The object query of both routers in one pass; they share the {@code path} and children. */
-    private static String objectsQuery() {
-        return ReactRouter.objects() + " " + AngularRouter.objects();
-    }
-
-    /** The router-call query; typescript also gets the Angular patterns, others lack its nodes. */
-    private static String callsQuery(Syntax.@Nullable Lang lang) {
-        return lang == Syntax.Lang.TS
-                ? ReactRouter.calls() + " " + AngularRouter.calls()
-                : ReactRouter.calls();
     }
 
     private static void addDecl(Parsed p, String name) {
@@ -272,20 +249,6 @@ final class Routes {
             return;
         }
         adopt(t, range, it);
-        if (it.linkFile != null) {
-            followImports(t, it, parsed);
-        }
-    }
-
-    /** A module that imports routing modules passes its parent on to their routes; one level only. */
-    private void followImports(Parsed t, Item parent, Map<String, Parsed> parsed) {
-        for (String name : t.imports) {
-            Resolve.Binding b = resolve.bind(t.file, name);
-            Parsed next = b == null ? null : parsed.get(b.file());
-            if (next != null) {
-                adopt(next, null, parent);
-            }
-        }
     }
 
     /** Makes the item the parent of the roots of a file, within a range when given. */
@@ -374,7 +337,7 @@ final class Routes {
 
     private List<Item> objects(String file, String text) {
         Map<Integer, Item> byObject = new HashMap<>();
-        for (Map<String, WebNode> m : syntax.query(file, text, objectsQuery())) {
+        for (Map<String, WebNode> m : syntax.query(file, text, ReactRouter.objects())) {
             WebNode o = m.get("span_o");
             Item it = byObject.computeIfAbsent(o.start(), s -> object(o));
             WebNode named = m.get("cl");
@@ -422,27 +385,8 @@ final class Routes {
                 it.linkFile = lazyFile(file, v);
                 it.componentFile = it.linkFile;
             }
-            case AngularRouter.COMPONENT -> {
-                it.component = "identifier".equals(v.kind()) ? v.text() : null;
-                it.componentFile =
-                        Optional.ofNullable(it.component)
-                                .map(n -> resolve.bind(file, n))
-                                .map(Resolve.Binding::file)
-                                .orElse(null);
-            }
-            case AngularRouter.LOAD_COMPONENT -> {
-                it.componentFile = lazyFile(file, v);
-                it.component = Optional.ofNullable(thenName(v)).orElseGet(() -> lazyName(file, v));
-            }
-            case AngularRouter.LOAD_CHILDREN -> it.linkFile = lazyFile(file, v);
             default -> { }
         }
-    }
-
-    /** The name a loader's {@code .then(m => m.X)} picks, or null. */
-    private static @Nullable String thenName(WebNode loader) {
-        Matcher m = AngularRouter.THEN.matcher(leaves(loader));
-        return m.find() ? m.group(1) : null;
     }
 
     /** Sets what a route shows; a plain name is also the link to a file with nested routes. */

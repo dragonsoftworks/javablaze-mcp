@@ -4,12 +4,15 @@ routes (2)
   src/main/java/shop/OrderController.java:12  GET /api/orders/{id} -> OrderController.get
 
 ### search Order
-declarations (5)
+declarations (8)
   src/main/java/shop/Order.java:3  Order (3 members)
   src/main/java/shop/OrderService.java:6  OrderService
   src/main/java/shop/OrderController.java:7  OrderController
   src/main/java/shop/OrderRepository.java:6  OrderRepository
   web/src/api/orders.ts:6  Order  [type]
+  web/src/api/orders.ts:10  getOrder  [function]
+  web/src/api/orders.ts:15  createOrder  [function]
+  web/src/components/OrdersPage.tsx:4  OrdersPage  [function]
 members: search Order.*
 routes (2)
   src/main/java/shop/OrderController.java:15  POST /api/orders -> OrderController.create

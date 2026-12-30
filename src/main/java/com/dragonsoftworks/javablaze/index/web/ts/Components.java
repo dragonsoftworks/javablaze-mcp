@@ -55,7 +55,7 @@ final class Components {
         if (all == null) {
             List<String> files =
                     project.texts.entrySet().stream()
-                            .filter(e -> Project.typescript(e.getKey()) && KINDS.stream().anyMatch(k -> e.getValue().contains("@" + k + "(")))
+                            .filter(e -> Project.code(e.getKey()) && KINDS.stream().anyMatch(k -> e.getValue().contains("@" + k + "(")))
                             .map(Map.Entry::getKey)
                             .toList();
             project.warm(files);

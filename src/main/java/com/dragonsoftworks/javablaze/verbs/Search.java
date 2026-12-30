@@ -6,6 +6,7 @@ import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.model.web.WebDecl;
+import com.dragonsoftworks.javablaze.model.web.WebSymbol;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -43,7 +44,9 @@ record Search(Lookup lookup) {
         List<FType> found = Stream.concat(named.stream(), near.stream()).toList();
         List<String> types = declarations(found, named);
         types.addAll(webDecls(glob, exact, needle));
+        webNames(glob, exact, needle).stream().filter(row -> !types.contains(row)).forEach(types::add);
         List<String> members = members(exact, pattern.contains("."));
+        members.addAll(webMembers(exact, pattern.contains(".")));
         List<String> routes = routes(glob, exact, needle);
         boolean nothing = types.isEmpty() && members.isEmpty() && routes.isEmpty();
         StringBuilder out = new StringBuilder();
@@ -107,6 +110,41 @@ record Search(Lookup lookup) {
         }
         named.addAll(near);
         return named;
+    }
+
+    /** Web classes, functions, constants, enums and types: named ones first, then near ones. */
+    private List<String> webNames(boolean glob, Pattern exact, String needle) {
+        List<String> named = new ArrayList<>();
+        List<String> near = new ArrayList<>();
+        for (WebSymbol d : lookup.index.symbols().declared()) {
+            if (d.kind().equals("member")) {
+                continue;
+            }
+            if (matches(exact, d.name())) {
+                named.add(Lookup.row(d.file(), d.line(), d.name(), kind(d)));
+            } else if (!glob && d.name().toLowerCase(Locale.ROOT).contains(needle)) {
+                near.add(Lookup.row(d.file(), d.line(), d.name(), kind(d)));
+            }
+        }
+        named.addAll(near);
+        return named;
+    }
+
+    private String kind(WebSymbol d) {
+        return lookup.index.symbols().test(d) ? d.kind() + "; test" : d.kind();
+    }
+
+    /** Members of web classes and interfaces: {@code Type.member} only when the pattern has a dot. */
+    private List<String> webMembers(Pattern exact, boolean dotted) {
+        List<String> rows = new ArrayList<>();
+        for (WebSymbol d : lookup.index.symbols().declared()) {
+            if (d.kind().equals("member")
+                    && (matches(exact, d.name().substring(d.name().indexOf('.') + 1))
+                            || (dotted && matches(exact, d.name())))) {
+                rows.add(Lookup.row(d.file(), d.line(), d.name()));
+            }
+        }
+        return rows;
     }
 
     /** Routes whose path or handler matches: a glob whole, any other text as a part. */

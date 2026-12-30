@@ -311,7 +311,62 @@ final class Wrappers {
                 return null;
             }
             String type = typeOf(receiver, method.start());
-            return type == null ? resolve.instanceOf(file, receiver) : resolve.bind(file, type);
+            if (type != null) {
+                return resolve.bind(file, type);
+            }
+            Resolve.Binding made = resolve.instanceOf(file, receiver);
+            return made != null ? made : inherited(classAt(method.start()), receiver);
+        }
+
+        private @Nullable String classAt(int at) {
+            String in = null;
+            for (FileInfo.Cls c : classes) {
+                in = c.start() <= at && at < c.end() ? c.name() : in;
+            }
+            return in;
+        }
+
+        /** The class a field holds that a base class declares, some levels up. */
+        private Resolve.@Nullable Binding inherited(@Nullable String cls, String field) {
+            Resolve.Binding at = cls == null ? null : new Resolve.Binding(file, cls);
+            for (int up = 0; up < DEPTH && at != null; up++) {
+                String read = requests.text(at.file());
+                // regex: the base class in the head of a class
+                Matcher head =
+                        Pattern.compile("\\bclass\\s+" + Pattern.quote(at.name()) + "\\b[^{]*?\\bextends\\s+(\\w+)")
+                                .matcher(read == null ? "" : read);
+                at = head.find() ? resolve.bind(at.file(), head.group(1)) : null;
+                if (at == null) {
+                    return null;
+                }
+                String type = fieldType(at, field);
+                if (type != null) {
+                    return resolve.bind(at.file(), type);
+                }
+            }
+            return null;
+        }
+
+        private @Nullable String fieldType(Resolve.Binding cls, String field) {
+            String read = requests.text(cls.file());
+            if (read == null || !read.contains(field)) {
+                return null;
+            }
+            List<Map<String, WebNode>> all = new ArrayList<>(syntax.query(cls.file(), read, HttpRules.wrapperContext()));
+            all.addAll(syntax.query(cls.file(), read, HttpRules.wrapperTypes()));
+            WebNode in = null;
+            for (Map<String, WebNode> row : all) {
+                if (row.containsKey("span_c") && row.get("cname").text().equals(cls.name())) {
+                    in = row.get("span_c");
+                }
+            }
+            for (Map<String, WebNode> row : all) {
+                WebNode name = row.get("pn");
+                if (in != null && name != null && name.text().equals(field) && in.start() <= name.start() && name.start() < in.end()) {
+                    return row.get("pt").text();
+                }
+            }
+            return null;
         }
 
         /** The names of a chain {@code a.b.c}, empty when a part is not a plain name. */

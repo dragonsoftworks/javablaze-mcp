@@ -37,8 +37,9 @@ calls (2)
   src/main/java/shop/OrderService.java:7  OrderRepository.load(Long)  [depth 2]
 
 ### used_by OrderRepository.load(Long) depth 5
-used_by (3)
+used_by (4)
   src/main/java/shop/OrderService.java:7  OrderService.find(Long)
   src/main/java/shop/OrderController.java:9  OrderController.get(Long)  [depth 2]
   web/src/App.tsx:5  GET /api/orders/{}  [depth 3]
+  web/src/App.tsx:18  App  [depth 4]
 

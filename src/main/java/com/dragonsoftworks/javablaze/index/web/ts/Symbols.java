@@ -4,6 +4,7 @@ import com.dragonsoftworks.javablaze.index.web.Resolve;
 import com.dragonsoftworks.javablaze.index.web.Syntax;
 import com.dragonsoftworks.javablaze.index.web.ts.Components.Component;
 import com.dragonsoftworks.javablaze.index.web.ts.Project.Symbol;
+import com.dragonsoftworks.javablaze.model.web.UiRoute;
 import com.dragonsoftworks.javablaze.model.web.WebNode;
 import com.dragonsoftworks.javablaze.model.web.WebSymbol;
 import com.dragonsoftworks.javablaze.model.web.WebUse;
@@ -34,6 +35,7 @@ public final class Symbols {
                     + query("(function_declaration name: (_) @function)")
                     + query("(generator_function_declaration name: (_) @function)")
                     + query("(lexical_declaration (variable_declarator name: (identifier) @const))")
+                    + query("(ambient_declaration (lexical_declaration (variable_declarator name: (identifier) @const)))")
                     + owned("class_declaration", "class_body", "public_field_definition")
                     + owned("class_declaration", "class_body", "method_definition")
                     + owned("class_declaration", "class_body", "abstract_method_signature")
@@ -56,10 +58,11 @@ public final class Symbols {
     private final Types types;
     private final Components components;
     private @Nullable List<WebSymbol> declared;
+    private @Nullable List<UiRoute> screens;
 
-    public Symbols(Syntax syntax, Path root, List<String> files) {
+    public Symbols(Syntax syntax, Path root, List<String> files, List<String> tests) {
         this.syntax = syntax;
-        this.project = new Project(syntax, new Resolve(syntax, root), root, files);
+        this.project = new Project(syntax, new Resolve(syntax, root), root, files, tests);
         this.types = new Types(project);
         this.components = new Components(project, types);
     }
@@ -69,7 +72,7 @@ public final class Symbols {
         if (declared == null) {
             declared =
                     project.texts.entrySet().parallelStream()
-                            .filter(e -> Project.typescript(e.getKey()))
+                            .filter(e -> Project.code(e.getKey()))
                             .flatMap(e -> declaredIn(e.getKey(), e.getValue()).stream())
                             .distinct()
                             .sorted(
@@ -101,6 +104,66 @@ public final class Symbols {
         return out;
     }
 
+    /** Whether a declaration stands in test code. */
+    public boolean test(WebSymbol d) {
+        return project.test(d.file());
+    }
+
+    /** Whether a client generator wrote the file of a declaration. */
+    public boolean generated(WebSymbol d) {
+        return project.generated(d.file());
+    }
+
+    /** The declaration around a line of a web file: the member of a class, else the top-level name. */
+    public synchronized @Nullable WebSymbol around(String file, int line) {
+        Source s = project.texts.containsKey(file) && Project.code(file) && !project.generated(file) ? project.source(file) : null;
+        if (s == null) {
+            return null;
+        }
+        Node best = null;
+        for (Node top : s.root.children) {
+            if (top.line <= line && !top.is("import_statement", "comment")) {
+                best = top;
+            }
+        }
+        if (best == null) {
+            return null;
+        }
+        Node inside = best;
+        Node c = best.is("export_statement") ? best.get("declaration") : best;
+        if (c != null && c.is(Scopes.CLASSES)) {
+            for (Node m : Scopes.members(c)) {
+                if (m.line <= line) {
+                    inside = m;
+                }
+            }
+        }
+        Node leaf = inside;
+        while (leaf.first() != null) {
+            leaf = leaf.first();
+        }
+        return named(file, who(leaf));
+    }
+
+    /** The declaration around a use; a template belongs to its component. */
+    public synchronized @Nullable WebSymbol around(WebUse use) {
+        return use.template()
+                ? declared().stream().filter(d -> d.kind().equals("class") && d.name().equals(use.who())).findFirst().orElse(null)
+                : named(use.file(), use.who());
+    }
+
+    private @Nullable WebSymbol named(String file, String name) {
+        return declared().stream().filter(d -> d.file().equals(file) && d.name().equals(name)).findFirst().orElse(null);
+    }
+
+    /** The screens of an Angular router, sorted by place. */
+    public synchronized List<UiRoute> screens() {
+        if (screens == null) {
+            screens = new Screens(project).all();
+        }
+        return screens;
+    }
+
     // ---- targets
 
     /** What a name or {@code Type.member} stands for, or nothing. */
@@ -109,6 +172,8 @@ public final class Symbols {
             return List.of();
         }
         List<WebSymbol> hits = declared().stream().filter(d -> d.name().equals(target)).toList();
+        List<WebSymbol> main = hits.stream().filter(d -> !test(d)).toList();
+        hits = main.isEmpty() ? hits : main;
         return hits.isEmpty() && target.contains(".") ? inherited(target) : hits;
     }
 
@@ -163,7 +228,7 @@ public final class Symbols {
     private List<Source> holding(String word) {
         List<String> files =
                 project.texts.entrySet().stream()
-                        .filter(e -> Project.typescript(e.getKey()) && e.getValue().contains(word) && !project.generated(e.getKey()))
+                        .filter(e -> Project.code(e.getKey()) && e.getValue().contains(word) && !project.generated(e.getKey()))
                         .map(Map.Entry::getKey)
                         .toList();
         project.warm(files);
@@ -256,7 +321,7 @@ public final class Symbols {
             if (c.template == null || !components.imported(c).contains(target)) {
                 continue;
             }
-            boolean test = Project.test(c.decl.source.path);
+            boolean test = project.test(c.decl.source.path);
             for (Template.Element e : c.template.elements) {
                 if (target.selector.matches(e)) {
                     out.add(new WebUse(c.file, e.line(), c.name, test, true));
@@ -302,10 +367,12 @@ public final class Symbols {
                 }
             }
         }
-        for (Node o : owners) {
-            Component c = components.all().get(o);
-            if (c != null) {
-                inputs(c, name, decls, out);
+        Set<String> bound = boundAs(name, decls);
+        for (Component c : components.all().values()) {
+            for (Node o : owners) {
+                if (c.decl == o || above(c.decl, o, 0)) {
+                    inputs(c, bound, out);
+                }
             }
         }
     }
@@ -386,8 +453,42 @@ public final class Symbols {
         return false;
     }
 
+    /** The attribute names that bind a member: its alias or its name, and the change event of a model. */
+    private static Set<String> boundAs(String name, Set<Node> decls) {
+        Set<String> out = new HashSet<>();
+        for (Node d : decls) {
+            Node call = d.get("value");
+            String maker = "";
+            String as = null;
+            if (call != null && call.is("call_expression")) {
+                Node f = call.get("function");
+                maker = f.is("member_expression") ? f.get("object").text : f.text;
+                for (Node a : Types.arguments(call)) {
+                    Node alias = a.is("object") ? Components.value(a, "alias") : null;
+                    as = alias == null ? as : alias.string();
+                }
+            }
+            for (Node deco : d.children) {
+                Node in = deco.is("decorator") ? deco.first() : null;
+                if (in != null && in.is("call_expression") && in.get("function").text.matches("Input|Output")) {
+                    maker = "input";
+                    List<Node> args = Types.arguments(in);
+                    as = args.isEmpty() ? as : args.get(0).string();
+                }
+            }
+            if (Set.of("input", "output", "model", "outputFromObservable").contains(maker)) {
+                String bound = as == null ? name : as;
+                out.add(bound);
+                if (maker.equals("model")) {
+                    out.add(bound + "Change");
+                }
+            }
+        }
+        return out;
+    }
+
     /** The templates that bind an input, output or model of a component. */
-    private void inputs(Component target, String name, Set<Node> decls, Set<WebUse> out) {
+    private void inputs(Component target, Set<String> bound, Set<WebUse> out) {
         for (Component c : components.all().values()) {
             if (c.template == null || !components.imported(c).contains(target)) {
                 continue;
@@ -395,8 +496,8 @@ public final class Symbols {
             for (Template.Element e : c.template.elements) {
                 for (Template.Attribute a : e.attributes()) {
                     String plain = Selector.plain(a.name());
-                    if (plain.equals(name) && target.selector.matches(e)) {
-                        out.add(new WebUse(c.file, a.line(), c.name, Project.test(c.decl.source.path), true));
+                    if (bound.contains(plain) && target.selector.matches(e)) {
+                        out.add(new WebUse(c.file, a.line(), c.name, project.test(c.decl.source.path), true));
                     }
                 }
             }
@@ -405,11 +506,11 @@ public final class Symbols {
 
     // ---- rows
 
-    private static void add(Node n, Set<WebUse> out) {
+    private void add(Node n, Set<WebUse> out) {
         Source s = n.source;
         boolean template = s.component != null;
         String owner = template ? s.component.source.path : s.path;
-        out.add(new WebUse(s.path, s.line(n), who(n), Project.test(owner), template));
+        out.add(new WebUse(s.path, s.line(n), who(n), project.test(owner), template));
     }
 
     /** The class member or top-level declaration around a node, or the file's name. */

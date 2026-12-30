@@ -1,8 +1,8 @@
-// Scores javablaze's answers about an Angular frontend against the TypeScript language service and Angular's template
-// parser. It asks over MCP, as an agent does.
+// Scores javablaze's answers about an Angular frontend against the TypeScript language service, Angular's template
+// type checker and the app's own route table. It asks over MCP, as an agent does.
 //   node corpus/audit/audit-web.mjs JAR ROOT [misses per group] [group]
 // ROOT/frontend needs its node_modules. Generated client files are declarations here, never users.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -99,6 +99,10 @@ async function ask(name, args) {
     for (const l of text.split('\n')) {
       const m = /^ {2}(\S+):(\d+) {2}(.*)$/.exec(l);
       if (m) rows.push({ file: m[1], line: Number(m[2]), text: m[3] });
+      // folded uses: "also :12, :14, +3"
+      const also = m && /also ([^;\]]*)/.exec(m[3])?.[1].split(', ');
+      for (const a of also ?? []) if (a.startsWith(':')) rows.push({ file: m[1], line: Number(a.slice(1)), text: m[3] });
+      if (also?.at(-1).startsWith('+') && m[1].endsWith('.html')) (rows.cut ??= new Map()).set(m[1], Number(/ x(\d+)/.exec(m[3])[1]));
     }
     if (!text.includes('more (page')) break;
   }
@@ -129,13 +133,18 @@ class Score {
 }
 const sample = (all) => all.filter((_, i) => i % Math.ceil(all.length / MOST) === 0);
 
+/** The places of a template: a line of its own file, or the class that holds it. */
+const placeKey = (file, at) => (file.endsWith('.html') ? `${file}:${at}` : around(file, at));
+
 /** Uses of the name at a node outside the generated client and the declaration, imports and exports left out. */
 function refs(source, nameNode) {
   const main = new Set();
   const tests = new Set();
+  const definitions = new Set([`${source.fileName}:${nameNode.getStart(source)}`]);
   for (const group of service.findReferences(source.fileName, nameNode.getStart(source)) ?? []) {
     for (const r of group.references) {
-      if (r.isDefinition || generated(r.fileName) || !r.fileName.startsWith(front)) continue;
+      if (r.isDefinition) definitions.add(`${r.fileName}:${r.textSpan.start}`);
+      if (r.isDefinition || generated(r.fileName) || !r.fileName.startsWith(front) || r.fileName.includes('/node_modules/')) continue;
       const s = program.getSourceFile(r.fileName);
       if (!s) continue;
       let n = token(s, r.textSpan.start);
@@ -144,6 +153,7 @@ function refs(source, nameNode) {
       (spec(r.fileName) ? tests : main).add(around(rel(r.fileName), line(s, r.textSpan.start)));
     }
   }
+  for (const d of definitions) for (const u of memberUses.get(d) ?? []) (u.inSpec ? tests : main).add(placeKey(u.file, u.line));
   return { main, tests };
 }
 function token(s, pos) {
@@ -152,7 +162,8 @@ function token(s, pos) {
   ts.forEachChild(s, go);
   return hit;
 }
-const webKeys = (rows) => new Set(rows.filter((r) => r.file.endsWith('.ts') && !generated('/' + r.file)).map((r) => around(r.file, r.line)));
+// the compiler checks no template of a class a spec keeps to itself: such rows stay out of the score
+const webKeys = (rows) => new Set(rows.filter((r) => r.file.endsWith('.ts') && !/template; test/.test(r.text) && !generated('/' + r.file)).map((r) => around(r.file, r.line)));
 const selfKeys = (s, n) => around(rel(s.fileName), line(s, n.getStart(s)));
 
 // ---- templates: which component uses which, by selector
@@ -227,6 +238,60 @@ for (const c of components) {
   }
 }
 
+// ---- templates: the members each expression, input and output stands for, as Angular's compiler types them
+const memberUses = new Map();
+{
+  const cli = await import(require.resolve('@angular/compiler-cli'));
+  const configured = cli.readConfiguration(path.join(front, 'tsconfig.app.json')).options;
+  const opts = { ...configured, _enableTemplateTypeChecker: true, strictTemplates: true, typeCheckHostBindings: true };
+  const compiled = cli.createProgram({ rootNames: list, options: opts, host: cli.createCompilerHost({ options: opts }) });
+  const typed = compiled.compiler.getTemplateTypeChecker();
+  class Nodes extends ng.CombinedRecursiveAstVisitor {
+    all = new Set();
+    visit(n) { if (n) this.all.add(n); return super.visit(n); }
+  }
+  const put = (sym, place) => {
+    for (const d of sym?.declarations ?? []) {
+      const at = (d.name ?? d).getStart?.();
+      const key = `${d.getSourceFile().fileName}:${at}`;
+      if (!memberUses.has(key)) memberUses.set(key, new Set());
+      memberUses.get(key).add(place);
+    }
+  };
+  const texts = new Map();
+  const lineAt = (file, offset) => {
+    if (!texts.has(file)) texts.set(file, fs.readFileSync(file, 'utf8'));
+    return texts.get(file).slice(0, offset).split('\n').length;
+  };
+  const symbol = (x) => { try { return typed.getTsSymbolOfSymbol(x); } catch { return undefined; } };
+  const read = (cls, roots, file, inSpec) => {
+    const nodes = new Nodes();
+    roots.forEach((n) => nodes.visit(n));
+    for (const n of nodes.all) {
+      const expression = /^(Safe)?PropertyRead$/.test(n.constructor.name);
+      if (!expression && !/^(BoundAttribute|TextAttribute|BoundEvent)$/.test(n.constructor.name)) continue;
+      const found = typed.getSymbolOfNode(n, cls);
+      // a template variable is no use of what it was made from
+      if (!found || (expression && [3, 4, 11].includes(found.kind))) continue;
+      const line = lineAt(file, expression ? n.nameSpan.start : (n.keySpan ?? n.sourceSpan).start.offset);
+      for (const b of found.bindings ?? [found]) put(symbol(b), { file: rel(file), line, inSpec });
+    }
+  };
+  for (const f of compiled.getTsProgram().getSourceFiles()) {
+    if (f.isDeclarationFile || !f.fileName.startsWith(front)) continue;
+    const go = (n) => {
+      if (ts.isClassDeclaration(n) && n.name) {
+        const roots = typed.getTemplate(n) ?? [];
+        if (roots.length) read(n, roots, path.resolve(front, roots[0].sourceSpan.start.file.url), spec(f.fileName));
+        const host = typed.getHostElement?.(n);
+        if (host) read(n, [...host.bindings, ...host.listeners], f.fileName, spec(f.fileName));
+      }
+      ts.forEachChild(n, go);
+    };
+    go(f);
+  }
+}
+
 // ---- A. routes: the callers of the generated client method
 {
   const s = new Score('web route callers');
@@ -240,7 +305,7 @@ for (const c of components) {
         const url = raw.replace(/\$\{this\.configuration\.encodeParam\(\{name: "([^"]+)"[^}]*\}\)\}/g, '{$1}');
         const { main, tests } = refs(f, m.name);
         const q = `${verb.toUpperCase()} ${url}`;
-        s.add(`used_by ${q}`, main, tests, webKeys(await ask('used_by', { target: q })));
+        s.add(`used_by ${q}`, main, tests, webKeys((await ask('used_by', { target: q })).filter((r) => !r.text.includes('[path reference'))));
       }
     }
   }
@@ -251,66 +316,11 @@ for (const c of components) {
 {
   const s = new Score('entry_points ui routes');
   const want = new Set();
-  const target = (sym) => { while (sym && sym.flags & ts.SymbolFlags.Alias) sym = checker.getAliasedSymbol(sym); return sym; };
-  const seen = new Set();
-  const loaded = (fn) => {
-    // () => import("x").then((m) => m.Y), or () => import("x") with a default export
-    let mod; let member = 'default';
-    const go = (n) => {
-      if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword) mod = n.arguments[0];
-      if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text === 'then') {
-        const b = n.arguments[0]?.body;
-        if (b && ts.isPropertyAccessExpression(b)) member = b.name.text;
-      }
-      ts.forEachChild(n, go);
-    };
-    go(fn);
-    const m = mod && checker.getSymbolAtLocation(mod);
-    return m && target(checker.getExportsOfModule(m).find((x) => x.name === member));
-  };
-  const initial = (sym) => {
-    const d = target(sym)?.declarations?.[0];
-    if (!d) return undefined;
-    if (ts.isVariableDeclaration(d)) return d.initializer;
-    if (ts.isExportAssignment(d)) return d.expression;
-    return undefined;
-  };
-  const join = (a, b) => ('/' + a + '/' + b).replace(/\/+/g, '/').replace(/(.)\/$/, '$1');
-  const routes = (e, base, depth) => {
-    if (!e || depth > 12) return;
-    if (ts.isAsExpression(e) || ts.isSatisfiesExpression(e) || ts.isParenthesizedExpression(e)) return routes(e.expression, base, depth);
-    if (ts.isIdentifier(e)) return routes(initial(checker.getSymbolAtLocation(e)), base, depth + 1);
-    if (ts.isSpreadElement(e)) return routes(e.expression, base, depth);
-    if (ts.isArrayLiteralExpression(e)) return e.elements.forEach((x) => routes(x, base, depth));
-    if (ts.isConditionalExpression(e)) { routes(e.whenTrue, base, depth); return routes(e.whenFalse, base, depth); }
-    if (ts.isCallExpression(e)) {
-      // a function that returns routes, or a call on an array of routes
-      const d = target(checker.getSymbolAtLocation(e.expression))?.declarations?.[0];
-      const f = d && ts.isVariableDeclaration(d) ? d.initializer : d;
-      if (f?.body && generated(f.getSourceFile().fileName) === false && f.getSourceFile().fileName.startsWith(front)) {
-        if (!ts.isBlock(f.body)) return routes(f.body, base, depth + 1);
-        ts.forEachChild(f.body, (x) => ts.isReturnStatement(x) && routes(x.expression, base, depth + 1));
-      } else if (ts.isPropertyAccessExpression(e.expression)) routes(e.expression.expression, base, depth + 1);
-      return;
-    }
-    if (!ts.isObjectLiteralExpression(e)) return;
-    const get = (k) => { const p = e.properties.find((x) => x.name?.getText() === k); return p && (ts.isShorthandPropertyAssignment(p) ? p.name : p.initializer ?? p); };
-    e.properties.filter(ts.isSpreadAssignment).forEach((x) => routes(x.expression, base, depth + 1));
-    const p = get('path');
-    const text = p && (ts.isStringLiteralLike(p) ? p.text : checker.getTypeAtLocation(p).value);
-    const full = text === undefined ? base : join(base, text);
-    const shown = get('component') ? target(checker.getSymbolAtLocation(get('component')))?.name : get('loadComponent') ? classOf(loaded(get('loadComponent'))) : undefined;
-    if (shown) want.add(`${full} -> ${shown}`);
-    if (get('children')) routes(get('children'), full, depth + 1);
-    if (get('loadChildren')) {
-      const l = loaded(get('loadChildren'));
-      const key = full + '|' + l?.declarations?.[0]?.getSourceFile().fileName + (l?.name ?? '');
-      if (l && !seen.has(key)) { seen.add(key); routes(initial(l), full, depth + 1); }
-    }
-  };
-  const classOf = (sym) => sym && (sym.name === 'default' ? sym.declarations?.[0]?.name?.text ?? initial(sym)?.getText() : sym.name);
-  const app = own.find((x) => x.fileName.endsWith('/app/app.routes.ts'));
-  if (app) for (const st of app.statements) if (ts.isVariableStatement(st)) for (const d of st.declarationList.declarations) if (d.name.getText(app) === 'routes') routes(d.initializer, '', 0);
+  if (fs.existsSync(path.join(front, 'src/app/app.routes.ts'))) {
+    const run = spawnSync('node', [path.join(import.meta.dirname, 'ng-routes.mjs'), front], { encoding: 'utf8' });
+    if (run.stderr) console.log(run.stderr.trim().split('\n').slice(0, 5).join('\n'));
+    run.stdout.split('\n').filter(Boolean).forEach((r) => want.add(r));
+  }
   const got = new Set((await ask('entry_points', { filter: 'ui routes' })).map((r) => r.text.replace(/ {2}\[.*/, '')));
   for (const one of new Set([...want, ...got])) s.add('entry_points ui routes', want.has(one) ? new Set([one]) : new Set(), new Set(), got.has(one) ? new Set([one]) : new Set());
   if (want.size || got.size) s.print();
@@ -370,11 +380,18 @@ for (const c of components) {
     const { main, tests } = refs(s, m.name);
     tests.add(around(rel(s.fileName), line(s, m.name.getStart(s))));
     const q = `${c.name.text}.${m.name.text}`;
-    member.add(`used_by ${q}`, main, tests, webKeys(await ask('used_by', { target: q })));
+    const rows = await ask('used_by', { target: q });
+    // lines a folded row counts but does not print
+    for (const [f, n] of rows.cut ?? []) {
+      const wanted = [...main].filter((k) => k.startsWith(`${f}:`));
+      if (n >= wanted.length) wanted.filter((k) => !rows.some((r) => k === `${f}:${r.line}`)).forEach((k) => main.delete(k));
+    }
+    const html = rows.filter((r) => r.file.endsWith('.html')).map((r) => placeKey(r.file, r.line));
+    member.add(`used_by ${q}`, main, tests, new Set([...webKeys(rows), ...html]));
   }
   for (const [s, n] of sample([...jobs.type, ...jobs.klass, ...jobs.fn].filter(once))) {
     const place = `${rel(s.fileName)}:${line(s, n.name.getStart(s))}`;
-    const got = (await ask('search', { pattern: n.name.text })).filter((r) => /\.ts$/.test(r.file) && r.text.replace(/ {2}\[.*| \(.*/g, '') === n.name.text).map((r) => `${r.file}:${r.line}`);
+    const got = (await ask('search', { pattern: n.name.text })).filter((r) => !/test\]/.test(r.text) && /\.ts$/.test(r.file) && r.text.replace(/ {2}\[.*| \(.*/g, '') === n.name.text).map((r) => `${r.file}:${r.line}`);
     search.add(`search ${n.name.text}`, new Set([place]), new Set(), new Set(got));
   }
   [type, klass, template, fn, member, search].forEach((x) => x.print());

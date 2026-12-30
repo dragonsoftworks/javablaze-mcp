@@ -2,6 +2,8 @@ package com.dragonsoftworks.javablaze.index.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import com.dragonsoftworks.javablaze.index.web.ts.Symbols;
+
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -22,9 +24,14 @@ class AngularRoutesTest {
                         "src/app/users/users.routes.ts",
                         "src/app/admin/admin.module.ts",
                         "src/app/admin/admin-routing.module.ts",
+                        "src/app/home.component.ts",
+                        "src/app/lazy.component.ts",
+                        "src/app/admin/panel.component.ts",
+                        "src/app/users/list.component.ts",
+                        "src/app/users/detail.component.ts",
                         "src/app/notroute.ts");
         List<String> rows =
-                WebIndex.build(Syntax.standard(), root, files).uiRoutes().stream()
+                new Symbols(Syntax.standard(), root, files, List.of()).screens().stream()
                         .map(r -> r.path() + " " + r.component() + "@" + r.componentFile() + " " + r.file() + ":" + r.line())
                         .sorted()
                         .toList();

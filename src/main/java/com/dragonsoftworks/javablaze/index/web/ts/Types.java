@@ -169,7 +169,9 @@ final class Types {
     private @Nullable Ty name(Node at, String name) {
         Node local = Scopes.local(at, name);
         if (local != null) {
-            return declared(local, NO_ENV);
+            Ty known = declared(local, NO_ENV);
+            Node narrowed = known == null || known instanceof Ty.Union ? narrowed(at, name) : null;
+            return narrowed == null ? known : instance(of(narrowed));
         }
         Source s = at.source;
         if (s.component != null) {
@@ -177,6 +179,57 @@ final class Types {
             return ref != null ? ref : member(new Ty.Inst(s.component, List.of()), name);
         }
         return value(project.top(s, name));
+    }
+
+    /** The class an {@code instanceof} around or before a node proves a name to be, or null. */
+    private static @Nullable Node narrowed(Node at, String name) {
+        Node below = at;
+        for (Node n = at.parent; n != null && !n.is(Scopes.FUNCTIONS); below = n, n = n.parent) {
+            Node test = null;
+            if (n.is("binary_expression") && n.of("&&") != null && below == n.get("right")) {
+                test = n.get("left");
+            } else if (n.is("if_statement", "ternary_expression") && below == n.get("consequence")) {
+                test = n.get("condition");
+            }
+            Node c = test == null ? null : proved(test, name);
+            if (c != null) {
+                return c;
+            }
+            if (n.is("statement_block")) {
+                // if (!(e instanceof X)) return;
+                for (Node s : n.children) {
+                    if (s == below) {
+                        break;
+                    }
+                    Node not = s.is("if_statement") && leaves(s.get("consequence")) ? s.get("condition").first() : null;
+                    c = not != null && not.is("unary_expression") && not.of("!") != null ? proved(not.get("argument"), name) : null;
+                    if (c != null) {
+                        return c;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean leaves(Node s) {
+        Node last = s.is("statement_block") && !s.parts().isEmpty() ? s.parts().get(s.parts().size() - 1) : s;
+        return last.is("return_statement", "throw_statement", "continue_statement", "break_statement");
+    }
+
+    /** The class {@code name instanceof X} names in a test, alone or in a chain of {@code &&}. */
+    private static @Nullable Node proved(Node test, String name) {
+        if (test.is("parenthesized_expression")) {
+            return proved(test.first(), name);
+        }
+        if (!test.is("binary_expression")) {
+            return null;
+        }
+        if (test.of("&&") != null) {
+            Node left = proved(test.get("left"), name);
+            return left != null ? left : proved(test.get("right"), name);
+        }
+        return test.of("instanceof") != null && test.get("left").text.equals(name) ? test.get("right") : null;
     }
 
     private @Nullable Ty value(@Nullable Symbol s) {
@@ -544,7 +597,7 @@ final class Types {
         return async ? ext("Promise", unwrap(out, "Promise")) : out;
     }
 
-    private static void returns(Node n, List<Node> out) {
+    static void returns(Node n, List<Node> out) {
         for (Node c : n.children) {
             if (c.is("return_statement")) {
                 if (c.first() != null) {

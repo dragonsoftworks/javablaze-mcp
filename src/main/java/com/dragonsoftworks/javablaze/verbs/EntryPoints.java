@@ -4,15 +4,18 @@ import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Route;
+import com.dragonsoftworks.javablaze.model.web.UiRoute;
 import com.dragonsoftworks.javablaze.rules.spring.SpringListeners;
 import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 
 /** {@code entry_points}: the routes, listeners and scheduled methods. */
 record EntryPoints(Lookup lookup) {
@@ -82,7 +85,12 @@ record EntryPoints(Lookup lookup) {
     }
 
     private List<String> uiRows(String substring) {
-        return lookup.index.web().uiRoutes().stream()
+        if (lookup.index.webFiles().isEmpty()) {
+            return List.of();
+        }
+        return Stream.concat(
+                        lookup.index.web().uiRoutes().stream(), lookup.index.symbols().screens().stream())
+                .sorted(Comparator.comparing(UiRoute::file).thenComparingInt(UiRoute::line))
                 .map(u -> Lookup.row(u.file(), u.line(), u.path() + " -> " + u.component()))
                 .filter(row -> row.contains(substring))
                 .toList();

@@ -114,7 +114,11 @@ final class Template {
     private void read() {
         while (at < text.length()) {
             char c = text.charAt(at);
-            if (text.startsWith("{{", at)) {
+            if (text.startsWith("{{{", at)) {
+                // a plural case that starts with a value
+                braces.push(false);
+                to(at + 1);
+            } else if (text.startsWith("{{", at)) {
                 int end = closing(at + 2, "}}");
                 expression(text.substring(at + 2, end), line);
                 to(end + 2);

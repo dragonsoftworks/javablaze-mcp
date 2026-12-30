@@ -2,7 +2,6 @@ package com.dragonsoftworks.javablaze.index.web;
 
 import com.dragonsoftworks.javablaze.model.web.WebDecl;
 import com.dragonsoftworks.javablaze.model.web.WebNode;
-import com.dragonsoftworks.javablaze.model.web.WebUse;
 import com.dragonsoftworks.javablaze.rules.web.Schemas;
 
 import org.jspecify.annotations.Nullable;
@@ -20,8 +19,7 @@ import java.util.Set;
 
 /**
  * Top-level TypeScript {@code type} and {@code interface} declarations and schema consts
- * ({@code const X = z.object(...)}), and the web files that use a declared name. Names only: no
- * type is resolved.
+ * ({@code const X = z.object(...)}). Names only: no type is resolved.
  */
 public final class Decls {
 
@@ -155,58 +153,6 @@ public final class Decls {
             at = "member_expression".equals(at.kind()) ? at.child("object") : at.child("function");
         }
         return "";
-    }
-
-    /** The uses of a declared name in other files that import it, and in its own file. */
-    public static List<WebUse> uses(Syntax syntax, Path root, List<String> files, WebDecl decl) {
-        if (!decl.name().matches("[A-Za-z0-9_$]+")) {
-            return List.of();
-        }
-        String pattern =
-                "((identifier) @id (#eq? @id \"" + decl.name() + "\"))"
-                        + " ((type_identifier) @id (#eq? @id \"" + decl.name() + "\"))"
-                        + " (import_specifier name: (identifier) @imp (#eq? @imp \""
-                        + decl.name()
-                        + "\"))";
-        return files.parallelStream()
-                .flatMap(f -> usesIn(syntax, root, f, decl, pattern).stream())
-                .sorted(
-                        Comparator.comparing(WebUse::file)
-                                .thenComparingInt(WebUse::line)
-                                .thenComparing(WebUse::who))
-                .toList();
-    }
-
-    private static List<WebUse> usesIn(
-            Syntax syntax, Path root, String file, WebDecl decl, String pattern) {
-        String text = read(root, file);
-        Syntax.Lang lang = Syntax.langOf(file);
-        if (text == null || lang == null || lang == Syntax.Lang.HTML || !text.contains(decl.name())) {
-            return List.of();
-        }
-        boolean own = file.equals(decl.file());
-        boolean imported = own;
-        List<WebNode> ids = new ArrayList<>();
-        List<Integer> imports = new ArrayList<>();
-        for (Map<String, WebNode> row : syntax.query(file, text, pattern)) {
-            if (row.containsKey("imp")) {
-                imported = true;
-                imports.add(row.get("imp").start());
-            } else if (!(own && row.get("id").line() == decl.line())) {
-                ids.add(row.get("id"));
-            }
-        }
-        if (!imported) {
-            return List.of();
-        }
-        FileInfo info = FileInfo.read(syntax, file, text).info();
-        List<WebUse> out = new ArrayList<>();
-        for (WebNode id : ids) {
-            if (!imports.contains(id.start())) {
-                out.add(new WebUse(file, id.line(), info.functionAt(id.start())));
-            }
-        }
-        return out;
     }
 
     private static @Nullable String read(Path root, String file) {

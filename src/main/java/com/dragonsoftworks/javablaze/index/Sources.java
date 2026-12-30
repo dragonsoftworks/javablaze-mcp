@@ -13,11 +13,13 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -28,7 +30,7 @@ import java.util.stream.Stream;
 public final class Sources {
 
     /** The files one listing names. */
-    public record Listing(List<String> sources, List<String> configs, List<String> web) {}
+    public record Listing(List<String> sources, List<String> configs, List<String> web, List<String> webTests) {}
 
     private static final Set<String> OUTPUT_FOLDERS = Set.of("target", "build");
 
@@ -65,12 +67,14 @@ public final class Sources {
                 sources.javaSources().stream()
                         .filter(r -> isGenerated(r) || !inOutputFolder(r))
                         .toList();
-        return new Listing(java, configs, sources.webSources());
+        Map<Boolean, List<String>> web =
+                sources.webSources().stream().collect(Collectors.partitioningBy(Sources::isWebTest));
+        return new Listing(java, configs, web.get(false), web.get(true));
     }
 
     /** Folders no web walk enters (dependency and output folders come from the shared rules). */
     private static final Set<String> WEB_SKIPPED =
-            Set.of("dist", "build", "target", "coverage", "__tests__");
+            Set.of("dist", "build", "target", "coverage");
 
     private static boolean isWebFile(String rel) {
         String n = lastName(rel).toLowerCase(Locale.ROOT);
@@ -80,12 +84,12 @@ public final class Sources {
                         || n.endsWith(".js")
                         || n.endsWith(".jsx")
                         || n.endsWith(".html");
-        return code
-                && !n.endsWith(".d.ts")
-                && !n.endsWith(".min.js")
-                && !n.contains(".test.")
-                && !n.contains(".spec.")
-                && !readsAsTestPath(rel);
+        return code && !n.endsWith(".d.ts") && !n.endsWith(".min.js");
+    }
+
+    private static boolean isWebTest(String rel) {
+        String n = lastName(rel).toLowerCase(Locale.ROOT);
+        return n.contains(".test.") || n.contains(".spec.") || readsAsTestPath(rel);
     }
 
     private static boolean webPruned(String folder) {

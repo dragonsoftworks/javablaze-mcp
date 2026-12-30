@@ -1,0 +1,181 @@
+package com.dragonsoftworks.javablaze.index.web.ts;
+
+import com.dragonsoftworks.javablaze.index.web.ts.Values.Arr;
+import com.dragonsoftworks.javablaze.index.web.ts.Values.Any;
+import com.dragonsoftworks.javablaze.index.web.ts.Values.Cls;
+import com.dragonsoftworks.javablaze.index.web.ts.Values.Field;
+import com.dragonsoftworks.javablaze.index.web.ts.Values.Fun;
+import com.dragonsoftworks.javablaze.index.web.ts.Values.Obj;
+import com.dragonsoftworks.javablaze.index.web.ts.Values.Str;
+import com.dragonsoftworks.javablaze.index.web.ts.Values.Value;
+import com.dragonsoftworks.javablaze.model.web.UiRoute;
+
+import org.jspecify.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * The screens of an Angular router: the tables given to {@code provideRouter} and {@code RouterModule.forRoot}, with
+ * what they load. In code without such a call every table typed {@code Routes} is a root. A route whose path cannot be
+ * told gives no row.
+ */
+final class Screens {
+
+    private static final int DEPTH = 16;
+
+    private final Project project;
+    private final Values values;
+    private final Set<UiRoute> out = new LinkedHashSet<>();
+
+    Screens(Project project) {
+        this.project = project;
+        this.values = new Values(project);
+    }
+
+    List<UiRoute> all() {
+        List<Node> roots = arguments("provideRouter", "forRoot");
+        if (roots.isEmpty()) {
+            roots = tables();
+        }
+        roots.forEach(r -> routes(values.of(r, Map.of()), "", 0));
+        return out.stream()
+                .sorted(
+                        Comparator.comparing(UiRoute::file)
+                                .thenComparingInt(UiRoute::line)
+                                .thenComparing(UiRoute::path)
+                                .thenComparing(UiRoute::component))
+                .toList();
+    }
+
+    private List<Source> holding(String... words) {
+        List<String> files = new ArrayList<>();
+        project.texts.forEach(
+                (file, text) -> {
+                    boolean has = false;
+                    for (String w : words) {
+                        has |= text.contains(w);
+                    }
+                    if (has && Project.code(file) && !project.test(file) && text.contains("@angular/router")) {
+                        files.add(file);
+                    }
+                });
+        project.warm(files);
+        return files.stream().map(project::source).filter(java.util.Objects::nonNull).toList();
+    }
+
+    /** The first arguments of the calls of a router function. */
+    private List<Node> arguments(String... names) {
+        List<Node> found = new ArrayList<>();
+        for (Source s : holding(names)) {
+            for (String name : names) {
+                for (Node n : s.leaves(name)) {
+                    Node call = n.parent.is("member_expression") ? n.parent.parent : n.parent;
+                    if (call.is("call_expression") && !Types.arguments(call).isEmpty()) {
+                        found.add(Types.arguments(call).get(0));
+                    }
+                }
+            }
+        }
+        return found;
+    }
+
+    /** The values of the top-level tables with the type {@code Routes}. */
+    private List<Node> tables() {
+        List<Node> found = new ArrayList<>();
+        for (Source s : holding("Routes")) {
+            for (Node n : s.leaves("Routes")) {
+                if (n.parent.is("satisfies_expression")) {
+                    found.add(n.parent.first());
+                } else if (n.parent.is("type_annotation") && n.parent.parent.is("variable_declarator")) {
+                    found.add(n.parent.parent.get("value"));
+                }
+            }
+        }
+        return found;
+    }
+
+    private void routes(@Nullable Value v, String base, int depth) {
+        if (depth > DEPTH) {
+            return;
+        }
+        if (v instanceof Arr a) {
+            a.items().forEach(i -> routes(i, base, depth));
+        } else if (v instanceof Any any) {
+            any.options().forEach(i -> routes(i, base, depth));
+        } else if (v instanceof Cls c) {
+            module(c, base, depth + 1);
+        } else if (v instanceof Obj o) {
+            route(o, base, depth);
+        }
+    }
+
+    private void route(Obj o, String base, int depth) {
+        String full = base;
+        if (o.fields().containsKey("path")) {
+            if (!(values.member(o, "path") instanceof Str s)) {
+                return;
+            }
+            full = tidy(base + "/" + s.text());
+        }
+        shown(o, "component", values.member(o, "component"), full);
+        shown(o, "loadComponent", loaded(values.member(o, "loadComponent")), full);
+        routes(values.member(o, "children"), full, depth + 1);
+        routes(loaded(values.member(o, "loadChildren")), full, depth + 1);
+    }
+
+    /** What a loader gives; a module stands for its default export. */
+    private @Nullable Value loaded(@Nullable Value loader) {
+        Value v = loader instanceof Fun f ? values.apply(f, List.of()) : null;
+        return v instanceof Values.Mod m ? values.member(m, "default") : v;
+    }
+
+    private void shown(Obj o, String key, @Nullable Value v, String full) {
+        if (v instanceof Any any) {
+            any.options().forEach(x -> shown(o, key, x, full));
+        }
+        if (v instanceof Cls c && !c.name().isEmpty()) {
+            Field f = o.fields().get(key);
+            Node at = f.at();
+            while (!at.is("object")) {
+                at = at.parent;
+            }
+            String file = c.decl() == null ? null : c.decl().source.path;
+            out.add(new UiRoute(full.isEmpty() ? "/" : full, c.name(), file, at.source.path, at.line));
+        }
+    }
+
+    /** The tables of an NgModule: its own {@code forChild} and those of the modules it imports. */
+    private void module(Cls c, String base, int depth) {
+        Node d = c.decl();
+        if (d == null || depth > DEPTH) {
+            return;
+        }
+        Node holder = d.parent.is("export_statement") ? d.parent : d;
+        for (Node deco : java.util.stream.Stream.concat(holder.children.stream(), d.children.stream()).distinct().toList()) {
+            Node call = deco.is("decorator") ? deco.first() : null;
+            if (call == null || !call.is("call_expression") || Types.arguments(call).isEmpty()) {
+                continue;
+            }
+            Node imports = Components.value(Types.arguments(call).get(0), "imports");
+            for (Node i : imports == null ? List.<Node>of() : imports.parts()) {
+                Node f = i.is("call_expression") ? i.get("function") : null;
+                boolean child = f != null && f.is("member_expression") && f.get("property").text.equals("forChild");
+                if (child && !Types.arguments(i).isEmpty()) {
+                    routes(values.of(Types.arguments(i).get(0), Map.of()), base, depth + 1);
+                } else if (i.is("identifier") && values.of(i, Map.of()) instanceof Cls next) {
+                    module(next, base, depth + 1);
+                }
+            }
+        }
+    }
+
+    private static String tidy(String path) {
+        String p = ("/" + path).replaceAll("/{2,}", "/");
+        return p.length() > 1 && p.endsWith("/") ? p.substring(0, p.length() - 1) : p;
+    }
+}
