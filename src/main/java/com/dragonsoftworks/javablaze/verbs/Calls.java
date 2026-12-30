@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /** {@code calls}: what a method or a route's handler calls; each method is walked once. */
@@ -63,8 +64,9 @@ record Calls(Lookup lookup) {
 
     private String javaCalls(String target, int max, int page) {
         List<Route> routes = routesOf(target);
-        List<FType> types = typesOf(target, routes);
-        List<FMethod> targets = targetsOf(target, routes, types);
+        Function<String, List<FType>> named = typesNamed(target, routes);
+        List<FType> types = typesOf(target, routes, named);
+        List<FMethod> targets = targetsOf(target, routes, types, named);
         if (targets.isEmpty() && !routes.isEmpty() && types.isEmpty()) {
             // a resolved route without a handler method (a lambda) calls nothing
             StringBuilder row = new StringBuilder(lookup.routeTargets(routes));
@@ -72,7 +74,7 @@ record Calls(Lookup lookup) {
             return row.toString();
         }
         if (targets.isEmpty()) {
-            return types.isEmpty() ? membersOf(target, routes, page) : typeRows(types);
+            return types.isEmpty() ? membersOf(target, routes, named, page) : typeRows(types);
         }
         StringBuilder out = new StringBuilder();
         if (types.isEmpty()) {
@@ -100,15 +102,26 @@ record Calls(Lookup lookup) {
         return routes;
     }
 
-    private List<FType> typesOf(String target, List<Route> routes) {
-        if (routes.isEmpty() && lookup.findMethods(target).isEmpty()) {
+    /** The test types only for a name main code does not have, parameters aside. */
+    private Function<String, List<FType>> typesNamed(String target, List<Route> routes) {
+        boolean main = !routes.isEmpty() || lookup.inJava(target) || lookup.inMain(target);
+        return main ? lookup::findTypes : lookup::findTestTypes;
+    }
+
+    private List<FType> typesOf(
+            String target, List<Route> routes, Function<String, List<FType>> named) {
+        if (routes.isEmpty() && lookup.findMethods(target, named).isEmpty()) {
             // a type is what its methods call
-            return lookup.findTypes(target);
+            return named.apply(target);
         }
         return List.of();
     }
 
-    private List<FMethod> targetsOf(String target, List<Route> routes, List<FType> types) {
+    private List<FMethod> targetsOf(
+            String target,
+            List<Route> routes,
+            List<FType> types,
+            Function<String, List<FType>> named) {
         if (!types.isEmpty()) {
             return types.stream()
                     .flatMap(t -> t.methods.stream())
@@ -116,7 +129,7 @@ record Calls(Lookup lookup) {
                     .toList();
         }
         if (routes.isEmpty()) {
-            return lookup.findMethods(target);
+            return lookup.findMethods(target, named);
         }
         return routes.stream().flatMap(r -> lookup.handlerMethods(r).stream()).toList();
     }
@@ -128,8 +141,10 @@ record Calls(Lookup lookup) {
     }
 
     /** A field or constant has no callees: only what it is, and where; else not found. */
-    private String membersOf(String target, List<Route> routes, int page) {
-        List<Lookup.Member> members = routes.isEmpty() ? lookup.findMembers(target) : List.of();
+    private String membersOf(
+            String target, List<Route> routes, Function<String, List<FType>> named, int page) {
+        List<Lookup.Member> members =
+                routes.isEmpty() ? lookup.findMembers(target, named) : List.of();
         if (members.isEmpty()) {
             return lookup.notFound(target);
         }

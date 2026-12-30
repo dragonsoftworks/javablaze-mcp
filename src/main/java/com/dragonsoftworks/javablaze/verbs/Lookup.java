@@ -29,6 +29,7 @@ import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** The by-name finders and row texts every verb shares; the one owner of how a hit reads. */
 final class Lookup {
@@ -62,7 +63,7 @@ final class Lookup {
     synchronized List<Site> sitesOf(FMethod method) {
         if (sitesByMethod == null) {
             sitesByMethod =
-                    index.allSites()
+                    Stream.concat(index.allSites(), index.allTestSites())
                             .filter(s -> s.ctx.method != null)
                             .collect(Collectors.groupingBy(s -> s.ctx.method));
         }
@@ -116,6 +117,16 @@ final class Lookup {
 
     List<FType> findTypes(String name) {
         return named(index.types(Names.simple(name)), name);
+    }
+
+    /** Whether main code has the name without the parameters written after it. */
+    boolean inMain(String asked) {
+        int paren = asked.indexOf('(');
+        if (paren < 0) {
+            return false;
+        }
+        String bare = asked.substring(0, paren);
+        return !findMethods(bare).isEmpty() || !findTypes(bare).isEmpty();
     }
 
     /** As #findTypes, among the types of test files. */
@@ -172,11 +183,16 @@ final class Lookup {
      * theirs.
      */
     List<FType> inheritingOwners(String target) {
+        return inheritingOwners(target, this::findTypes);
+    }
+
+    /** As #inheritingOwners, on the types the function gives for the owner. */
+    List<FType> inheritingOwners(String target, Function<String, List<FType>> types) {
         TargetText t = TargetText.split(target);
         if (t == null) {
             return List.of();
         }
-        return findTypes(t.owner()).stream()
+        return types.apply(t.owner()).stream()
                 .filter(ty -> !declares(ty, t) && ancestorDeclares(ty, t))
                 .toList();
     }

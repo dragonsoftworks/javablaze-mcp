@@ -157,4 +157,30 @@ class SuggestionsTest {
         int rows = out.split("did you mean  ", -1).length - 1;
         assertTrue(rows > 0 && rows <= 5, out);
     }
+
+    @Test
+    void aTestTypeSuggestsItsOwnMembersOnly(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "p/Order.java", "package p; class Order { void place() {} }");
+        Fixtures.write(
+                root,
+                "src/test/java/p/OrderTest.java",
+                "package p; class OrderTest { void plaice() {} }");
+
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by OrderTest.place");
+
+        assertTrue(out.contains("OrderTest.plaice()"), out);
+        assertFalse(out.contains("Order.place"), out);
+    }
+
+    @Test
+    void aMisspeltTestTypeSuggestsTestTypesAfterMainOnes(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "p/OrderLifeSet.java", "package p; class OrderLifeSet {}");
+        Fixtures.write(
+                root, "src/test/java/p/OrderLifeTest.java", "package p; class OrderLifeTest {}");
+
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by OrderLifeTes");
+
+        int main = out.indexOf("OrderLifeSet");
+        assertTrue(main >= 0 && main < out.indexOf("OrderLifeTest"), out);
+    }
 }

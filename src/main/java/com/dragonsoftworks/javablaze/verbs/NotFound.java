@@ -12,6 +12,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.stream.Stream;
 
 /**
  * The reply for an unknown name: Not found, followed by up to five real names from the index: same
@@ -51,15 +52,34 @@ final class NotFound {
             return nearRoutes(asked.substring(0, space), asked.substring(space + 1));
         }
         AskedName name = AskedName.read(asked);
-        lookup.findTypes(name.typeQuery()).forEach(t -> name.typeNames().add(t.fqn));
-        List<Suggestion> all = javaNames();
+        List<FType> main = lookup.findTypes(name.typeQuery());
+        List<FType> test = main.isEmpty() ? lookup.findTestTypes(name.typeQuery()) : List.of();
+        Stream.concat(main.stream(), test.stream()).forEach(t -> name.typeNames().add(t.fqn));
+        NameRanking ranking = new NameRanking(name);
+        if (!test.isEmpty()) {
+            // a test type is asked: its own members, no strangers from main code
+            return ranking.closest(javaNames(test));
+        }
+        List<Suggestion> all = javaNames(lookup.index.allTypes());
         addWebNames(all, name);
-        return new NameRanking(name).closest(all);
+        List<Pick> picks = new ArrayList<>(ranking.closest(all));
+        if (main.isEmpty()) {
+            // a misspelt test type: test types fill what the main names leave
+            ranking
+                    .closest(
+                            javaNames(lookup.index.testTypes().toList()).stream()
+                                    .filter(Suggestion::type)
+                                    .toList())
+                    .stream()
+                    .limit(Pick.SHOWN - picks.size())
+                    .forEach(picks::add);
+        }
+        return picks;
     }
 
-    private List<Suggestion> javaNames() {
+    private List<Suggestion> javaNames(List<FType> types) {
         List<Suggestion> all = new ArrayList<>();
-        for (FType t : lookup.index.allTypes()) {
+        for (FType t : types) {
             if (t.simple.startsWith("<anon")) {
                 continue;
             }

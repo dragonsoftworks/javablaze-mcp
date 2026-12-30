@@ -48,7 +48,8 @@ record Source(Lookup lookup) {
                 return out.toString();
             }
             // test code answers only for a name main code does not have, parameters aside
-            if (inMain(asked) || !find(asked, lookup::findTestTypes, methods, types, members)) {
+            if (lookup.inMain(asked)
+                    || !find(asked, lookup::findTestTypes, methods, types, members)) {
                 return lookup.notFound(asked);
             }
         }
@@ -96,16 +97,6 @@ record Source(Lookup lookup) {
             members.addAll(lookup.findMembers(asked, typesNamed));
         }
         return !methods.isEmpty() || !types.isEmpty() || !members.isEmpty();
-    }
-
-    /** Whether main code has the name without the parameters written after it. */
-    private boolean inMain(String asked) {
-        int paren = asked.indexOf('(');
-        if (paren < 0) {
-            return false;
-        }
-        String bare = asked.substring(0, paren);
-        return !lookup.findMethods(bare).isEmpty() || !lookup.findTypes(bare).isEmpty();
     }
 
     /** A row, tagged when it stands in test code. */

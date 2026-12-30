@@ -606,6 +606,11 @@ public final class SourceIndex implements Corpus {
         return sitesByName.getOrDefault(name, List.of());
     }
 
+    /** Every call site in test code. */
+    public Stream<Site> allTestSites() {
+        return testSitesByName.values().stream().flatMap(List::stream);
+    }
+
     /** Every call site in project code. */
     public Stream<Site> allSites() {
         return sitesByName.values().stream().flatMap(List::stream);
