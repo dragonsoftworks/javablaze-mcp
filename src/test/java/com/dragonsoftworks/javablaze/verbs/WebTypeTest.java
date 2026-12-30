@@ -375,6 +375,33 @@ class WebTypeTest {
     }
 
     @Test
+    void aComponentDoesNotSeeWhatItsModuleOnlyExports(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"@angular/core\": \"20.0.0\" } }");
+        Fixtures.write(
+                root,
+                "web/src/gadget.ts",
+                "import { Component, NgModule } from '@angular/core';\n"
+                        + "@Component({ selector: 'app-gadget', template: '' })\n"
+                        + "export class Gadget {}\n"
+                        + "@NgModule({ declarations: [Gadget], exports: [Gadget] })\n"
+                        + "export class GadgetModule {}\n");
+        Fixtures.write(
+                root,
+                "web/src/leaf.ts",
+                "import { Component, NgModule } from '@angular/core';\n"
+                        + "import { GadgetModule } from './gadget';\n"
+                        + "@Component({ selector: 'app-leaf', template: '<app-gadget/>' })\n"
+                        + "export class Leaf {}\n"
+                        + "@NgModule({ declarations: [Leaf], exports: [GadgetModule] })\n"
+                        + "export class LeafModule {}\n");
+        String answer = new Grammar(SourceIndex.build(root, 2)).answer("used_by Gadget");
+        assertFalse(answer.contains("web/src/leaf.ts"), answer);
+    }
+
+    @Test
     void anInputDecoratorOnAnAccessorOrWithOptionsBindsTheTemplate(@TempDir Path root)
             throws Exception {
         Fixtures.write(

@@ -316,7 +316,6 @@ final class Components {
         out.addAll(declared);
         seen.add(m.decl());
         open(m.imports(), out, 0, true, seen);
-        open(m.exports(), out, 0, true, seen);
     }
 
     private Set<Component> declared(NgModule m) {

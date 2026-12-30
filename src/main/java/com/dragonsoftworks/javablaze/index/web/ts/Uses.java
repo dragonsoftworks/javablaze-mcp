@@ -110,7 +110,10 @@ final class Uses {
         Set<String> names = exportedAs(target.name());
         Set<Source> files = new LinkedHashSet<>();
         names.forEach(n -> files.addAll(holding(n)));
-        files.addAll(importing(target.file()));
+        // importers name a default export as they like; any other name stands in their text
+        if (names.contains("default") || wanted.equals(project.export(target.file(), "default"))) {
+            files.addAll(importing(target.file()));
+        }
         for (Source s : files) {
             useLeaves(s, localNames(s, target, wanted), out);
             for (Node n : s.leaves(target.name())) {
