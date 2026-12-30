@@ -117,4 +117,26 @@ class CallsDepthPagingTest {
         assertFalse(out.contains("C.c"), out);
         assertTrue(out.contains("calls (1)"), out);
     }
+
+    @Test
+    void callsAtDifferentDepthsAreNotFoldedTogether(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/A.java",
+                "package p;\n"
+                        + "class A {\n"
+                        + "  B b;\n"
+                        + "  T t;\n"
+                        + "  void a() {\n"
+                        + "    b.b();\n"
+                        + "    t.t();\n"
+                        + "  }\n"
+                        + "}\n"
+                        + "class B { T t; void b() { t.t(); } }\n"
+                        + "class T { void t() {} }");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("calls A.a");
+        assertFalse(out.contains("T.t() x2"), out);
+        assertTrue(out.contains("depth 2"), out);
+        assertTrue(out.contains("calls (3)"), out);
+    }
 }

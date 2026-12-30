@@ -71,8 +71,9 @@ class WebCallsTest {
         assertTrue(source.contains("Cart.java:3-3"), source);
         assertTrue(source.contains("web/src/cart.ts:9-10  Cart.total"), source);
         String calls = g.answer("calls Cart.total");
-        assertTrue(calls.contains("web calls (2)"), calls);
+        assertTrue(calls.contains("web calls (3)"), calls);
         assertTrue(calls.contains("web/src/cart.ts:10  Cart.tax"), calls);
+        assertTrue(calls.contains("web/src/cart.ts:11  round  [depth 2]"), calls);
         assertFalse(g.answer("calls Orders.all").contains("web calls"));
     }
 }
