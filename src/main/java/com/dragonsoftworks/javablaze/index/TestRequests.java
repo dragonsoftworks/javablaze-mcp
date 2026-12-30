@@ -1,5 +1,6 @@
 package com.dragonsoftworks.javablaze.index;
 
+import com.dragonsoftworks.javablaze.index.RequestRules.Raw;
 import com.dragonsoftworks.javablaze.index.TestValues.Piece;
 import com.dragonsoftworks.javablaze.index.web.Join;
 import com.dragonsoftworks.javablaze.model.FFile;
@@ -19,7 +20,6 @@ import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -36,12 +36,6 @@ public final class TestRequests {
 
     private static final int MAX_HELPERS = 4;
 
-    private static final Set<String> BUILDER_VERBS =
-            Set.of("get", "post", "put", "patch", "delete", "head", "options", "trace");
-
-    private static final Set<String> TEMPLATE_METHODS =
-            Set.of("getForObject", "getForEntity", "postForEntity", "postForObject");
-
     private final SourceIndex index;
     private List<TestRequest> all;
 
@@ -56,8 +50,6 @@ public final class TestRequests {
         }
         return all;
     }
-
-    private record Raw(FMethod method, ArgExpr path, ArgExpr verb, int line) {}
 
     private record Draft(
             FType type,
@@ -79,8 +71,9 @@ public final class TestRequests {
     private List<TestRequest> build() {
         Data data = data();
         List<Raw> raws = new ArrayList<>();
+        RequestRules rules = new RequestRules(data.args(), data.consts());
         for (Site site : data.testSites()) {
-            Raw raw = raw(site, data);
+            Raw raw = rules.read(site);
             if (raw != null) {
                 raws.add(raw);
             }
@@ -171,97 +164,6 @@ public final class TestRequests {
             }
         }
         return out;
-    }
-
-    private @Nullable Raw raw(Site s, Data data) {
-        FMethod method = s.ctx != null ? s.ctx.method : null;
-        if (method == null || method.owner == null) {
-            return null;
-        }
-        Raw raw = uriRaw(s, method, data);
-        if (raw == null) {
-            raw = performRaw(s, method, data);
-        }
-        if (raw == null) {
-            raw = templateRaw(s, method, data);
-        }
-        return raw != null ? raw : exchangeRaw(s, method, data);
-    }
-
-    private @Nullable Raw uriRaw(Site s, FMethod method, Data data) {
-        if (!"uri".equals(s.name) || s.argc < 1) {
-            return null;
-        }
-        if (!(s.recv instanceof TExpr.CallOf call)) {
-            return null;
-        }
-        ArgExpr verb = verbOfCall(call.site(), data.args());
-        if (verb == null) {
-            return null;
-        }
-        return new Raw(method, arg(s, 0, data.args()), verb, s.line);
-    }
-
-    private @Nullable Raw performRaw(Site s, FMethod method, Data data) {
-        if (!"perform".equals(s.name) || s.argc < 1 || s.args.isEmpty()) {
-            return null;
-        }
-        if (!(s.args.get(0) instanceof TExpr.CallOf call)) {
-            return null;
-        }
-        Site builder = builderCall(call.site());
-        if (builder == null || builder.argc < 1) {
-            return null;
-        }
-        String verb = builder.name.toUpperCase(Locale.ROOT);
-        return new Raw(method, arg(builder, 0, data.args()), new ArgExpr.Lit(verb), s.line);
-    }
-
-    private @Nullable Raw templateRaw(Site s, FMethod method, Data data) {
-        if (!TEMPLATE_METHODS.contains(s.name) || s.argc < 1) {
-            return null;
-        }
-        String verb = s.name.startsWith("get") ? "GET" : "POST";
-        return new Raw(method, arg(s, 0, data.args()), new ArgExpr.Lit(verb), s.line);
-    }
-
-    private @Nullable Raw exchangeRaw(Site s, FMethod method, Data data) {
-        if (!"exchange".equals(s.name) || s.argc < 2) {
-            return null;
-        }
-        ArgExpr verb = arg(s, 1, data.args());
-        if (!TestValues.plausibleVerb(verb, method, data.consts())) {
-            return null;
-        }
-        return new Raw(method, arg(s, 0, data.args()), verb, s.line);
-    }
-
-    private @Nullable ArgExpr verbOfCall(Site site, Map<Site, List<ArgExpr>> args) {
-        if (BUILDER_VERBS.contains(site.name)) {
-            return new ArgExpr.Lit(site.name.toUpperCase(Locale.ROOT));
-        }
-        if ("method".equals(site.name) && site.argc >= 1) {
-            return arg(site, 0, args);
-        }
-        if (site.recv instanceof TExpr.CallOf call) {
-            return verbOfCall(call.site(), args);
-        }
-        return null;
-    }
-
-    private @Nullable Site builderCall(Site site) {
-        if (BUILDER_VERBS.contains(site.name)) {
-            return site;
-        }
-        if (site.recv instanceof TExpr.CallOf call) {
-            return builderCall(call.site());
-        }
-        return null;
-    }
-
-    private static ArgExpr arg(Site s, int i, Map<Site, List<ArgExpr>> args) {
-        List<ArgExpr> list = args.get(s);
-        return list != null && i >= 0 && i < list.size() ? list.get(i) : new ArgExpr.Unknown();
     }
 
     private void expand(Draft d, List<Draft> out, Data data) {
