@@ -322,4 +322,122 @@ class TestRequestsTest {
                 rows(new TestRequests(SourceIndex.build(dir, 1)).all()),
                 rows(new TestRequests(index).all()));
     }
+
+    private void items() throws Exception {
+        write(
+                "src/main/java/shop/ItemController.java",
+                """
+                package shop;
+                import org.springframework.web.bind.annotation.*;
+                @RestController
+                class ItemController {
+                  @GetMapping("/items/{id}") void one() {}
+                  @PostMapping("/items") void add() {}
+                  @PutMapping("/items/{id}") void put() {}
+                  @PatchMapping("/items/{id}") void patch() {}
+                  @DeleteMapping("/items/{id}") void del() {}
+                  @GetMapping("/api/items") void api() {}
+                  @GetMapping("/v2/items") void v2() {}
+                }
+                """);
+    }
+
+    @Test
+    void restAssuredCallsReachTheirRoutesWithTheBasePathOfTheClass() throws Exception {
+        items();
+        write(
+                "src/test/java/shop/AssuredTest.java",
+                """
+                package shop;
+                import static io.restassured.RestAssured.*;
+                import io.restassured.RestAssured;
+                import org.junit.jupiter.api.Test;
+                class AssuredTest {
+                  java.util.Map<String, String> map;
+                  @Test void chain() { given().when().get("/items/{id}", 1); }
+                  @Test void body() { given().body("x").post("/items"); }
+                  @Test void bare() { get("/items/1"); }
+                  @Test void qualified() { RestAssured.put("/items/1"); }
+                  @Test void others() { when().patch("/items/1"); delete("http://localhost/items/1"); }
+                  @Test void notARequest() { map.get("/items/1"); }
+                  @Test void spec(io.restassured.specification.RequestSpecification spec) {
+                    spec.get("/items/1");
+                  }
+                }
+                """);
+        write(
+                "src/test/java/shop/BasedTest.java",
+                """
+                package shop;
+                import static io.restassured.RestAssured.given;
+                import io.restassured.RestAssured;
+                import org.junit.jupiter.api.BeforeAll;
+                import org.junit.jupiter.api.Test;
+                class BasedTest {
+                  static final String BASE = "/api";
+                  @BeforeAll static void setUp() { RestAssured.basePath = BASE; }
+                  @Test void fromTheClass() { given().get("/items"); }
+                  @Test void fromTheChain() { given().basePath("/v2/").when().get("items"); }
+                }
+                """);
+        write(
+                "src/test/java/shop/PlainTest.java",
+                """
+                package shop;
+                import org.junit.jupiter.api.Test;
+                class PlainTest {
+                  @Test void plain() { get("/items/1"); }
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /items/{id} by chain:7",
+                        "POST /items by body:8",
+                        "GET /items/{id} by bare:9",
+                        "PUT /items/{id} by qualified:10",
+                        "DELETE /items/{id} by others:11",
+                        "PATCH /items/{id} by others:11",
+                        "GET /items/{id} by spec:14",
+                        "GET /api/items by fromTheClass:9",
+                        "GET /v2/items by fromTheChain:10"),
+                rows(requests(root)));
+    }
+
+    @Test
+    void templatePutDeleteAndPatchReachTheirRoutes() throws Exception {
+        items();
+        write(
+                "src/test/java/shop/TemplateBase.java",
+                """
+                package shop;
+                import org.springframework.boot.test.web.client.TestRestTemplate;
+                class TemplateBase {
+                  TestRestTemplate inherited;
+                }
+                """);
+        write(
+                "src/test/java/shop/TemplateTest.java",
+                """
+                package shop;
+                import org.junit.jupiter.api.Test;
+                import org.springframework.boot.test.web.client.TestRestTemplate;
+                import org.springframework.web.client.RestTemplate;
+                class TemplateTest extends TemplateBase {
+                  TestRestTemplate rest;
+                  java.util.Map<String, String> map;
+                  @Test void put() { rest.put("/items/{id}", "x", 1); }
+                  @Test void del() { inherited.delete("/items/{id}", 1); }
+                  @Test void patch() { rest.patchForObject("/items/{id}", "x", String.class, 1); }
+                  @Test void local(RestTemplate plain) { plain.delete("/items/1"); }
+                  @Test void others() { map.put("/items/1", "x"); map.delete("/items/1"); }
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "PUT /items/{id} by put:8",
+                        "DELETE /items/{id} by del:9",
+                        "PATCH /items/{id} by patch:10",
+                        "DELETE /items/{id} by local:11"),
+                rows(requests(root)));
+    }
 }
