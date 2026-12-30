@@ -213,7 +213,14 @@ record UsedBy(Lookup lookup) {
         Set<WebSymbol> declared = new LinkedHashSet<>(web);
         types.forEach(t -> declared.addAll(lookup.index.symbols().find(t.name())));
         return new Tests.Target(
-                methods, r.types(), r.members(), w.named, users, onward(r), List.copyOf(declared));
+                r.routes(),
+                methods,
+                r.types(),
+                r.members(),
+                w.named,
+                users,
+                onward(r),
+                List.copyOf(declared));
     }
 
     /** What goes on from a field beside a method of its name would drown that method's callers. */

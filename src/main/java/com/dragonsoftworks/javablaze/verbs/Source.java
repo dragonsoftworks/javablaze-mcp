@@ -200,6 +200,7 @@ record Source(Lookup lookup) {
         if (method || type) {
             Tests.Target target =
                     new Tests.Target(
+                            List.of(),
                             methods,
                             types,
                             List.of(),
@@ -238,7 +239,8 @@ record Source(Lookup lookup) {
                 && !lookup.index.symbols().test(web.get(0))) {
             Tests.Target target =
                     new Tests.Target(
-                            List.of(), List.of(), List.of(), List.of(), List.of(), false, web);
+                            List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), false,
+                            web);
             new Tests(lookup).section(out, target, Set.of());
         }
     }

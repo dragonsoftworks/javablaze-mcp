@@ -2,6 +2,7 @@ package com.dragonsoftworks.javablaze.verbs;
 
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
+import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.model.web.WebSymbol;
 
 import java.util.ArrayList;
@@ -23,6 +24,7 @@ record Tests(Lookup lookup) {
     /**
      * What tests are looked for.
      *
+     * @param routes the routes named
      * @param methods the Java methods named
      * @param types the Java types named
      * @param members the Java fields and constants named
@@ -32,6 +34,7 @@ record Tests(Lookup lookup) {
      * @param web the TypeScript declarations named
      */
     record Target(
+            List<Route> routes,
             List<FMethod> methods,
             List<FType> types,
             List<Lookup.Member> members,

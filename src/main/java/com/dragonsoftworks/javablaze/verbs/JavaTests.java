@@ -4,6 +4,7 @@ import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.MemberUse;
+import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.model.TypeUse;
 
 import java.util.ArrayList;
@@ -13,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /**
@@ -62,7 +64,9 @@ record JavaTests(
             List<FType> named = steps == 1 ? target.named() : List.of();
             // the ways a test reaches a method of the level
             testCalls(at, named, steps);
-            mainCallers(at, named);
+            int step = steps;
+            requests(r -> r.handler() != null && handledBy(r, at.keySet()), step);
+            mainCallers(at, named, step);
             users.stream().filter(seen::add).forEach(m -> next.add(new Node(m, false, 1, false)));
             users = List.of();
             level.clear();
@@ -74,6 +78,7 @@ record JavaTests(
 
     /** The test code that names a member or a type of the target. */
     private void direct(Tests.Target target) {
+        requests(r -> lambda(r) && target.routes().contains(r), 1);
         for (MemberUse u : lookup.memberUses(target.members(), true)) {
             reached(u.ctx(), 1, null);
         }
@@ -128,7 +133,28 @@ record JavaTests(
         return null;
     }
 
-    private void mainCallers(Map<FMethod, Node> at, List<FType> named) {
+    /** The tests that request a route over HTTP. */
+    private void requests(Predicate<Route> wanted, int steps) {
+        lookup.testRequests()
+                .forEach((route, requests) -> {
+                    if (wanted.test(route)) {
+                        String via = route.verb() + " " + route.path();
+                        requests.forEach(q -> reached(q.by(), steps, via));
+                    }
+                });
+    }
+
+    private static boolean lambda(Route route) {
+        return route.handler() == null && route.functional();
+    }
+
+    private boolean handledBy(Route route, Set<FMethod> level) {
+        return level.stream()
+                .filter(m -> m.name.equals(route.handler()))
+                .anyMatch(m -> lookup.handles(route, m, m.line));
+    }
+
+    private void mainCallers(Map<FMethod, Node> at, List<FType> named, int steps) {
         List<FMethod> level =
                 at.values().stream()
                         .filter(n -> !n.helper() && n.depth() < UsedBy.DEPTH)
@@ -136,7 +162,12 @@ record JavaTests(
                         .toList();
         for (Lookup.Hit h : lookup.narrowed(lookup.directCallers(level), named)) {
             FMethod by = h.site().ctx.method;
-            if (by == null || !Lookup.sure(h.res()) || seen.size() >= BUDGET || !seen.add(by)) {
+            if (by == null || !Lookup.sure(h.res())) {
+                continue;
+            }
+            int line = h.site().line;
+            requests(r -> lambda(r) && lookup.handles(r, by, line), steps + 1);
+            if (seen.size() >= BUDGET || !seen.add(by)) {
                 continue;
             }
             FMethod to = h.res().candidates().get(0);
@@ -155,11 +186,16 @@ record JavaTests(
                 && at.enclosing != null) {
             at = at.enclosing;
         }
-        FMethod m = at.method;
-        if (m == null) {
+        if (at.method == null) {
             everyTest(at.type, null, steps, via == null ? "fields" : name(via, at.type));
-        } else if (annotated(m, TEST)) {
-            add(m.owner, m, steps, via == null ? null : name(via, m.owner));
+        } else {
+            reached(at.method, steps, via == null ? null : name(via, at.method.owner));
+        }
+    }
+
+    private void reached(FMethod m, int steps, String via) {
+        if (annotated(m, TEST)) {
+            add(m.owner, m, steps, via);
         } else if (annotated(m, SET_UP)) {
             everyTest(m.owner, m.name, steps, m.name);
         } else if (seen.add(m)) {

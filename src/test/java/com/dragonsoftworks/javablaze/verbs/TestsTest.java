@@ -74,6 +74,7 @@ class TestsTest {
     private static String section(Lookup lookup, String target, String... shown) {
         Tests.Target asked =
                 new Tests.Target(
+                        List.of(),
                         lookup.findMethods(target),
                         List.of(),
                         List.of(),
