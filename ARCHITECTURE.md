@@ -45,8 +45,10 @@ A receiver stays a written type expression (`TExpr`). `ReceiverTyping` resolves 
 one target from the receiver's written type: locals in scope, fields, parameters, imports, supertypes. Resolution runs
 at query time and is memoised per site. It is the front of the classes that do the work: `TypeScope`, `WrittenTypes`,
 `FieldTypes` and `MemberOwners` (names to types), `TypeArguments` and `CallVariables` (what type variables stand for),
-`ExpressionTypes`, `LambdaTypes`, `CallResultTypes` and `LibraryResultTypes` (types of expressions), `CallTargets`, `MethodSearch`, `NameGuess` and `LibraryValues` (the target
-of a site), and `Dispatch` (overrides, overloads, bean wiring). 
+`ExpressionTypes`, `LambdaTypes`, `CallResultTypes` and `LibraryResultTypes` (types of expressions), `CallTargets`,
+`MethodSearch`, `NameGuess` and `LibraryValues` (the target of a site), and `Dispatch` (overrides, overloads, bean
+wiring).
+
 Type variables go through a `Substitution`. `TypeArguments` builds it from a receiver's type arguments and carries it up
 through those written on `extends` and `implements`; `CallVariables` adds a method's own variables, read from the call's
 arguments: a value, a `Class`, or what a lambda gives back. Method results, fields and lambda parameters read their
@@ -211,8 +213,8 @@ recorded in `corpus/LIMITS.md`. Plain `mvn verify` never runs it.
 ## Limits
 
 - A receiver is typed from locals, fields, parameters, imports, supertypes and written type arguments. Of generic
-  library code only the common `java.util` collections, streams, optionals and futures are followed (`JdkLambdas`); a
-  receiver of a known type that lacks the method gives no row.
+  library code only the common `java.util` collections, streams, collectors, comparators, optionals and futures are
+  followed (`JdkLambdas`); a receiver of a known type that lacks the method gives no row.
 - Types outside the sources are known by simple name only.
 - Overloads are told apart by argument count and argument types known by name.
 - A path or constant that is neither a literal nor a same-file or imported constant gives no route.
