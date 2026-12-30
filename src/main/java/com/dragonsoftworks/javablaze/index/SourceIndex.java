@@ -53,7 +53,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -95,7 +94,6 @@ public final class SourceIndex implements Corpus {
     final Map<String, List<MemberUse>> testMemberUses = new HashMap<>();
     final Map<String, List<TypeUse>> typeUses = new HashMap<>();
     final Map<String, List<TypeUse>> testTypeUses = new HashMap<>();
-    final Set<String> packages = new TreeSet<>();
 
     /** Types of test files: seen only when resolving inside a test file, never as targets. */
     private final Map<String, List<FType>> testTypesBySimple = new HashMap<>();
@@ -472,9 +470,6 @@ public final class SourceIndex implements Corpus {
             return;
         }
         files.add(file);
-        if (!file.pkg.isEmpty()) {
-            packages.add(file.pkg);
-        }
         for (FType t : file.types) {
             typesBySimple.computeIfAbsent(t.simple, k -> new ArrayList<>()).add(t);
             typesByFqn.computeIfAbsent(t.fqn, k -> new ArrayList<>()).add(t);
@@ -640,10 +635,6 @@ public final class SourceIndex implements Corpus {
     /** Call sites in test code with this method name. */
     public List<Site> testSites(String name) {
         return testSitesByName.getOrDefault(name, List.of());
-    }
-
-    public Set<String> packages() {
-        return packages;
     }
 
     public List<String> configFiles() {
