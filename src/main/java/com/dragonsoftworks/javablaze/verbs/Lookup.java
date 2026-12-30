@@ -252,10 +252,17 @@ final class Lookup {
     private static void addNamed(List<FMethod> out, FType type, Target t) {
         for (FMethod m : type.methods) {
             if (m.name.equals(t.member())
-                    && (t.sig() == null || String.join(",", m.params).equals(t.sig()))) {
+                    && (t.sig() == null || written(m, t.sig()))) {
                 out.add(m);
             }
         }
+    }
+
+    /** Whether the signature is the method's; its varargs type may be written {@code T[]} or {@code T...}. */
+    private static boolean written(FMethod m, String sig) {
+        String params = String.join(",", m.params);
+        return params.equals(sig)
+                || (m.varargs && ((params + "[]").equals(sig) || (params + "...").equals(sig)));
     }
 
     /** The members a {@code Type.NAME} target names; none when it has parameters or no owner. */
@@ -665,7 +672,12 @@ final class Lookup {
                             .anyMatch(c ->
                                     (typing.reaches(c, t) && typing.dispatchesTo(s, c, t))
                                             || typing.overloadOf(c, t));
-            ReceiverTyping.Bound b = near ? typing.bindOverload(s, t) : null;
+            // a reference names every overload: what it is handed decides among them
+            near |=
+                    s.methodRef
+                            && r.candidates().stream()
+                                    .anyMatch(c -> c.owner == t.owner && c.name.equals(t.name));
+            ReceiverTyping.Bound b = near ? typing.bindOverload(s, t, targets) : null;
             if (b != null && b.binds()) {
                 return Optional.of(new Hit(s, r, b.tag()));
             }

@@ -1,5 +1,6 @@
 package com.dragonsoftworks.javablaze.rules;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -105,6 +106,14 @@ public final class JdkLambdas {
         return FUNCTIONAL.getOrDefault(type, NONE);
     }
 
+    /** The supertypes a library type's own name tells: an exception or a stream class. */
+    public static List<String> namedSupertypes(String type) {
+        if (type.endsWith("Exception") || type.endsWith("Error")) {
+            return List.of("Exception", "RuntimeException", "Throwable");
+        }
+        return type.endsWith("InputStream") ? List.of("InputStream") : List.of();
+    }
+
     /** A JDK method's result: a wrapper type over the parts, or the one part itself. */
     public record Result(String wrap, int[] from) {}
 
@@ -141,6 +150,11 @@ public final class JdkLambdas {
                             Map.of(
                                     "requireNonNull", new Result(null, new int[] {0}),
                                     "requireNonNullElse", new Result(null, new int[] {0})),
+                    "List",
+                            Map.of(
+                                    "of", new Result("List", new int[] {0}),
+                                    "copyOf", new Result("List", new int[] {0})),
+                    "Set", Map.of("of", new Result("Set", new int[] {0})),
                     "Optional",
                             Map.of(
                                     "of", new Result("Optional", new int[] {0}),

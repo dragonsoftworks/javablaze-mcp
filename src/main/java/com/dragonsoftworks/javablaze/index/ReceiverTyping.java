@@ -278,9 +278,14 @@ public final class ReceiverTyping {
         if (bound != null) {
             return resolveName(bound, ctx);
         }
-        List<FType> decls = typeInScope(simple, ctx.file, ctx.type);
+        List<FType> decls =
+                simple.indexOf('.') < 0
+                        ? typeInScope(simple, ctx.file, ctx.type)
+                        // regex: splits a written dotted type name
+                        : qualified(simple.split("\\."), ctx.file, ctx.type);
         if (decls.isEmpty()) {
-            return List.of(new T(simple, null));
+            String last = Names.simple(simple);
+            return simple.equals(last) ? List.of(new T(simple, null)) : resolveName(last, ctx);
         }
         return decls.stream().map(d -> new T(simple, d)).toList();
     }
@@ -380,9 +385,13 @@ public final class ReceiverTyping {
             }
         }
         if (hit.isEmpty()) {
+            Set<T> taken = new LinkedHashSet<>();
             for (FMethod m : resolve(call).candidates()) {
-                hit.add(takenType(m, p));
+                taken.add(takenType(m, p));
             }
+            return taken.size() == 1 && !taken.contains(null)
+                    ? new ArrayList<>(taken)
+                    : List.of();
         }
         if (hit.size() != 1 || hit.contains(null)) {
             return List.of();
@@ -396,7 +405,7 @@ public final class ReceiverTyping {
      * parameter: a type argument of a JDK interface, or the parameter of a source interface's one
      * method. Null when neither says.
      */
-    private FType takenType(FMethod m, LambdaParam p) {
+    private T takenType(FMethod m, LambdaParam p) {
         if (p.arg() >= m.params.size() || m.params.get(p.arg()) == null) {
             return null;
         }
@@ -421,13 +430,16 @@ public final class ReceiverTyping {
         return onlyType(abstracts.get(0).params.get(p.param()), abstracts.get(0), iface.file, iface);
     }
 
-    /** The one source type a written name stands for there; a type variable stands for none. */
-    private FType onlyType(String name, FMethod method, FFile file, FType from) {
+    /** The one type a written name stands for there; a type variable stands for none. */
+    private T onlyType(String name, FMethod method, FFile file, FType from) {
         if (name == null || boundOf(name, method, from) != null) {
             return null;
         }
         List<FType> d = typeInScope(name, file, from);
-        return d.size() == 1 ? d.get(0) : null;
+        if (d.size() == 1) {
+            return new T(name, d.get(0));
+        }
+        return d.isEmpty() && name.length() > 2 ? new T(name, null) : null;
     }
 
     private List<T> qualifiedType(QName q, Ctx ctx) {
@@ -538,7 +550,8 @@ public final class ReceiverTyping {
         for (int i : ret.from()) {
             T part = typed ? typeArg(r, i) : valueType(site, i);
             if (part == null) {
-                return List.of();
+                // the factory's own type is known, whatever it holds
+                return ret.wrap() == null ? List.of() : List.of(new T(ret.wrap(), null));
             }
             parts.add(part);
         }
@@ -933,6 +946,9 @@ public final class ReceiverTyping {
     /** resolveOnJavaType: the type's own method, else resolveMethodOnType by its simple name. */
     private FMethod onType(FType t, Site s, int depth) {
         FMethod best = nearest(t.methods, s);
+        if ("<init>".equals(s.name)) {
+            return best;
+        }
         if (best == null) {
             best = inherited(t, s);
         }
@@ -1203,6 +1219,7 @@ public final class ReceiverTyping {
     /** True when c is a same-arity overload of target in one hierarchy. */
     public boolean overloadOf(FMethod c, FMethod target) {
         return c != target
+                && (!"<init>".equals(c.name) || c.owner == target.owner)
                 && c.name.equals(target.name)
                 && c.params.size() == target.params.size()
                 && !c.params.equals(target.params)
@@ -1215,7 +1232,7 @@ public final class ReceiverTyping {
      * Which overload a site binds to, by the argument types known by name: one fitting overload is
      * decided, anything else gets no tag. Null tag: the target has no overloads at this arity.
      */
-    public Bound bindOverload(Site s, FMethod target) {
+    public Bound bindOverload(Site s, FMethod target, List<FMethod> targets) {
         List<FMethod> siblings = methodsIn(target.owner, target.name, s.argc);
         // overloads the receiver's own ancestry adds are rivals of the target too
         for (FType r : receiverTypes(s)) {
@@ -1228,15 +1245,42 @@ public final class ReceiverTyping {
         if (siblings.size() < 2) {
             return new Bound(true, null);
         }
-        if (s.methodRef || s.args.isEmpty()) {
+        if (s.args.isEmpty() || (s.methodRef && !target.isStatic && namesType(s))) {
             return new Bound(true, null);
         }
-        List<FMethod> kept = siblings.stream().filter(m -> fits(m, argNames(s))).toList();
-        if (kept.size() != 1) {
+        List<List<String>> names = argNames(s);
+        boolean reference = s.methodRef;
+        if (reference && names.get(0).isEmpty()) {
             return new Bound(true, null);
+        }
+        List<FMethod> kept =
+                siblings.stream()
+                        .filter(m -> !reference || m.params.size() == names.size())
+                        .filter(m -> fits(m, names))
+                        .toList();
+        // a method that calls its own name with several overloads calls a sibling, not itself
+        boolean self = s.ctx.method == target;
+        boolean fitting = kept.stream().anyMatch(m -> m.params.equals(target.params));
+        if (kept.size() != 1) {
+            // several fit: the target stays only when it is one of them
+            // the types do not pick one: only a question about all of them is answered
+            boolean all =
+                    kept.stream()
+                            .allMatch(m ->
+                                    targets.stream().anyMatch(t -> t.params.equals(m.params)));
+            return new Bound(!self && (kept.isEmpty() || (fitting && all)), null);
         }
         boolean same = kept.get(0).params.equals(target.params);
         return new Bound(same, "overload " + kept.get(0).display());
+    }
+
+    /** Whether a reference is written on a type, as {@code Type::method}. */
+    private boolean namesType(Site s) {
+        return s.recv instanceof Named
+                || (s.recv instanceof Name n
+                        && s.ctx.localAt(n.id(), n.pos()) == null
+                        && fieldOwner(n.id(), s.ctx) == null
+                        && !typeInScope(n.id(), s.ctx.file, s.ctx.type).isEmpty());
     }
 
     private List<List<String>> argNames(Site s) {
@@ -1244,8 +1288,14 @@ public final class ReceiverTyping {
         for (TExpr a : s.args) {
             Set<String> names = new LinkedHashSet<>();
             for (T t : typeOf(a, s.ctx)) {
+                // a type variable says nothing about the argument
+                if (allTypeVariables(List.of(t))) {
+                    continue;
+                }
                 names.add(t.simple());
-                if (t.decl() != null) {
+                if (t.decl() == null) {
+                    names.addAll(JdkLambdas.namedSupertypes(t.simple()));
+                } else {
                     ancestry(t.decl()).forEach(x -> names.add(x.simple));
                 }
             }
@@ -1299,6 +1349,7 @@ public final class ReceiverTyping {
             return true;
         }
         if (!c.name.equals(target.name)
+                || "<init>".equals(c.name)
                 || c.params.size() != target.params.size()
                 || c.isStatic
                 || target.isStatic) {

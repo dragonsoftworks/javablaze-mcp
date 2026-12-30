@@ -57,6 +57,7 @@ import org.eclipse.jdt.internal.compiler.ast.Argument;
 import org.eclipse.jdt.internal.compiler.ast.ArrayReference;
 import org.eclipse.jdt.internal.compiler.ast.ArrayQualifiedTypeReference;
 import org.eclipse.jdt.internal.compiler.ast.ArrayTypeReference;
+import org.eclipse.jdt.internal.compiler.ast.BinaryExpression;
 import org.eclipse.jdt.internal.compiler.ast.Block;
 import org.eclipse.jdt.internal.compiler.ast.CastExpression;
 import org.eclipse.jdt.internal.compiler.ast.ClassLiteralAccess;
@@ -64,6 +65,7 @@ import org.eclipse.jdt.internal.compiler.ast.CompilationUnitDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.CaseStatement;
 import org.eclipse.jdt.internal.compiler.ast.Expression;
+import org.eclipse.jdt.internal.compiler.ast.ExplicitConstructorCall;
 import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.FieldReference;
 import org.eclipse.jdt.internal.compiler.ast.ForStatement;
@@ -72,6 +74,7 @@ import org.eclipse.jdt.internal.compiler.ast.ImportReference;
 import org.eclipse.jdt.internal.compiler.ast.LambdaExpression;
 import org.eclipse.jdt.internal.compiler.ast.LocalDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.MessageSend;
+import org.eclipse.jdt.internal.compiler.ast.OperatorIds;
 import org.eclipse.jdt.internal.compiler.ast.MethodDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.ParameterizedQualifiedTypeReference;
 import org.eclipse.jdt.internal.compiler.ast.ParameterizedSingleTypeReference;
@@ -900,6 +903,9 @@ public final class SourceIndex implements Corpus {
         /** A lambda written as a call argument, to the call's site and the argument's position. */
         final Map<LambdaExpression, Object[]> lambdaAt = new IdentityHashMap<>();
 
+        /** A method reference written as a call argument, to the call's site and the position. */
+        final Map<ReferenceExpression, Object[]> referenceAt = new IdentityHashMap<>();
+
         void local(String name, TExpr type, int from) {
             int end = scopeEnds.isEmpty() ? Integer.MAX_VALUE : scopeEnds.get(scopeEnds.size() - 1);
             ctx().declare(name, type, from, end);
@@ -1116,6 +1122,16 @@ public final class SourceIndex implements Corpus {
             return null;
         }
 
+        /** A {@code +} with a string literal among its operands. */
+        private static boolean concatenation(Expression e) {
+            return e instanceof BinaryExpression b
+                    && ((b.bits & ASTNode.OperatorMASK) >> ASTNode.OperatorSHIFT)
+                            == OperatorIds.PLUS
+                    && (b.left instanceof StringLiteral
+                            || b.right instanceof StringLiteral
+                            || concatenation(b.left));
+        }
+
         /** The type an expression builds or is written as, else unknown. */
         private static TExpr typed(Expression e) {
             if (e instanceof AllocationExpression a && a.type != null) {
@@ -1124,7 +1140,7 @@ public final class SourceIndex implements Corpus {
             if (e instanceof CastExpression c && c.type != null) {
                 return new Named(Names.typeName(c.type));
             }
-            if (e instanceof StringLiteral) {
+            if (e instanceof StringLiteral || concatenation(e)) {
                 return new Named("String");
             }
             if (e instanceof ClassLiteralAccess c) {
@@ -1139,20 +1155,13 @@ public final class SourceIndex implements Corpus {
             site.ctx = ctx();
             site.line = line(a.type != null ? a.type.sourceStart : a.sourceStart);
             site.name = "<init>";
-            site.argc = a.arguments == null ? 0 : a.arguments.length;
-            site.recv =
-                    a.type == null
-                            ? new Unknown()
-                            : new Named(Names.typeName(a.type));
-            if (a.arguments != null) {
-                for (int i = 0; i < a.arguments.length; i++) {
-                    Expression arg = a.arguments[i];
-                    site.args.add(expr(arg));
-                    if (arg instanceof LambdaExpression l) {
-                        lambdaAt.put(l, new Object[] {site, i});
-                    }
-                }
+            if (a.type != null) {
+                site.recv = new Named(Names.typePath(a.type));
+            } else {
+                // an enum constant with arguments builds its own enum
+                site.recv = a.enumConstant != null ? new This() : new Unknown();
             }
+            arguments(site, a.arguments);
             sites.add(site);
         }
 
@@ -1164,6 +1173,33 @@ public final class SourceIndex implements Corpus {
             return true;
         }
 
+        /** {@code super(...)} and {@code this(...)} as written call a constructor. */
+        @Override
+        public boolean visit(ExplicitConstructorCall c, BlockScope s) {
+            if (!c.isImplicitSuper()) {
+                Site site = new Site();
+                site.ctx = ctx();
+                site.line = line(c.sourceStart);
+                site.name = "<init>";
+                site.recv = c.isSuperAccess() ? new Super() : new This();
+                arguments(site, c.arguments);
+                sites.add(site);
+            }
+            return true;
+        }
+
+        private void arguments(Site site, Expression[] args) {
+            site.argc = args == null ? 0 : args.length;
+            for (int i = 0; i < site.argc; i++) {
+                site.args.add(expr(args[i]));
+                if (args[i] instanceof LambdaExpression l) {
+                    lambdaAt.put(l, new Object[] {site, i});
+                } else if (args[i] instanceof ReferenceExpression r) {
+                    referenceAt.put(r, new Object[] {site, i});
+                }
+            }
+        }
+
         @Override
         public boolean visit(MessageSend ms, BlockScope s) {
             Site site = site(ms);
@@ -1171,17 +1207,8 @@ public final class SourceIndex implements Corpus {
             // the exact engine's line: where the method name is, not where the expression starts
             site.line = line((int) (ms.nameSourcePosition >>> 32));
             site.name = new String(ms.selector);
-            site.argc = ms.arguments == null ? 0 : ms.arguments.length;
             site.recv = expr(ms.receiver);
-            if (ms.arguments != null) {
-                for (int i = 0; i < ms.arguments.length; i++) {
-                    Expression a = ms.arguments[i];
-                    site.args.add(expr(a));
-                    if (a instanceof LambdaExpression l) {
-                        lambdaAt.put(l, new Object[] {site, i});
-                    }
-                }
-            }
+            arguments(site, ms.arguments);
             sites.add(site);
             return true;
         }
@@ -1199,6 +1226,11 @@ public final class SourceIndex implements Corpus {
                 site.recv = new Named(Names.typeName(tr));
             } else {
                 site.recv = expr(lhs);
+            }
+            Object[] at = referenceAt.get(re);
+            if (at != null && !re.isConstructorReference()) {
+                // what the functional parameter hands the referenced method picks the overload
+                site.args.add(new LambdaParam((Site) at[0], (Integer) at[1], 0));
             }
             sites.add(site);
             return true;

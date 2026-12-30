@@ -57,7 +57,7 @@ class ReceiverTypingTest {
             boolean near =
                     typing.resolve(s).candidates().stream()
                             .anyMatch(c -> typing.reaches(c, target) || typing.overloadOf(c, target));
-            if (near && typing.bindOverload(s, target).binds()) {
+            if (near && typing.bindOverload(s, target, List.of(target)).binds()) {
                 out.add(s.line);
             }
         }
