@@ -15,7 +15,7 @@ record WrittenTarget(Source source, Lookup lookup) {
     // regex: a source file, # or a colon, then a member; a digit after the colon is a line
     private static final Pattern BEHIND_FILE =
             Pattern.compile(
-                    "([^ (]*?\\.(?:java|tsx?|jsx?|mjs|cjs|html))(::(?=new$)|#|:(?![\\d:]))(.+)");
+                    "(.+?\\.(?:java|tsx?|jsx?|mjs|cjs|html))(::(?=new$)|#|:(?![\\d:]))(.+)");
 
     /** The target to answer, or the reply that says why there is none. */
     record Read(String target, String problem) {}

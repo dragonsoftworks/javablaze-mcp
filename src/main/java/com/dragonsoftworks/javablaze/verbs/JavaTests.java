@@ -1,14 +1,17 @@
 package com.dragonsoftworks.javablaze.verbs;
 
+import com.dragonsoftworks.javablaze.index.ReceiverTyping;
 import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.MemberUse;
 import com.dragonsoftworks.javablaze.model.Route;
+import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TypeUse;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -21,8 +24,7 @@ import java.util.stream.Stream;
  * The Java tests that reach a target: walked from its methods up through callers in main code and
  * through helpers, set-up methods and base classes in test code, one step at a time.
  */
-record JavaTests(
-        Lookup lookup, List<Tests.Found> found, Set<FMethod> seen, List<JavaTests.Node> next) {
+final class JavaTests {
 
     private static final Set<String> TEST =
             Set.of(
@@ -33,10 +35,34 @@ record JavaTests(
                     "Property",
                     "ArchTest");
 
-    private static final Set<String> SET_UP = Set.of("BeforeEach", "BeforeAll");
+    private static final Set<String> SET_UP =
+            Set.of(
+                    "BeforeEach",
+                    "BeforeAll",
+                    "AfterEach",
+                    "AfterAll",
+                    // JUnit 4
+                    "Before",
+                    "BeforeClass",
+                    "After",
+                    "AfterClass",
+                    // TestNG
+                    "BeforeMethod",
+                    "AfterMethod",
+                    "BeforeTest",
+                    "AfterTest",
+                    "BeforeSuite",
+                    "AfterSuite");
 
     /** Main methods one walk may go up from. */
     private static final int BUDGET = UsedBy.ROW_BUDGET;
+
+    private final Lookup lookup;
+    private final List<Tests.Found> found = new ArrayList<>();
+    private final Set<FMethod> seen = new HashSet<>();
+    private final List<Node> next = new ArrayList<>();
+    private final Map<FType, List<FType>> subtypes = new HashMap<>();
+    private final Map<FType, List<FType>> nested = new HashMap<>();
 
     /**
      * A method the walk goes up from.
@@ -50,7 +76,62 @@ record JavaTests(
     }
 
     JavaTests(Lookup lookup) {
-        this(lookup, new ArrayList<>(), new HashSet<>(), new ArrayList<>());
+        this.lookup = lookup;
+        List<FType> testTypes = lookup.index.testTypes().toList();
+        for (FType t : testTypes) {
+            for (FType a : lookup.typing.ancestry(t)) {
+                subtypes.computeIfAbsent(a, k -> new ArrayList<>()).add(t);
+            }
+            if (t.outer != null && t.annotations.contains("Nested")) {
+                nested.computeIfAbsent(t.outer, k -> new ArrayList<>()).add(t);
+            }
+        }
+    }
+
+    /** The tests a concrete class runs: its own, inherited from base classes and nested. */
+    List<FMethod> runs(FType type) {
+        if (!concrete(type)) {
+            return List.of();
+        }
+        List<FMethod> out = new ArrayList<>();
+        collectTests(type, out);
+        collectNestedTests(type, out);
+        return out;
+    }
+
+    private void collectTests(FType type, List<FMethod> out) {
+        List<FMethod> closer = new ArrayList<>();
+        for (FType a : lookup.typing.ancestry(type)) {
+            for (FMethod m : a.methods) {
+                if (isTest(m) && closer.stream().noneMatch(c -> c.overrides(m))) {
+                    out.add(m);
+                }
+            }
+            closer.addAll(a.methods);
+        }
+    }
+
+    private void collectNestedTests(FType outer, List<FMethod> out) {
+        for (FType a : lookup.typing.ancestry(outer)) {
+            for (FType n : nested.getOrDefault(a, List.of())) {
+                if (concrete(n)) {
+                    collectTests(n, out);
+                    collectNestedTests(n, out);
+                }
+            }
+        }
+    }
+
+    private static boolean concrete(FType type) {
+        return type != null && !type.isAbstract && !type.isInterface && !type.isAnnotation;
+    }
+
+    private static FType top(FType type) {
+        FType t = type;
+        while (t.outer != null) {
+            t = t.outer;
+        }
+        return t;
     }
 
     List<Tests.Found> of(Tests.Target target) {
@@ -199,9 +280,9 @@ record JavaTests(
 
     private void reached(FMethod m, int steps, String via) {
         if (annotated(m, TEST)) {
-            add(m.owner, m, steps, via);
+            addTest(m, steps, via);
         } else if (annotated(m, SET_UP)) {
-            everyTest(m.owner, m.name, steps, m.name);
+            everyTest(m.owner, m, steps, m.name);
         } else if (seen.add(m)) {
             next.add(new Node(m, true, 0, false));
         }
@@ -215,35 +296,99 @@ record JavaTests(
         return step.helper() && m.owner == from ? m.name : m.owner.simple + "." + m.name;
     }
 
-    /** Every test of a class, of its subclasses that keep the set-up, and of its nested classes. */
-    private void everyTest(FType type, String setUp, int steps, String via) {
-        if (type == null) {
+    /** The concrete classes whose tests run a test method. */
+    private void addTest(FMethod test, int steps, String via) {
+        FType owner = top(test.owner);
+        if (concrete(owner)) {
+            add(owner, test, steps, via);
             return;
         }
-        List<FType> all = lookup.index.testTypes().toList();
-        List<FType> run = new ArrayList<>();
-        all.stream()
-                .filter(t -> t == type || lookup.typing.isSubtype(t, type))
-                .filter(t -> t == type || t.methods.stream().noneMatch(m -> m.name.equals(setUp)))
-                .forEach(run::add);
-        List.copyOf(run).forEach(outer -> addNested(outer, all, run));
-        for (FType t : run) {
-            t.methods.stream().filter(m -> annotated(m, TEST)).forEach(m -> add(t, m, steps, via));
-        }
-    }
-
-    private static void addNested(FType outer, List<FType> all, List<FType> run) {
-        for (FType t : all) {
-            if (t.outer == outer && t.annotations.contains("Nested") && !run.contains(t)) {
-                run.add(t);
-                addNested(t, all, run);
+        for (FType sub : subtypes.getOrDefault(owner, List.of())) {
+            if (concrete(sub) && runs(sub).contains(test)) {
+                add(sub, test, steps, via);
             }
         }
     }
 
-    private void add(FType type, FMethod test, int steps, String via) {
+    /** A test of a concrete class reached through its set-up, field or a helper. */
+    private void addFrom(FType runner, FMethod test, int steps, String via) {
+        FType owner = top(test.owner);
+        if (owner != runner && concrete(owner) && runs(owner).contains(test)) {
+            return;
+        }
+        add(runner, test, steps, via);
+    }
+
+    /**
+     * Every test that runs the class's set-up or field initializer: its own and its subclasses'
+     * that keep the set-up, with their nested classes.
+     */
+    private void everyTest(FType type, FMethod setUp, int steps, String via) {
+        if (type == null) {
+            return;
+        }
+        List<FType> candidates = new ArrayList<>();
+        if (concrete(type)) {
+            candidates.add(type);
+        }
+        for (FType sub : subtypes.getOrDefault(type, List.of())) {
+            if (sub != type && concrete(sub)) {
+                candidates.add(sub);
+            }
+        }
+        for (FType runner : candidates) {
+            if (setUp != null && !keepsSetUp(runner, setUp)) {
+                continue;
+            }
+            for (FMethod test : runs(runner)) {
+                addFrom(runner, test, steps, via);
+            }
+        }
+    }
+
+    /** Whether a subclass still runs the base set-up: it keeps it or its override calls super. */
+    private boolean keepsSetUp(FType runner, FMethod base) {
+        for (FType a : lookup.typing.ancestry(runner)) {
+            if (a == base.owner) {
+                return true;
+            }
+            for (FMethod m : a.methods) {
+                if (m.overrides(base) && !callsSuper(m)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** Whether an override calls a method of the same name from its superclass. */
+    private boolean callsSuper(FMethod override) {
+        for (Site s : lookup.sitesOf(override)) {
+            if (!s.name.equals(override.name)) {
+                continue;
+            }
+            ReceiverTyping.Res res = lookup.typing.resolve(s);
+            for (FMethod c : res.candidates()) {
+                if (c.owner != override.owner
+                        && c.name.equals(override.name)
+                        && lookup.typing.isSubtype(override.owner, c.owner)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private void add(FType runner, FMethod test, int steps, String via) {
         found.add(
-                new Tests.Found(type.file.path, type.display(), test.name, test.line, steps, via));
+                new Tests.Found(
+                        test.owner.file.path,
+                        runner.display(),
+                        test.name,
+                        test.line,
+                        steps,
+                        via,
+                        runner.file.path));
     }
 
     private static boolean annotated(FMethod m, Set<String> any) {

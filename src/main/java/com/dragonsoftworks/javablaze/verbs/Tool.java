@@ -11,8 +11,11 @@ public enum Tool {
             "search",
             "pattern",
             "A name pattern, case-blind: `*` is any run of characters, `?` one character. Give up"
-                + " to 20 patterns separated by commas; each gets its own answer. Examples:"
-                + " `Order*Service`, `Order.*`, `POST /orders`. Send it as the argument `pattern`.",
+                    + " to "
+                    + Grammar.TARGETS
+                    + " patterns separated by commas; each gets its own answer. Examples:"
+                    + " `Order*Service`, `Order.*`, `POST /orders`. Send it as the argument"
+                    + " `pattern`.",
             null,
             "Where is it: find a type, member, route or config key by name when you do not know the"
                 + " exact name. `Type.*` lists the members of a type, `Outer.Inner.*` of a nested"
@@ -29,11 +32,12 @@ public enum Tool {
             "target",
             "What to find the users of: a type, `Type.field`, `Type.CONSTANT`, a method, a"
                 + " constructor such as `Month(LocalDate)`, `Month()` or `Month::new`, a route such"
-                + " as `GET /api/items`, or a config key. Give up to 20 targets separated by commas"
-                + " (commas inside (), <> or {} do not split); each gets its own answer."
-                + " `Order.{place,cancel}` names two members. Names are case-sensitive; add"
-                + " parameter types to pick one overload: `Order.place(Order)`. Type arguments on a"
-                + " parameter match as if left out.",
+                + " as `GET /api/items`, or a config key. Give up to "
+                    + Grammar.TARGETS
+                    + " targets separated by commas (commas inside (), <> or {} do not split); each"
+                    + " gets its own answer. `Order.{place,cancel}` names two members. Names are"
+                    + " case-sensitive; add parameter types to pick one overload:"
+                    + " `Order.place(Order)`. Type arguments on a parameter match as if left out.",
             "How many levels of users to follow, 1 to 5; default 1 (direct users only). A larger"
                     + " number is cut to 5.",
             "Who uses it. Ask this before grep, and before you change a DTO, entity, method or"
@@ -56,11 +60,12 @@ public enum Tool {
             "calls",
             "target",
             "A method, constructor such as `Month(LocalDate)`, `Month()` or `Month::new`, type or a"
-                + " route such as `POST /orders`. Give up to 20 targets separated by commas (commas"
-                + " inside (), <> or {} do not split); each gets its own answer."
-                + " `Order.{place,cancel}` names two members. Names are case-sensitive; add"
-                + " parameter types to pick one overload: `Order.place(Order)`. Type arguments on a"
-                + " parameter match as if left out.",
+                    + " route such as `POST /orders`. Give up to "
+                    + Grammar.TARGETS
+                    + " targets separated by commas (commas inside (), <> or {} do not split); each"
+                    + " gets its own answer. `Order.{place,cancel}` names two members. Names are"
+                    + " case-sensitive; add parameter types to pick one overload:"
+                    + " `Order.place(Order)`. Type arguments on a parameter match as if left out.",
             "How many levels of calls to follow, 1 to 3; default 3. A larger number is cut to 3.",
             "What it reaches: what a method or route handler calls in the source, then what those"
                 + " call, 3 levels by default. A route starts at its handler; an interface method"
@@ -77,38 +82,46 @@ public enum Tool {
             "target",
             "What to read: a method, constructor such as `Month(LocalDate)`, field, type or file"
                 + " path, such as `Order.place(Order)`, `shop/Order.java`, `Order`, `Order.status`,"
-                + " or lines of a file: `Order.java:120`, `Order.java:120-140`. Give up to 10"
-                + " targets separated by commas (commas inside (), <> or {} do not split);"
-                + " `Order.{place,cancel}` names two members.",
+                + " or lines of a file: `Order.java:120`, `Order.java:120-140`. Give up to "
+                    + Grammar.TARGETS
+                    + " targets separated by commas (commas inside (), <> or {} do not split);"
+                    + " `Order.{place,cancel}` names two members.",
             null,
             "Reads code, by name or path, with line numbers to edit from: use it instead of a file"
-                + " read. A file or type of up to 200 lines comes whole, a file with its imports; a"
-                + " longer one as an outline, members with signatures and doc sentences, and the"
-                + " call that gives all its code. `Order.java:1-80` gives those lines, `:120` the"
-                + " member on that line. In an outline `:3-9` is a declaration of several lines, a"
-                + " nested type is one row. Test code answers, tagged `[test]`, for a name main"
-                + " code lacks or a test file path; a name several types share lists them. A method"
-                + " or constructor gives its lines with annotations and Javadoc, then `uses` rows"
-                + " for its own type's fields; an overload without parameters gives all; an"
-                + " interface method adds implementations. A field gives its lines. A last line"
-                + " counts the tests that reach it. TypeScript works the same. An `.html` template"
-                + " gives its components, blocks and headings with lines. At most 800 code lines"
-                + " per reply. Arguments: `target` (required), `root`. Examples: `source` with"
-                + " `target`=`Order.place(Order)`; `target`=`Order`."),
+                    + " read. A file or type of up to "
+                    + Source.SHORT
+                    + " lines comes whole, a file with its imports; a longer one as an outline,"
+                    + " members with signatures and doc sentences, and the call that gives all its"
+                    + " code. `Order.java:1-80` gives those lines, `:120` the member on that line."
+                    + " In an outline `:3-9` is a declaration of several lines, a nested type is"
+                    + " one row. Test code answers, tagged `[test]`, for a name main code lacks or"
+                    + " a test file path; a name several types share lists them. A method or"
+                    + " constructor gives its lines with annotations and Javadoc, then `uses` rows"
+                    + " for its own type's fields; an overload without parameters gives all; an"
+                    + " interface method adds implementations. A field gives its lines. A last line"
+                    + " counts the tests that reach it. TypeScript works the same. An `.html`"
+                    + " template gives its components, blocks and headings with lines. At most "
+                    + Source.CODE_LINES
+                    + " code lines"
+                    + " per reply. Arguments: `target` (required), `root`. Examples: `source` with"
+                    + " `target`=`Order.place(Order)`; `target`=`Order`."),
     TESTS(
             "tests",
             "target",
             "What you changed: a method, type, field, route or file path, Java or TypeScript, such"
-                    + " as `Order.place`, `POST /orders` or `src/app/cart.page.ts`. Give up to 20"
+                    + " as `Order.place`, `POST /orders` or `src/app/cart.page.ts`. Give up to "
+                    + Grammar.TARGETS
                     + " targets separated by commas: they get one answer, each test once.",
             null,
             "Which tests to run after a change: the test classes and Angular specs that reach the"
                 + " names or files given, also through helpers, other code or a route, `[through"
-                + " X]`, the nearest first, 20 a page. It ends with `run` lines, the Maven, Gradle"
-                + " or Angular commands that run the tests listed: copy them. A test asked for"
-                + " itself answers too. Arguments: `target` (required), `root`, `page`. Examples:"
-                + " `tests` with `target`=`Order.place, CartPage.save`;"
-                + " `target`=`src/main/java/shop/Order.java`."),
+                + " X]`, the nearest first, "
+                    + Tests.CLASSES
+                    + " a page. It ends with `run` lines, the Maven, Gradle or Angular commands"
+                    + " that run the tests listed: copy them. A test asked for itself answers too."
+                    + " Arguments: `target` (required), `root`, `page`. Examples: `tests` with"
+                    + " `target`=`Order.place, CartPage.save`;"
+                    + " `target`=`src/main/java/shop/Order.java`."),
     ENTRY_POINTS(
             "entry_points",
             "filter",
@@ -134,31 +147,44 @@ public enum Tool {
                 + " `entry_points(filter)`, each with optional `root`; all but `source` take"
                 + " `page`. Rows are `file:line  name  [tag]`: read only those lines. Neighbouring"
                 + " rows of one file stand under one line with its path, each as `:line  name "
-                + " [tag]`. `source` returns code, or the outline of a file or type of over 200"
-                + " lines, at most 800 code lines per reply. A row with no tag is a plain match. A"
-                + " first `target` row, or several, names the methods a route or an overloaded name"
-                + " resolved to. `x3` means the row stands for 3 lines, and its bracket names the"
-                + " other lines as `also :a, :b`, at most five then `+N`. `Not found: name` means"
-                + " no such name: rows below it starting `did you mean` are real names from the"
-                + " index to try, never answers for the name asked; check the spelling or try"
-                + " `search` with `*`. `used_by`, `calls`, `search` and `source` take up to 20"
-                + " comma-separated targets, each answered under `== name`; `Order.{place,cancel}`"
-                + " names two members of one type; a constructor is written `Type(A,B)`, `Type()`"
-                + " or `Type::new`. `label (0)` means the name exists and nothing was found for it:"
-                + " for `used_by` the definition has no users in the source, so grep for string"
-                + " literals before concluding it is unused. Several tags share one bracket,"
-                + " separated by `; `. Each section of a reply holds 100 rows; when more are left"
-                + " it ends `+N more (page K)`: ask again with `page K`. A missing row means not"
-                + " found by name, not proof there is none; use grep for string literals, other"
-                + " source text and non-Java files. Ask before grep for who-uses and where-is"
-                + " questions, and use `source` for a known declaration. Always pass `root` (the"
-                + " absolute path of the repository, or of the git worktree you edit) when it is"
-                + " not the repository this server was started in; without it you read the wrong"
-                + " code.";
+                + " [tag]`. `source` returns code, or the outline of a file or type of over "
+                    + Source.SHORT
+                    + " lines, at most "
+                    + Source.CODE_LINES
+                    + " code lines per reply. A row with no tag is a plain match. A first `target`"
+                    + " row, or several, names the methods a route or an overloaded name resolved"
+                    + " to. `x3` means the row stands for 3 lines, and its bracket names the other"
+                    + " lines as `also :a, :b`, at most five then `+N`. `Not found: name` means no"
+                    + " such name: rows below it starting `did you mean` are real names from the"
+                    + " index to try, never answers for the name asked; check the spelling or try"
+                    + " `search` with `*`. `used_by`, `calls`, `search`, `source` and `tests` take"
+                    + " up to "
+                    + Grammar.TARGETS
+                    + " comma-separated targets, each answered under `== name`;"
+                    + " `Order.{place,cancel}` names two members of one type; a constructor is"
+                    + " written `Type(A,B)`, `Type()` or `Type::new`. `label (0)` means the name"
+                    + " exists and nothing was found for it: for `used_by` the definition has no"
+                    + " users in the source, so grep for string literals before concluding it is"
+                    + " unused. Several tags share one bracket, separated by `; `. Each section of"
+                    + " a reply holds "
+                    + Reply.CAP
+                    + " rows (`tests` "
+                    + Tests.CLASSES
+                    + "); when more are left it ends `+N more (page K)`: ask again with `page K`. A"
+                    + " missing row means not found by name, not proof there is none; use grep for"
+                    + " string literals, other source text and non-Java files. Ask before grep for"
+                    + " who-uses and where-is questions, and use `source` for a known declaration."
+                    + " Always pass `root` (the absolute path of the repository, or of the git"
+                    + " worktree you edit) when it is not the repository this server was started"
+                    + " in; without it you read the wrong code.";
 
     /** What the page argument of every tool means. */
     public static final String PAGE_HELP =
-            "Page number, from 1; a page holds 100 rows of each section. A section that has more"
+            "Page number, from 1; a page holds "
+                    + Reply.CAP
+                    + " rows of each section, "
+                    + Tests.CLASSES
+                    + " tests. A section that has more"
                     + " rows ends `+N more (page K)`: ask again with that page.";
 
     private static final String ROOT_HELP =

@@ -4,9 +4,21 @@ import com.dragonsoftworks.javablaze.index.web.ts.Symbols;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.web.WebSymbol;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.StringReader;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /** The source of a file path: a short file as it is, a longer one as an outline. */
@@ -15,8 +27,73 @@ record SourceFiles(Source source, Lookup lookup) {
     /** The lines a file without an outline gives at once. */
     private static final int FIRST = 400;
 
+    /** The line or range of lines written after a path's colon. */
+    private static final Pattern LINES = Pattern.compile("(\\d{1,9})(?:-(\\d{1,9}))?");
+
     /** The file a path names, or the reply that says why there is none. */
     record FilePath(String file, String problem) {}
+
+    /** A path, with its optional line or range of lines. */
+    record PathTarget(String path, int first, int last) {}
+
+    /** The lines of a file, or why it is not text. */
+    record Text(List<String> lines, String problem) {}
+
+    /** The lines of a file; text that is not UTF-8 is read as ISO-8859-1. */
+    static Text read(Lookup lookup, String path) {
+        Path file = lookup.disk().real(path);
+        if (file == null || !Files.isRegularFile(file)) {
+            return new Text(List.of(), null);
+        }
+        byte[] bytes;
+        try {
+            bytes = Files.readAllBytes(file);
+        } catch (IOException e) {
+            return new Text(List.of(), null);
+        }
+        for (byte b : bytes) {
+            if (b == 0) {
+                return new Text(List.of(), path + " is not text\n");
+            }
+        }
+        String content;
+        CharsetDecoder decoder =
+                StandardCharsets.UTF_8
+                        .newDecoder()
+                        .onMalformedInput(CodingErrorAction.REPORT)
+                        .onUnmappableCharacter(CodingErrorAction.REPORT);
+        try {
+            content = decoder.decode(ByteBuffer.wrap(bytes)).toString();
+        } catch (CharacterCodingException e) {
+            content = new String(bytes, StandardCharsets.ISO_8859_1);
+        }
+        return new Text(lines(content), null);
+    }
+
+    private static List<String> lines(String content) {
+        if (content.isEmpty()) {
+            return List.of();
+        }
+        List<String> out = new ArrayList<>();
+        try (BufferedReader reader = new BufferedReader(new StringReader(content))) {
+            for (String line; (line = reader.readLine()) != null; ) {
+                out.add(line);
+            }
+        } catch (IOException e) {
+            return List.of();
+        }
+        return out;
+    }
+
+    static String shownLine(String text) {
+        if (text.length() <= Source.LINE_CHARS) {
+            return text;
+        }
+        return text.substring(0, Source.LINE_CHARS)
+                + " ... [line cut: "
+                + text.length()
+                + " chars]";
+    }
 
     /** The code or outline of the file a path names; null when the text is no path to answer. */
     String of(String asked, int[] budget) {
@@ -33,10 +110,12 @@ record SourceFiles(Source source, Lookup lookup) {
 
     /** What a path names; null when the text is no path to answer. */
     FilePath path(String asked) {
-        if (!isPath(asked)) {
+        PathTarget target = target(asked);
+        if (target == null) {
             return null;
         }
-        List<String> files = filesNamed(asked);
+        String path = target.path();
+        List<String> files = filesNamed(path);
         if (files.size() > 1) {
             return new FilePath(null, several(asked, files));
         }
@@ -44,16 +123,43 @@ record SourceFiles(Source source, Lookup lookup) {
             return new FilePath(files.get(0), null);
         }
         // without a folder the text may still be a name such as Config.html
-        return files.isEmpty() && asked.indexOf('/') < 0
+        return files.isEmpty() && path.indexOf('/') < 0
                 ? null
                 : new FilePath(null, lookup.noOutline(asked));
     }
 
-    /** Whether the text is written as a file path, not as a declared name. */
+    /**
+     * The path a target writes, with its optional line or range of lines; null when the text is not
+     * a path but a declared name such as a method signature.
+     */
+    static PathTarget target(String asked) {
+        String path = asked;
+        int first = 0;
+        int last = 0;
+        int colon = asked.lastIndexOf(':');
+        if (colon > 0) {
+            Matcher lines = LINES.matcher(asked.substring(colon + 1));
+            if (lines.matches()) {
+                path = asked.substring(0, colon);
+                first = Integer.parseInt(lines.group(1));
+                last = lines.group(2) == null ? first : Integer.parseInt(lines.group(2));
+            }
+        }
+        return isPath(path) ? new PathTarget(path, first, last) : null;
+    }
+
+    /** Whether the text is written as a file path, not as a declared name or route. */
     static boolean isPath(String asked) {
-        return asked.indexOf(' ') < 0
+        if (Grammar.isRoute(asked)) {
+            return false;
+        }
+        if (isCode(asked)) {
+            return true;
+        }
+        return asked.indexOf('/') >= 0
+                && asked.indexOf(' ') < 0
                 && asked.indexOf('(') < 0
-                && (asked.indexOf('/') >= 0 || isCode(asked));
+                && asked.indexOf(')') < 0;
     }
 
     private static boolean isCode(String path) {
@@ -103,7 +209,11 @@ record SourceFiles(Source source, Lookup lookup) {
 
     /** A file with declarations: its code when short, else its outline. */
     private String declared(String file, int[] budget) {
-        int length = source.readLines(file).size();
+        Text text = read(lookup, file);
+        if (text.problem() != null) {
+            return text.problem();
+        }
+        int length = text.lines().size();
         if (length == 0 || length > Math.min(Source.SHORT, budget[0]) || file.endsWith(".html")) {
             return outline(file, budget);
         }
@@ -112,7 +222,11 @@ record SourceFiles(Source source, Lookup lookup) {
 
     /** A file nothing can be outlined of, such as a spec: its code, the first lines when long. */
     private String undeclared(String file, int[] budget) {
-        int length = source.readLines(file).size();
+        Text text = read(lookup, file);
+        if (text.problem() != null) {
+            return text.problem();
+        }
+        int length = text.lines().size();
         int shown = Math.min(length, Math.min(FIRST, budget[0]));
         StringBuilder out = shown == 0 ? new StringBuilder() : code(file, shown, budget);
         if (shown < length) {

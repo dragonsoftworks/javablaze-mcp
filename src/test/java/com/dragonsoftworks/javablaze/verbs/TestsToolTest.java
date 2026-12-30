@@ -101,6 +101,234 @@ class TestsToolTest {
         assertTrue(second.contains("More31Test") && !second.contains("ShipTest"), second);
     }
 
+    private static void orderTests(Path root, boolean nested) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/OrderService.java",
+                "package p; public class OrderService { public String place(String item) { return"
+                        + " \"placed:\" + item; } }");
+        Fixtures.write(
+                root,
+                "src/test/java/p/BaseOrderTest.java",
+                "package p;\n"
+                        + "import org.junit.jupiter.api.Test;\n"
+                        + "import static org.junit.jupiter.api.Assertions.assertEquals;\n"
+                        + "abstract class BaseOrderTest {\n"
+                        + "  abstract OrderService service();\n"
+                        + "  @Test void inheritedPlaceTest() {\n"
+                        + "    assertEquals(\"placed:pen\", service().place(\"pen\"));\n"
+                        + "  }\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "src/test/java/p/ConcreteOrderTest.java",
+                "package p;\n"
+                        + "class ConcreteOrderTest extends BaseOrderTest {\n"
+                        + "  @Override OrderService service() { return new OrderService(); }\n"
+                        + "}\n");
+        if (nested) {
+            Fixtures.write(
+                    root,
+                    "src/test/java/p/OrderServiceNestedTest.java",
+                    "package p;\n"
+                            + "import org.junit.jupiter.api.Nested;\n"
+                            + "import org.junit.jupiter.api.Test;\n"
+                            + "class OrderServiceNestedTest {\n"
+                            + "  @Nested class WhenPlacing {\n"
+                            + "    @Test void placesItem() { new OrderService().place(\"bag\"); }\n"
+                            + "  }\n"
+                            + "}\n");
+        }
+    }
+
+    @Test
+    void anAbstractTestsMethodIsListedAndRunInItsConcreteSubclass(@TempDir Path root)
+            throws Exception {
+        project(root);
+        orderTests(root, false);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String r = g.answer("tests OrderService.place");
+        assertTrue(r.startsWith("tests (1)\n"), r);
+        assertTrue(r.contains("ConcreteOrderTest.inheritedPlaceTest"), r);
+        assertTrue(r.contains("run  mvn test -Dtest=ConcreteOrderTest\n"), r);
+        assertFalse(r.contains("run  mvn test -Dtest=BaseOrderTest"), r);
+        String abstractAsked = g.answer("tests BaseOrderTest");
+        assertEquals("tests (0)\n", abstractAsked);
+        String concrete = g.answer("tests ConcreteOrderTest");
+        assertTrue(concrete.startsWith("tests (1)\n"), concrete);
+        assertTrue(concrete.contains("inheritedPlaceTest"), concrete);
+        assertTrue(concrete.contains("run  mvn test -Dtest=ConcreteOrderTest\n"), concrete);
+    }
+
+    @Test
+    void nestedTestsAreListedForTheirOuterClass(@TempDir Path root) throws Exception {
+        project(root);
+        orderTests(root, true);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String both = g.answer("tests OrderService.place");
+        assertTrue(both.startsWith("tests (2)\n"), both);
+        assertTrue(
+                both.contains("ConcreteOrderTest") && both.contains("OrderServiceNestedTest"),
+                both);
+        for (String question :
+                new String[] {
+                    "tests OrderServiceNestedTest",
+                    "tests src/test/java/p/OrderServiceNestedTest.java"
+                }) {
+            String r = g.answer(question);
+            assertTrue(r.startsWith("tests (1)\n"), r);
+            assertTrue(r.contains("OrderServiceNestedTest.java:") && r.contains("placesItem"), r);
+            assertTrue(r.contains("run  mvn test -Dtest=OrderServiceNestedTest\n"), r);
+        }
+    }
+
+    @Test
+    void aConcreteBaseTestIsListedOnlyItself(@TempDir Path root) throws Exception {
+        project(root);
+        Fixtures.write(
+                root,
+                "src/main/java/p/OrderService.java",
+                "package p; public class OrderService { public void place() {} }");
+        Fixtures.write(
+                root,
+                "src/test/java/p/PlainBaseTest.java",
+                "package p; class PlainBaseTest {\n"
+                    + "  @org.junit.jupiter.api.Test void base() { new OrderService().place(); }\n"
+                    + "}\n");
+        Fixtures.write(
+                root,
+                "src/test/java/p/ChildTest.java",
+                "package p; class ChildTest extends PlainBaseTest {\n"
+                        + "  @org.junit.jupiter.api.Test void child() {}\n"
+                        + "}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String r = g.answer("tests OrderService.place");
+        assertTrue(r.startsWith("tests (1)\n"), r);
+        assertTrue(r.contains("PlainBaseTest.java:") && r.contains("base"), r);
+        assertFalse(r.contains("ChildTest"), r);
+        assertTrue(r.contains("run  mvn test -Dtest=PlainBaseTest\n"), r);
+    }
+
+    @Test
+    void aPagePastTheLastSaysSo(@TempDir Path root) throws Exception {
+        Grammar g = project(root);
+        String r = g.answer("tests Ship.ship page 5");
+        assertTrue(r.contains("past the end"), r);
+    }
+
+    @Test
+    void anOverrideThatCallsSuperStillRunsTheSetUp(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "pom.xml", "<project/>");
+        Fixtures.write(
+                root,
+                "src/main/java/p/Ship.java",
+                "package p; public class Ship { public void ship() {} }");
+        Fixtures.write(
+                root,
+                "src/test/java/p/BaseSetupTest.java",
+                "package p;\n"
+                        + "import org.junit.jupiter.api.BeforeEach;\n"
+                        + "class BaseSetupTest {\n"
+                        + "  @BeforeEach void setUp() { new Ship().ship(); }\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "src/test/java/p/KeepTest.java",
+                "package p;\n"
+                        + "import org.junit.jupiter.api.BeforeEach;\n"
+                        + "import org.junit.jupiter.api.Test;\n"
+                        + "class KeepTest extends BaseSetupTest {\n"
+                        + "  @Override @BeforeEach void setUp() { super.setUp(); }\n"
+                        + "  @Test void kept() {}\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "src/test/java/p/DropTest.java",
+                "package p;\n"
+                        + "import org.junit.jupiter.api.BeforeEach;\n"
+                        + "import org.junit.jupiter.api.Test;\n"
+                        + "class DropTest extends BaseSetupTest {\n"
+                        + "  @Override @BeforeEach void setUp() {}\n"
+                        + "  @Test void dropped() {}\n"
+                        + "}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String r = g.answer("tests Ship.ship");
+        assertTrue(r.startsWith("tests (1)\n"), r);
+        assertTrue(r.contains("KeepTest.java:6  kept  [through setUp]"), r);
+        assertFalse(r.contains("DropTest"), r);
+    }
+
+    @Test
+    void afterEachAndAfterAllRunTheCodeToo(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "pom.xml", "<project/>");
+        Fixtures.write(
+                root,
+                "src/main/java/p/Ship.java",
+                "package p; public class Ship { public void ship() {} }");
+        Fixtures.write(
+                root,
+                "src/test/java/p/AfterEachTest.java",
+                "package p;\n"
+                        + "import org.junit.jupiter.api.AfterEach;\n"
+                        + "import org.junit.jupiter.api.Test;\n"
+                        + "class AfterEachTest {\n"
+                        + "  @AfterEach void after() { new Ship().ship(); }\n"
+                        + "  @Test void t() {}\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "src/test/java/p/AfterAllTest.java",
+                "package p;\n"
+                        + "import org.junit.jupiter.api.AfterAll;\n"
+                        + "import org.junit.jupiter.api.Test;\n"
+                        + "class AfterAllTest {\n"
+                        + "  @AfterAll static void afterAll() { new Ship().ship(); }\n"
+                        + "  @Test void t() {}\n"
+                        + "}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String r = g.answer("tests Ship.ship");
+        assertTrue(r.contains("AfterEachTest.java:6  t  [through after]"), r);
+        assertTrue(r.contains("AfterAllTest.java:6  t  [through afterAll]"), r);
+    }
+
+    @Test
+    void pathsWithParenthesesOrSpacesAnswerForTheirFilesAndTests(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(root, "pom.xml", "<project/>");
+        Fixtures.write(root, "web/package.json", "{\"name\":\"w\"}");
+        Fixtures.write(
+                root, "web/src/app/(auth)/login.ts", "export function login() { return true; }\n");
+        Fixtures.write(
+                root,
+                "web/src/app/(auth)/login.spec.ts",
+                "import { login } from './login';\n" + "it('logs in', () => { login(); });\n");
+        Fixtures.write(
+                root,
+                "src/my dir/Spaced.java",
+                "package p; public class Spaced { public void go() {} }");
+        Fixtures.write(
+                root,
+                "src/test/java/p/SpacedTest.java",
+                "package p;\n"
+                        + "class SpacedTest {\n"
+                        + "  @org.junit.jupiter.api.Test void goes() { new Spaced().go(); }\n"
+                        + "}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        for (String target :
+                new String[] {
+                    "web/src/app/(auth)/login.ts",
+                    "src/my dir/Spaced.java",
+                    "web/src/app/(auth)/login.ts:1",
+                    "src/my dir/Spaced.java:1-2"
+                }) {
+            String r = g.answer("tests " + target);
+            assertFalse(r.startsWith("Not found"), target + "\n" + r);
+            assertTrue(r.startsWith("tests (1)\n"), target + "\n" + r);
+        }
+        assertTrue(g.answer("tests web/src/app/(auth)/login.ts").contains("login.spec.ts:2"));
+        assertTrue(g.answer("tests src/my dir/Spaced.java").contains("SpacedTest.java:3  goes"));
+    }
+
     @Test
     void aModuleRunsFromTheBuildItBelongsTo(@TempDir Path root) throws Exception {
         String test =

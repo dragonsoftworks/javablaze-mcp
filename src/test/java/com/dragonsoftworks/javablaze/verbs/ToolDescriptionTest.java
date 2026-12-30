@@ -17,6 +17,33 @@ class ToolDescriptionTest {
         }
     }
 
+    @Test
+    void theHelpUsesTheEngineLimits() {
+        String targets = "up to " + Grammar.TARGETS + " ";
+        assertTrue(
+                Tool.SEARCH.argumentHelp().contains(targets + "patterns"),
+                Tool.SEARCH.argumentHelp());
+        for (Tool t : new Tool[] {Tool.USED_BY, Tool.CALLS, Tool.SOURCE, Tool.TESTS}) {
+            assertTrue(t.argumentHelp().contains(targets + "targets"), t.argumentHelp());
+        }
+        assertTrue(
+                Tool.TESTS.description().contains(Tests.CLASSES + " a page"),
+                Tool.TESTS.description());
+        assertTrue(
+                Tool.INSTRUCTIONS.contains(
+                        "`used_by`, `calls`, `search`, `source` and `tests` take up to "
+                                + Grammar.TARGETS
+                                + " comma-separated targets"),
+                Tool.INSTRUCTIONS);
+        assertTrue(
+                Tool.INSTRUCTIONS.contains(Reply.CAP + " rows (`tests` " + Tests.CLASSES + ")"),
+                Tool.INSTRUCTIONS);
+        assertTrue(
+                Tool.PAGE_HELP.contains(
+                        Reply.CAP + " rows of each section, " + Tests.CLASSES + " tests"),
+                Tool.PAGE_HELP);
+    }
+
     /** The schema is built as text: help with a quote or backslash would break the JSON. */
     @Test
     void everyArgumentIsExplainedInJsonSafeText() {

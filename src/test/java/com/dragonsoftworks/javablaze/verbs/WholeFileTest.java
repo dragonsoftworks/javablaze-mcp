@@ -9,6 +9,7 @@ import com.dragonsoftworks.javablaze.index.SourceIndex;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -112,9 +113,47 @@ class WholeFileTest {
         Fixtures.write(dir, "Out.java", "class Out {}\n");
         Grammar g = project(root);
         Files.createSymbolicLink(root.resolve("a/Link.java"), dir.resolve("Out.java"));
-        for (String path : new String[] {"../Out.java", "a/Link.java", dir + "/Out.java"}) {
-            assertFalse(g.answer("source " + path).contains("class Out"), path);
+        Files.createSymbolicLink(root.resolve("linked"), dir);
+        for (String path :
+                new String[] {"../Out.java", "a/Link.java", "linked/Out.java", dir + "/Out.java"}) {
+            String reply = g.answer("source " + path);
+            assertFalse(reply.contains("class Out"), path);
+            assertFalse(reply.contains("on disk without an outline"), reply);
             assertFalse(g.answer("source " + path + ":1").contains("class Out"), path);
         }
+    }
+
+    @Test
+    void latin1BytesAreTextAndNulBytesAreNot(@TempDir Path root) throws Exception {
+        Grammar g = new Grammar(SourceIndex.build(root, 1));
+        Files.createDirectories(root.resolve("a/p"));
+        Files.write(
+                root.resolve("a/p/Latin.java"),
+                "package p;\n// café\nclass Latin {}\n".getBytes(StandardCharsets.ISO_8859_1));
+        Files.createDirectories(root.resolve("dist"));
+        Files.write(root.resolve("dist/blob.js"), new byte[] {(byte) 0x89, 'P', 'N', 'G', 0, 1, 2});
+        String latin = g.answer("source a/p/Latin.java");
+        assertTrue(latin.contains("1: package p;") && latin.contains("2: // café"), latin);
+        assertTrue(g.answer("source a/p/Latin.java:2").contains("café"));
+        assertEquals("dist/blob.js is not text\n", g.answer("source dist/blob.js"));
+        assertEquals("dist/blob.js is not text\n", g.answer("source dist/blob.js:1"));
+    }
+
+    @Test
+    void aLongLineIsCutAndARepliesCharactersAreLimited(@TempDir Path root) throws Exception {
+        Grammar g = new Grammar(SourceIndex.build(root, 1));
+        Fixtures.write(root, "dist/bundle.min.js", "var a=1;".repeat(30000));
+        Fixtures.write(root, "dist/many.js", ("var x = '" + "a".repeat(200) + "';\n").repeat(500));
+        Fixtures.write(root, "dist/classes.js", "var c = '" + "flex ".repeat(200) + "';\n");
+        assertFalse(g.answer("source dist/classes.js").contains("cut"));
+        String one = g.answer("source dist/bundle.min.js");
+        assertTrue(one.length() <= Source.REPLY_CHARS, "length " + one.length());
+        assertTrue(one.contains("cut"), one);
+        assertTrue(one.startsWith("dist/bundle.min.js:1-1\n1: var a=1;"), one);
+        String many = g.answer("source dist/many.js");
+        assertTrue(many.length() <= Source.REPLY_CHARS, "length " + many.length());
+        assertTrue(many.contains("reply cut"), many.substring(many.length() - 80));
+        assertTrue(
+                many.contains("ask for the lines after these"), many.substring(many.length() - 80));
     }
 }

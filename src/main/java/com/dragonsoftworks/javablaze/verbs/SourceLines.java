@@ -15,16 +15,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /** The source of {@code file:line} and {@code file:line-line}. */
 record SourceLines(Source source, Lookup lookup) {
-
-    /** A file path, a colon and a line or a range of lines. */
-    private static final Pattern TARGET =
-            Pattern.compile("([^ (:]*(?:/|\\.\\w)[^ (:]*):(\\d{1,9})(?:-(\\d{1,9}))?");
 
     /** A type no longer than this is shown whole around the asked lines. */
     private static final int AROUND = 60;
@@ -57,23 +51,26 @@ record SourceLines(Source source, Lookup lookup) {
 
     /** What the text reads as; null when it names no lines of a file. */
     Read read(String asked) {
-        // regex: tells a path with a line or a range of lines from a name
-        Matcher target = TARGET.matcher(asked);
-        if (!target.matches()) {
+        SourceFiles.PathTarget target = SourceFiles.target(asked);
+        if (target == null || target.first() == 0) {
             return null;
         }
-        String path = target.group(1);
+        String path = target.path();
         List<String> files = new SourceFiles(source, lookup).filesNamed(path);
         if (files.size() > 1) {
             return new Read(null, SourceFiles.several(path, files), "");
         }
-        int first = Integer.parseInt(target.group(2));
-        int last = target.group(3) == null ? first : Integer.parseInt(target.group(3));
+        int first = target.first();
+        int last = target.last();
         if (files.isEmpty() || first < 1 || last < first) {
             return new Read(null, lookup.noOutline(asked), "");
         }
         String file = files.get(0);
-        int length = source.readLines(file).size();
+        SourceFiles.Text text = SourceFiles.read(lookup, file);
+        if (text.problem() != null) {
+            return new Read(null, text.problem(), "");
+        }
+        int length = text.lines().size();
         String end = file + " has " + length + " lines\n";
         if (first > length) {
             return new Read(null, end, "");

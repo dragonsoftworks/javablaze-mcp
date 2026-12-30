@@ -10,11 +10,6 @@ import com.dragonsoftworks.javablaze.model.MemberUse;
 import com.dragonsoftworks.javablaze.model.web.WebSpan;
 import com.dragonsoftworks.javablaze.model.web.WebSymbol;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -34,6 +29,12 @@ record Source(Lookup lookup) {
     /** A file or type no longer than this is shown as code, not as an outline. */
     static final int SHORT = 200;
 
+    /** Characters one code line shows before it is cut. */
+    static final int LINE_CHARS = 2_000;
+
+    /** Characters one reply shows at most. */
+    static final int REPLY_CHARS = 80_000;
+
     String of(String target, int[] budget) {
         return reply(target, budget, false);
     }
@@ -44,6 +45,10 @@ record Source(Lookup lookup) {
     }
 
     private String reply(String target, int[] budget, boolean alone) {
+        return capped(replyText(target, budget, alone));
+    }
+
+    private String replyText(String target, int[] budget, boolean alone) {
         String asked = target.strip();
         String lines = new SourceLines(this, lookup).of(asked, budget);
         if (lines != null) {
@@ -634,18 +639,24 @@ record Source(Lookup lookup) {
             out.append(line);
             out.append(':');
             if (!text.isEmpty()) {
-                out.append(' ').append(text);
+                out.append(' ').append(SourceFiles.shownLine(text));
             }
             out.append('\n');
         }
     }
 
-    List<String> readLines(String path) {
-        try {
-            return Files.readAllLines(
-                    Path.of(lookup.index.root).resolve(path), StandardCharsets.UTF_8);
-        } catch (IOException | InvalidPathException e) {
-            return List.of();
+    private static String capped(String text) {
+        if (text.length() <= REPLY_CHARS) {
+            return text;
         }
+        String note = "[reply cut: ask for the lines after these, as `File.java:80-160`]\n";
+        int limit = REPLY_CHARS - note.length();
+        int end = text.lastIndexOf('\n', limit);
+        int keep = end >= 0 ? Math.min(end + 1, limit) : limit;
+        return text.substring(0, keep) + note;
+    }
+
+    List<String> readLines(String path) {
+        return SourceFiles.read(lookup, path).lines();
     }
 }

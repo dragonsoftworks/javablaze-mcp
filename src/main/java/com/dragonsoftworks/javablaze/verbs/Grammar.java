@@ -17,7 +17,7 @@ import java.util.regex.Pattern;
 public final class Grammar {
 
     /** How many targets one call answers. */
-    private static final int TARGETS = 20;
+    static final int TARGETS = 20;
 
     private static final String PAGE = " page ";
     private static final String UNUSED = "unused";

@@ -107,7 +107,7 @@ record UsedBy(Lookup lookup) {
         }
         Reply.sectionOrZero(out, "used_by", rows.stream().map(UsedBy::text).toList(), page);
         if (page == 1) {
-            out.append(tests(target, r, testsTarget(r, generated, w, web, webTypes)));
+            out.append(tests(target, r, testsTarget(r, generated, w.named, web, webTypes)));
         }
         return out.toString();
     }
@@ -174,13 +174,17 @@ record UsedBy(Lookup lookup) {
         List<WebDecl> types = webTypes(name, r);
         List<WebSymbol> web = webSymbols(name, r);
         List<FMethod> generated = generatedFor(r.members());
-        Walk w = walk(name, r, generated, types, web, 1);
-        Tests.Target target = testsTarget(r, generated, w, web, types);
+        List<FType> named = r.routes().isEmpty() ? lookup.inheritingOwners(name) : List.of();
+        Tests.Target target = testsTarget(r, generated, named, web, types);
         return tested(r, target) ? List.of(target) : List.of();
     }
 
     private Tests.Target testsTarget(
-            Resolved r, List<FMethod> generated, Walk w, List<WebSymbol> web, List<WebDecl> types) {
+            Resolved r,
+            List<FMethod> generated,
+            List<FType> named,
+            List<WebSymbol> web,
+            List<WebDecl> types) {
         List<FMethod> methods = new ArrayList<>(r.methods());
         methods.addAll(generated);
         List<FMethod> users =
@@ -195,7 +199,7 @@ record UsedBy(Lookup lookup) {
                 methods,
                 r.types(),
                 r.members(),
-                w.named,
+                named,
                 users,
                 onward(r),
                 List.copyOf(declared));
