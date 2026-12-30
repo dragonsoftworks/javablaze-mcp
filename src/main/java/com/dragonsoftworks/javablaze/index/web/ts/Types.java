@@ -6,7 +6,6 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -36,6 +35,7 @@ final class Types {
     private final Generics generics;
     private final WrittenTypes written;
     private final Members memberTable;
+    private final TemplateNames templateNames;
     private Map<Node, Ty> bound = Map.of();
     private @Nullable Map<Node, Ty> memo;
     private boolean apart;
@@ -46,6 +46,7 @@ final class Types {
         this.generics = new Generics(this);
         this.written = new WrittenTypes(this, project);
         this.memberTable = new Members(this, project);
+        this.templateNames = new TemplateNames(this, generics, places);
     }
 
     // ---- expressions
@@ -139,7 +140,8 @@ final class Types {
             }
             case "member_expression" -> {
                 Node p = e.get("property");
-                yield p == null ? null : property(e.get("object"), p.text);
+                Ty known = p == null ? null : property(e.get("object"), p.text);
+                yield known == null && piped(e) ? member(anyStream(), "pipe") : known;
             }
             case "nested_identifier" -> property(e.get("object"), e.get("property").text);
             case "type_assertion" -> type(e.first().first(), NO_ENV);
@@ -151,7 +153,7 @@ final class Types {
             case "call_expression" -> call(e);
             case "new_expression" -> created(e);
             case "instantiation_expression" -> instantiation(e);
-            case "await_expression" -> unwrap(of(e.first()), "Promise");
+            case "await_expression" -> TyValues.unwrap(of(e.first()), "Promise");
             case "parenthesized_expression", "non_null_expression" -> of(e.first());
             case "sequence_expression" -> of(e.parts().get(e.parts().size() - 1));
             case "as_expression" -> {
@@ -159,7 +161,8 @@ final class Types {
                 yield p.size() < 2 ? of(e.first()) : type(p.get(1), NO_ENV);
             }
             case "satisfies_expression" -> of(e.first());
-            case "ternary_expression" -> union(of(e.get("consequence")), of(e.get("alternative")));
+            case "ternary_expression" ->
+                    TyValues.union(of(e.get("consequence")), of(e.get("alternative")));
             case "binary_expression" -> binary(e);
             case "assignment_expression" -> of(e.get("right"));
             case "object" -> new Ty.Obj(e, NO_ENV);
@@ -189,7 +192,7 @@ final class Types {
     private @Nullable Ty binary(Node e) {
         String o = e.kindAt("operator");
         if ("??".equals(o) || "||".equals(o)) {
-            return union(of(e.get("left")), of(e.get("right")));
+            return TyValues.union(of(e.get("left")), of(e.get("right")));
         }
         if ("&&".equals(o)) {
             return of(e.get("right"));
@@ -207,29 +210,47 @@ final class Types {
             Ty t = n.is("spread_element") ? element(of(n.first()), null) : of(n);
             unlike |= !all.isEmpty() && !Objects.equals(all.get(0), t);
             all.add(t);
-            one = union(one, t);
+            one = TyValues.union(one, t);
         }
-        return unlike && !spread ? new Ty.Tuple(all) : new Ty.Ext("Array", listOf(one));
-    }
-
-    static @Nullable Ty widened(@Nullable Ty t) {
-        return TyValues.widened(t);
-    }
-
-    static List<Ty> listOf(@Nullable Ty t) {
-        return TyValues.listOf(t);
-    }
-
-    static @Nullable Ty union(@Nullable Ty a, @Nullable Ty b) {
-        return TyValues.union(a, b);
+        return unlike && !spread ? new Ty.Tuple(all) : new Ty.Ext("Array", TyValues.listOf(one));
     }
 
     private @Nullable Ty property(Node object, String name) {
-        Symbol named =
-                object.is("identifier") && Scopes.local(object, object.text) == null
-                        ? project.libraryMember(project.top(object.source, object.text), name)
-                        : null;
+        Symbol named = libraryMember(object, name);
         return named != null ? value(named) : member(of(object), name);
+    }
+
+    /** What a name read off a library's namespace import stands for, or null. */
+    private @Nullable Symbol libraryMember(Node object, String name) {
+        return object.is("identifier") && Scopes.local(object, object.text) == null
+                ? project.libraryMember(project.top(object.source, object.text), name)
+                : null;
+    }
+
+    /** Whether this is the {@code x.pipe} of a call with an operator of RxJS: a stream's then. */
+    private boolean piped(Node e) {
+        return "pipe".equals(e.textAt("property"))
+                && "function".equals(e.field)
+                && e.parent.is("call_expression")
+                && TyValues.arguments(e.parent).stream().anyMatch(this::operator);
+    }
+
+    private boolean operator(Node argument) {
+        Node f = argument.is("call_expression") ? argument.get("function") : null;
+        if (f == null) {
+            return false;
+        }
+        if (f.is("member_expression")) {
+            return Declarations.rxjs(libraryMember(f.get("object"), f.textAt("property")));
+        }
+        return f.is("identifier")
+                && Scopes.local(f, f.text) == null
+                && Declarations.rxjs(project.top(f.source, f.text));
+    }
+
+    /** A stream of which only that it is one is known. */
+    private @Nullable Ty anyStream() {
+        return library("rxjs", "Observable", TyValues.listOf(null));
     }
 
     /** The declaration nodes a value name reaches, local first. */
@@ -243,92 +264,9 @@ final class Types {
         Source s = at.source;
         if (s.component != null) {
             Ty ref = s.refs.get(name);
-            return ref != null ? ref : templateName(at, name);
+            return ref != null ? ref : templateNames.name(at, name);
         }
         return value(project.top(s, name));
-    }
-
-    /** A name in a template: a pipe, an event, else a member of the component. */
-    private @Nullable Ty templateName(Node at, String name) {
-        Source s = at.source;
-        if (name.startsWith(PipeCalls.PIPE)) {
-            Node pipe = s.pipes.get(name);
-            Ty made =
-                    pipe == null
-                            ? instance(value(Declarations.pipe(name)))
-                            : new Ty.Inst(pipe, List.of());
-            return member(made, "transform");
-        }
-        if (s.contexts.containsKey(name)) {
-            return context(at, s.contexts.get(name));
-        }
-        List<Source.Event> events = s.events.get(name);
-        return events == null
-                ? member(new Ty.Inst(s.component, List.of()), name)
-                : event(at, events);
-    }
-
-    /**
-     * What the first directive that has a context guard says its context is, else what the outlets
-     * of the template give it. An outlet inside the template itself passes on what it was given.
-     */
-    private @Nullable Ty context(Node at, Source.Context context) {
-        Map<String, Node> inputs = contextInputs(at, context);
-        for (Node d : context.on()) {
-            Ty.Inst directive = new Ty.Inst(d, generics.bound(d, inputs, 0));
-            for (Member guard : members(directive, "ngTemplateContextGuard")) {
-                Ty said = guarded(guard, directive);
-                if (said != null) {
-                    return said;
-                }
-            }
-        }
-        Node own = Scopes.around(at, "statement_block");
-        Ty out = null;
-        for (String name : context.given()) {
-            Node given = at.source.given(name);
-            if (given != null && (own == null || given.start < own.start || given.end > own.end)) {
-                out = union(out, of(given));
-            }
-        }
-        return out;
-    }
-
-    private static Map<String, Node> contextInputs(Node at, Source.Context context) {
-        Map<String, Node> inputs = new LinkedHashMap<>();
-        context.inputs()
-                .forEach((name, given) -> {
-                    Node value = at.source.given(given);
-                    if (value != null) {
-                        inputs.put(name, value);
-                    }
-                });
-        return inputs;
-    }
-
-    /** What a context guard says for a directive instance, or null when it says nothing. */
-    private @Nullable Ty guarded(Member guard, Ty.Inst directive) {
-        Node fn = guard.decls().get(0);
-        Node says = fn.firstAt("return_type");
-        if (says == null || !says.is("type_predicate")) {
-            return null;
-        }
-        Ty.Fn called = generics.given(new Ty.Fn(fn, guard.env()), List.of(directive));
-        return type(says.get("type"), called.env());
-    }
-
-    /** What an event hands over; the inputs beside it say what the class is generic in. */
-    private @Nullable Ty event(Node at, List<Source.Event> events) {
-        for (Source.Event e : events) {
-            String output = Bindings.member(this, e.on(), e.name(), 0);
-            if (output != null) {
-                Map<String, Node> inputs = new LinkedHashMap<>();
-                e.inputs().forEach((name, given) -> inputs.put(name, at.source.given(given)));
-                List<Ty> args = generics.bound(e.on(), inputs, 0);
-                return places.emitted(member(new Ty.Inst(e.on(), args), output));
-            }
-        }
-        return null;
     }
 
     @Nullable Ty value(@Nullable Symbol s) {
@@ -359,10 +297,6 @@ final class Types {
         };
     }
 
-    static List<Node> arguments(Node call) {
-        return TyValues.arguments(call);
-    }
-
     // ---- calls
 
     private @Nullable Ty created(Node e) {
@@ -371,10 +305,11 @@ final class Types {
         List<Ty> args = typeArguments(e);
         if (t instanceof Ty.Stat s) {
             return new Ty.Inst(
-                    s.decl(), args.isEmpty() ? generics.made(s.decl(), arguments(e)) : args);
+                    s.decl(),
+                    args.isEmpty() ? generics.made(s.decl(), TyValues.arguments(e)) : args);
         }
         if (t != null && callable(t, "construct_signature") instanceof Ty.Fn made) {
-            return returned(instantiated(made, e, arguments(e), null));
+            return returned(instantiated(made, e, TyValues.arguments(e), null));
         }
         if (c == null) {
             return null;
@@ -405,7 +340,7 @@ final class Types {
         if (fn == null) {
             return null;
         }
-        List<Node> args = arguments(e);
+        List<Node> args = TyValues.arguments(e);
         if (fn.is("import")) {
             String spec = args.isEmpty() ? null : args.get(0).string();
             Symbol all = spec == null ? null : project.module(e.source.path, spec);
@@ -415,7 +350,7 @@ final class Types {
             Node object = fn.get("object");
             Ty o = of(object);
             String name = fn.get("property").text;
-            Ty known = Library.call(this, o, name, e, args);
+            Ty known = Library.call(this, o, name, args);
             if (known != null) {
                 return known;
             }
@@ -434,17 +369,12 @@ final class Types {
         if (f instanceof Ty.Union u) {
             Ty out = null;
             for (Ty t : u.of()) {
-                out = union(out, result(t, call, args));
+                out = TyValues.union(out, result(t, call, args));
             }
             return out;
         }
-        if (f instanceof Ty.Ext e) {
-            if ("Signal".equals(e.name())) {
-                return e.arg(0);
-            }
-            return e.name().startsWith("library:")
-                    ? Library.library(this, e.name().substring(8), call, args)
-                    : null;
+        if (f instanceof Ty.Ext e && e.name().startsWith("library:")) {
+            return Library.library(this, e.name().substring(8), call, args);
         }
         return callable(f, "call_signature") instanceof Ty.Fn g
                 ? returned(instantiated(g, call, args, null))
@@ -455,6 +385,9 @@ final class Types {
     Ty.@Nullable Fn callable(@Nullable Ty t, String signature) {
         if (t instanceof Ty.Fn f) {
             return f;
+        }
+        if (t instanceof Ty.Ext e) {
+            return callable(memberTable.described(e), signature);
         }
         if (t instanceof Ty.Inst i) {
             return signature(
@@ -538,14 +471,14 @@ final class Types {
         Ty out = null;
         if (body.is("statement_block")) {
             List<Node> found = new ArrayList<>();
-            returns(body, found);
+            TyValues.returns(body, found);
             for (Node r : found) {
-                out = union(out, receiver != null && r.is("this") ? receiver : of(r));
+                out = TyValues.union(out, receiver != null && r.is("this") ? receiver : of(r));
             }
         } else {
             out = of(body);
         }
-        return async ? ext("Promise", unwrap(out, "Promise")) : out;
+        return async ? ext("Promise", TyValues.unwrap(out, "Promise")) : out;
     }
 
     /** What a generator without an annotation hands out. */
@@ -555,13 +488,9 @@ final class Types {
         Ty out = null;
         for (Node y : found) {
             Ty one = y.first() == null ? null : of(y.first());
-            out = union(out, y.of("*") == null ? one : element(one, null));
+            out = TyValues.union(out, y.of("*") == null ? one : element(one, null));
         }
         return ext("Generator", out);
-    }
-
-    static void returns(Node n, List<Node> out) {
-        TyValues.returns(n, out);
     }
 
     /** What an argument gives when it is a function and called. */
@@ -653,17 +582,5 @@ final class Types {
     /** What iterating or indexing a value gives. */
     @Nullable Ty element(@Nullable Ty t, @Nullable Node index) {
         return memberTable.element(t, index);
-    }
-
-    static Ty tuple(@Nullable Ty a, @Nullable Ty b) {
-        return TyValues.tuple(a, b);
-    }
-
-    static @Nullable Ty unwrap(@Nullable Ty t, String wrapper) {
-        return TyValues.unwrap(t, wrapper);
-    }
-
-    static @Nullable Ty instance(@Nullable Ty t) {
-        return TyValues.instance(t);
     }
 }

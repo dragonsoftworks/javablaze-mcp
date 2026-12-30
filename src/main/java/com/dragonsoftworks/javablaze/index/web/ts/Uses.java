@@ -458,7 +458,10 @@ final class Uses {
         }
         Ty on = holderType(n);
         for (Types.Member m : types.members(on, name)) {
-            if (owners.contains(m.owner()) || related(m.owner(), owners)) {
+            // a store has the members of the interface of its state
+            if (owners.contains(m.owner())
+                    || m.decls().stream().anyMatch(decls::contains)
+                    || related(m.owner(), owners)) {
                 return true;
             }
         }

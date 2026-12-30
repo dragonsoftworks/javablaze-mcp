@@ -116,7 +116,7 @@ final class Bindings {
 
     /** {@code @Input('name')} or {@code @Input({alias: 'name'})}, or null. */
     private static @Nullable String decoratorAlias(Node call) {
-        List<Node> args = Types.arguments(call);
+        List<Node> args = TyValues.arguments(call);
         String written = args.isEmpty() ? null : args.get(0).string();
         return written == null ? optionAlias(call) : written;
     }
@@ -139,7 +139,7 @@ final class Bindings {
     /** The {@code alias} option of a call, or null. */
     private static @Nullable String optionAlias(Node call) {
         String as = null;
-        for (Node a : Types.arguments(call)) {
+        for (Node a : TyValues.arguments(call)) {
             Node alias = a.is("object") ? Components.value(a, "alias") : null;
             as = alias == null ? as : alias.string();
         }

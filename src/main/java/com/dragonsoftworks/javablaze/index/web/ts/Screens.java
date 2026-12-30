@@ -99,8 +99,8 @@ final class Screens {
     private static void addArgument(Node name, List<Node> found) {
         Node up = name.parent;
         Node call = up.is("member_expression") ? up.parent : up;
-        if (call.is("call_expression") && !Types.arguments(call).isEmpty()) {
-            found.add(Types.arguments(call).get(0));
+        if (call.is("call_expression") && !TyValues.arguments(call).isEmpty()) {
+            found.add(TyValues.arguments(call).get(0));
         }
     }
 
@@ -530,7 +530,7 @@ final class Screens {
             return;
         }
         if ("forChild".equals(f.get("property").text)) {
-            tables.addAll(Types.arguments(call).stream().limit(1).toList());
+            tables.addAll(TyValues.arguments(call).stream().limit(1).toList());
         } else {
             imported(f.get("object"), tables, seen);
         }

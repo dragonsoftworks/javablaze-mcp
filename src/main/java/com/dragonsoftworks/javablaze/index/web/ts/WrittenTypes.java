@@ -54,7 +54,8 @@ final class WrittenTypes {
             case "type_identifier" -> named(t, t.text, List.of(), env, depth);
             case "nested_type_identifier" -> nested(t, List.of(), depth);
             case "generic_type" -> generic(t, env, depth);
-            case "array_type" -> new Ty.Ext("Array", Types.listOf(type(t.first(), env, depth + 1)));
+            case "array_type" ->
+                    new Ty.Ext("Array", TyValues.listOf(type(t.first(), env, depth + 1)));
             case "tuple_type" -> tuple(t, env, depth);
             case "union_type", "intersection_type" -> union(t, env, depth);
             case "function_type", "constructor_type" -> new Ty.Fn(t, env);
@@ -108,8 +109,15 @@ final class WrittenTypes {
             Set.of("ReturnType", "Parameters", "InstanceType");
 
     private @Nullable Ty ofFunction(String name, @Nullable Ty of) {
+        if (of instanceof Ty.Union u) {
+            Ty out = null;
+            for (Ty t : u.of()) {
+                out = TyValues.union(out, ofFunction(name, t));
+            }
+            return out;
+        }
         if ("InstanceType".equals(name) && of instanceof Ty.Stat) {
-            return Types.instance(of);
+            return TyValues.instance(of);
         }
         boolean made = "InstanceType".equals(name);
         Ty.Fn f = types.callable(of, made ? "construct_signature" : "call_signature");
@@ -138,7 +146,7 @@ final class WrittenTypes {
     private @Nullable Ty union(Node t, Map<String, Ty> env, int depth) {
         Ty out = null;
         for (Node p : t.parts()) {
-            out = Types.union(out, type(p, env, depth + 1));
+            out = TyValues.union(out, type(p, env, depth + 1));
         }
         return out;
     }
@@ -348,11 +356,11 @@ final class WrittenTypes {
                     }
                 });
         Ty left = open.isEmpty() ? null : type(t.get("left"), env, depth + 1);
-        List<Ty> each = left instanceof Ty.Union u ? u.of() : Types.listOf(left);
+        List<Ty> each = left instanceof Ty.Union u ? u.of() : TyValues.listOf(left);
         Ty out = null;
         for (Ty one : each) {
             if (one != null) {
-                out = Types.union(out, decided(t, one, open, env, depth));
+                out = TyValues.union(out, decided(t, one, open, env, depth));
             }
         }
         return out;

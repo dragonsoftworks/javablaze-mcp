@@ -44,9 +44,10 @@ final class Source {
 
     /**
      * The classes on a template, the names the contexts its outlets give have in the written text,
-     * and the values bound to the inputs of its element.
+     * the values bound to the inputs of its element, and for the row of a table the table's source.
      */
-    record Context(List<Node> on, List<String> given, Map<String, String> inputs) {}
+    record Context(
+            List<Node> on, List<String> given, Map<String, String> inputs, @Nullable String rows) {}
 
     final Map<String, List<Node>> declared = new HashMap<>();
     final Map<String, Import> imports = new HashMap<>();

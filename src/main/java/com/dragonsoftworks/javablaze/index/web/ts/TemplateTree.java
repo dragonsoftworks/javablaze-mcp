@@ -4,6 +4,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.Objects;
 
 /** The elements and blocks of a written template, with their lines and nesting. */
 final class TemplateTree {
@@ -51,6 +52,11 @@ final class TemplateTree {
             region.last = Math.max(first, openEnd);
             regions.pop();
         }
+    }
+
+    /** The elements open at this point, the innermost first. */
+    List<Template.Element> around() {
+        return regions.stream().map(r -> r.element).filter(Objects::nonNull).toList();
     }
 
     void openBlock(String kind, String head, int first, int start) {

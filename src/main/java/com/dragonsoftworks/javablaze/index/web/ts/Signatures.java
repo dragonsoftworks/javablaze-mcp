@@ -170,7 +170,7 @@ public final class Signatures {
         }
         String text = call + " " + name + (of.isEmpty() ? "" : ": " + of);
         boolean initial = "input".equals(call) || "model".equals(call) || "signal".equals(call);
-        List<Node> args = Types.arguments(value);
+        List<Node> args = TyValues.arguments(value);
         return initial && !args.isEmpty() ? text + " = " + written(args.get(0), bytes) : text;
     }
 
@@ -233,10 +233,10 @@ public final class Signatures {
 
     private static String said(Node decorator, String file) {
         Node call = decorator.first();
-        if (call == null || !call.is("call_expression") || Types.arguments(call).isEmpty()) {
+        if (call == null || !call.is("call_expression") || TyValues.arguments(call).isEmpty()) {
             return "";
         }
-        return describe(call.textAt("function"), Types.arguments(call).get(0), file);
+        return describe(call.textAt("function"), TyValues.arguments(call).get(0), file);
     }
 
     private static String describe(String kind, Node meta, String file) {

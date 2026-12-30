@@ -1,5 +1,51 @@
-// The parts of Angular that a declaration can say; Library knows inject, signals and queries.
+// The parts of Angular that a declaration can say; Library knows inject and signal queries. Signal,
+// QueryList, ElementRef, ComponentRef and ComponentFixture are types the reader knows by name; what
+// their values have stands in SignalMembers and its like.
 import { MonoTypeOperatorFunction, Observable, Subject } from 'rxjs';
+
+/** What a signal of any kind has: the reader does not tell a writable one from the others. */
+export interface SignalMembers<T> {
+  (): T;
+  set(value: T): void;
+  update(change: (value: T) => T): void;
+  asReadonly(): Signal<T>;
+  subscribe(callback: (value: T) => void): any;
+}
+export declare function signal<T>(initial: T, options?: any): Signal<T>;
+export declare function computed<T>(computation: () => T, options?: any): Signal<T>;
+export declare function untracked<T>(read: () => T): T;
+export declare function runInInjectionContext<T>(injector: any, run: () => T): T;
+export interface InputFunction {
+  <T>(initial?: T, options?: any): Signal<T>;
+  required<T>(options?: any): Signal<T>;
+}
+export declare const input: InputFunction;
+export declare const model: InputFunction;
+
+export interface QueryListMembers<T> {
+  first: T;
+  last: T;
+  length: number;
+  changes: Observable<QueryList<T>>;
+  get(index: number): T;
+  toArray(): T[];
+  map<U>(callback: (value: T, index: number, array: T[]) => U): U[];
+  filter(test: (value: T, index: number, array: T[]) => unknown): T[];
+  find(test: (value: T, index: number, array: T[]) => unknown): T;
+  reduce<A>(step: (all: A, value: T, index: number, array: T[]) => A, seed: A): A;
+  forEach(callback: (value: T, index: number, array: T[]) => void): void;
+  some(test: (value: T, index: number, array: T[]) => unknown): boolean;
+}
+export interface ElementRefMembers<T> {
+  nativeElement: T;
+}
+export interface ComponentRefMembers<T> {
+  instance: T;
+}
+export interface ComponentFixtureMembers<T> {
+  componentInstance: T;
+  componentRef: ComponentRef<T>;
+}
 
 export interface Type<T> {
   new (...args: any[]): T;

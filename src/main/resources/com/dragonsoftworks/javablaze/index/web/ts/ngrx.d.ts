@@ -1,9 +1,11 @@
-import { Observable, OperatorFunction } from 'rxjs';
+import { MonoTypeOperatorFunction, Observable, OperatorFunction } from 'rxjs';
 import { Signal } from '@angular/core';
 
 export type Selector<S, R> = (state: S) => R;
 export type MemoizedSelector<S, R> = (state: S) => R;
 export type ActionReducer<S> = (state: S, action: Action) => S;
+
+export type ActionReducerMap<T, V = Action> = { [K in keyof T]: ActionReducer<T[K]> };
 
 export interface Action {
   type: string;
@@ -91,68 +93,128 @@ export type EntityId = string | number;
 export type EntityChanges<Entity> =
   | Partial<Entity>
   | ((entity: Entity) => Partial<Entity>);
+// StateSource<State>, a store or a signal state, is read by Unifier.
 export type PartialStateUpdater<State> = (state: State) => Partial<State>;
+export type SignalState<State> = { [K in keyof State]: Signal<State[K]> };
+export declare function signalState<State>(initial: State): SignalState<State>;
+export declare function getState<State>(source: StateSource<State>): State;
+export declare function patchState<State>(
+  source: StateSource<State>,
+  ...updaters: (Partial<State> | PartialStateUpdater<State>)[]
+): void;
+
+/** What a store with one collection without a name holds; the updaters of a named one name it. */
+export interface EntityMapState<Entity> {
+  entityMap: Record<EntityId, Entity>;
+}
+export type EntityUpdater<Entity> = PartialStateUpdater<EntityMapState<Entity>>;
 
 export declare function updateEntity<Entity>(
   update: { id: EntityId; changes: EntityChanges<Entity> },
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function updateEntity<Entity>(
+  update: { id: EntityId; changes: EntityChanges<Entity> },
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function updateEntities<Entity>(
   update:
     | Array<{ id: EntityId; changes: EntityChanges<Entity> }>
     | { predicate: (entity: Entity) => boolean; changes: EntityChanges<Entity> },
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function updateEntities<Entity>(
+  update:
+    | Array<{ id: EntityId; changes: EntityChanges<Entity> }>
+    | { predicate: (entity: Entity) => boolean; changes: EntityChanges<Entity> },
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function updateAllEntities<Entity>(
   changes: EntityChanges<Entity>,
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function updateAllEntities<Entity>(
+  changes: EntityChanges<Entity>,
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function addEntity<Entity>(
   entity: Entity,
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function addEntity<Entity>(
+  entity: Entity,
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function addEntities<Entity>(
   entities: Entity[],
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function addEntities<Entity>(
+  entities: Entity[],
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function prependEntity<Entity>(
   entity: Entity,
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function prependEntity<Entity>(
+  entity: Entity,
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function prependEntities<Entity>(
   entities: Entity[],
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function prependEntities<Entity>(
+  entities: Entity[],
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function setEntity<Entity>(
   entity: Entity,
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function setEntity<Entity>(
+  entity: Entity,
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function setEntities<Entity>(
   entities: Entity[],
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function setEntities<Entity>(
+  entities: Entity[],
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function setAllEntities<Entity>(
   entities: Entity[],
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function setAllEntities<Entity>(
+  entities: Entity[],
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function upsertEntity<Entity>(
   entity: Entity,
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function upsertEntity<Entity>(
+  entity: Entity,
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function upsertEntities<Entity>(
   entities: Entity[],
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function upsertEntities<Entity>(
+  entities: Entity[],
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function removeEntity<Entity>(
   id: EntityId,
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function removeEntity<Entity>(
+  id: EntityId,
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function removeEntities<Entity>(
   idsOrPredicate: EntityId[] | ((entity: Entity) => boolean),
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function removeEntities<Entity>(
+  idsOrPredicate: EntityId[] | ((entity: Entity) => boolean),
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function removeAllEntities<Entity>(
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function removeAllEntities<Entity>(
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function entityConfig<C, E>(
   config: C & { entity: E; selectId?: (entity: E) => any },
@@ -172,6 +234,24 @@ export declare function ofType<C>(...creators: C[]): OperatorFunction<any, Retur
 export declare function concatLatestFrom<T, R>(
   read: (value: T) => R,
 ): OperatorFunction<T, [T, R extends Observable<infer V> ? V : never]>;
+export interface ResponseObserver<T, E> {
+  next: (value: T) => void;
+  error: (error: E) => void;
+  complete?: () => void;
+  finalize?: () => void;
+}
+export declare function tapResponse<T, E>(
+  observer: ResponseObserver<T, E>,
+): MonoTypeOperatorFunction<T>;
+export declare function tapResponse<T, E>(
+  next: (value: T) => void,
+  error: (error: E) => void,
+  complete?: () => void,
+): MonoTypeOperatorFunction<T>;
+export declare function mapResponse<T, E, A, B>(observer: {
+  next: (value: T) => A;
+  error: (error: E) => B;
+}): OperatorFunction<T, A | B>;
 export declare function createSelector<S, A, Result>(
   a: Selector<S, A>,
   projector: (a: A) => Result,
@@ -231,6 +311,10 @@ export declare function createSelector<S, A, B, C, D, E, F, G, H, Result>(
   g: Selector<S, G>,
   h: Selector<S, H>,
   projector: (a: A, b: B, c: C, d: D, e: E, f: F, g: G, h: H) => Result,
+): MemoizedSelector<S, Result>;
+export declare function createSelector<S, L, Result>(
+  selectors: { [I in keyof L]: Selector<S, L[I]> },
+  projector: (...slices: L) => Result,
 ): MemoizedSelector<S, Result>;
 export declare function on<S, A>(
   a: A,

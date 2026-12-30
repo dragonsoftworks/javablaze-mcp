@@ -2,6 +2,7 @@ package com.dragonsoftworks.javablaze.index.web.ts;
 
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -98,7 +99,7 @@ final class Unifier {
             new Unifier(types, open, own, asking, depth + 1).argument(item.first(), g);
             own.forEach((k, v) -> {
                 if (env.get(k) == null && v != null) {
-                    found.merge(k, v, Types::union);
+                    found.merge(k, v, TyValues::union);
                 }
             });
         }
@@ -147,10 +148,55 @@ final class Unifier {
                             t.get("type"),
                             a instanceof Ty.Fn f && f.node().is("constructor_type")
                                     ? types.returned(f)
-                                    : Types.instance(a));
-            case "object_type" -> members(t, a);
+                                    : TyValues.instance(a));
+            case "object_type" -> mapped(t, a) || members(t, a);
+            case "conditional_type" -> all(List.of(t.get("consequence"), t.get("alternative")), a);
+            case "lookup_type" -> item(t, a);
             default -> false;
         };
+    }
+
+    /** Stands behind the name of an open list for one item of it. */
+    private static final String ITEM = "[]";
+
+    /** What {@code T[K]} is, for a {@code T} that is open. */
+    private boolean item(Node t, Ty a) {
+        Node of = t.first();
+        if (!of.is("type_identifier") || !open.contains(of.text)) {
+            return false;
+        }
+        env.putIfAbsent(of.text + ITEM, a);
+        return true;
+    }
+
+    /** A list where a type is mapped over {@code keyof T}: {@code T} is the list it came from. */
+    private boolean mapped(Node t, Ty a) {
+        Node index = t.of("index_signature");
+        Node clause = index == null ? null : index.of("mapped_type_clause");
+        Node keys = clause == null ? null : clause.get("type");
+        Node of = keys != null && keys.is("index_type_query") ? keys.first() : null;
+        if (of == null || !of.is("type_identifier") || !open.contains(of.text)) {
+            return false;
+        }
+        if (a instanceof Ty.Tuple list) {
+            List<Ty> from = new ArrayList<>();
+            list.of().forEach(i -> from.add(mappedFrom(index, of.text, i)));
+            env.putIfAbsent(of.text, new Ty.Tuple(from));
+            return true;
+        }
+        if (!(a instanceof Ty.Ext e) || !"Array".equals(e.name())) {
+            return false;
+        }
+        env.putIfAbsent(of.text, Types.ext("Array", mappedFrom(index, of.text, e.arg(0))));
+        return true;
+    }
+
+    private @Nullable Ty mappedFrom(Node index, String list, @Nullable Ty item) {
+        Map<String, Ty> own = new HashMap<>(env);
+        new Unifier(types, open, own, asking, depth + 1).unify(index.get("type"), item);
+        Ty from = own.remove(list + ITEM);
+        own.forEach(env::putIfAbsent);
+        return from;
     }
 
     /** One of several types: each gives its part. */
@@ -162,7 +208,7 @@ final class Unifier {
             hit |= new Unifier(types, open, own, asking, depth + 1).unify(t, x);
             own.forEach((k, v) -> {
                 if (env.get(k) == null && v != null) {
-                    found.merge(k, v, Types::union);
+                    found.merge(k, v, TyValues::union);
                 }
             });
         }
@@ -270,7 +316,7 @@ final class Unifier {
 
     /** A type of a library no declaration describes, by its name. */
     private boolean external(String name, List<Node> given, Ty a) {
-        Ty wide = Types.widened(a);
+        Ty wide = TyValues.widened(a);
         if (ITERABLES.contains(name)) {
             boolean list =
                     wide instanceof Ty.Ext e
@@ -284,10 +330,18 @@ final class Unifier {
                                     .contains(e.name());
             return list && (unify(given.get(0), types.element(wide, null)) || true);
         }
+        if ("StateSource".equals(name)) {
+            return unify(given.get(0), state(a));
+        }
         if ("Record".equals(name) && given.size() > 1 && !(wide instanceof Ty.Ext)) {
             return unify(given.get(1), values(a));
         }
         return wide instanceof Ty.Ext e && e.name().equals(name) && pairs(given, e.args());
+    }
+
+    /** The state a signal store or a signal state holds, or null. */
+    private @Nullable Ty state(Ty a) {
+        return a instanceof Ty.Obj o ? types.mappedOver(o.node(), o.env()) : Library.state(a);
     }
 
     /** What the keys of an object hold, one type for all. */
@@ -298,11 +352,11 @@ final class Unifier {
         Ty out = null;
         for (Node m : o.node().children) {
             if (m.is("pair")) {
-                out = Types.union(out, types.of(m.get("value")));
+                out = TyValues.union(out, types.of(m.get("value")));
             } else if (m.is("shorthand_property_identifier")) {
-                out = Types.union(out, types.of(m));
+                out = TyValues.union(out, types.of(m));
             } else if (m.is("spread_element") && types.of(m.first()) instanceof Ty spread) {
-                out = Types.union(out, values(spread));
+                out = TyValues.union(out, values(spread));
             }
         }
         return out;
@@ -311,9 +365,6 @@ final class Unifier {
     /** A function type or a signature: the parameters a function writes, then what it gives. */
     private boolean function(Node t, Ty a) {
         Node returned = Types.returnType(t);
-        if (a instanceof Ty.Ext e) {
-            return "Signal".equals(e.name()) && (unify(returned, e.arg(0)) || true);
-        }
         Ty.Fn f = types.callable(a, "call_signature");
         if (f == null) {
             return false;
@@ -337,7 +388,7 @@ final class Unifier {
         }
         Node makes = signature(owner, "construct_signature");
         if (a instanceof Ty.Stat && makes != null) {
-            return unify(Types.returnType(makes), Types.instance(a));
+            return unify(Types.returnType(makes), TyValues.instance(a));
         }
         boolean hit = false;
         for (Node m : Scopes.members(owner)) {

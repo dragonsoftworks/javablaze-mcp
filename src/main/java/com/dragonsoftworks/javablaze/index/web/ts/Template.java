@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -72,6 +73,13 @@ final class Template {
 
     /** The elements whose directives give a context to a {@code let}, by its written name. */
     final Map<String, Element> contexts = new HashMap<>();
+
+    /** The source of the table a cell or row stands in, by the name of the context of that one. */
+    final Map<String, String> rows = new HashMap<>();
+
+    private static final String SOURCE = "dataSource";
+    private static final Set<String> ROWS =
+            Set.of("matCellDef", "matRowDef", "cdkCellDef", "cdkRowDef");
 
     private final String text;
     private final List<String> statements = new ArrayList<>();
@@ -457,6 +465,13 @@ final class Template {
     private void variable(String name, String key, Element on, int from) {
         String context = CONTEXT + contexts.size();
         contexts.put(context, on);
+        if (on.attributes().stream().anyMatch(a -> ROWS.contains(a.name()))) {
+            tree.around().stream()
+                    .map(e -> inputs.getOrDefault(e, Map.of()).get(SOURCE))
+                    .filter(Objects::nonNull)
+                    .findFirst()
+                    .ifPresent(source -> rows.put(context, source));
+        }
         String member = KEY.matcher(key).matches() ? key : "$implicit";
         emit("let " + name + " = " + context + "." + member + ";", from);
     }
@@ -546,7 +561,8 @@ final class Template {
     }
 
     /**
-     * A bound input; an event beside it may take its type from the value, which then has a name.
+     * A bound input; an event beside it or a row inside may take its type from the value, which
+     * then has a name.
      */
     private void input(Element on, String name, String value, int from) {
         if ("[ngTemplateOutletContext]".equals(name)) {
@@ -554,11 +570,12 @@ final class Template {
             on.attributes().stream()
                     .filter(a -> "[ngTemplateOutlet]".equals(a.name()))
                     .forEach(a -> outlets.put(context, a.value()));
-        } else if (on.attributes().stream()
-                .anyMatch(a ->
-                        a.name().startsWith("(")
-                                || a.name().startsWith("let-")
-                                || a.name().startsWith("*"))) {
+        } else if (("[" + SOURCE + "]").equals(name)
+                || on.attributes().stream()
+                        .anyMatch(a ->
+                                a.name().startsWith("(")
+                                        || a.name().startsWith("let-")
+                                        || a.name().startsWith("*"))) {
             inputValue(on, Selector.plain(name).replaceFirst("^bind-", ""), value, from);
         } else {
             expression(value, from);

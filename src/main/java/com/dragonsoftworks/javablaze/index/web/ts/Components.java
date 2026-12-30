@@ -160,7 +160,7 @@ final class Components {
     }
 
     private static @Nullable Node metadata(Node call) {
-        List<Node> args = Types.arguments(call);
+        List<Node> args = TyValues.arguments(call);
         return !args.isEmpty() && args.get(0).is("object") ? args.get(0) : null;
     }
 
@@ -336,7 +336,10 @@ final class Components {
                 s.contexts.put(
                         name,
                         new Source.Context(
-                                on(c, e), t.shown(e), t.inputs.getOrDefault(e, Map.of()))));
+                                on(c, e),
+                                t.shown(e),
+                                t.inputs.getOrDefault(e, Map.of()),
+                                t.rows.get(name))));
         return s;
     }
 
@@ -456,7 +459,7 @@ final class Components {
         if (f.is("member_expression")) {
             return f.get("object");
         }
-        List<Node> args = Types.arguments(call);
+        List<Node> args = TyValues.arguments(call);
         return args.isEmpty() ? null : args.get(0).get("body");
     }
 

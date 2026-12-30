@@ -125,6 +125,50 @@ class WebMicrosyntaxTest {
         assertEquals(Set.of(5), lines(g, "A.open"));
     }
 
+    @Test
+    void anExpressionIsReadToItsEnd(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(
+                root,
+                "web/src/a.ts",
+                """
+                import { Component } from '@angular/core';
+                export interface Box { size: number; tag: string; tags: string[]; }
+                @Component({ selector: 'app-a', templateUrl: './a.html' })
+                export class A {
+                  box?: Box; open = true; $other = false; _wide = false; kinds: Record<string, Box> = {};
+                  pick(b: Box | undefined, test?: (b: Box) => boolean): Box { return b!; }
+                }
+                """);
+        Fixtures.write(
+                root,
+                "web/src/a.html",
+                """
+                <p *ngIf="box?.size === 2 && $other as big; else: none">{{ big }}</p>
+                <p *ngIf="!open || _wide; then some else none"></p>
+                <p *ngIf="typeof box!.size !== 'number' && open"></p>
+                <p *ngIf="'size' in box && open, else none"></p>
+                <p *ngIf="open ? box!.size > 1_0.5 : pick(box, b => b.tag === ';').size as wide">{{ wide }}</p>
+                <p *ngIf="kinds['as; let'].tag as tag">{{ tag }}</p>
+                <p *ngFor="let t of box!.tags; trackBy: pick; let-x; let last = last; count as n">{{ t }}{{ n }}</p>
+                <p *ngFor="let t of: box!.tags as all">{{ all.length }}</p>
+                <p *ngIf="pick(box) as some; let extra">{{ some.tag }}</p>
+                <p *ngIf="(box || {size: 1, tags: ['}']}).size as inner">{{ inner }}</p>
+                <p *ngIf="let nothing"></p>
+                <p *ngIf=""></p>
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String html = "web/src/a.html";
+        assertEquals(Set.of(1, 3, 5, 10), lines(g, "Box.size", html));
+        assertEquals(Set.of(5, 6, 9), lines(g, "Box.tag", html));
+        assertEquals(Set.of(7, 8), lines(g, "Box.tags", html));
+        assertEquals(Set.of(2, 3, 4, 5), lines(g, "A.open", html));
+        assertEquals(Set.of(1), lines(g, "A.$other", html));
+        assertEquals(Set.of(2), lines(g, "A._wide", html));
+        assertEquals(Set.of(5, 7, 9), lines(g, "A.pick", html));
+        assertEquals(Set.of(6), lines(g, "A.kinds", html));
+    }
+
     private static Set<Integer> lines(Grammar g, String member) {
         return lines(g, member, "web/src/a.ts");
     }

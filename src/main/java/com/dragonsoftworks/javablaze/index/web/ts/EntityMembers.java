@@ -20,7 +20,7 @@ final class EntityMembers {
     /** The members of one call; none when the name of its collection cannot be read. */
     static List<Node> of(Types types, Node call) {
         List<Node> written = typeArguments(call);
-        List<Node> args = Types.arguments(call);
+        List<Node> args = TyValues.arguments(call);
         Node entity = written.isEmpty() ? null : written.get(0);
         String collection = "";
         if (!args.isEmpty()) {

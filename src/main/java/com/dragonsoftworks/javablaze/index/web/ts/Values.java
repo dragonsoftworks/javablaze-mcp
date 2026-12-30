@@ -117,7 +117,7 @@ final class Values {
             case "binary_expression" -> binary(e, env);
             case "member_expression" -> member(of(e.get("object"), env), e.get("property").text);
             case "new_expression" -> {
-                List<Node> args = Types.arguments(e);
+                List<Node> args = TyValues.arguments(e);
                 yield "Set".equals(e.get("constructor").text) && !args.isEmpty()
                         ? of(args.get(0), env)
                         : null;
@@ -369,7 +369,7 @@ final class Values {
 
     private @Nullable Value call(Node e, Map<String, Value> env) {
         Node f = e.get("function");
-        List<Node> args = Types.arguments(e);
+        List<Node> args = TyValues.arguments(e);
         if (f.is("import")) {
             String spec = args.isEmpty() ? null : args.get(0).string();
             Symbol m = spec == null ? null : project.module(e.source.path, spec);
@@ -482,7 +482,7 @@ final class Values {
             return of(body, env);
         }
         List<Node> returns = new ArrayList<>();
-        Types.returns(body, returns);
+        TyValues.returns(body, returns);
         return any(returns, env);
     }
 

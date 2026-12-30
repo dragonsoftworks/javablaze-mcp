@@ -41,11 +41,32 @@ final class Generics {
         }
         Unifier u = new Unifier(types, open, env, asking);
         arguments(u, best, args);
-        Node returned = Types.returnType(best);
-        if (call.is("call_expression") && u.waits(returned) && !types.apart()) {
-            u.unify(returned, types.expected(call));
+        if (call.is("call_expression") && !types.apart()) {
+            wanted(u, best, call, asking == null ? Set.of() : open, env);
         }
         return new Ty.Fn(best, env);
+    }
+
+    /**
+     * Binds what is still open to what the place of a call asks for. One of the names that is bound
+     * to an object as written takes the type of the place too, when that has one.
+     */
+    private void wanted(Unifier u, Node f, Node call, Set<String> names, Map<String, Ty> env) {
+        Map<String, Ty> written = new HashMap<>();
+        for (String n : names) {
+            if (literal(env.get(n))) {
+                written.put(n, env.remove(n));
+            }
+        }
+        Node returned = Types.returnType(f);
+        if (u.waits(returned)) {
+            u.unify(returned, types.expected(call));
+        }
+        written.forEach(env::putIfAbsent);
+    }
+
+    private static boolean literal(@Nullable Ty t) {
+        return t instanceof Ty.Obj o && o.node().is("object");
     }
 
     /** A generic function called with arguments whose types are already read. */
@@ -211,16 +232,26 @@ final class Generics {
         return null;
     }
 
-    /** Whether there is a parameter for each argument, and none asks a function of a text. */
-    private static boolean takes(Node f, List<Node> args) {
+    /**
+     * Whether there is a parameter for each argument, and none asks a function of a text or list.
+     */
+    private boolean takes(Node f, List<Node> args) {
         List<Node> ps = Scopes.parameters(f);
         for (int i = 0; i < args.size() && i < ps.size(); i++) {
             Node t = ps.get(i).get("type");
-            if (args.get(i).is("string") && t != null && t.first().is("function_type")) {
+            if (args.get(i).is("string", "array") && t != null && function(t.first())) {
                 return false;
             }
         }
         return ps.size() >= args.size();
+    }
+
+    /** Whether a written type is that of a function, itself or by the alias it names. */
+    private boolean function(Node t) {
+        Node name = t.is("generic_type") ? t.get("name") : t;
+        Node alias = name.is("type_identifier") ? types.declaration(name) : null;
+        Node value = alias == null ? t : alias.get("value");
+        return value != null && value.is("function_type");
     }
 
     /** The signatures written beside a function under its name. */

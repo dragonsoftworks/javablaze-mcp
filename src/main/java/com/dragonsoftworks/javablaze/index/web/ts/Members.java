@@ -141,7 +141,7 @@ final class Members {
         if (t instanceof Ty.Union u) {
             Ty out = null;
             for (Ty x : u.of()) {
-                out = Types.union(out, member(x, name));
+                out = TyValues.union(out, member(x, name));
             }
             return out;
         }
@@ -149,16 +149,32 @@ final class Members {
             return types.value(project.export(m.file(), name));
         }
         if (t instanceof Ty.Ext e) {
-            return Library.member(types, e, name);
+            Ty known = Library.member(e, name);
+            return known != null ? known : describedMember(e, name);
         }
         if (t instanceof Ty.Callback) {
             // an observer object takes in its next what a plain callback takes
             return "next".equals(name) ? t : null;
         }
+        if (t instanceof Ty.Tuple) {
+            return member(TyValues.widened(t), name);
+        }
         if (t instanceof Ty.Obj o && types.mappedOver(o.node(), o.env()) != null) {
             return types.mappedAt(o.node(), o.env(), name);
         }
         return declaredMember(t, name);
+    }
+
+    private @Nullable Ty describedMember(Ty.Ext e, String name) {
+        Ty.Inst i = described(e);
+        List<Member> found = i == null ? List.of() : members(i, name);
+        return found.isEmpty() ? null : memberType(found.get(0));
+    }
+
+    /** The interface that holds the members of a type known by name, or null. */
+    Ty.@Nullable Inst described(Ty.Ext e) {
+        List<Node> decls = project.known(Declarations.members(e.name()));
+        return decls.isEmpty() ? null : new Ty.Inst(decls.get(0), e.args());
     }
 
     /** What the members of a type say of a name, else its index signature. */
@@ -169,7 +185,7 @@ final class Members {
             Ty one = memberType(t instanceof Ty.Inst ? readOff(t, m) : m);
             boolean state =
                     t instanceof Ty.Group g && g.state().contains(m.decls().get(0)) && one != null;
-            out = Types.union(out, state ? Library.signal(one) : one);
+            out = TyValues.union(out, state ? Library.signal(one) : one);
         }
         return found.isEmpty() ? element(t, null) : out;
     }
@@ -201,7 +217,7 @@ final class Members {
         Ty target = types.of(tested);
         Node decl = target instanceof Ty.Stat s ? s.decl() : null;
         if (decl == null) {
-            return known != null ? known : Types.instance(target);
+            return known != null ? known : TyValues.instance(target);
         }
         if (known == null) {
             return new Ty.Inst(decl, List.of());
@@ -211,7 +227,7 @@ final class Members {
             for (Ty one : u.of()) {
                 Ty.Inst sub = one instanceof Ty.Inst i ? narrow(i, decl) : null;
                 if (sub != null) {
-                    out = Types.union(out, sub);
+                    out = TyValues.union(out, sub);
                 }
             }
             return out != null ? out : new Ty.Inst(decl, List.of());
@@ -359,7 +375,7 @@ final class Members {
             for (Node s : c.get("body") == null ? List.<Node>of() : c.get("body").parts()) {
                 Node set = s.is("expression_statement") ? s.first() : null;
                 if (set != null && set.is("assignment_expression") && sets(set, name)) {
-                    out = Types.union(out, types.of(set.get("right")));
+                    out = TyValues.union(out, types.of(set.get("right")));
                 }
             }
         }
@@ -393,7 +409,7 @@ final class Members {
         if (t instanceof Ty.Union u) {
             Ty out = null;
             for (Ty x : u.of()) {
-                out = Types.union(out, element(x, index));
+                out = TyValues.union(out, element(x, index));
             }
             return out;
         }
@@ -444,7 +460,7 @@ final class Members {
         }
         Ty out = null;
         for (Ty x : p.of()) {
-            out = Types.union(out, x);
+            out = TyValues.union(out, x);
         }
         return out;
     }
@@ -460,7 +476,7 @@ final class Members {
                     "IterableIterator" ->
                     e.arg(0);
             case "Record" -> e.arg(1);
-            case "Map" -> index == null ? Types.tuple(e.arg(0), e.arg(1)) : null;
+            case "Map" -> index == null ? TyValues.tuple(e.arg(0), e.arg(1)) : null;
             default -> null;
         };
     }
