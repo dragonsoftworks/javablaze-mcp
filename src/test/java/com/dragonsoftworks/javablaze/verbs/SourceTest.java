@@ -237,8 +237,8 @@ class SourceTest {
         assertTrue(g.answer("source src/test/java/p/Order.java").contains("onlyInTest"));
         String otherParameters = g.answer("source Order.place(long)");
         assertTrue(otherParameters.startsWith("Not found: "), otherParameters);
-        assertTrue(g.answer("used_by CartTest.checks").startsWith("Not found: "));
-        assertTrue(g.answer("calls CartTest.checks").startsWith("Not found: "));
+        assertTrue(g.answer("used_by CartTest.checks").contains("used_by (0)"));
+        assertTrue(g.answer("calls CartTest.checks").contains("calls (0)"));
     }
 
     @Test
