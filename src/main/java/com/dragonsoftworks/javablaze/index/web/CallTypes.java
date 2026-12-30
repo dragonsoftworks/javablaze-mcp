@@ -1,6 +1,7 @@
 package com.dragonsoftworks.javablaze.index.web;
 
 import com.dragonsoftworks.javablaze.model.web.WebNode;
+import com.dragonsoftworks.javablaze.rules.web.HttpRules;
 import com.dragonsoftworks.javablaze.rules.web.Schemas;
 
 import org.jspecify.annotations.Nullable;
@@ -17,18 +18,28 @@ import java.util.Map;
  */
 final class CallTypes {
 
+    private static final String CALLED = HttpRules.called("(_) @span_fn");
+
     private static final String PATTERN =
-            "(call_expression function: (_) @span_fn type_arguments: (type_arguments) @t)"
+            "(call_expression "
+                    + CALLED
+                    + " type_arguments: (type_arguments) @t)"
                     + " (variable_declarator type: (type_annotation) @t"
-                    + " value: (call_expression function: (_) @span_fn))"
+                    + " value: (call_expression "
+                    + CALLED
+                    + "))"
                     + " (variable_declarator type: (type_annotation) @t"
-                    + " value: (await_expression (call_expression function: (_) @span_fn)))";
+                    + " value: (await_expression (call_expression "
+                    + CALLED
+                    + ")))";
 
     /**
      * A schema passed as the {@code schema} option of the call: {@code useQuery({url, schema: S})}.
      */
     private static final String SCHEMA =
-            "(call_expression function: (_) @span_fn arguments: (arguments . (object (pair key:"
+            "(call_expression "
+                    + CALLED
+                    + " arguments: (arguments . (object (pair key:"
                     + " (property_identifier) @k (#eq? @k \"schema\") value: (identifier) @t))))";
 
     private CallTypes() {}
