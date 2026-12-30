@@ -58,7 +58,9 @@ final class NameDistance {
         }
         String low = name.toLowerCase(Locale.ROOT);
         int limit = Math.min(askedLow.length(), low.length()) <= 3 ? 1 : 2;
-        return distance(askedLow, low) <= limit;
+        // names whose lengths differ by more are further apart; asked for every name of a project
+        return Math.abs(askedLow.length() - low.length()) <= limit
+                && distance(askedLow, low) <= limit;
     }
 
     static int distance(String a, String b) {

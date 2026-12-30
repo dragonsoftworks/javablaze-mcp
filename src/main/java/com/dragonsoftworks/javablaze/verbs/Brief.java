@@ -27,7 +27,7 @@ import java.util.stream.Stream;
  */
 final class Brief {
 
-    /** The test classes a brief names. */
+    /** The test classes a brief names at most. */
     private static final int TEST_ROWS = 15;
 
     /** The code lines one brief may show. */

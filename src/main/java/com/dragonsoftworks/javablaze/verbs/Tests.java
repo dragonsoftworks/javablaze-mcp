@@ -78,12 +78,17 @@ record Tests(Lookup lookup) {
         }
     }
 
-    /** One row per test class that reaches any of the targets, nearest first, then the rest. */
+    /**
+     * One row per test class that uses any of the targets itself, up to a limit; classes that reach
+     * them through other code only fill up a short list. The rest are counted.
+     */
     void nearest(StringBuilder out, List<Target> targets, int limit) {
         List<List<Found>> all = classes(targets);
-        all.stream().limit(limit).forEach(r -> out.append(row(r)));
-        if (all.size() > limit) {
-            out.append(more(all.size() - limit)).append('\n');
+        long direct = all.stream().filter(r -> r.get(0).via() == null).count();
+        long shown = Math.min(all.size(), Math.max(CLASSES, Math.min(direct, limit)));
+        all.stream().limit(shown).forEach(r -> out.append(row(r)));
+        if (all.size() > shown) {
+            out.append(more(all.size() - (int) shown)).append('\n');
         }
     }
 
