@@ -15,6 +15,18 @@ import java.nio.file.Path;
 class CallsTargetsTest {
 
     private static Grammar project(Path root) throws Exception {
+        shop(root);
+        sameNames(root);
+        shapes(root);
+        plainTypes(root);
+        for (String n : new String[] {"Widget", "WidgetA", "WidgetB", "WidgetC", "Gadget"}) {
+            Fixtures.write(root, "src/main/java/w/" + n + ".java", "package w; class " + n + " {}");
+        }
+        return new Grammar(SourceIndex.build(root, 2));
+    }
+
+    /** A route, a router function, and a web call of the route. */
+    private static void shop(Path root) throws Exception {
         Fixtures.write(root, "pom.xml", "<project><artifactId>spring-boot</artifactId></project>");
         Fixtures.write(
                 root,
@@ -52,6 +64,10 @@ class CallsTargetsTest {
                 root,
                 "web/src/api.ts",
                 "export async function load() {\n  await fetch('/api/x');\n}\n");
+    }
+
+    /** Types of one simple name in two packages. */
+    private static void sameNames(Path root) throws Exception {
         Fixtures.write(
                 root,
                 "src/main/java/a/Dup.java",
@@ -62,6 +78,21 @@ class CallsTargetsTest {
                 "package b; class Dup { Pb pb; void two() { pb.stop(); } }");
         Fixtures.write(root, "src/main/java/a/Pa.java", "package a; class Pa { void go() {} }");
         Fixtures.write(root, "src/main/java/b/Pb.java", "package b; class Pb { void stop() {} }");
+        Fixtures.write(
+                root,
+                "src/main/java/i1/Twin.java",
+                "package i1; public interface Twin { void area(); }");
+        Fixtures.write(
+                root,
+                "src/main/java/i2/Twin.java",
+                "package i2; public interface Twin { void area(); }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/Both.java",
+                "package p; class Both implements i1.Twin, i2.Twin { public void area() {} }");
+    }
+
+    private static void shapes(Path root) throws Exception {
         Fixtures.write(
                 root,
                 "src/main/java/p/Shape.java",
@@ -80,6 +111,10 @@ class CallsTargetsTest {
                 root,
                 "src/main/java/p/User.java",
                 "package p; class User { Shape s; void draw() { s.area(); } }");
+    }
+
+    /** An enum, a type without methods, overloads, and two methods that call each other. */
+    private static void plainTypes(Path root) throws Exception {
         Fixtures.write(
                 root,
                 "src/main/java/p/Color.java",
@@ -102,22 +137,6 @@ class CallsTargetsTest {
                 root,
                 "src/main/java/p/Pong.java",
                 "package p; class Pong { Ping o; void pong() { o.ping(); } }");
-        Fixtures.write(
-                root,
-                "src/main/java/i1/Twin.java",
-                "package i1; public interface Twin { void area(); }");
-        Fixtures.write(
-                root,
-                "src/main/java/i2/Twin.java",
-                "package i2; public interface Twin { void area(); }");
-        Fixtures.write(
-                root,
-                "src/main/java/p/Both.java",
-                "package p; class Both implements i1.Twin, i2.Twin { public void area() {} }");
-        for (String n : new String[] {"Widget", "WidgetA", "WidgetB", "WidgetC", "Gadget"}) {
-            Fixtures.write(root, "src/main/java/w/" + n + ".java", "package w; class " + n + " {}");
-        }
-        return new Grammar(SourceIndex.build(root, 2));
     }
 
     @Test

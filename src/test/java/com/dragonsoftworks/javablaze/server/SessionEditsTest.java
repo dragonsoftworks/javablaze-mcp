@@ -19,7 +19,7 @@ class SessionEditsTest {
     private Path copy() throws Exception {
         Path from = Path.of(getClass().getResource("/fixtures/fullstack").toURI());
         try (Stream<Path> files = Files.walk(from)) {
-            for (Path p : (Iterable<Path>) files::iterator) {
+            for (Path p : files.toList()) {
                 String rel = from.relativize(p).toString().replaceAll("\\.java\\.txt$", ".java");
                 if (Files.isDirectory(p)) {
                     Files.createDirectories(dir.resolve(rel));

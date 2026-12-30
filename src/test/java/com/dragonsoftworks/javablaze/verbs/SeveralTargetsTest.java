@@ -11,6 +11,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /** A target list: comma-separated names for used_by and calls. */
 class SeveralTargetsTest {
@@ -75,15 +77,7 @@ class SeveralTargetsTest {
 
     @Test
     void moreThanTenNamesSaysSoAndAnswersTheFirstTen(@TempDir Path root) throws Exception {
-        StringBuilder q = new StringBuilder("used_by ");
-        for (int i = 1; i <= 12; i++) {
-            q.append(i == 1 ? "" : ", ").append("Missing").append(i);
-        }
-        String out = project(root).answer(q.toString());
-        assertTrue(
-                out.startsWith("At most 10 targets; answering the first 10 of 12.\n"),
-                out.lines().findFirst().orElse(out));
-        assertEquals(10, out.lines().filter(l -> l.startsWith("== ")).count(), out);
+        String out = tenOfTwelveMissing(root, "used_by");
         assertTrue(out.contains("== Missing10\n"), out);
         assertFalse(out.contains("== Missing11"), out);
         assertFalse(out.contains("== Missing12"), out);
@@ -110,15 +104,21 @@ class SeveralTargetsTest {
 
     @Test
     void searchMoreThanTenPatternsSaysSoAndAnswersTheFirstTen(@TempDir Path root) throws Exception {
-        StringBuilder q = new StringBuilder("search ");
-        for (int i = 1; i <= 12; i++) {
-            q.append(i == 1 ? "" : ", ").append("Missing").append(i);
-        }
-        String out = project(root).answer(q.toString());
+        String out = tenOfTwelveMissing(root, "search");
+        assertFalse(out.contains("== Missing11"), out);
+    }
+
+    /** The answer to twelve names that do not exist: it says so and has ten parts. */
+    private static String tenOfTwelveMissing(Path root, String verb) throws Exception {
+        String names =
+                IntStream.rangeClosed(1, 12)
+                        .mapToObj(i -> "Missing" + i)
+                        .collect(Collectors.joining(", "));
+        String out = project(root).answer(verb + " " + names);
         assertTrue(
                 out.startsWith("At most 10 targets; answering the first 10 of 12.\n"),
                 out.lines().findFirst().orElse(out));
         assertEquals(10, out.lines().filter(l -> l.startsWith("== ")).count(), out);
-        assertFalse(out.contains("== Missing11"), out);
+        return out;
     }
 }

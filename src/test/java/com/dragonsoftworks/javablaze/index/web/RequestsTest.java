@@ -364,7 +364,7 @@ class RequestsTest {
                 rows("src/core/get.ts", "src/feature.ts"));
     }
 
-    private void generatedAxiosClient() throws Exception {
+    private void generatedAxiosApis() throws Exception {
         write(
                 "api/order-api.ts",
                 """
@@ -412,6 +412,10 @@ class RequestsTest {
                 }
                 """);
         write("api/index.ts", "export * from './order-api';\nexport * from './customer-api';\n");
+    }
+
+    private void generatedAxiosClient() throws Exception {
+        generatedAxiosApis();
         write(
                 "entry/client.ts",
                 """
