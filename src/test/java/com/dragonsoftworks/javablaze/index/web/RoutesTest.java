@@ -3,7 +3,9 @@ package com.dragonsoftworks.javablaze.index.web;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -64,5 +66,33 @@ class RoutesTest {
                         "/admin Dash@null src/router.tsx:8",
                         "/admin/users Users@src/pages/Users.tsx src/router.tsx:9"),
                 rows);
+    }
+
+    @Test
+    void theChildrenOfARouteWithTwoParentsGiveNoRow(@TempDir Path root) throws Exception {
+        String link =
+                """
+                import { Panel } from './Panel';
+                export const x = <Route path="/%s/*" element={<Panel />} />;
+                """;
+        Files.writeString(root.resolve("A.tsx"), link.formatted("a"));
+        Files.writeString(root.resolve("B.tsx"), link.formatted("b"));
+        Files.writeString(
+                root.resolve("Panel.tsx"),
+                """
+                export function Panel() {
+                  return <Route path="sub" element={<Sub />}>
+                    <Route path="deep" element={<Deep />} />
+                  </Route>;
+                }
+                """);
+        List<String> paths =
+                WebIndex.build(Syntax.standard(), root, List.of("A.tsx", "B.tsx", "Panel.tsx"))
+                        .uiRoutes()
+                        .stream()
+                        .map(r -> r.path())
+                        .sorted()
+                        .toList();
+        assertEquals(List.of("/a/*", "/b/*"), paths);
     }
 }
