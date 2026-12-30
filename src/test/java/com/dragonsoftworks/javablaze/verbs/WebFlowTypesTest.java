@@ -44,6 +44,102 @@ class WebFlowTypesTest {
             export const lines: Line[] = [];
             """;
 
+    private static final String GENERIC_HEAD =
+            """
+            declare function id<T>(x: T): T;
+            declare function run<T>(make: () => T): T;
+            declare function each<T, R>(xs: readonly T[], f: (x: T, at: number) => R): R[];
+            declare function handle<T>(f: (x: T) => void): T;
+            declare function pair<A, B>(p: [A, B]): { a: A; b: B };
+            declare function second<A, B>(p: readonly [first: A, second: B]): B;
+            declare function heads<T>(p: [T, ...T[]]): T;
+            declare function some<T>(x: T | null | undefined): T;
+            declare function oneOrMany<T>(x: T | T[]): T;
+            declare function dict<T>(o: { [key: string]: T }): T;
+            declare function record<T>(o: Record<string, T>): T[];
+            interface Dict<T> { [key: string]: T }
+            declare function named<T>(o: Dict<T>): T;
+            declare function tagged<T>(o: T & { tag: string }): T;
+            declare function partly<T>(o: Partial<T>): T;
+            declare function boxed<T>(o: { value: T }): T;
+            declare function getter<T>(o: { get(): T }): T;
+            declare function options<T, R>(o: { load: () => T; pick: (x: T) => R }): R;
+            declare function pluck<T, K extends keyof T>(o: T, k: K): T[K];
+            declare function made<T>(type: new (...args: any[]) => T): T;
+            type Constructor<T> = abstract new (...args: any[]) => T;
+            declare function mixin<T>(type: Constructor<T>): T;
+            declare function built<T>(type: { new (): T }): T;
+            declare function rest<T>(...xs: T[]): T;
+            declare function lift<T>(p: Promise<T> | T): T;
+            declare function unsignal<T>(s: () => T): T;
+            type Maybe<T> = T | null;
+            type Loader<T> = () => Promise<T>;
+            declare function sure<T>(x: Maybe<T>): T;
+            declare function loaded<T>(l: Loader<T>): T;
+            interface Box<T> { inner: T }
+            declare function open<T>(b: Box<T>): T;
+            declare function iterate<T>(xs: Iterable<T>): T;
+            const mixed = { a: one, b: one };
+            declare const held: { [key: string]: Line };
+            declare const boxes: Box<Line> | Box<Line>[];
+            """;
+
+    private static final String GENERIC_CASES =
+            """
+            id(one).t;
+            run(() => one).t;
+            run(() => { return ls[0]; }).t;
+            each(ls, l => l.t);
+            each(ls, l => ({ l }))[0].l.t;
+            each(each(ls, l => [l]), ([l]) => l.t);
+            handle((l: Line) => {}).t;
+            pair([noise, one]).b.t;
+            pair([one, noise]).a.t;
+            second([noise, one]).t;
+            heads([one, one]).t;
+            some(on ? one : null).t;
+            oneOrMany(ls).t;
+            oneOrMany(one).t;
+            dict({ a: one }).t;
+            dict(held).t;
+            dict(mixed).t;
+            dict({ ...held }).t;
+            record({ a: one })[0].t;
+            record(held)[0].t;
+            record({ ...mixed })[0].t;
+            record({ one })[0].t;
+            named({ a: one }).t;
+            named(held).t;
+            tagged({ ...one, tag: 'x' }).t;
+            tagged(null as Line & { tag: string }).t;
+            partly(one).t;
+            boxed({ value: one }).t;
+            boxed({ ...{ value: one } }).t;
+            const value = one; boxed({ value }).t;
+            getter({ get() { return one; } }).t;
+            getter({ get: () => one }).t;
+            options({ load: () => one, pick: l => l.t });
+            options({ load() { return one; }, pick(l) { return l.t; } });
+            options({ load: () => noise, pick: n => one }).t;
+            pluck({ a: one, b: noise }, 'a').t;
+            pluck(new Card(), 'line').t;
+            made(Card).line.t;
+            built(Card).line.t;
+            mixin(Card).line.t;
+            rest(one, one).t;
+            lift(Promise.resolve(one)).t;
+            lift(one).t;
+            unsignal(sg).t;
+            sure(on ? one : null).t;
+            loaded(async () => one).t;
+            loaded(() => Promise.resolve(one)).t;
+            open({ inner: one }).t;
+            iterate(st).t;
+            iterate(ls).t;
+            iterate(mp)[1].t;
+            new api.Cell(one).held.t;
+            """;
+
     @Test
     void whatTheLibraryHoldsHasItsType(@TempDir Path root) throws Exception {
         String cases =
@@ -143,6 +239,11 @@ class WebFlowTypesTest {
                 (null as typeof one).t;
                 """;
         assertCases(root, cases);
+    }
+
+    @Test
+    void aGenericCallInfersItsTypeArguments(@TempDir Path root) throws Exception {
+        assertCases(root, GENERIC_HEAD, GENERIC_CASES);
     }
 
     private static void assertCases(Path root, String cases) throws Exception {

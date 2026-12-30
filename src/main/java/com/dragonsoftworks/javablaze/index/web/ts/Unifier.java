@@ -142,6 +142,7 @@ final class Unifier {
             case "tuple_type" -> tuple(t, a);
             case "generic_type" -> generic(t, a);
             case "function_type" -> function(t, a);
+            case "constructor_type" -> unify(t.get("type"), Types.instance(a));
             case "object_type" -> members(t, a);
             default -> false;
         };
@@ -284,6 +285,10 @@ final class Unifier {
         for (Node m : o.node().children) {
             if (m.is("pair")) {
                 out = Types.union(out, types.of(m.get("value")));
+            } else if (m.is("shorthand_property_identifier")) {
+                out = Types.union(out, types.of(m));
+            } else if (m.is("spread_element") && types.of(m.first()) instanceof Ty spread) {
+                out = Types.union(out, values(spread));
             }
         }
         return out;
