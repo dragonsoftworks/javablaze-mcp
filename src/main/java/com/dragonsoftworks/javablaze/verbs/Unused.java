@@ -32,8 +32,7 @@ final class Unused {
 
     private record RouteRow(Route route, String owner, String pkg, Reply.Row row) {}
 
-    private record Analysis(
-            List<Entry> unused, List<Entry> tests, List<RouteRow> routes, boolean web) {}
+    private record Analysis(List<Entry> unused, List<Entry> tests, List<RouteRow> routes) {}
 
     private record Scope(
             List<FType> mainTypes,
@@ -74,20 +73,16 @@ final class Unused {
                         .sorted(ROW_ORDER)
                         .toList();
         StringBuilder out = new StringBuilder();
-        boolean any = false;
         if (!unused.isEmpty()) {
             Reply.section(out, "unused", unused, page);
-            any = true;
         }
         if (!tests.isEmpty()) {
             Reply.section(out, "used only by tests", tests, page);
-            any = true;
         }
         if (!routes.isEmpty()) {
             Reply.section(out, "routes with no caller in this repo", routes, page);
-            any = true;
         }
-        if (!any) {
+        if (out.isEmpty()) {
             out.append("unused (0)\n");
         }
         return out.toString();
@@ -108,10 +103,7 @@ final class Unused {
         boolean inPkg = pkg != null && (pkg.equals(prefix) || pkg.startsWith(prefix + "."));
         return inPkg
                 || type != null
-                        && (type.equals(prefix)
-                                || type.startsWith(prefix)
-                                || type.startsWith(prefix + ".")
-                                || Names.simple(type).startsWith(prefix));
+                        && (type.startsWith(prefix) || Names.simple(type).startsWith(prefix));
     }
 
     private synchronized Analysis analysis() {
@@ -135,8 +127,7 @@ final class Unused {
         Set<FType> listedTypes = identitySet();
         collectTypeEntries(scope, blocked, uses, unused, tests, listedTypes);
         collectMemberEntries(scope, blocked, overrides, sensitive, listedTypes, unused, tests);
-        return new Analysis(
-                sorted(unused), sorted(tests), routeRows(), !lookup.index.webFiles().isEmpty());
+        return new Analysis(unused, tests, routeRows());
     }
 
     private Scope scope() {
@@ -342,15 +333,6 @@ final class Unused {
                 unused.add(new Entry(t, memberRow(t, f)));
             }
         }
-    }
-
-    private static List<Entry> sorted(List<Entry> entries) {
-        List<Entry> out = new ArrayList<>(entries);
-        out.sort(
-                Comparator.comparing((Entry e) -> e.row().file())
-                        .thenComparingInt(e -> e.row().line())
-                        .thenComparing(e -> e.row().text()));
-        return out;
     }
 
     private List<RouteRow> routeRows() {
