@@ -164,7 +164,7 @@ public final class TestRequests {
             byRequest.put(m.request(), m);
         }
         List<TestRequest> out = new ArrayList<>();
-        for (Join.Edge edge : Join.join(requests, index.routes())) {
+        for (Join.Edge edge : Join.joinStrict(requests, index.routes())) {
             Match match = byRequest.get(edge.request());
             if (match != null) {
                 out.add(new TestRequest(edge.route(), match.by(), match.line()));

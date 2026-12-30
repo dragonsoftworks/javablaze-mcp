@@ -32,6 +32,22 @@ public final class Join {
     /** The edges of {@code requests} to {@code routes}, every route under {@code contextPath}. */
     public static List<Edge> join(
             List<Request> requests, List<Route> routes, @Nullable String contextPath) {
+        return join(requests, routes, contextPath, false);
+    }
+
+    /**
+     * As {@link #join(List, List, String)}, but an unknown part of a request never stands for a
+     * literal route segment.
+     */
+    public static List<Edge> joinStrict(List<Request> requests, List<Route> routes) {
+        return join(requests, routes, "", true);
+    }
+
+    private static List<Edge> join(
+            List<Request> requests,
+            List<Route> routes,
+            @Nullable String contextPath,
+            boolean strict) {
         String context = contextPath == null ? "" : contextPath;
         List<Candidate> candidates = new ArrayList<>();
         for (Route route : routes) {
@@ -41,7 +57,7 @@ public final class Join {
         }
         List<Edge> edges = new ArrayList<>();
         for (Request request : requests) {
-            Route best = request.url().isEmpty() ? null : best(request, candidates);
+            Route best = request.url().isEmpty() ? null : best(request, candidates, strict);
             if (best != null) {
                 edges.add(new Edge(request, best));
             }
@@ -62,7 +78,8 @@ public final class Join {
      * when both sides are the same literal or both are wildcards: a route literal that only an
      * unknown part of the request stands against is no evidence.
      */
-    private static @Nullable Route best(Request request, List<Candidate> candidates) {
+    private static @Nullable Route best(
+            Request request, List<Candidate> candidates, boolean strict) {
         Trimmed trimmed = withoutQueryTail(segments(request.url()));
         List<String> path = trimmed.segments();
         Route best = null;
@@ -71,7 +88,7 @@ public final class Join {
         // a tie between routes of one verb and path (other handlers) still names one request row
         boolean sameRow = true;
         for (Candidate candidate : candidates) {
-            if (!matches(request.verb(), path, candidate)) {
+            if (!matches(request.verb(), path, candidate, strict)) {
                 continue;
             }
             if (trimmed.strict() && !agreeLast(path, candidate)) {
@@ -169,7 +186,8 @@ public final class Join {
         return agreed;
     }
 
-    private static boolean matches(String verb, List<String> path, Candidate candidate) {
+    private static boolean matches(
+            String verb, List<String> path, Candidate candidate, boolean strict) {
         String routeVerb = candidate.route().verb();
         if (!"ANY".equals(routeVerb) && !verb.equals(routeVerb)) {
             return false;
@@ -178,6 +196,7 @@ public final class Join {
             return false;
         }
         boolean unknownFacesLiteral = false;
+        boolean literalFacesWildcard = false;
         for (int i = 0; i < path.size(); i++) {
             String a = path.get(i);
             String b = candidate.segments().get(i);
@@ -185,9 +204,13 @@ public final class Join {
                 return false;
             }
             unknownFacesLiteral |= wildcard(a) && !wildcard(b);
+            literalFacesWildcard |= !wildcard(a) && wildcard(b);
         }
-        // an unknown part stands for a path variable, never for a literal route segment
-        return !unknownFacesLiteral;
+        if (strict) {
+            return !unknownFacesLiteral;
+        }
+        // each side hides what the other states: the route cannot be told from a coincidence
+        return !(unknownFacesLiteral && literalFacesWildcard);
     }
 
     /**

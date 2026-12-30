@@ -51,8 +51,10 @@ class JoinTest {
     }
 
     @Test
-    void unknownPartNeverStandsForALiteralRouteSegment() {
-        assertTrue(join(req("GET", "/orders/{}"), route("GET", "/orders/new")).isEmpty());
+    void unknownPartNeverStandsForALiteralRouteSegmentInAStrictJoin() {
+        Route r = route("GET", "/orders/new");
+        assertTrue(Join.joinStrict(List.of(req("GET", "/orders/{}")), List.of(r)).isEmpty());
+        assertEquals(1, join(req("GET", "/orders/{}"), r).size());
     }
 
     @Test
