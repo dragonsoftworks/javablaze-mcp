@@ -115,14 +115,10 @@ record EntryPoints(Lookup lookup) {
     private record Entry(String key, String row, boolean scheduled) {}
 
     private Optional<Entry> listener(FType t, FMethod m, String substring) {
-        try {
-            return kinds(t, m).stream()
-                    .filter(a -> (m.display() + a).contains(substring))
-                    .findFirst()
-                    .map(a -> entry(t, m, simple(a), m.annotationLine(simple(a))));
-        } catch (RuntimeException e) {
-            return Optional.empty();
-        }
+        return kinds(t, m).stream()
+                .filter(a -> (m.display() + a).contains(substring))
+                .findFirst()
+                .map(a -> entry(t, m, simple(a), m.annotationLine(simple(a))));
     }
 
     private static Entry entry(FType t, FMethod m, String name, int line) {

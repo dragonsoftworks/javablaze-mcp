@@ -106,7 +106,7 @@ record UsedBy(Lookup lookup) {
         List<FMethod> methods = methodsOf(target, routes);
         boolean plain = methods.isEmpty() && routes.isEmpty();
         List<FType> types = plain ? lookup.findTypes(target) : List.of();
-        List<Lookup.Member> members = memberTargets(target, routes, methods, types);
+        List<Lookup.Member> members = memberTargets(target, routes, types);
         boolean bare = plain && types.isEmpty() && members.isEmpty();
         List<Lookup.Hit> inherited = bare ? lookup.inheritedHits(target) : List.of();
         boolean key = bare && inherited.isEmpty() && lookup.config.known(target);
@@ -121,7 +121,7 @@ record UsedBy(Lookup lookup) {
 
     /** Members a target names. A name without parameters stands for a field and a method alike. */
     private List<Lookup.Member> memberTargets(
-            String target, List<Route> routes, List<FMethod> methods, List<FType> types) {
+            String target, List<Route> routes, List<FType> types) {
         boolean free = routes.isEmpty() && types.isEmpty();
         return free && target.indexOf('(') < 0 ? lookup.findMembers(target) : List.of();
     }
@@ -135,12 +135,14 @@ record UsedBy(Lookup lookup) {
             return lookup.notFound(target);
         }
         StringBuilder out = new StringBuilder();
-        if (!r.routes().isEmpty()) {
+        if (r.routes().isEmpty()) {
+            if (r.types().size() > 1) {
+                r.types().forEach(t -> out.append(Lookup.targetRow(t.fqn, t.file.path, t.line)));
+            } else if (!r.methods().isEmpty() && !r.key()) {
+                out.append(Lookup.methodTargets(target, r.methods()));
+            }
+        } else {
             out.append(lookup.routeTargets(r.routes()));
-        } else if (r.types().size() > 1) {
-            r.types().forEach(t -> out.append(Lookup.targetRow(t.fqn, t.file.path, t.line)));
-        } else if (!r.methods().isEmpty() && !r.key()) {
-            out.append(Lookup.methodTargets(target, r.methods()));
         }
         if (r.members().size() > 1 && !r.key()) {
             r.members()
@@ -252,21 +254,23 @@ record UsedBy(Lookup lookup) {
         List<Reach> out = new ArrayList<>();
         Set<String> done = new HashSet<>();
         for (Reach r : rows) {
-            if (!r.fold()) {
+            if (r.fold()) {
+                if (done.add(key(r))) {
+                    List<Integer> ls = new ArrayList<>(lines.get(key(r)));
+                    String who = ls.size() > 1 ? r.who() + " x" + ls.size() : r.who();
+                    List<Integer> also = ls.subList(1, ls.size());
+                    out.add(
+                            new Reach(
+                                    r.file(),
+                                    ls.get(0),
+                                    who,
+                                    r.depth(),
+                                    r.how(),
+                                    true,
+                                    List.copyOf(also)));
+                }
+            } else {
                 out.add(r);
-            } else if (done.add(key(r))) {
-                List<Integer> ls = new ArrayList<>(lines.get(key(r)));
-                String who = ls.size() > 1 ? r.who() + " x" + ls.size() : r.who();
-                List<Integer> also = ls.subList(1, ls.size());
-                out.add(
-                        new Reach(
-                                r.file(),
-                                ls.get(0),
-                                who,
-                                r.depth(),
-                                r.how(),
-                                true,
-                                List.copyOf(also)));
             }
         }
         return out;

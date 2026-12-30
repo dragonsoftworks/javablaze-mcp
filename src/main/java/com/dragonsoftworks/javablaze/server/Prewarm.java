@@ -13,6 +13,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -41,7 +42,7 @@ final class Prewarm {
     }
 
     Prewarm(Consumer<Path> warm) {
-        this.warm = warm;
+        this.warm = Objects.requireNonNull(warm);
     }
 
     /** The folder the user named is warmed whatever it holds. */
@@ -91,41 +92,44 @@ final class Prewarm {
 
     /** True when a bounded walk finds a {@code .java} file; hidden folders are not entered. */
     static boolean hasJava(Path dir) {
-        boolean[] found = {false};
-        int[] visited = {0};
+        JavaProbe probe = new JavaProbe(dir);
         try {
-            Files.walkFileTree(
-                    dir,
-                    Set.of(),
-                    MAX_DEPTH,
-                    new SimpleFileVisitor<>() {
-                        @Override
-                        public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) {
-                            Path name = d.getFileName();
-                            boolean hidden =
-                                    !d.equals(dir)
-                                            && name != null
-                                            && name.toString().startsWith(".");
-                            return hidden ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
-                        }
-
-                        @Override
-                        public FileVisitResult visitFile(Path f, BasicFileAttributes a) {
-                            found[0] = f.toString().endsWith(".java");
-                            visited[0]++;
-                            boolean stop = found[0] || visited[0] > MAX_VISITED;
-                            return stop ? FileVisitResult.TERMINATE : FileVisitResult.CONTINUE;
-                        }
-
-                        @Override
-                        public FileVisitResult visitFileFailed(Path f, IOException e) {
-                            return FileVisitResult.CONTINUE;
-                        }
-                    });
+            Files.walkFileTree(dir, Set.of(), MAX_DEPTH, probe);
         } catch (IOException e) {
             return false;
         }
-        return found[0];
+        return probe.found;
+    }
+
+    /** Looks for one {@code .java} file, and gives up after a number of files. */
+    private static final class JavaProbe extends SimpleFileVisitor<Path> {
+        boolean found;
+        private int visited;
+        private final Path dir;
+
+        JavaProbe(Path dir) {
+            this.dir = Objects.requireNonNull(dir);
+        }
+
+        @Override
+        public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) {
+            Path name = d.getFileName();
+            boolean hidden = !d.equals(dir) && name != null && name.toString().startsWith(".");
+            return hidden ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+        }
+
+        @Override
+        public FileVisitResult visitFile(Path f, BasicFileAttributes a) {
+            found = f.toString().endsWith(".java");
+            visited++;
+            boolean stop = found || visited > MAX_VISITED;
+            return stop ? FileVisitResult.TERMINATE : FileVisitResult.CONTINUE;
+        }
+
+        @Override
+        public FileVisitResult visitFileFailed(Path f, IOException e) {
+            return FileVisitResult.CONTINUE;
+        }
     }
 
     /** The warmed roots, in order; for tests. */

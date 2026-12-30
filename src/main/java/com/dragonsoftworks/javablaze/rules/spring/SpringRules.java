@@ -502,8 +502,8 @@ public final class SpringRules {
         FilePrefix best = new FilePrefix(List.of(""), Integer.MAX_VALUE);
         for (TypeDeclaration td : types) {
             Optional<Endpoint.Prefix> p = endpoint.prefix(td, source);
-            if (p.isPresent() && p.get().at() < best.at()) {
-                best = new FilePrefix(p.get().paths(), p.get().at());
+            if (p.isPresent() && p.orElseThrow().at() < best.at()) {
+                best = new FilePrefix(p.orElseThrow().paths(), p.orElseThrow().at());
             }
         }
         return best;

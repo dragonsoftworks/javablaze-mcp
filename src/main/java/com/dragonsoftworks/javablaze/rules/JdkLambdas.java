@@ -318,7 +318,7 @@ public final class JdkLambdas {
      * What a for-each over a value of a JDK type hands out: the index of the type argument, or -1.
      */
     public static int element(String type) {
-        return COLLECTIONS.contains(type) || type.equals("Page") || type.equals("Slice") ? 0 : -1;
+        return COLLECTIONS.contains(type) || "Page".equals(type) || "Slice".equals(type) ? 0 : -1;
     }
 
     private static String family(String type) {

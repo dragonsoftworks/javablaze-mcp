@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /** One parsed source file: its imports and types. */
@@ -22,6 +23,6 @@ public final class FFile {
     public final List<FType> types = new ArrayList<>();
 
     public FFile(String path) {
-        this.path = path;
+        this.path = Objects.requireNonNull(path);
     }
 }

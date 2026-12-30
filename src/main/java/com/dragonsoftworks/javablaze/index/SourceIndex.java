@@ -48,8 +48,8 @@ import com.dragonsoftworks.javablaze.rules.support.GeneratedSources;
 import com.dragonsoftworks.javablaze.rules.support.InheritedRoutes;
 import com.dragonsoftworks.javablaze.rules.support.Literals;
 import com.dragonsoftworks.javablaze.rules.support.Names;
+import com.dragonsoftworks.javablaze.rules.support.TypeVisitor;
 
-import org.eclipse.jdt.internal.compiler.ASTVisitor;
 import org.eclipse.jdt.internal.compiler.CompilationResult;
 import org.eclipse.jdt.internal.compiler.DefaultErrorHandlingPolicies;
 import org.eclipse.jdt.internal.compiler.ast.ASTNode;
@@ -104,7 +104,6 @@ import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
 import org.eclipse.jdt.internal.compiler.lookup.ClassScope;
-import org.eclipse.jdt.internal.compiler.lookup.CompilationUnitScope;
 import org.eclipse.jdt.internal.compiler.lookup.MethodScope;
 import org.eclipse.jdt.internal.compiler.parser.Parser;
 import org.eclipse.jdt.internal.compiler.problem.DefaultProblemFactory;
@@ -367,11 +366,7 @@ public final class SourceIndex implements Corpus {
         }
         Map<String, SpringRules.TypeFacts> facts = SpringRules.context(results);
         InheritedRoutes.apply(
-                this,
-                name -> {
-                    SpringRules.TypeFacts f = facts.get(name);
-                    return f == null ? null : f.prefix();
-                });
+                this, name -> facts.containsKey(name) ? facts.get(name).prefix() : null);
         if (!spring) {
             return;
         }
@@ -575,7 +570,7 @@ public final class SourceIndex implements Corpus {
         return b.toString();
     }
 
-    private static final class Extractor extends ASTVisitor {
+    private static final class Extractor extends TypeVisitor {
         final FFile file;
         final int[] lineEnds;
         final List<Site> sites = new ArrayList<>();
@@ -605,7 +600,8 @@ public final class SourceIndex implements Corpus {
             return ctxStack.get(ctxStack.size() - 1);
         }
 
-        boolean enterType(TypeDeclaration td) {
+        @Override
+        protected boolean enterType(TypeDeclaration td) {
             FType t = header(td);
             t.annotations.addAll(Names.annotationNames(td.annotations));
             t.isAbstract = (td.modifiers & ClassFileConstants.AccAbstract) != 0;
@@ -706,14 +702,14 @@ public final class SourceIndex implements Corpus {
                 boolean present =
                         t.methods.stream()
                                 .anyMatch(
-                                        m -> m.name.equals("<init>") && m.params.equals(canonical));
+                                        m -> "<init>".equals(m.name) && m.params.equals(canonical));
                 if (!present) {
                     addImplicitConstructor(t, canonical, recordArgs(td.recordComponents));
                 }
             } else if (kind == TypeDeclaration.CLASS_DECL
                     && t.simple != null
                     && !t.simple.startsWith("<anon")
-                    && t.methods.stream().noneMatch(m -> m.name.equals("<init>"))) {
+                    && t.methods.stream().noneMatch(m -> "<init>".equals(m.name))) {
                 addImplicitConstructor(t, List.of(), List.of());
             }
         }
@@ -835,39 +831,10 @@ public final class SourceIndex implements Corpus {
 
         final Map<AbstractMethodDeclaration, FMethod> METHOD_OF = new IdentityHashMap<>();
 
-        void exitType() {
+        @Override
+        protected void exitType() {
             typeStack.remove(typeStack.size() - 1);
             ctxStack.remove(ctxStack.size() - 1);
-        }
-
-        @Override
-        public boolean visit(TypeDeclaration td, CompilationUnitScope s) {
-            return enterType(td);
-        }
-
-        @Override
-        public void endVisit(TypeDeclaration td, CompilationUnitScope s) {
-            exitType();
-        }
-
-        @Override
-        public boolean visit(TypeDeclaration td, ClassScope s) {
-            return enterType(td);
-        }
-
-        @Override
-        public void endVisit(TypeDeclaration td, ClassScope s) {
-            exitType();
-        }
-
-        @Override
-        public boolean visit(TypeDeclaration td, BlockScope s) {
-            return enterType(td);
-        }
-
-        @Override
-        public void endVisit(TypeDeclaration td, BlockScope s) {
-            exitType();
         }
 
         boolean enterMethod(AbstractMethodDeclaration md) {
@@ -908,11 +875,14 @@ public final class SourceIndex implements Corpus {
         final Set<Argument> catchArgs = Collections.newSetFromMap(new IdentityHashMap<>());
         final Set<Argument> lambdaArgs = Collections.newSetFromMap(new IdentityHashMap<>());
 
+        /** An argument position of a call: what a lambda or method reference was passed as. */
+        private record Passed(Site site, int arg) {}
+
         /** A lambda written as a call argument, to the call's site and the argument's position. */
-        final Map<LambdaExpression, Object[]> lambdaAt = new IdentityHashMap<>();
+        final Map<LambdaExpression, Passed> lambdaAt = new IdentityHashMap<>();
 
         /** A method reference written as a call argument, to the call's site and the position. */
-        final Map<ReferenceExpression, Object[]> referenceAt = new IdentityHashMap<>();
+        final Map<ReferenceExpression, Passed> referenceAt = new IdentityHashMap<>();
 
         void local(String name, TExpr type, int from) {
             int end = scopeEnds.isEmpty() ? Integer.MAX_VALUE : scopeEnds.get(scopeEnds.size() - 1);
@@ -941,7 +911,7 @@ public final class SourceIndex implements Corpus {
         @Override
         public boolean visit(LambdaExpression l, BlockScope s) {
             boolean opened = open(l);
-            Object[] at = lambdaAt.get(l);
+            Passed at = lambdaAt.get(l);
             if (at != null && l.arguments() != null) {
                 for (int i = 0; i < l.arguments().length; i++) {
                     Argument a = l.arguments()[i];
@@ -949,7 +919,7 @@ public final class SourceIndex implements Corpus {
                         lambdaArgs.add(a);
                         local(
                                 new String(a.name),
-                                new LambdaParam((Site) at[0], (Integer) at[1], i),
+                                new LambdaParam(at.site(), at.arg(), i),
                                 a.sourceStart);
                     }
                 }
@@ -1233,14 +1203,17 @@ public final class SourceIndex implements Corpus {
             return true;
         }
 
+        private static final Expression[] NO_ARGS = {};
+
         private void arguments(Site site, Expression[] args) {
-            site.argc = args == null ? 0 : args.length;
+            Expression[] given = Objects.requireNonNullElse(args, NO_ARGS);
+            site.argc = given.length;
             for (int i = 0; i < site.argc; i++) {
-                site.args.add(expr(args[i]));
-                if (args[i] instanceof LambdaExpression l) {
-                    lambdaAt.put(l, new Object[] {site, i});
-                } else if (args[i] instanceof ReferenceExpression r) {
-                    referenceAt.put(r, new Object[] {site, i});
+                site.args.add(expr(given[i]));
+                if (given[i] instanceof LambdaExpression l) {
+                    lambdaAt.put(l, new Passed(site, i));
+                } else if (given[i] instanceof ReferenceExpression r) {
+                    referenceAt.put(r, new Passed(site, i));
                 }
             }
         }
@@ -1250,7 +1223,7 @@ public final class SourceIndex implements Corpus {
             Site site = site(ms);
             site.ctx = ctx();
             // the exact engine's line: where the method name is, not where the expression starts
-            site.line = line((int) (ms.nameSourcePosition >>> 32));
+            site.line = line(Math.toIntExact(ms.nameSourcePosition >>> 32));
             site.name = new String(ms.selector);
             site.recv = expr(ms.receiver);
             arguments(site, ms.arguments);
@@ -1272,10 +1245,10 @@ public final class SourceIndex implements Corpus {
             } else {
                 site.recv = expr(lhs);
             }
-            Object[] at = referenceAt.get(re);
+            Passed at = referenceAt.get(re);
             if (at != null && !re.isConstructorReference()) {
                 // what the functional parameter hands the referenced method picks the overload
-                site.args.add(new LambdaParam((Site) at[0], (Integer) at[1], 0));
+                site.args.add(new LambdaParam(at.site(), at.arg(), 0));
             }
             sites.add(site);
             return true;
@@ -1423,14 +1396,21 @@ public final class SourceIndex implements Corpus {
                         i == 1
                                 ? new Name(ids.get(0), q.sourceStart)
                                 : new QName(List.copyOf(ids.subList(0, i)), q.sourceStart);
-                memberUse(ids.get(i), q.sourceStart, owner, (int) (q.sourcePositions[i] >>> 32));
+                memberUse(
+                        ids.get(i),
+                        q.sourceStart,
+                        owner,
+                        Math.toIntExact(q.sourcePositions[i] >>> 32));
             }
             return true;
         }
 
         private boolean field(FieldReference f) {
             memberUse(
-                    new String(f.token), 0, expr(f.receiver), (int) (f.nameSourcePosition >>> 32));
+                    new String(f.token),
+                    0,
+                    expr(f.receiver),
+                    Math.toIntExact(f.nameSourcePosition >>> 32));
             return true;
         }
 

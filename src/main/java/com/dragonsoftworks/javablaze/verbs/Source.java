@@ -10,9 +10,12 @@ import com.dragonsoftworks.javablaze.model.web.WebSymbol;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 
@@ -68,7 +71,7 @@ record Source(Lookup lookup) {
 
     /** A web declaration: its code; a class by its members' rows, as a Java type. */
     private void appendWeb(StringBuilder out, WebSymbol d, int[] budget) {
-        if (d.kind().equals("class")) {
+        if ("class".equals(d.kind())) {
             out.append(Lookup.row(d.file(), d.line(), d.name())).append('\n');
             lookup.index.symbols().declared().stream()
                     .filter(m -> m.file().equals(d.file()) && m.name().startsWith(d.name() + "."))
@@ -96,7 +99,7 @@ record Source(Lookup lookup) {
     }
 
     private static List<FMethod> distinctMethods(List<FMethod> methods) {
-        Set<FMethod> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        Set<FMethod> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         List<FMethod> out = new ArrayList<>();
         for (FMethod m : methods) {
             if (seen.add(m)) {
@@ -107,7 +110,7 @@ record Source(Lookup lookup) {
     }
 
     private static List<FType> distinctTypes(List<FType> types) {
-        Set<FType> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        Set<FType> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         List<FType> out = new ArrayList<>();
         for (FType t : types) {
             if (seen.add(t)) {
@@ -291,7 +294,7 @@ record Source(Lookup lookup) {
         try {
             return Files.readAllLines(
                     Path.of(lookup.index.root).resolve(path), StandardCharsets.UTF_8);
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException | InvalidPathException e) {
             return List.of();
         }
     }

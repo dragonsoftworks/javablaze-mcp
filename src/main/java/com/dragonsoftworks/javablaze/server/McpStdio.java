@@ -21,6 +21,7 @@ import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -67,8 +68,8 @@ public final class McpStdio {
                         tools(
                                 session,
                                 () ->
-                                        Optional.ofNullable(prewarm.defaultRoot())
-                                                .orElseGet(McpStdio::cwd),
+                                        Objects.requireNonNullElseGet(
+                                                prewarm.defaultRoot(), McpStdio::cwd),
                                 exchange -> {
                                     if (listed.compareAndSet(false, true)) {
                                         listRoots(exchange, prewarm);
@@ -158,7 +159,7 @@ public final class McpStdio {
 
     private static CallToolResult reply(
             Tool tool, Session session, Path fallback, Map<String, Object> args) {
-        Map<String, Object> given = Optional.ofNullable(args).orElseGet(Map::of);
+        Map<String, Object> given = Objects.requireNonNullElseGet(args, Map::of);
         String value = text(given.get(tool.argument()));
         if (tool.required() && value.isBlank()) {
             return result("Give " + tool.argument() + ".", true);
@@ -187,15 +188,22 @@ public final class McpStdio {
     }
 
     private static InputStream endsProcess(InputStream in) {
-        return new FilterInputStream(in) {
-            @Override
-            public int read(byte[] b, int off, int len) throws IOException {
-                int n = super.read(b, off, len);
-                if (n < 0) {
-                    System.exit(0);
-                }
-                return n;
+        return new EndingStream(in);
+    }
+
+    /** Standard input that ends the process when the client closes it. */
+    private static final class EndingStream extends FilterInputStream {
+        EndingStream(InputStream in) {
+            super(in);
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            int n = super.read(b, off, len);
+            if (n < 0) {
+                System.exit(0);
             }
-        };
+            return n;
+        }
     }
 }

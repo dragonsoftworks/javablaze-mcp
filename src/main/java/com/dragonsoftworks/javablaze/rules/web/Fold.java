@@ -13,21 +13,23 @@ import java.util.List;
  */
 public final class Fold {
 
+    /** The scope that knows no name. */
+    private static final class Nothing implements Scope {
+        @Override
+        public @Nullable String value(String name) {
+            return null;
+        }
+
+        @Override
+        public @Nullable String member(String object, String property) {
+            return null;
+        }
+    }
+
     /** Where names come from: the constants of a file, its imports included. */
     public interface Scope {
         /** Nothing is known. */
-        Scope NONE =
-                new Scope() {
-                    @Override
-                    public @Nullable String value(String name) {
-                        return null;
-                    }
-
-                    @Override
-                    public @Nullable String member(String object, String property) {
-                        return null;
-                    }
-                };
+        Scope NONE = new Nothing();
 
         /** The string a constant name holds, or null. */
         @Nullable String value(String name);
@@ -246,7 +248,7 @@ public final class Fold {
         // regex: two-digit hex and four-digit unicode escapes only; braced and octal forms stay
         // unread
         if (esc.matches("\\\\u[0-9a-fA-F]{4}|\\\\x[0-9a-fA-F]{2}")) {
-            return String.valueOf((char) Integer.parseInt(esc.substring(2), 16));
+            return Character.toString(Integer.parseInt(esc.substring(2), 16));
         }
         return null;
     }

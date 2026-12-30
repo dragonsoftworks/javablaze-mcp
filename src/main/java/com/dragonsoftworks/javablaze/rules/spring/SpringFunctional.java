@@ -3,8 +3,8 @@ package com.dragonsoftworks.javablaze.rules.spring;
 import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.rules.Endpoint;
 import com.dragonsoftworks.javablaze.rules.support.Names;
+import com.dragonsoftworks.javablaze.rules.support.TypeVisitor;
 
-import org.eclipse.jdt.internal.compiler.ASTVisitor;
 import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.AllocationExpression;
 import org.eclipse.jdt.internal.compiler.ast.Block;
@@ -24,7 +24,6 @@ import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.TypeReference;
 import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
 import org.eclipse.jdt.internal.compiler.lookup.ClassScope;
-import org.eclipse.jdt.internal.compiler.lookup.CompilationUnitScope;
 
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -97,12 +96,12 @@ public final class SpringFunctional {
     }
 
     private static String literal(Expression e) {
-        return e != null && e.getClass() == StringLiteral.class
-                ? new String(((StringLiteral) e).source())
+        return e instanceof StringLiteral s && s.getClass() == StringLiteral.class
+                ? new String(s.source())
                 : null;
     }
 
-    private static final class Walk extends ASTVisitor {
+    private static final class Walk extends TypeVisitor {
         private final String file;
         private final IntUnaryOperator line;
         private final List<Route> out;
@@ -116,7 +115,8 @@ public final class SpringFunctional {
             this.out = out;
         }
 
-        private boolean enterType(TypeDeclaration td) {
+        @Override
+        protected boolean enterType(TypeDeclaration td) {
             boolean anon =
                     (td.bits & org.eclipse.jdt.internal.compiler.ast.ASTNode.IsAnonymousType) != 0;
             types.add(anon ? "<anon>" : new String(td.name));
@@ -124,39 +124,10 @@ public final class SpringFunctional {
             return true;
         }
 
-        private void exitType() {
+        @Override
+        protected void exitType() {
             types.remove(types.size() - 1);
             methods.remove(methods.size() - 1);
-        }
-
-        @Override
-        public boolean visit(TypeDeclaration td, CompilationUnitScope s) {
-            return enterType(td);
-        }
-
-        @Override
-        public void endVisit(TypeDeclaration td, CompilationUnitScope s) {
-            exitType();
-        }
-
-        @Override
-        public boolean visit(TypeDeclaration td, ClassScope s) {
-            return enterType(td);
-        }
-
-        @Override
-        public void endVisit(TypeDeclaration td, ClassScope s) {
-            exitType();
-        }
-
-        @Override
-        public boolean visit(TypeDeclaration td, BlockScope s) {
-            return enterType(td);
-        }
-
-        @Override
-        public void endVisit(TypeDeclaration td, BlockScope s) {
-            exitType();
         }
 
         private boolean enterMethod(String name) {
@@ -218,12 +189,14 @@ public final class SpringFunctional {
             String outer = nested.getOrDefault(ms, "");
             String prefix = lit == null || outer == null ? null : Endpoint.joinPath(outer, lit);
             Expression body = ms.arguments[1];
-            if (!(body instanceof LambdaExpression lam)) {
-                mark(body, prefix);
-            } else if (lam.body() instanceof Block block) {
-                markBlock(block, prefix);
+            if (body instanceof LambdaExpression lam) {
+                if (lam.body() instanceof Block block) {
+                    markBlock(block, prefix);
+                } else {
+                    mark(lam.body(), prefix);
+                }
             } else {
-                mark(lam.body(), prefix);
+                mark(body, prefix);
             }
         }
 
@@ -276,7 +249,7 @@ public final class SpringFunctional {
             String prefix = nested.getOrDefault(ms, "");
             boolean known = lit != null && prefix != null;
             String path = known ? Endpoint.joinPath(prefix, lit) : "";
-            int l = line.applyAsInt((int) (ms.nameSourcePosition >>> 32));
+            int l = line.applyAsInt(Math.toIntExact(ms.nameSourcePosition >>> 32));
             String owner = String.join(".", types);
             String enclosing = methods.get(methods.size() - 1);
             if (handler instanceof ReferenceExpression re) {

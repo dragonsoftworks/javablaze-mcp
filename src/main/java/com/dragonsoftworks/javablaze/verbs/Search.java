@@ -79,7 +79,8 @@ record Search(Lookup lookup) {
     }
 
     private static int memberCount(FType t) {
-        return (int) t.methods.stream().filter(m -> !m.implicit).count() + t.members.size();
+        return Math.toIntExact(t.methods.stream().filter(m -> !m.implicit).count())
+                + t.members.size();
     }
 
     /** Types by simple name; the full name only where two of them share the simple one. */
@@ -125,7 +126,7 @@ record Search(Lookup lookup) {
         List<String> named = new ArrayList<>();
         List<String> near = new ArrayList<>();
         for (WebSymbol d : lookup.index.symbols().declared()) {
-            if (d.kind().equals("member")) {
+            if ("member".equals(d.kind())) {
                 continue;
             }
             if (matches(exact, d.name())) {
@@ -148,7 +149,7 @@ record Search(Lookup lookup) {
     private List<String> webMembers(Pattern exact, boolean dotted) {
         List<String> rows = new ArrayList<>();
         for (WebSymbol d : lookup.index.symbols().declared()) {
-            if (d.kind().equals("member")
+            if ("member".equals(d.kind())
                     && (matches(exact, d.name().substring(d.name().indexOf('.') + 1))
                             || (dotted && matches(exact, d.name())))) {
                 rows.add(Lookup.row(d.file(), d.line(), d.name()));

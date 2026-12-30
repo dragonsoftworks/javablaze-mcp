@@ -1,13 +1,13 @@
 package com.dragonsoftworks.javablaze.server;
 
-import java.util.Optional;
+import java.util.Objects;
 
 /** The tool version, read from the jar manifest; "dev" outside a jar. */
 final class Version {
 
     static final String NUMBER =
-            Optional.ofNullable(Version.class.getPackage().getImplementationVersion())
-                    .orElse("dev");
+            Objects.requireNonNullElse(
+                    Version.class.getPackage().getImplementationVersion(), "dev");
 
     private Version() {}
 }

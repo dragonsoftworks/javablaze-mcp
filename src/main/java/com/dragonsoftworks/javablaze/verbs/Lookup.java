@@ -133,7 +133,7 @@ final class Lookup {
         if (dot < 0) {
             return null;
         }
-        String cleaned = Optional.ofNullable(sig).map(Lookup::normalizeSig).orElse(null);
+        String cleaned = sig == null ? null : normalizeSig(sig);
         return new Target(head.substring(0, dot), head.substring(dot + 1), cleaned);
     }
 
@@ -567,7 +567,7 @@ final class Lookup {
             if (s.name().equals(asked)) {
                 continue;
             }
-            boolean ctor = !s.type() && s.member().equals("<init>");
+            boolean ctor = !s.type() && "<init>".equals(s.member());
             boolean ownerSame = ownerMatches(s, askedOwnerRaw);
             boolean related =
                     askedOwnerSimple == null || relatedOwner(askedOwnerSimple, s.simple());
@@ -590,7 +590,7 @@ final class Lookup {
             int rank = 0;
             int dist = 0;
             int shared = 0;
-            if (!s.type() && askedMember != null && s.member().equals(askedMember)) {
+            if (!s.type() && askedMember != null && askedMember.equals(s.member())) {
                 if (ctor && !ownerSame) {
                     continue;
                 }

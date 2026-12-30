@@ -357,11 +357,11 @@ public final class Endpoint {
 
     private static Expression argument(Annotation a, String name) {
         if (a instanceof NormalAnnotation na && na.memberValuePairs != null) {
-            return Arrays.stream(na.memberValuePairs)
-                    .filter(p -> name.equals(new String(p.name)))
-                    .map(p -> p.value)
-                    .findFirst()
-                    .orElse(null);
+            for (MemberValuePair p : na.memberValuePairs) {
+                if (name.equals(new String(p.name))) {
+                    return p.value;
+                }
+            }
         }
         return null;
     }
@@ -384,13 +384,15 @@ public final class Endpoint {
     }
 
     private static void collect(Expression v, Source s, Set<String> out) {
-        if (!(v instanceof ArrayInitializer ai)) {
-            add(out, Literals.concat(v, s.consts(), s.src()));
-        } else if (ai.expressions == null || ai.expressions.length == 0) {
-            out.add("");
+        if (v instanceof ArrayInitializer ai) {
+            if (ai.expressions == null || ai.expressions.length == 0) {
+                out.add("");
+            } else {
+                Arrays.stream(ai.expressions)
+                        .forEach(e -> add(out, Literals.concat(e, s.consts(), s.src())));
+            }
         } else {
-            Arrays.stream(ai.expressions)
-                    .forEach(e -> add(out, Literals.concat(e, s.consts(), s.src())));
+            add(out, Literals.concat(v, s.consts(), s.src()));
         }
     }
 

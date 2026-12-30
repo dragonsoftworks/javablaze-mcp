@@ -21,6 +21,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.SortedSet;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 /** {@code calls}: what a method or a route's handler calls; each method is walked once. */
@@ -73,12 +75,13 @@ record Calls(Lookup lookup) {
             return types.isEmpty() ? membersOf(target, routes, page) : typeRows(types);
         }
         StringBuilder out = new StringBuilder();
-        if (!types.isEmpty()) {
-            types.forEach(t -> out.append(Lookup.targetRow(t.fqn, t.file.path, t.line)));
-        } else if (routes.isEmpty()) {
-            out.append(Lookup.methodTargets(target, targets));
+        if (types.isEmpty()) {
+            out.append(
+                    routes.isEmpty()
+                            ? Lookup.methodTargets(target, targets)
+                            : lookup.routeTargets(routes));
         } else {
-            out.append(lookup.routeTargets(routes));
+            types.forEach(t -> out.append(Lookup.targetRow(t.fqn, t.file.path, t.line)));
         }
         Map<String, Row> rows = new LinkedHashMap<>();
         walk(targets, max, rows);
@@ -162,7 +165,7 @@ record Calls(Lookup lookup) {
     private String webCalls(String title, List<WebSymbol> targets, int max, int page) {
         Symbols symbols = lookup.index.symbols();
         StringBuilder out = new StringBuilder();
-        if (targets.size() > 1 || !title.equals("calls")) {
+        if (targets.size() > 1 || !"calls".equals(title)) {
             targets.forEach(d -> out.append(Lookup.targetRow(d.name(), d.file(), d.line())));
         }
         List<WebCall> found = new ArrayList<>();
@@ -200,11 +203,11 @@ record Calls(Lookup lookup) {
                         .thenComparingInt(WebCall::line)
                         .thenComparing(WebCall::callee));
         Map<String, WebCall> first = new LinkedHashMap<>();
-        Map<String, java.util.TreeSet<Integer>> lines = new HashMap<>();
+        Map<String, SortedSet<Integer>> lines = new HashMap<>();
         for (WebCall c : found) {
             WebCall one = first.computeIfAbsent(c.callee(), k -> c);
             if (one.file().equals(c.file())) {
-                lines.computeIfAbsent(c.callee(), k -> new java.util.TreeSet<>()).add(c.line());
+                lines.computeIfAbsent(c.callee(), k -> new TreeSet<>()).add(c.line());
             }
         }
         List<String> rows = new ArrayList<>();
@@ -226,7 +229,7 @@ record Calls(Lookup lookup) {
         if (!old.first().site().ctx.file.path.equals(one.first().site().ctx.file.path)) {
             return old;
         }
-        java.util.TreeSet<Integer> lines = new java.util.TreeSet<>(old.lines());
+        SortedSet<Integer> lines = new TreeSet<>(old.lines());
         lines.addAll(one.lines());
         return new Row(old.first(), old.depth(), List.copyOf(lines));
     }

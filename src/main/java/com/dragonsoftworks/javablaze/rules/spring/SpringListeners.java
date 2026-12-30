@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -98,7 +99,7 @@ public final class SpringListeners {
     private final Corpus index;
 
     public SpringListeners(Corpus index) {
-        this.index = index;
+        this.index = Objects.requireNonNull(index);
     }
 
     /** The listeners of a supertype of the event, not the ones that name the event itself. */

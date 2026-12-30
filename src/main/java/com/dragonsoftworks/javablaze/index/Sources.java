@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Predicate;
@@ -44,8 +45,8 @@ public final class Sources {
     private final Path root;
 
     private Sources(Path root, Set<String> ignored) {
-        this.root = root;
-        this.ignored = ignored;
+        this.root = Objects.requireNonNull(root);
+        this.ignored = Objects.requireNonNull(ignored);
     }
 
     /** The Java sources and the configuration files under {@code root}. */
@@ -337,46 +338,68 @@ public final class Sources {
             Predicate<Path> cut,
             boolean keepGenerated)
             throws IOException {
-        String base = dir.equals(root) ? "" : relative(root, dir) + "/";
-        List<String> out = new ArrayList<>();
-        Files.walkFileTree(
-                dir,
-                new SimpleFileVisitor<>() {
-                    @Override
-                    public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) {
-                        if (d.equals(dir)) {
-                            return FileVisitResult.CONTINUE;
-                        }
-                        String rel = relative(dir, d);
-                        boolean skip =
-                                otherCheckout(d)
-                                        || cut.test(d)
-                                        || prune.test(rel)
-                                        || (!forced
-                                                && ignored.contains(base + rel + "/")
-                                                && !(keepGenerated
-                                                        && GeneratedFolders.isName(lastName(rel))));
-                        return skip ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
-                    }
+        Collector collector = new Collector(dir, file, prune, forced, cut, keepGenerated);
+        Files.walkFileTree(dir, collector);
+        collector.out.sort(null);
+        return collector.out;
+    }
 
-                    @Override
-                    public FileVisitResult visitFile(Path f, BasicFileAttributes a) {
-                        String rel = relative(dir, f);
-                        if (a.isRegularFile()
-                                && file.test(rel)
-                                && (forced || !ignored.contains(base + rel))) {
-                            out.add(rel);
-                        }
-                        return FileVisitResult.CONTINUE;
-                    }
+    /** One walk: it gathers the wanted files, relative to the folder it started in. */
+    private final class Collector extends SimpleFileVisitor<Path> {
+        final List<String> out = new ArrayList<>();
+        private final Path dir;
+        private final String base;
+        private final Predicate<String> file;
+        private final Predicate<String> prune;
+        private final boolean forced;
+        private final Predicate<Path> cut;
+        private final boolean keepGenerated;
 
-                    @Override
-                    public FileVisitResult visitFileFailed(Path f, IOException e) {
-                        return FileVisitResult.CONTINUE;
-                    }
-                });
-        out.sort(null);
-        return out;
+        Collector(
+                Path dir,
+                Predicate<String> file,
+                Predicate<String> prune,
+                boolean forced,
+                Predicate<Path> cut,
+                boolean keepGenerated) {
+            this.dir = dir;
+            this.base = dir.equals(root) ? "" : relative(root, dir) + "/";
+            this.file = file;
+            this.prune = prune;
+            this.forced = forced;
+            this.cut = cut;
+            this.keepGenerated = keepGenerated;
+        }
+
+        @Override
+        public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) {
+            if (d.equals(dir)) {
+                return FileVisitResult.CONTINUE;
+            }
+            String rel = relative(dir, d);
+            boolean skip =
+                    otherCheckout(d)
+                            || cut.test(d)
+                            || prune.test(rel)
+                            || (!forced
+                                    && ignored.contains(base + rel + "/")
+                                    && !(keepGenerated && GeneratedFolders.isName(lastName(rel))));
+            return skip ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+        }
+
+        @Override
+        public FileVisitResult visitFile(Path f, BasicFileAttributes a) {
+            String rel = relative(dir, f);
+            if (a.isRegularFile() && file.test(rel) && (forced || !ignored.contains(base + rel))) {
+                out.add(rel);
+            }
+            return FileVisitResult.CONTINUE;
+        }
+
+        @Override
+        public FileVisitResult visitFileFailed(Path f, IOException e) {
+            return FileVisitResult.CONTINUE;
+        }
     }
 
     /**
@@ -403,18 +426,18 @@ public final class Sources {
      * checkout. Any git failure fails the listing rather than take ignored files as input.
      */
     private static Set<String> gitIgnored(Path real) throws IOException {
-        Path top =
+        Optional<Path> top =
                 Stream.iterate(real, Objects::nonNull, Path::getParent)
                         .filter(at -> Files.exists(at.resolve(".git")))
-                        .findFirst()
-                        .orElse(null);
-        if (top == null) {
+                        .findFirst();
+        if (top.isEmpty()) {
             return Set.of();
         }
-        String spec = top.relativize(real).toString();
+        Path checkout = top.orElseThrow();
+        String spec = checkout.relativize(real).toString();
         String listed =
                 git(
-                        top,
+                        checkout,
                         "ls-files",
                         "--others",
                         "--ignored",
@@ -426,7 +449,7 @@ public final class Sources {
         String prefix = real + "/";
         Set<String> names = new TreeSet<>();
         for (String name : listed.split("\0")) {
-            String abs = top.resolve(name) + (name.endsWith("/") ? "/" : "");
+            String abs = checkout.resolve(name) + (name.endsWith("/") ? "/" : "");
             if (!name.isEmpty() && abs.startsWith(prefix)) {
                 names.add(abs.substring(prefix.length()));
             }

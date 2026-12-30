@@ -8,6 +8,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentSkipListMap;
@@ -25,7 +26,7 @@ final class Freshness {
     private final Map<String, Long> dirs = new ConcurrentSkipListMap<>();
 
     Freshness(Path root) {
-        this.root = root;
+        this.root = Objects.requireNonNull(root);
     }
 
     private static long[] stat(Path p) {
@@ -53,7 +54,7 @@ final class Freshness {
             byte[] bytes = Files.readAllBytes(p);
             records.put(rel, new Rec(st[0], st[1], hash(bytes)));
             return bytes;
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException e) {
             records.put(rel, new Rec(st[0], st[1], ""));
             if (wantBytes) {
                 throw e;

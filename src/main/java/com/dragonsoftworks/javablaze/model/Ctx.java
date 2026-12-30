@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /** Lexical context of a site: file, enclosing type and the enclosing method's locals. */
 public final class Ctx {
@@ -16,7 +17,7 @@ public final class Ctx {
     private record Decl(TExpr type, int from, int to) {}
 
     public Ctx(FFile file, FType type, FMethod method) {
-        this.file = file;
+        this.file = Objects.requireNonNull(file);
         this.type = type;
         this.method = method;
     }

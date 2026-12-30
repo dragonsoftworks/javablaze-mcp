@@ -72,7 +72,7 @@ public final class ReceiverTyping {
     private final Set<Site> active = Collections.newSetFromMap(new IdentityHashMap<>());
 
     public ReceiverTyping(SourceIndex index) {
-        this.index = index;
+        this.index = Objects.requireNonNull(index);
     }
 
     /**
@@ -393,7 +393,7 @@ public final class ReceiverTyping {
 
     /** A type argument as written, its own arguments included; null when it names no one type. */
     private T argument(String written, FMethod method, FFile file, FType from) {
-        if (written == null || written.equals("?")) {
+        if (written == null || "?".equals(written)) {
             return null;
         }
         if (written.endsWith("[]")) {
@@ -725,7 +725,7 @@ public final class ReceiverTyping {
             }
             Optional<List<T>> f = fieldTypeIn(o.decl(), field);
             if (f.isPresent()) {
-                out.addAll(f.get());
+                out.addAll(f.orElseThrow());
             } else {
                 // a nested type named like the segment
                 for (FType n : index.types(field)) {
@@ -767,13 +767,13 @@ public final class ReceiverTyping {
         for (FType t = ctx.type; t != null; t = t.outer) {
             Optional<List<T>> f = fieldTypeIn(t, id);
             if (f.isPresent()) {
-                return f.get();
+                return f.orElseThrow();
             }
         }
         for (FType o : staticOwnersOf(id, ctx)) {
             Optional<List<T>> f = fieldTypeIn(o, id);
             if (f.isPresent()) {
-                return f.get();
+                return f.orElseThrow();
             }
         }
         if (!id.isEmpty() && Character.isUpperCase(id.charAt(0))) {

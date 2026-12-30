@@ -81,12 +81,12 @@ public record Lombok(FFile file, IntUnaryOperator line) {
             return;
         }
         boolean asked = t.annotations.stream().anyMatch(CONSTRUCTORS::contains);
-        boolean written = t.methods.stream().anyMatch(m -> m.name.equals("<init>") && !m.implicit);
+        boolean written = t.methods.stream().anyMatch(m -> "<init>".equals(m.name) && !m.implicit);
         boolean byDefault = !asked && !written && t.annotations.stream().anyMatch(ALL::contains);
         if (!asked && !byDefault) {
             return;
         }
-        t.methods.removeIf(m -> m.name.equals("<init>") && m.implicit);
+        t.methods.removeIf(m -> "<init>".equals(m.name) && m.implicit);
         if (t.annotations.contains("NoArgsConstructor")) {
             constructor(t, List.of());
         }
@@ -125,7 +125,7 @@ public record Lombok(FFile file, IntUnaryOperator line) {
 
     private void constructor(FType t, List<FieldDeclaration> from) {
         List<String> params = from.stream().map(f -> simpleType(f.type)).toList();
-        if (t.methods.stream().anyMatch(m -> m.name.equals("<init>") && m.params.equals(params))) {
+        if (t.methods.stream().anyMatch(m -> "<init>".equals(m.name) && m.params.equals(params))) {
             return;
         }
         FMethod m = new FMethod();

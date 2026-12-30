@@ -22,11 +22,13 @@ import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.IntUnaryOperator;
 import java.util.stream.Stream;
@@ -70,7 +72,7 @@ public final class ConfigKeys {
             } else if (a instanceof NormalAnnotation na && na.memberValuePairs != null) {
                 for (MemberValuePair p : na.memberValuePairs) {
                     String attribute = new String(p.name);
-                    if (attribute.equals("prefix") || attribute.equals("value")) {
+                    if ("prefix".equals(attribute) || "value".equals(attribute)) {
                         first = p.value;
                     }
                 }
@@ -163,8 +165,8 @@ public final class ConfigKeys {
     public int unreadable;
 
     public ConfigKeys(SourceIndex index, ReceiverTyping typing) {
-        this.index = index;
-        this.typing = typing;
+        this.index = Objects.requireNonNull(index);
+        this.typing = Objects.requireNonNull(typing);
     }
 
     /** Key spelling as Spring binds it: case, dashes and underscores do not count. */
@@ -287,7 +289,7 @@ public final class ConfigKeys {
                 out.add(new Line(rel, l.line(), l.key(), true));
                 placeholders(rel, l, out);
             }
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException | InvalidPathException e) {
             unreadable++;
         }
     }

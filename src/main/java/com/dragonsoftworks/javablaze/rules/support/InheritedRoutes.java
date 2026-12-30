@@ -52,29 +52,32 @@ public final class InheritedRoutes {
             if (at < 1 || chain.subList(0, at).stream().anyMatch(c -> declares(c, r.handler()))) {
                 continue;
             }
-            for (String own : written) {
-                String base = Endpoint.joinPath(own, "");
-                boolean under =
-                        r.path().equals(base)
-                                || r.path().startsWith(base.equals("/") ? "/" : base + "/");
-                if (!under) {
-                    continue;
-                }
-                String rest = r.path().substring(base.equals("/") ? 0 : base.length());
-                for (String prefix : prefixOf(chain, prefixOf)) {
-                    out.add(
-                            new Route(
-                                    r.verb(),
-                                    Endpoint.joinPath(prefix, rest),
-                                    r.file(),
-                                    r.line(),
-                                    r.handler(),
-                                    r.owner()));
-                }
-                break;
-            }
+            written.stream()
+                    .map(own -> Endpoint.joinPath(own, ""))
+                    .filter(base -> isUnder(r.path(), base))
+                    .findFirst()
+                    .ifPresent(base -> move(r, base, prefixOf(chain, prefixOf), out));
         }
         return out.stream().distinct().toList();
+    }
+
+    private static boolean isUnder(String path, String base) {
+        return path.equals(base) || path.startsWith("/".equals(base) ? "/" : base + "/");
+    }
+
+    /** Adds the route under each of the prefixes, in place of its base. */
+    private static void move(Route r, String base, List<String> prefixes, List<Route> out) {
+        String rest = r.path().substring("/".equals(base) ? 0 : base.length());
+        for (String prefix : prefixes) {
+            out.add(
+                    new Route(
+                            r.verb(),
+                            Endpoint.joinPath(prefix, rest),
+                            r.file(),
+                            r.line(),
+                            r.handler(),
+                            r.owner()));
+        }
     }
 
     /** The class and its project superclasses, nearest first; it ends at a name two types share. */
