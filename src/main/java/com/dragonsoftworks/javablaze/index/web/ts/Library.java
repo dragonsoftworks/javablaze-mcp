@@ -259,7 +259,7 @@ final class Library {
         }
     }
 
-    private static void addReturned(Node fn, List<Node> out) {
+    static void addReturned(Node fn, List<Node> out) {
         Node function = unwrap(fn);
         if (function == null
                 || !function.is("arrow_function", "function_expression", "function_declaration")) {
@@ -316,6 +316,9 @@ final class Library {
         if (at == 0
                 && (SignalStore.COMPUTED.contains(name) || SignalStore.METHODS.contains(name))) {
             return membersBefore(types, call);
+        }
+        if (at == 0 && "createFeature".equals(name)) {
+            return NgRx.config(types, args);
         }
         if (at == 0 && SignalStore.HOOKS.contains(name)) {
             // each function of an object of hooks takes the store
