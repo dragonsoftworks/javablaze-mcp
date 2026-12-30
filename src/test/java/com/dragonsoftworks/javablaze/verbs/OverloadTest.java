@@ -240,4 +240,28 @@ class OverloadTest {
         assertFalse(calls.contains("x3"), calls);
         assertFalse(calls.contains("another overload"), calls);
     }
+
+    @Test
+    void nullPicksTheMostSpecificReferenceOverload(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/O.java",
+                """
+                package p;
+                class O {
+                  void f(int i) {}
+                  void f(long l) {}
+                  void f(Integer i) {}
+                  void f(Object o) {}
+                  void use() { f(null); }
+                }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String calls = FlatRows.of(g.answer("calls O.use"));
+        assertTrue(calls.contains("O.f(Integer)"), calls);
+        assertFalse(calls.contains("another overload"), calls);
+        assertTrue(g.answer("used_by O.f(Integer)").contains("O.use"), calls);
+        assertFalse(g.answer("used_by O.f(Object)").contains("O.use"), calls);
+        assertFalse(g.answer("used_by O.f(int)").contains("O.use"), calls);
+    }
 }

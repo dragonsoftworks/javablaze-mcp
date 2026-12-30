@@ -88,6 +88,19 @@ final class ExpressionReader {
         if (e == null) {
             return new Unknown();
         }
+        TExpr shaped = shaped(e);
+        if (shaped == null) {
+            shaped = compound(e);
+        }
+        if (shaped != null) {
+            return shaped;
+        }
+        TExpr ref = reference(e);
+        return ref != null ? ref : typed(e);
+    }
+
+    /** An expression with children, calls and lambdas; null when {@code e} is none. */
+    private TExpr shaped(Expression e) {
         if (e instanceof MessageSend ms) {
             return new CallOf(site(ms));
         }
@@ -104,6 +117,11 @@ final class ExpressionReader {
         if (e instanceof LambdaExpression l) {
             return function(l);
         }
+        return null;
+    }
+
+    /** A choice, allocation, unary, binary or comparison; null when {@code e} is none. */
+    private TExpr compound(Expression e) {
         if (e instanceof ConditionalExpression c) {
             return choice(c);
         }
@@ -123,8 +141,7 @@ final class ExpressionReader {
         if (e instanceof InstanceOfExpression) {
             return new Named("boolean");
         }
-        TExpr ref = reference(e);
-        return ref != null ? ref : typed(e);
+        return null;
     }
 
     private TExpr unary(UnaryExpression u) {
@@ -283,6 +300,15 @@ final class ExpressionReader {
         if (e instanceof CastExpression c && c.type != null) {
             return declaredOrArray(c.type);
         }
+        if (e instanceof ClassLiteralAccess c) {
+            return new Applied("Class", Collections.singletonList(Names.written(c.type)));
+        }
+        TExpr literal = literal(e);
+        return literal != null ? literal : new Unknown();
+    }
+
+    /** A literal expression's type, or null when {@code e} is no literal. */
+    private static TExpr literal(Expression e) {
         if (e instanceof StringLiteral) {
             return new Named("String");
         }
@@ -304,10 +330,10 @@ final class ExpressionReader {
         if (e instanceof TrueLiteral || e instanceof FalseLiteral) {
             return new Named("boolean");
         }
-        if (e instanceof ClassLiteralAccess c) {
-            return new Applied("Class", Collections.singletonList(Names.written(c.type)));
+        if (e instanceof NullLiteral) {
+            return new TExpr.Null();
         }
-        return new Unknown();
+        return null;
     }
 
     /** A written type; an array type wraps the element type once per dimension. */

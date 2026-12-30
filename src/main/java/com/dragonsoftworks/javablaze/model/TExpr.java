@@ -72,6 +72,9 @@ public sealed interface TExpr {
     /** A binary expression, kept for its operand types and promotion. */
     record Binary(String op, TExpr left, TExpr right) implements TExpr {}
 
+    /** The null literal. */
+    record Null() implements TExpr {}
+
     /** A type that cannot be told. */
     record Unknown() implements TExpr {}
 }

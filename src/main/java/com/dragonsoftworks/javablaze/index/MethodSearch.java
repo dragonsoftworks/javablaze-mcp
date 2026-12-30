@@ -85,19 +85,23 @@ final class MethodSearch {
         return left(fitting, args(s)).get(0);
     }
 
-    /** One argument's types; empty types means an unknown argument. */
-    private record Arg(List<T> types, boolean unknown) {}
+    /** One argument's types; empty types means an unknown argument, nil the null literal. */
+    private record Arg(List<T> types, boolean unknown, boolean nil) {}
 
     private List<Arg> args(Site s) {
         List<Arg> out = new ArrayList<>();
         for (TExpr a : s.args) {
+            if (a instanceof TExpr.Null) {
+                out.add(new Arg(List.of(), false, true));
+                continue;
+            }
             List<T> types = new ArrayList<>();
             for (T t : values.typeOf(a, s.ctx)) {
                 if (!WrittenTypes.allTypeVariables(List.of(t), s.ctx.file)) {
                     types.add(t);
                 }
             }
-            out.add(new Arg(types, types.isEmpty()));
+            out.add(new Arg(types, types.isEmpty(), false));
         }
         return out;
     }
@@ -152,6 +156,9 @@ final class MethodSearch {
     private boolean accepts(Arg arg, String param, int phase) {
         if (arg.unknown() || param == null || param.length() == 1) {
             return true;
+        }
+        if (arg.nil()) {
+            return !Primitives.is(param);
         }
         for (T t : arg.types()) {
             if (accepts(t, param, phase)) {
