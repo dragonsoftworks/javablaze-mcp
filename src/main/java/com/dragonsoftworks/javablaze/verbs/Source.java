@@ -50,7 +50,7 @@ record Source(Lookup lookup) {
         if (lines != null) {
             return lines;
         }
-        String outline = new SourceFiles(this, lookup).of(asked);
+        String outline = new SourceFiles(this, lookup).of(asked, budget);
         if (outline != null) {
             return outline;
         }

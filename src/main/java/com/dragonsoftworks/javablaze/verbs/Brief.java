@@ -1,5 +1,6 @@
 package com.dragonsoftworks.javablaze.verbs;
 
+import com.dragonsoftworks.javablaze.index.web.ts.TemplateOutline;
 import com.dragonsoftworks.javablaze.model.FMember;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
@@ -71,6 +72,9 @@ final class Brief {
 
     /** A range of lines that no declaration answers for. */
     private record Plain(String note) {}
+
+    /** A template in its own file, shown by its landmarks. */
+    private record Page(String file) {}
 
     /** What one target stands for, or the problem that keeps it from standing for one thing. */
     private record Target(String name, List<Piece> pieces, Sought sought, String problem) {
@@ -327,7 +331,11 @@ final class Brief {
     private Target ofFile(String name, String file) {
         List<Piece> pieces = new ArrayList<>();
         files.topTypes(file).forEach(t -> pieces.add(Piece.outline(t)));
-        files.topWeb(file).forEach(d -> pieces.add(Piece.outline(d)));
+        if (file.endsWith(".html")) {
+            pieces.add(Piece.outline(new Page(file)));
+        } else {
+            files.topWeb(file).forEach(d -> pieces.add(Piece.outline(d)));
+        }
         List<FType> types = files.topTypes(file);
         List<WebSymbol> web = files.topWeb(file);
         return Target.of(
@@ -363,6 +371,8 @@ final class Brief {
                         || Source.isShort(
                                 web.span().first(), web.span().last(), new int[] {CODE_LINES}))) {
             pieces.add(span(web.symbol(), web.span()));
+        } else if (what instanceof TemplateOutline.Landmark part) {
+            pieces.add(new Piece(new Plain(""), asked.file(), part.first(), part.last()));
         } else {
             pieces.add(new Piece(new Plain(read.end()), asked.file(), asked.first(), asked.last()));
         }
@@ -514,6 +524,8 @@ final class Brief {
             source.appendSpan(out, web.symbol(), web.span(), budget);
         } else if (p.what instanceof WebSymbol d) {
             Reply.rows(out, source.webRows(d, m -> shown(m, pieces)));
+        } else if (p.what instanceof Page page) {
+            out.append(new TemplateDocument(source).outline(page.file(), budget));
         } else if (p.what instanceof Plain plain) {
             appendPlain(out, p, pieces, budget);
             out.append(plain.note());

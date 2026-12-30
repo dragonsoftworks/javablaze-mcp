@@ -1,6 +1,7 @@
 package com.dragonsoftworks.javablaze.verbs;
 
 import com.dragonsoftworks.javablaze.index.web.ts.Symbols;
+import com.dragonsoftworks.javablaze.index.web.ts.TemplateOutline;
 import com.dragonsoftworks.javablaze.model.FMember;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
@@ -9,7 +10,9 @@ import com.dragonsoftworks.javablaze.model.web.WebSymbol;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
@@ -91,6 +94,8 @@ record SourceLines(Source source, Lookup lookup) {
         List<Holder> holders = new ArrayList<>();
         if (asked.file().endsWith(".java")) {
             addJava(holders, asked, budget);
+        } else if (asked.file().endsWith(".html")) {
+            addTemplate(holders, asked, budget);
         } else {
             addWeb(holders, asked, budget);
         }
@@ -162,6 +167,49 @@ record SourceLines(Source source, Lookup lookup) {
         return start > 0
                 && end >= asked.last()
                 && source.codeStart(asked.file(), start, end) <= asked.first();
+    }
+
+    /** The smallest template landmark around the lines, when there is one. */
+    private void addTemplate(List<Holder> holders, Asked asked, int[] budget) {
+        Symbols symbols = lookup.index.symbols();
+        if (symbols.templateOwners(asked.file()).isEmpty()) {
+            return;
+        }
+        List<String> lines = source.readLines(asked.file());
+        Map<String, TemplateOutline.Landmark> found = new LinkedHashMap<>();
+        for (TemplateOutline.Landmark landmark :
+                TemplateOutline.of(symbols, String.join("\n", lines))) {
+            if (landmark.first() <= asked.first() && asked.last() <= landmark.last()) {
+                found.putIfAbsent(landmark.first() + ":" + landmark.last(), landmark);
+            }
+        }
+        for (TemplateOutline.Landmark landmark : found.values()) {
+            holders.add(
+                    new Holder(
+                            landmark.last() - landmark.first(),
+                            false,
+                            landmark,
+                            out -> {
+                                int count = landmark.last() - landmark.first() + 1;
+                                if (count > budget[0]) {
+                                    return false;
+                                }
+                                source.appendCode(
+                                        out,
+                                        asked.file()
+                                                + ":"
+                                                + landmark.first()
+                                                + "-"
+                                                + landmark.last()
+                                                + "  "
+                                                + landmark.label(),
+                                        asked.file(),
+                                        landmark.first(),
+                                        landmark.last(),
+                                        budget);
+                                return true;
+                            }));
+        }
     }
 
     private void addWeb(List<Holder> holders, Asked asked, int[] budget) {

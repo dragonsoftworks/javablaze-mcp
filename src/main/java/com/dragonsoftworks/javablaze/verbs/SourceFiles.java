@@ -16,12 +16,12 @@ record SourceFiles(Source source, Lookup lookup) {
     record FilePath(String file, String problem) {}
 
     /** The outline of the file a path names; null when the text is no path to answer. */
-    String of(String asked) {
+    String of(String asked, int[] budget) {
         FilePath path = path(asked);
         if (path == null) {
             return null;
         }
-        return path.problem() != null ? path.problem() : outline(path.file());
+        return path.problem() != null ? path.problem() : outline(path.file(), budget);
     }
 
     /** What a path names; null when the text is no path to answer. */
@@ -39,7 +39,7 @@ record SourceFiles(Source source, Lookup lookup) {
         if (files.size() > 1) {
             return new FilePath(null, several(asked, files));
         }
-        if (!files.isEmpty() && !outline(files.get(0)).isEmpty()) {
+        if (!files.isEmpty() && declares(files.get(0))) {
             return new FilePath(files.get(0), null);
         }
         // without a folder the text may still be a name such as Config.html
@@ -82,8 +82,15 @@ record SourceFiles(Source source, Lookup lookup) {
         return files.stream().filter(f -> f.endsWith("/" + asked)).toList();
     }
 
-    /** One file's top-level types and functions; "" when it declares none. */
-    private String outline(String file) {
+    private boolean declares(String file) {
+        return !topTypes(file).isEmpty() || !topWeb(file).isEmpty();
+    }
+
+    /** One file's top-level types and functions, or the landmarks of a template. */
+    private String outline(String file, int[] budget) {
+        if (file.endsWith(".html")) {
+            return new TemplateDocument(source).outline(file, budget);
+        }
         List<Reply.Row> rows = new ArrayList<>();
         topTypes(file).forEach(t -> rows.addAll(source.typeRows(t, rows.isEmpty())));
         topWeb(file).forEach(d -> rows.addAll(source.webRows(d)));

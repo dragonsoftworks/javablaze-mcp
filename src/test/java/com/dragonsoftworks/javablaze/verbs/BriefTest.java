@@ -166,6 +166,28 @@ class BriefTest {
     }
 
     @Test
+    void aTemplateGivesItsLandmarksAndItsLinesTheOneAroundThem(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(root, "web/package.json", "{\"name\":\"w\"}");
+        Fixtures.write(
+                root,
+                "web/src/page.component.ts",
+                "import { Component } from '@angular/core';\n"
+                        + "@Component({ selector: 'app-page',"
+                        + " templateUrl: './page.component.html' })\n"
+                        + "export class PageComponent {}\n");
+        Fixtures.write(
+                root,
+                "web/src/page.component.html",
+                "<form>\n  <p>in</p>\n</form>\n" + "<p>filler</p>\n".repeat(40));
+        Grammar g = project(root);
+        String page = g.answer("brief page.component.html");
+        assertTrue(page.contains(":1-3  form") && !page.contains("filler"), page);
+        String part = g.answer("brief page.component.html:2");
+        assertTrue(part.contains("3 code lines") && part.contains("3: </form>"), part);
+    }
+
+    @Test
     void theOtherQuestionsAreNoBrief(@TempDir Path root) throws Exception {
         assertTrue(project(root).brief("source Small").isEmpty());
     }
