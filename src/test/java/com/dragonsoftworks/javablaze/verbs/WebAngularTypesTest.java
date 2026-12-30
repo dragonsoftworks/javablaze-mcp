@@ -304,6 +304,34 @@ class WebAngularTypesTest {
         assertEquals(Set.of(7, 8, 9, 10, 12), lines(g, "Card.refresh", "code.ts"));
     }
 
+    @Test
+    void aGetterAndItsSetterAreOneProperty(@TempDir Path root) throws Exception {
+        Grammar g =
+                code(
+                        root,
+                        """
+                        import { Component, Input } from '@angular/core';
+                        import { Line, Other } from './line';
+                        @Component({ selector: 'app-page', template: `
+                          {{ line?.total }}
+                          {{ only.total }}
+                          {{ read.total }}
+                        ` })
+                        export class Page {
+                          private held?: Line;
+                          @Input() set line(value: Line) { this.held = value; }
+                          get line(): Line | undefined { return this.held; }
+                          set only(value: Line) {}
+                          get read() { return this.held; }
+                          set read(value: Other) {}
+                          a() { return this.line?.total; }
+                          b() { this.line = { id: 1, total: 2 }; }
+                        }
+                        """);
+        assertEquals(Set.of(4, 5, 6, 15, 16), lines(g, "Line.total", "code.ts"));
+        assertTrue(!lines(g, "Other.total", "code.ts").contains(6));
+    }
+
     /** A project of one file beside the lines. */
     private static Grammar code(Path root, String text) throws Exception {
         Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
