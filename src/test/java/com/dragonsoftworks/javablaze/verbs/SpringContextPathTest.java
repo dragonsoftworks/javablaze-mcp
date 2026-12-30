@@ -166,4 +166,24 @@ class SpringContextPathTest {
                         "export const all = () => fetch(\"/orders\");\n");
         assertTrue(FlatRows.of(g.answer("used_by GET /orders")).contains("web/orders.ts:1"));
     }
+
+    @Test
+    void aModuleWithItsOwnConfigTakesNoPathOfAnother(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "b/src/main/java/app/OrderController.java", CONTROLLER);
+        Fixtures.write(root, "b/src/main/resources/application.yml", "app:\n  name: b\n");
+        Fixtures.write(
+                root,
+                "a/src/main/resources/application.yml",
+                "server:\n  servlet:\n    context-path: /shop\n");
+        Fixtures.write(root, "web/package.json", "{\"name\":\"w\"}");
+        Fixtures.write(
+                root,
+                "web/orders.ts",
+                "export const other = () => fetch(\"/shop/orders\");\n"
+                        + "export const all = () => fetch(\"/orders\");\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String all = FlatRows.of(g.answer("used_by GET /orders"));
+        assertTrue(all.contains("web/orders.ts:2"), all);
+        assertFalse(all.contains("web/orders.ts:1"), all);
+    }
 }

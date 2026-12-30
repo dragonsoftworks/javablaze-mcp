@@ -87,9 +87,13 @@ public final class ModuleConfig {
         return out;
     }
 
-    /** The value of a key for a module, its placeholders filled. */
+    /**
+     * The value of a key for a module, its placeholders filled. A module with a config of its own
+     * that leaves the key out has the default, whatever other modules set.
+     */
     private static @Nullable String value(String key, String module, List<FileConfig> configs) {
-        String found = written(key, module, configs);
+        List<FileConfig> own = configs.stream().filter(c -> c.module().equals(module)).toList();
+        String found = written(key, module, own.isEmpty() ? configs : own);
         return found == null ? null : resolve(found, module, configs);
     }
 

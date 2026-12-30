@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /** A target as written, turned into the form the verbs read. */
 record WrittenTarget(Source source, Lookup lookup) {
@@ -16,6 +17,9 @@ record WrittenTarget(Source source, Lookup lookup) {
     private static final Pattern BEHIND_FILE =
             Pattern.compile(
                     "(.+?\\.(?:java|tsx?|jsx?|mjs|cjs|html))(::(?=new$)|#|:(?![\\d:]))(.+)");
+
+    // regex: a name without a slash or a space, a colon, then a line or a range
+    private static final Pattern LINES_OF_TYPE = Pattern.compile("([\\w$.]+)(:\\d+(?:-\\d+)?)");
 
     /** The target to answer, or the reply that says why there is none. */
     record Read(String target, String problem) {}
@@ -28,7 +32,7 @@ record WrittenTarget(Source source, Lookup lookup) {
         String target = fromRoot(written.strip());
         Matcher behind = BEHIND_FILE.matcher(target);
         if (!behind.matches()) {
-            return new Read(target, null);
+            return new Read(linesOfType(target), null);
         }
         SourceFiles sourceFiles = new SourceFiles(source, lookup);
         String path = behind.group(1);
@@ -46,6 +50,24 @@ record WrittenTarget(Source source, Lookup lookup) {
                         ? javaType(sourceFiles, files.get(0))
                         : webType(sourceFiles, files.get(0));
         return new Read(type == null ? target : type + separator + member, null);
+    }
+
+    /** {@code Order:10-80} with the file of the type for its name, when one file declares it. */
+    private String linesOfType(String target) {
+        Matcher lines = LINES_OF_TYPE.matcher(target);
+        if (!lines.matches()) {
+            return target;
+        }
+        String name = lines.group(1);
+        List<String> files =
+                Stream.of(
+                                lookup.findTypes(name).stream().map(t -> t.file.path),
+                                lookup.findTestTypes(name).stream().map(t -> t.file.path),
+                                lookup.webSymbols(name).stream().map(WebSymbol::file))
+                        .flatMap(f -> f)
+                        .distinct()
+                        .toList();
+        return files.size() == 1 ? files.get(0) + lines.group(2) : target;
     }
 
     /** The full name of the type named like the file, else of its first type. */

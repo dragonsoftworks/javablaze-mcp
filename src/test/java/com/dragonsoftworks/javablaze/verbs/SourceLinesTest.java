@@ -1,5 +1,6 @@
 package com.dragonsoftworks.javablaze.verbs;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -42,5 +43,17 @@ class SourceLinesTest {
         String reply = project(root).answer("source Shelf.count");
         assertTrue(reply.contains("Shelf.java:7-8"), reply);
         assertFalse(reply.contains("Reading"), reply);
+    }
+
+    @Test
+    void linesOfATypeAreLinesOfItsFile(@TempDir Path root) throws Exception {
+        project(root);
+        Fixtures.write(root, "web/shelf.ts", "export class WebShelf {\n  a = 1;\n}\n// end\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String path = "src/main/java/shop/Shelf.java:";
+        assertEquals(g.answer("source " + path + "1-3"), g.answer("source Shelf:1-3"));
+        assertEquals(g.answer("source " + path + "8"), g.answer("source shop.Shelf:8"));
+        assertEquals(g.answer("source web/shelf.ts:1-4"), g.answer("source WebShelf:1-4"));
+        assertTrue(g.answer("source Nothing:1-3").startsWith("Not found"));
     }
 }

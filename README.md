@@ -175,16 +175,24 @@ The server already sends the assistant short usage instructions, but a line in y
 reach for javablaze first. Add this to `CLAUDE.md` (Claude Code), `AGENTS.md` (Codex and others) or your Cursor rules:
 
 ```markdown
-## Java code navigation
-Use the `javablaze` MCP tools before `grep` or reading files for Java questions:
-- `search` to find a type, method, route or config key by name.
-- `used_by` before changing anything: who calls or uses it, up to routes and listeners.
-- `calls` to see what a method or route handler calls, down to repositories.
-- `source` to read a method, constructor, field or type declaration without opening the file.
-- `tests` after a change: the tests that reach it, and the command that runs them.
-- `entry_points` to list routes, listeners and scheduled jobs.
-Rows are `file:line` (`:line` under a line with the path, when neighbours share a file): read only those lines. A missing row means "not found by name", not "does not exist". Use
-`grep` for string literals, config values and non-Java files.
+## Reading code
+For .java, .ts and .html files, tests too, ask the `javablaze` tools instead of the shell, several names in one call:
+- `cat F` -> `source F`; `sed -n '10,80p' F` -> `source F:10-80`; `grep -n 'class X'` -> `source X`
+- `grep -rn X` -> `used_by X`; `grep 'new X('` -> `used_by X::new`; `find -name '*X*'` -> `search *X*`
+- before a change: `used_by` who uses it, `calls` what it runs; after it: `tests` which tests to run, and the command
+Shell grep is for a word inside texts and strings, and for other files. A missing row means "not found by name", not
+"does not exist".
+```
+
+An agent that starts from a brief uses the tools most when the brief opens with calls that are ready to run, rather than
+with advice. Name the code to change, one example to copy, and the tests to extend with their fixtures:
+
+```markdown
+Reading code: always pass root=/path/to/the/worktree. Make these calls first, all in one message:
+- source target="OrderMapper.toSummary, OrderRepository.search"  (the code to change)
+- source target="web/src/app/cart/cart.component.ts:25-50"  (an example to copy)
+- source target="OrderRepositoryTest, TestShop"  (the tests to extend and their fixtures)
+- used_by target="OrderSummary, OrderRepository.search"
 ```
 
 ## MCP tools
