@@ -120,7 +120,8 @@ final class Brief {
         List<Piece> pieces = distinct(targets);
         int[] budget = {CODE_LINES};
         List<Piece> shown = new ArrayList<>();
-        String code = code(pieces, budget, shown);
+        Set<Object> said = Collections.newSetFromMap(new IdentityHashMap<>());
+        String code = code(pieces, budget, shown, said);
         Map<String, Uses> uses = new LinkedHashMap<>();
         Set<String> members = new HashSet<>();
         for (Target t : targets) {
@@ -137,6 +138,7 @@ final class Brief {
         part(out, "code", code);
         part(out, "used by", users(uses, members, shown));
         part(out, "tests", tests(uses));
+        part(out, "around", around(targets, pieces, said));
         return out.toString();
     }
 
@@ -465,14 +467,12 @@ final class Brief {
         return kept;
     }
 
-    private String code(List<Piece> pieces, int[] budget, List<Piece> shown) {
-        // the fields and implementations that need no row of their own
-        Set<Object> said = Collections.newSetFromMap(new IdentityHashMap<>());
+    /** The code pieces; {@code said} takes what needs no row of its own afterwards. */
+    private String code(List<Piece> pieces, int[] budget, List<Piece> shown, Set<Object> said) {
+        said.addAll(declared(pieces));
         for (Piece p : pieces) {
-            if (p.what instanceof Lookup.Member m) {
-                said.add(m.member());
-            } else if (p.what instanceof FMethod m) {
-                said.add(m);
+            if (!p.code() && p.what instanceof FType t) {
+                said.addAll(t.members);
             }
         }
         StringBuilder out = new StringBuilder();
@@ -486,6 +486,19 @@ final class Brief {
         return out.toString();
     }
 
+    /** The fields and methods whose code is a piece of its own, by identity. */
+    private static Set<Object> declared(List<Piece> pieces) {
+        Set<Object> declared = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Piece p : pieces) {
+            if (p.what instanceof Lookup.Member m) {
+                declared.add(m.member());
+            } else if (p.what instanceof FMethod m) {
+                declared.add(m);
+            }
+        }
+        return declared;
+    }
+
     private void append(
             StringBuilder out, Piece p, List<Piece> pieces, Set<Object> said, int[] budget) {
         if (p.what instanceof FMethod m) {
@@ -496,7 +509,7 @@ final class Brief {
             source.appendCode(
                     out, source.typeHeader(t, p.first), t.file.path, p.first, p.last, budget);
         } else if (p.what instanceof FType t) {
-            Reply.rows(out, source.typeRows(t, true, o -> shown(o, t, pieces, said)));
+            Reply.rows(out, source.typeRows(t, true, o -> shown(o, t, pieces)));
         } else if (p.what instanceof SourceLines.Web web) {
             source.appendSpan(out, web.symbol(), web.span(), budget);
         } else if (p.what instanceof WebSymbol d) {
@@ -508,8 +521,8 @@ final class Brief {
     }
 
     /** Whether the outline of a type leaves out the declaration: its code is in the brief. */
-    private static boolean shown(Object o, FType t, List<Piece> pieces, Set<Object> said) {
-        if (said.contains(o)) {
+    private static boolean shown(Object o, FType t, List<Piece> pieces) {
+        if (declared(pieces).contains(o)) {
             return true;
         }
         int first = 0;
@@ -539,6 +552,56 @@ final class Brief {
                                 && p.file.equals(member.file())
                                 && p.first <= member.line()
                                 && member.line() <= p.last);
+    }
+
+    /**
+     * The outline of each long type that holds a named member and has none yet, without what is
+     * already said.
+     */
+    private String around(List<Target> targets, List<Piece> pieces, Set<Object> said) {
+        Set<Object> holders = new LinkedHashSet<>();
+        targets.stream()
+                .flatMap(t -> t.pieces().stream())
+                .forEach(p -> holder(p).ifPresent(holders::add));
+        pieces.stream().filter(p -> !p.code()).forEach(p -> holders.remove(p.what));
+        StringBuilder out = new StringBuilder();
+        for (Object holder : holders) {
+            if (holder instanceof FType t) {
+                Reply.rows(
+                        out,
+                        source.typeRows(t, true, o -> said.contains(o) || shown(o, t, pieces)));
+            } else if (holder instanceof WebSymbol d) {
+                Reply.rows(out, source.webRows(d, m -> shown(m, pieces)));
+            }
+        }
+        return out.toString();
+    }
+
+    /** The long type a piece is a member of. */
+    private Optional<Object> holder(Piece p) {
+        if (p.what instanceof FMethod m) {
+            boolean anonymous = m.owner.simple.startsWith("<anon");
+            return longType(anonymous ? Lookup.enclosingNamed(m.owner) : m.owner);
+        }
+        if (p.what instanceof Lookup.Member m) {
+            return longType(m.owner());
+        }
+        if (p.what instanceof SourceLines.Web web && web.symbol().name().contains(".")) {
+            WebSymbol d = web.symbol();
+            String type = d.name().substring(0, d.name().lastIndexOf('.'));
+            return lookup.index.symbols().declared().stream()
+                    .filter(o -> o.name().equals(type) && o.file().equals(d.file()))
+                    .filter(o -> !member(o) && source.end(o) - o.line() >= Source.SHORT_TYPE)
+                    .<Object>map(o -> o)
+                    .findFirst();
+        }
+        return Optional.empty();
+    }
+
+    private static Optional<Object> longType(FType t) {
+        return Optional.ofNullable(t)
+                .filter(o -> !o.synthetic && o.lastLine - o.firstLine >= Source.SHORT_TYPE)
+                .map(o -> o);
     }
 
     /** The asked lines that no other piece shows. */

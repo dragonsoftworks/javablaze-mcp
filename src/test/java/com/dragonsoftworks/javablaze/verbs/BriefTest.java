@@ -79,6 +79,27 @@ class BriefTest {
     }
 
     @Test
+    void aLongTypeAroundAMemberIsOutlinedOnce(@TempDir Path root) throws Exception {
+        String r = project(root).answer("brief Big.{one,two}, Small.go");
+        String around = r.substring(r.indexOf("## around"));
+        assertEquals(1, count(r, "## around"), r);
+        assertTrue(around.contains("filler0(): void"), r);
+        assertFalse(around.contains("one(): void") || around.contains("two(): void"), r);
+        assertFalse(around.contains("count: int") || around.contains("Small"), r);
+    }
+
+    @Test
+    void aLongWebClassAroundAMemberIsOutlined(@TempDir Path root) throws Exception {
+        StringBuilder page = new StringBuilder("export class Page {\n  go() {}\n");
+        for (int i = 0; i < 60; i++) {
+            page.append("  filler").append(i).append("() {}\n");
+        }
+        Fixtures.write(root, "web/src/page.ts", page.append("}\n").toString());
+        String r = project(root).answer("brief Page.go");
+        assertTrue(r.contains("## around") && r.contains("filler59"), r);
+    }
+
+    @Test
     void whatNoLongerFitsIsNamed(@TempDir Path root) throws Exception {
         String body = "        int a = 0;\n".repeat(1600);
         Fixtures.write(
