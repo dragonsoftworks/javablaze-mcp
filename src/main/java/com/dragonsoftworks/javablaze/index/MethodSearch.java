@@ -1,0 +1,174 @@
+package com.dragonsoftworks.javablaze.index;
+
+import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
+import com.dragonsoftworks.javablaze.model.FMethod;
+import com.dragonsoftworks.javablaze.model.FType;
+import com.dragonsoftworks.javablaze.model.Site;
+import com.dragonsoftworks.javablaze.model.TExpr;
+import com.dragonsoftworks.javablaze.rules.JdkLambdas;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+
+/** Finds the method of a name on a type, its supertypes and its overloads. */
+final class MethodSearch {
+
+    private final SourceIndex index;
+    private final TypeScope scope;
+    private final ExpressionTypes values;
+
+    MethodSearch(SourceIndex index, TypeScope scope, ExpressionTypes values) {
+        this.index = Objects.requireNonNull(index);
+        this.scope = Objects.requireNonNull(scope);
+        this.values = Objects.requireNonNull(values);
+    }
+
+    /** resolveOnJavaType: the type's own method, else resolveMethodOnType by its simple name. */
+    FMethod onType(FType t, Site s, int depth) {
+        FMethod best = nearest(t.methods, s);
+        if ("<init>".equals(s.name)) {
+            return best;
+        }
+        if (best == null) {
+            best = inherited(t, s);
+        }
+        return best != null ? best : onName(t.simple, s, depth, new HashSet<>());
+    }
+
+    /**
+     * The method of the site's name among these: a fitting arity first; among several, the one the
+     * known argument types fit when exactly one does, else the first.
+     */
+    private FMethod nearest(List<FMethod> methods, Site s) {
+        FMethod first = null;
+        List<FMethod> fitting = new ArrayList<>();
+        for (FMethod m : methods) {
+            if (!m.name.equals(s.name)) {
+                continue;
+            }
+            if (first == null) {
+                first = m;
+            }
+            if (m.arityFits(s.argc)) {
+                fitting.add(m);
+            }
+        }
+        if (fitting.isEmpty()) {
+            return first;
+        }
+        if (fitting.size() > 1 && !s.methodRef && !s.args.isEmpty()) {
+            List<List<String>> names = argNames(s);
+            List<FMethod> kept = fitting.stream().filter(m -> fits(m, names)).toList();
+            if (kept.size() == 1) {
+                return kept.get(0);
+            }
+        }
+        return fitting.get(0);
+    }
+
+    /** The nearest resolved ancestor's method of that name: exact where the supertypes resolve. */
+    private FMethod inherited(FType t, Site s) {
+        List<FType> up = scope.ancestry(t);
+        for (FType a : up.subList(Math.min(1, up.size()), up.size())) {
+            FMethod best = nearest(a.methods, s);
+            if (best != null) {
+                return best;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * resolveMethodOnType: methods named so on any type of that simple name, call-site file first;
+     * none = the supertypes of those types by simple name, to depth 4.
+     */
+    FMethod onName(String type, Site s, int depth, Set<String> tried) {
+        FMethod first = sameNamed(type, s);
+        if (first != null || depth >= 4) {
+            return first;
+        }
+        for (FType t : index.types(type)) {
+            for (String sup : t.supers) {
+                if (sup != null && tried.add(sup)) {
+                    FMethod m = onName(sup, s, depth + 1, tried);
+                    if (m != null) {
+                        return m;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /** A method of that name on a type of that simple name, the call-site file's own first. */
+    private FMethod sameNamed(String type, Site s) {
+        FMethod first = null;
+        for (FMethod m : index.methodsByName.getOrDefault(s.name, List.of())) {
+            if (!m.owner.simple.equals(type)) {
+                continue;
+            }
+            if (m.owner.file == s.ctx.file) {
+                return m;
+            }
+            if (first == null) {
+                first = m;
+            }
+        }
+        return first;
+    }
+
+    /** Methods named so in a type's hierarchy, nearest declaration per signature. */
+    List<FMethod> methodsIn(FType t, String name, int argc) {
+        List<FMethod> out = new ArrayList<>();
+        Set<String> sigs = new LinkedHashSet<>();
+        for (FType a : scope.ancestry(t)) {
+            for (FMethod m : a.methods) {
+                if (m.name.equals(name)
+                        && m.arityFits(argc)
+                        && sigs.add(String.join(",", m.params))) {
+                    out.add(m);
+                }
+            }
+        }
+        return out;
+    }
+
+    static boolean fits(FMethod m, List<List<String>> args) {
+        for (int i = 0; i < args.size() && i < m.params.size(); i++) {
+            String p = m.params.get(i);
+            List<String> a = args.get(i);
+            if (a.isEmpty() || p == null || p.length() == 1 || "Object".equals(p)) {
+                continue;
+            }
+            if (!a.contains(p)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    List<List<String>> argNames(Site s) {
+        List<List<String>> argNames = new ArrayList<>();
+        for (TExpr a : s.args) {
+            Set<String> names = new LinkedHashSet<>();
+            for (T t : values.typeOf(a, s.ctx)) {
+                // a type variable says nothing about the argument
+                if (WrittenTypes.allTypeVariables(List.of(t), s.ctx.file)) {
+                    continue;
+                }
+                names.add(t.simple());
+                if (t.decl() == null) {
+                    names.addAll(JdkLambdas.namedSupertypes(t.simple()));
+                } else {
+                    scope.ancestry(t.decl()).forEach(x -> names.add(x.simple));
+                }
+            }
+            argNames.add(new ArrayList<>(names));
+        }
+        return argNames;
+    }
+}
