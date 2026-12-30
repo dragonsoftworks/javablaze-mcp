@@ -36,6 +36,10 @@ record Source(Lookup lookup) {
 
     String of(String target, int[] budget) {
         String asked = target.strip();
+        String lines = new SourceLines(this, lookup).of(asked, budget);
+        if (lines != null) {
+            return lines;
+        }
         String outline = ofPath(asked);
         if (outline != null) {
             return outline;
@@ -135,7 +139,7 @@ record Source(Lookup lookup) {
         spans.forEach(s -> appendSpan(out, d, s, budget));
     }
 
-    private void appendSpan(StringBuilder out, WebSymbol d, WebSpan s, int[] budget) {
+    void appendSpan(StringBuilder out, WebSymbol d, WebSpan s, int[] budget) {
         String header =
                 s.file()
                         + ":"
@@ -149,7 +153,7 @@ record Source(Lookup lookup) {
     }
 
     /** The header and the numbered lines, or that they no longer fit the reply. */
-    private void appendCode(
+    void appendCode(
             StringBuilder out, String header, String path, int first, int last, int[] budget) {
         int count = last - first + 1;
         if (count > budget[0]) {
@@ -161,12 +165,12 @@ record Source(Lookup lookup) {
         appendCodeLines(out, path, first, last);
     }
 
-    private static boolean isShort(int first, int last, int[] budget) {
+    static boolean isShort(int first, int last, int[] budget) {
         return last - first < Math.min(SHORT_TYPE, budget[0]);
     }
 
     /** A short type gives its code; false when the outline has to answer. */
-    private boolean appendTypeCode(StringBuilder out, FType t, int[] budget) {
+    boolean appendTypeCode(StringBuilder out, FType t, int[] budget) {
         if (t.synthetic || t.firstLine <= 0 || t.lastLine < t.firstLine) {
             return false;
         }
@@ -187,7 +191,7 @@ record Source(Lookup lookup) {
         return true;
     }
 
-    private List<WebSymbol> webMembers(WebSymbol d) {
+    List<WebSymbol> webMembers(WebSymbol d) {
         return lookup.index.symbols().declared().stream()
                 .filter(m -> m.file().equals(d.file()) && m.name().startsWith(d.name() + "."))
                 .toList();
@@ -245,7 +249,7 @@ record Source(Lookup lookup) {
         }
         List<String> files = filesNamed(asked);
         if (files.size() > 1) {
-            return "Several files match " + asked + ":\n  " + String.join("\n  ", files) + "\n";
+            return several(asked, files);
         }
         String outline = files.isEmpty() ? "" : outline(files.get(0));
         if (!outline.isEmpty()) {
@@ -255,11 +259,15 @@ record Source(Lookup lookup) {
         return files.isEmpty() && asked.indexOf('/') < 0 ? null : "Not found: " + asked;
     }
 
+    static String several(String asked, List<String> files) {
+        return "Several files match " + asked + ":\n  " + String.join("\n  ", files) + "\n";
+    }
+
     /**
      * The indexed files that are the path, else those that end in it; test files only when the path
      * is one of them or names no other file.
      */
-    private List<String> filesNamed(String asked) {
+    List<String> filesNamed(String asked) {
         List<String> all =
                 Stream.concat(
                                 lookup.index.files().stream().map(f -> Lookup.rel(f.path)),
@@ -336,7 +344,7 @@ record Source(Lookup lookup) {
     /**
      * A method or constructor: header, lines, uses, and implementations for an interface method.
      */
-    private void appendMethod(StringBuilder out, FMethod m, int[] budget) {
+    void appendMethod(StringBuilder out, FMethod m, int[] budget) {
         if (m.implicit) {
             Reply.rows(out, List.of(row(m.owner.file, m.line, m.display())));
             return;
@@ -501,7 +509,7 @@ record Source(Lookup lookup) {
     }
 
     /** A field: its declaration lines. */
-    private void appendMember(StringBuilder out, Lookup.Member m, int[] budget) {
+    void appendMember(StringBuilder out, Lookup.Member m, int[] budget) {
         FType owner = m.owner();
         FMember f = m.member();
         int first = f.firstLine() > 0 ? f.firstLine() : f.line();
@@ -522,7 +530,7 @@ record Source(Lookup lookup) {
     }
 
     /** The first line without the line comments a blank line sets apart: a section banner. */
-    private int codeStart(String path, int first, int last) {
+    int codeStart(String path, int first, int last) {
         List<String> lines = readLines(path);
         int start = first;
         for (int line = first; line <= Math.min(last, lines.size()); line++) {
@@ -552,7 +560,7 @@ record Source(Lookup lookup) {
         }
     }
 
-    private List<String> readLines(String path) {
+    List<String> readLines(String path) {
         try {
             return Files.readAllLines(
                     Path.of(lookup.index.root).resolve(path), StandardCharsets.UTF_8);

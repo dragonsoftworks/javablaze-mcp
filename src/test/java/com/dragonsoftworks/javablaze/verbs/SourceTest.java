@@ -217,6 +217,42 @@ class SourceTest {
     }
 
     @Test
+    void aFileAndLinesGiveWhatHoldsThem(@TempDir Path root) throws Exception {
+        String fields = "    int a%d;\n";
+        StringBuilder big = new StringBuilder("package p;\nclass Big {\n");
+        for (int i = 3; i <= 70; i++) {
+            big.append(fields.formatted(i));
+        }
+        big.append("    void f() {\n        a3 = 1;\n    }\n}\n");
+        Fixtures.write(root, "a/p/Big.java", big.toString());
+        Fixtures.write(root, "src/test/java/p/T.java", "package p;\nclass T {\n  int n;\n}\n");
+        Fixtures.write(root, "web/package.json", "{\"name\":\"w\"}");
+        Fixtures.write(root, "web/src/row.html", "<div>\n  <b></b>\n</div>\n");
+        Fixtures.write(
+                root,
+                "web/src/a.ts",
+                "import x from 'y';\nexport class Box {\n  size() {\n    return 1;\n  }\n}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 1));
+        String method = g.answer("source p/Big.java:72");
+        assertTrue(method.startsWith("a/p/Big.java:71-73  Big.f()\n71:     void f() {"), method);
+        assertTrue(g.answer("source Big.java:5").startsWith("a/p/Big.java:5-5  Big.a5\n"));
+        String lines = g.answer("source a/p/Big.java:70-71");
+        assertTrue(
+                "a/p/Big.java:70-71\n70:     int a70;\n71:     void f() {\n".equals(lines), lines);
+        String past = g.answer("source Big.java:99");
+        assertTrue("a/p/Big.java has 74 lines\n".equals(past), past);
+        assertTrue(g.answer("source Big.java:74-80").endsWith("a/p/Big.java has 74 lines\n"));
+        String test = g.answer("source T.java:2-3");
+        assertTrue(test.startsWith("src/test/java/p/T.java:2-4  T  [test]\n"), test);
+        assertTrue(g.answer("source a.ts:4").startsWith("web/src/a.ts:3-5  Box.size\n"));
+        assertTrue(g.answer("source a.ts:2").startsWith("web/src/a.ts:2-6  Box\n"));
+        assertTrue(g.answer("source a.ts:1").startsWith("web/src/a.ts:1-1\n1: import x"));
+        String html = g.answer("source row.html:2");
+        assertTrue("web/src/row.html:2-2\n2:   <b></b>\n".equals(html), html);
+        assertTrue(g.answer("source Nope.java:3").startsWith("Not found: Nope.java:3"));
+    }
+
+    @Test
     void multipleTargetsShareOneReply(@TempDir Path root) throws Exception {
         String out = FlatRows.of(project(root).answer("source Order.status, Order.place(int)"));
         assertTrue(out.startsWith("== Order.status\n"), out);
