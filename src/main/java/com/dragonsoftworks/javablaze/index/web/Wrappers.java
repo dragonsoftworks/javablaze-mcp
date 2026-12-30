@@ -528,7 +528,7 @@ final class Wrappers {
                 byMember.forEach((member, sinks) -> {
                     String function = function(name, member);
                     String type = statesVerb(sinks, args) ? types().get(start) : null;
-                    sent(sinks, call)
+                    sent(sinks, call, called)
                             .forEach((verb, urls) ->
                                     Requests.paths(urls.stream().sorted()).stream()
                                             .map(u ->
@@ -566,8 +566,9 @@ final class Wrappers {
         }
 
         /** The paths one call sends through the wrapper's requests, by verb. */
-        private Map<String, List<String>> sent(Set<Sink> reached, Call call) {
-            List<List<String>> values = values(call, call.around());
+        private Map<String, List<String>> sent(
+                Set<Sink> reached, Call call, Resolve.@Nullable Binding wrapper) {
+            List<List<String>> values = values(call, call.around(), wrapper);
             Map<String, List<String>> paths = new TreeMap<>();
             for (Sink s : reached) {
                 if (s.takes(reached, values)) {
@@ -584,10 +585,13 @@ final class Wrappers {
         }
 
         /** What the arguments of a call can be, as a function around it sees them. */
-        private List<List<String>> values(Call call, FileInfo.@Nullable Fn around) {
-            return call.args().stream()
-                    .map(a -> Fold.foldOpen(a, requests.at(file, a, around, call.self())))
-                    .toList();
+        private List<List<String>> values(
+                Call call, FileInfo.@Nullable Fn around, Resolve.@Nullable Binding wrapper) {
+            List<List<String>> given =
+                    call.args().stream()
+                            .map(a -> Fold.foldOpen(a, requests.at(file, a, around, call.self())))
+                            .toList();
+            return wrapper == null ? given : requests.wrapperValues(wrapper, call.self(), given);
         }
 
         /** Whether the path comes from a function further out: then that one is a wrapper. */
@@ -602,7 +606,9 @@ final class Wrappers {
                                     urls,
                                     f ->
                                             Requests.tidy(
-                                                    Slots.fills(sink.template(), values(call, f))));
+                                                    Slots.fills(
+                                                            sink.template(),
+                                                            values(call, f, null))));
             if (factory != null) {
                 grown.computeIfAbsent(
                                 requests.wrapperOf(file, factory.fn(), call.self()),
@@ -616,8 +622,8 @@ final class Wrappers {
         private void send(Sink sink, Call call, String rel, Map<String, List<String>> paths) {
             FileInfo.Fn around = call.around();
             int lead = Slots.leading(rel);
-            // a glued wrapper passed its caller's own parameter makes that caller one too
-            int slot = lead < 0 && Slots.glued(sink.template()) >= 0 ? Slots.glued(rel) : lead;
+            // a wrapper that ends in its parameter makes its caller one for that parameter too
+            int slot = lead >= 0 ? lead : Slots.glued(rel);
             Verb verb = verb(sink, call.args(), around, slot);
             boolean through =
                     sink.through() && call.own() && around != null && !around.owner().isEmpty();

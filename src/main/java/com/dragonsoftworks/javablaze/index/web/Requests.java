@@ -399,6 +399,41 @@ final class Requests {
         return passed ? inner.omitted() : omittedVerb(around, opts);
     }
 
+    /** The arguments of a wrapper call, with the defaults of the parameters it leaves out. */
+    List<List<String>> wrapperValues(
+            Resolve.Binding wrapper, ClassFacts.@Nullable Type self, List<List<String>> given) {
+        FileInfo.Fn fn = wrapperFunction(wrapper);
+        if (fn == null || fn.defaults().isEmpty() || given.size() >= fn.params().size()) {
+            return given;
+        }
+        List<List<String>> out = new ArrayList<>(given);
+        for (int i = out.size(); i < fn.params().size(); i++) {
+            WebNode value = fn.defaults().get(i);
+            if (value == null) {
+                break;
+            }
+            List<String> folded = Fold.foldOpen(value, at(wrapper.file(), value, fn, self));
+            if (folded.isEmpty()) {
+                break;
+            }
+            out.add(folded);
+        }
+        return out;
+    }
+
+    private FileInfo.@Nullable Fn wrapperFunction(Resolve.Binding wrapper) {
+        FileInfo.Fn found = null;
+        for (FileInfo.Fn fn : info(wrapper.file()).functions()) {
+            if (fn.key().equals(wrapper.name())) {
+                if (found != null) {
+                    return null;
+                }
+                found = fn;
+            }
+        }
+        return found;
+    }
+
     /**
      * The verb of a call: a verb method states it; fetch, axios and {@code request} read it from
      * the config object (the call's own, or its second argument); null when it cannot be read.
