@@ -75,11 +75,7 @@ record Source(Lookup lookup) {
         for (FMethod m : methods) {
             appendMethod(out, m, budget);
         }
-        for (FType t : types) {
-            if (types.size() > 1 || !appendTypeCode(out, t, budget)) {
-                Reply.rows(out, typeRows(t));
-            }
-        }
+        appendTypes(out, asked, types, budget);
         for (Lookup.Member m : members) {
             appendMember(out, m, budget);
         }
@@ -167,6 +163,51 @@ record Source(Lookup lookup) {
 
     static boolean isShort(int first, int last, int[] budget) {
         return last - first < Math.min(SHORT_TYPE, budget[0]);
+    }
+
+    /** One type gives its code or outline; several are only named. */
+    private void appendTypes(StringBuilder out, String asked, List<FType> types, int[] budget) {
+        if (types.size() > 1) {
+            appendNamesakes(out, asked, types);
+            return;
+        }
+        for (FType t : types) {
+            if (!appendTypeCode(out, t, budget)) {
+                Reply.rows(out, typeRows(t));
+            }
+        }
+    }
+
+    /** The types that share a name, one row each, so that one can be asked for. */
+    private static void appendNamesakes(StringBuilder out, String asked, List<FType> types) {
+        boolean distinct = types.stream().map(t -> t.fqn).distinct().count() == types.size();
+        out.append(types.size())
+                .append(" types are named ")
+                .append(asked)
+                .append(
+                        distinct
+                                ? "; ask for one by its full name:"
+                                : "; ask for one by file:line:")
+                .append('\n');
+        Reply.rows(
+                out,
+                types.stream()
+                        .map(t ->
+                                row(t.file, t.line, t.fqn + " (" + size(t) + ")")
+                                        .until(lastLine(t)))
+                        .toList());
+    }
+
+    private static int lastLine(FType t) {
+        return t.synthetic ? t.line : t.lastLine;
+    }
+
+    /** How many members the outline of a type lists. */
+    private static String size(FType t) {
+        long count =
+                t.members.size()
+                        + t.methods.stream().filter(m -> !m.implicit && !m.recordAccessor).count();
+        return count == 1 ? "1 member" : count + " members";
     }
 
     /** A short type gives its code; false when the outline has to answer. */
@@ -484,16 +525,14 @@ record Source(Lookup lookup) {
         }
         rows.sort(Comparator.comparingInt(MemberRow::line).thenComparing(MemberRow::name));
         List<Reply.Row> printed = new ArrayList<>();
-        printed.add(row(t.file, t.line, t.display()).until(t.synthetic ? t.line : t.lastLine));
+        printed.add(row(t.file, t.line, t.display()).until(lastLine(t)));
         rows.forEach(r -> printed.add(row(t.file, r.line(), r.subject()).until(r.last())));
         return printed;
     }
 
     /** A nested type's row: its kind, name and how many members its own outline lists. */
     private static String nested(FType t) {
-        long count =
-                t.members.size()
-                        + t.methods.stream().filter(m -> !m.implicit && !m.recordAccessor).count();
+        String size = size(t);
         String kind = "class";
         if (t.isAnnotation) {
             kind = "@interface";
@@ -504,8 +543,8 @@ record Source(Lookup lookup) {
         } else if (t.isRecord) {
             kind = "record";
         }
-        String members = count == 1 ? " (1 member)" : " (" + count + " members)";
-        return kind + " " + t.simple + (count == 0 ? "" : members);
+        String members = "0 members".equals(size) ? "" : " (" + size + ")";
+        return kind + " " + t.simple + members;
     }
 
     /** A field: its declaration lines. */

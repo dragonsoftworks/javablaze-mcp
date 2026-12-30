@@ -253,6 +253,19 @@ class SourceTest {
     }
 
     @Test
+    void typesThatShareANameAreListedNotOutlined(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "a/Item.java", "package a;\npublic class Item {\n  int n;\n}\n");
+        Fixtures.write(root, "b/Item.java", "package b;\npublic record Item(int x, int y) {}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 1));
+        String out = FlatRows.of(g.answer("source Item"));
+        assertTrue(out.startsWith("2 types are named Item; ask for one by its full name:\n"), out);
+        assertTrue(out.contains("a/Item.java:2-4  a.Item (1 member)\n"), out);
+        assertTrue(out.contains("b/Item.java:2  b.Item (2 members)\n"), out);
+        assertFalse(out.contains("n: int"), out);
+        assertTrue(g.answer("source a.Item").startsWith("a/Item.java:2-4  Item\n"));
+    }
+
+    @Test
     void multipleTargetsShareOneReply(@TempDir Path root) throws Exception {
         String out = FlatRows.of(project(root).answer("source Order.status, Order.place(int)"));
         assertTrue(out.startsWith("== Order.status\n"), out);
