@@ -226,7 +226,8 @@ public final class MapStruct {
         List<Source> sources = sources(mapper, method);
         List<PropertyUse> out = new ArrayList<>();
         Set<String> overridden = new HashSet<>();
-        for (FieldMapping mapping : effectiveMappings(mapper, method)) {
+        List<FMethod> methods = mapper.methods().stream().map(Bean.Declared::method).toList();
+        for (FieldMapping mapping : effectiveMappings(methods, method)) {
             addMapping(sources, target, mapping, out, overridden);
         }
         for (Source source : sources) {
@@ -239,26 +240,36 @@ public final class MapStruct {
         return out;
     }
 
+    /**
+     * The mappings a mapper method takes from those it names, its own ones aside.
+     *
+     * @param methods the methods of the mapper, nearest first
+     */
+    public static List<FieldMapping> inheritedMappings(List<FMethod> methods, FMethod method) {
+        List<FieldMapping> all = effectiveMappings(methods, method);
+        return all.subList(method.mappings.size(), all.size());
+    }
+
     /** A method's own mappings, then those its named configuration or inverse give it. */
-    private static List<FieldMapping> effectiveMappings(Bean mapper, FMethod method) {
+    private static List<FieldMapping> effectiveMappings(List<FMethod> methods, FMethod method) {
         return effectiveMappings(
-                mapper, method, Collections.newSetFromMap(new IdentityHashMap<>()));
+                methods, method, Collections.newSetFromMap(new IdentityHashMap<>()));
     }
 
     private static List<FieldMapping> effectiveMappings(
-            Bean mapper, FMethod method, Set<FMethod> seen) {
+            List<FMethod> methods, FMethod method, Set<FMethod> seen) {
         List<FieldMapping> out = new ArrayList<>(method.mappings);
         if (!seen.add(method)) {
             return out;
         }
         if (method.inheritForward != null && !method.inheritForward.isBlank()) {
-            FMethod forward = named(mapper, method, method.inheritForward);
+            FMethod forward = named(methods, method, method.inheritForward);
             if (forward != null) {
-                addForward(effectiveMappings(mapper, forward, seen), out);
+                addForward(effectiveMappings(methods, forward, seen), out);
             }
         }
         if (method.inheritInverse != null && !method.inheritInverse.isBlank()) {
-            FMethod forward = named(mapper, method, method.inheritInverse);
+            FMethod forward = named(methods, method, method.inheritInverse);
             if (forward != null) {
                 addInverse(method, forward, out);
             }
@@ -266,9 +277,8 @@ public final class MapStruct {
         return out;
     }
 
-    private static FMethod named(Bean mapper, FMethod method, String name) {
-        return mapper.methods().stream()
-                .map(Bean.Declared::method)
+    private static FMethod named(List<FMethod> methods, FMethod method, String name) {
+        return methods.stream()
                 .filter(f -> f != method && f.name.equals(name))
                 .findFirst()
                 .orElse(null);

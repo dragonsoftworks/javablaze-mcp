@@ -337,6 +337,7 @@ public final class SourceIndex implements Corpus {
             add(p, memberNames);
             keepTypeUses(p, typeNames, p.file().test ? testTypeUses : typeUses);
         }
+        MapStructExpressions.inherit(this, parsed, memberNames);
         RecordPatterns.index(this, parsed);
         new WrittenUses(this, memberNames).add(parsed);
         inheritLombokBuilders(parsed);

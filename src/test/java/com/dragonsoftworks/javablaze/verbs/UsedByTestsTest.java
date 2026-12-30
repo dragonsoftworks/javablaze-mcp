@@ -349,8 +349,9 @@ class UsedByTestsTest {
         assertUsers(root, "b.PersonEntity.phone", "PersonMapper.toDto", "PersonMapper.updateDto");
         assertUsers(
                 root, "b.PersonDto.contactPhone", "PersonMapper.toDto", "PersonMapper.updateDto");
-        assertUsers(root, "b.PersonEntity.nickname", "PersonMapper.toDto");
-        assertUsers(root, "b.NameFormatter.tag", "PersonMapper.toDto");
+        assertUsers(
+                root, "b.PersonEntity.nickname", "PersonMapper.toDto", "PersonMapper.updateDto");
+        assertUsers(root, "b.NameFormatter.tag", "PersonMapper.toDto", "PersonMapper.updateDto");
     }
 
     @Test
