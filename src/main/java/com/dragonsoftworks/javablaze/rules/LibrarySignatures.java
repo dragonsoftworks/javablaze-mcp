@@ -386,6 +386,14 @@ public final class LibrarySignatures {
               RestClient.RequestHeadersSpec attribute(String, Object)
               RestClient.RequestHeadersSpec cookie(String, String)
               RestClient.ResponseSpec retrieve()
+              <E> E exchange(RestClient.RequestHeadersSpec.ExchangeFunction<E>)
+
+            org.springframework.web.client.RestClient.RequestHeadersSpec.ExchangeFunction<T>
+              abstract T exchange(HttpRequest, RestClient.RequestHeadersSpec.ConvertibleClientHttpResponse)
+
+            org.springframework.web.client.RestClient.RequestHeadersSpec.ConvertibleClientHttpResponse
+              <T> T bodyTo(Class<T>)
+              <T> T bodyTo(ParameterizedTypeReference<T>)
 
             org.springframework.web.client.RestClient.RequestBodySpec : RestClient.RequestHeadersSpec
               RestClient.RequestBodySpec accept(MediaType...)
@@ -443,6 +451,16 @@ public final class LibrarySignatures {
               WebClient.RequestHeadersSpec bodyValue(Object)
               WebClient.RequestHeadersSpec body(Object)
               WebClient.RequestHeadersSpec body(Object, Object)
+
+            org.springframework.web.reactive.function.client.ClientResponse
+              <T> Mono<T> bodyToMono(Class<T>)
+              <T> Flux<T> bodyToFlux(Class<T>)
+              <T> Mono<T> bodyToMono(ParameterizedTypeReference<T>)
+              <T> Flux<T> bodyToFlux(ParameterizedTypeReference<T>)
+              <T> Mono<ResponseEntity<T>> toEntity(Class<T>)
+              <T> Mono<ResponseEntity<List<T>>> toEntityList(Class<T>)
+              <T> Mono<ResponseEntity<T>> toEntity(ParameterizedTypeReference<T>)
+              <T> Mono<ResponseEntity<List<T>>> toEntityList(ParameterizedTypeReference<T>)
 
             org.springframework.web.reactive.function.client.WebClient.ResponseSpec
               WebClient.ResponseSpec onStatus(Object)
