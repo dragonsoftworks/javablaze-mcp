@@ -466,6 +466,65 @@ class LambdaTypingTest {
                         "json.readValue(\"[]\", new Lines()).get(0).t();"));
     }
 
+    private static final String REPOSITORY_CALLS =
+            """
+            rs.findById(1L).orElseThrow().t();
+            rs.findById(1L).map(l -> l.t());
+            rs.save(new Line()).t();
+            rs.save(unknown()).t();
+            rs.saveAll(made).get(0).t();
+            rs.findAll().getFirst().t();
+            rs.findAll(Sort.by("t")).get(0).t();
+            rs.findAll(PageRequest.of(0, 1)).getContent().get(0).t();
+            rs.findAll(Example.of(new Line())).get(0).t();
+            rs.findOne(Example.of(new Line())).orElseThrow().t();
+            rs.findBy(Example.of(new Line()), q -> q.first()).orElseThrow().t();
+            Objects.requireNonNull(rs.saveAndFlush(made.get(0)).t());
+            rs.getReferenceById(1L).t();
+            specs.findAll(spec).get(0).t();
+            specs.findAll(spec, PageRequest.of(0, 1)).forEach(l -> l.t());
+            mine.findById(1L).orElseThrow().t();
+            based.findAll().forEach(l -> l.t());
+            based.findFirst().t();
+            crud.findAll().forEach(l -> l.t());
+            for (Line l : paged.findAll(Sort.unsorted())) { l.t(); }
+            mongo.insert(new Line()).t();
+            reactive.findById(1L).block().t();
+            reactive.save(new Line()).map(l -> l.t());
+            docs.findAll().blockFirst().t();
+            """;
+
+    @Test
+    void callsOfSpringDataRepositoriesKeepTheirTypes(@TempDir Path root) throws Exception {
+        String members =
+                """
+                import java.util.*; import org.springframework.data.domain.*;
+                import org.springframework.data.jpa.domain.Specification;
+                import org.springframework.data.jpa.repository.*;
+                import org.springframework.data.repository.*;
+                import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+                import org.springframework.data.mongodb.repository.*;
+                class Line { int t() { return 1; } } class Noise { int t() { return 2; } }
+                class Ord {}
+                interface Rs extends JpaRepository<Line, Long> {}
+                interface Specs extends JpaRepository<Line, Long>, JpaSpecificationExecutor<Line> {}
+                interface Mine extends JpaRepository<Ord, Long> { Optional<Line> findById(Long id); }
+                interface Base<E> extends JpaRepository<E, Long> { default E findFirst() { return null; } }
+                interface Based extends Base<Line> {}
+                interface Crud extends CrudRepository<Line, Long> {}
+                interface Paged extends PagingAndSortingRepository<Line, Long> {}
+                interface Mongo extends MongoRepository<Line, Long> {}
+                interface Reactive extends ReactiveCrudRepository<Line, Long> {}
+                interface Docs extends ReactiveMongoRepository<Line, Long> {}
+                class Use {
+                  Rs rs; Specs specs; Mine mine; Based based; Crud crud; Paged paged; Mongo mongo;
+                  Reactive reactive; Docs docs; List<Line> made; Specification<Line> spec;
+                """;
+        assertEquals(List.of(), untyped(root, members, REPOSITORY_CALLS));
+        String calls = new Grammar(SourceIndex.build(root, 2)).answer("calls Use.c0");
+        assertTrue(calls.contains("Line.t") && !calls.contains("Noise.t"), calls);
+    }
+
     @Test
     void aTypeVariableInATypeArgumentIsItsBound(@TempDir Path root) throws Exception {
         String members =

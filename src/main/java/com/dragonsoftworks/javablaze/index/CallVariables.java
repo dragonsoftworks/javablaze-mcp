@@ -70,10 +70,20 @@ final class CallVariables {
         return name -> {
             boolean ofClass = TypeArguments.variables(m.owner).contains(name);
             if (m.typeParams.containsKey(name) || (ofClass && "<init>".equals(m.name))) {
-                return told.of(new Variable(m, name, site, asked), this::read).orElse(null);
+                T found = told.of(new Variable(m, name, site, asked), this::read).orElse(null);
+                return found == null && m.owner.file.library ? boundOfClass(m, name, site) : found;
             }
             return ofClass ? receiver(m.owner, site).of(name) : null;
         };
+    }
+
+    /** What {@code S extends T} is when nothing tells S: the receiver's T. */
+    private @Nullable T boundOfClass(FMethod m, String name, Site site) {
+        List<String> bounds = m.typeParams.get(name);
+        String bound = bounds == null || bounds.isEmpty() ? null : bounds.get(0);
+        return bound != null && TypeArguments.variables(m.owner).contains(bound)
+                ? receiver(m.owner, site).of(bound)
+                : null;
     }
 
     private Optional<T> read(Variable v) {

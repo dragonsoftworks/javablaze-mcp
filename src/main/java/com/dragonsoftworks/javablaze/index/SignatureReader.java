@@ -55,7 +55,7 @@ final class SignatureReader {
         m.isStatic = "static ".equals(parts.group(1));
         m.isAbstract = "abstract ".equals(parts.group(1));
         if (parts.group(2) != null) {
-            WrittenTypes.arguments(parts.group(2)).forEach(v -> m.typeParams.put(v, null));
+            WrittenTypes.arguments(parts.group(2)).forEach(v -> variable(v.split(" extends "), m));
         }
         String back = types(parts.group(3)).get(0);
         m.ret = "<init>".equals(m.name) ? null : WrittenTypes.head(back);
@@ -67,6 +67,11 @@ final class SignatureReader {
         }
         m.ctx = new Ctx(owner.file, owner, m);
         return m;
+    }
+
+    /** A type variable of the method, with its bound where one is written. */
+    private static void variable(String[] written, FMethod into) {
+        into.typeParams.put(written[0], written.length < 2 ? null : types(written[1]));
     }
 
     /** The types between commas, in full names. */
