@@ -14,15 +14,25 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /** What a web file declares that its requests need: functions, axios instances, client names. */
 final class FileInfo {
 
     /**
-     * A named function, the range it covers and its parameter names ("" for a pattern). A class
-     * member also names its class.
+     * A named function, the range it covers, its parameter names ("" for a pattern) and the
+     * defaults by parameter position. A class member also names its class.
      */
-    record Fn(String name, int start, int end, List<String> params, boolean member, String owner) {
+    record Fn(
+            String name,
+            int start,
+            int end,
+            List<String> params,
+            Map<Integer, WebNode> defaults,
+            boolean member,
+            String owner) {
 
         /** What callers bind to: the name, with the class in front for a member. */
         String key() {
@@ -39,6 +49,7 @@ final class FileInfo {
                     span.start(),
                     span.end(),
                     params == null ? List.of() : paramNames(params),
+                    params == null ? Map.of() : paramDefaults(params),
                     MEMBERS.contains(span.kind()),
                     "");
         }
@@ -56,6 +67,12 @@ final class FileInfo {
     /** An assignment to a name: {@code =} or {@code +=}. */
     record Assign(String name, int at, boolean plus, WebNode value) {}
 
+    /** An axios instance declared at an offset, and its config object (null when it has none). */
+    record Instance(String name, int at, @Nullable WebNode config) {}
+
+    /** A name typed as the angular client: a class field, or a parameter. */
+    private record Client(String name, int at, boolean field) {}
+
     /** The functions with the class of each member filled in. */
     static List<Fn> owned(List<Fn> fns, List<Cls> classes) {
         List<Fn> out = new ArrayList<>();
@@ -72,7 +89,14 @@ final class FileInfo {
             out.add(
                     inner == null
                             ? f
-                            : new Fn(f.name(), f.start(), f.end(), f.params(), true, inner.name()));
+                            : new Fn(
+                                    f.name(),
+                                    f.start(),
+                                    f.end(),
+                                    f.params(),
+                                    f.defaults(),
+                                    true,
+                                    inner.name()));
         }
         return out;
     }
@@ -84,10 +108,27 @@ final class FileInfo {
         }
         List<String> out = new ArrayList<>();
         for (WebNode p : params.children()) {
-            if (p.named() && !"comment".equals(p.kind())) {
+            if (parameter(p)) {
                 WebNode pattern = p.child("pattern");
                 WebNode id = pattern == null ? p : pattern;
                 out.add("identifier".equals(id.kind()) ? id.text() : "");
+            }
+        }
+        return out;
+    }
+
+    private static boolean parameter(WebNode node) {
+        return node.named() && !"comment".equals(node.kind());
+    }
+
+    /** The default value of each parameter of a list that states one. */
+    private static Map<Integer, WebNode> paramDefaults(WebNode params) {
+        List<WebNode> all = params.children().stream().filter(FileInfo::parameter).toList();
+        Map<Integer, WebNode> out = new HashMap<>();
+        for (int i = 0; i < all.size(); i++) {
+            WebNode value = all.get(i).child("value");
+            if (value != null) {
+                out.put(i, value);
             }
         }
         return out;
@@ -103,19 +144,23 @@ final class FileInfo {
     private final List<WebNode> generatedVerbs = new ArrayList<>();
     private final List<Fn> operations = new ArrayList<>();
 
-    /** Instance name to its config object (null when it has none). */
-    private final Map<String, @Nullable WebNode> instances = new HashMap<>();
+    private final List<Instance> instances = new ArrayList<>();
+    private final List<Client> clients = new ArrayList<>();
 
     private boolean bodyRead;
-    private final Set<String> clients = new HashSet<>();
+    private final Supplier<Scopes> scopes;
 
-    private FileInfo() {}
+    private FileInfo(Syntax syntax, String file, String text) {
+        // read only when a name needs to be told apart
+        AtomicReference<@Nullable Scopes> read = new AtomicReference<>();
+        this.scopes = () -> read.updateAndGet(s -> s != null ? s : Scopes.of(syntax, file, text));
+    }
 
     /** A file read once: what it declares, and the calls that may send a request. */
     record Scan(FileInfo info, List<Map<String, WebNode>> calls) {}
 
     static Scan read(Syntax syntax, String file, String text) {
-        FileInfo info = new FileInfo();
+        FileInfo info = new FileInfo(syntax, file, text);
         Syntax.Lang lang = Syntax.langOf(file);
         List<Map<String, WebNode>> calls = new ArrayList<>();
         if (lang == null || lang == Syntax.Lang.HTML) {
@@ -130,7 +175,14 @@ final class FileInfo {
                 WebNode op = row.get("gop");
                 WebNode span = row.get("gspan");
                 info.operations.add(
-                        new Fn(op.text(), span.start(), span.end(), List.of(), false, ""));
+                        new Fn(
+                                op.text(),
+                                span.start(),
+                                span.end(),
+                                List.of(),
+                                Map.of(),
+                                false,
+                                ""));
             } else if (row.containsKey("gverb")) {
                 info.generatedVerbs.add(row.get("gverb"));
             } else if (row.containsKey("span_f")) {
@@ -138,14 +190,23 @@ final class FileInfo {
             } else if (row.containsKey("span_c")) {
                 WebNode span = row.get("span_c");
                 info.classes.add(new Cls(row.get("cname").text(), span.start(), span.end()));
-            } else if (row.containsKey("o")) {
-                info.instances.put(row.get("name").text(), row.get("config"));
             } else {
-                info.clients.add(row.get("name").text());
+                info.receiver(row);
             }
         }
         info.fns = owned(info.fns, info.classes);
         return new Scan(info, calls);
+    }
+
+    /** An axios instance ({@code o}) or a name typed as the client. */
+    private void receiver(Map<String, WebNode> row) {
+        WebNode name = row.get("name");
+        if (row.containsKey("o")) {
+            instances.add(new Instance(name.text(), name.start(), row.get("config")));
+        } else {
+            boolean field = !"identifier".equals(name.kind());
+            clients.add(new Client(name.text(), name.start(), field));
+        }
     }
 
     /** Reads what names hold in a file: the rows of {@link HttpRules#body}; once per file. */
@@ -237,29 +298,39 @@ final class FileInfo {
         return new String(all, f.start(), f.end() - f.start(), StandardCharsets.UTF_8);
     }
 
-    /** The values declared for a name inside a function. */
-    List<WebNode> declared(String name, Fn around) {
+    /** Which declaration a name of this file means where it is used. */
+    Scopes scopes() {
+        return Objects.requireNonNull(scopes.get());
+    }
+
+    /** The values declared for what a name means at a use. */
+    List<Decl> declared(String name, int use) {
         return decls.stream()
-                .filter(d -> d.name().equals(name) && inside(around, d.at()))
-                .map(Decl::value)
+                .filter(d -> d.name().equals(name) && scopes().sees(name, d.at(), use))
                 .toList();
     }
 
-    /** The assignments to a name inside a function. */
-    List<Assign> assigned(String name, Fn around) {
+    /** The assignments to the name declared at an offset. */
+    List<Assign> assigned(String name, int declared) {
         return assigns.stream()
-                .filter(a -> a.name().equals(name) && inside(around, a.at()))
+                .filter(a -> a.name().equals(name) && scopes().sees(name, declared, a.at()))
                 .toList();
     }
 
-    /** The value of the one field of the class around {@code at}, or null when not exactly one. */
-    @Nullable WebNode field(String name, int at) {
+    /** The innermost class around an offset, or null. */
+    private @Nullable Cls classAt(int at) {
         Cls in = null;
         for (Cls c : classes) {
             if (c.start() <= at && at < c.end() && (in == null || c.start() > in.start())) {
                 in = c;
             }
         }
+        return in;
+    }
+
+    /** The value of the one field of the class around {@code at}, or null when not exactly one. */
+    @Nullable WebNode field(String name, int at) {
+        Cls in = classAt(at);
         if (in == null || assignedFields.contains(name)) {
             return null;
         }
@@ -272,27 +343,41 @@ final class FileInfo {
         return hits.size() == 1 ? hits.get(0) : null;
     }
 
-    private static boolean inside(Fn fn, int at) {
-        return fn.start() <= at && at < fn.end();
-    }
-
     boolean hasAnyInstance() {
         return !instances.isEmpty();
     }
 
     Set<String> instanceNames() {
-        return instances.keySet();
+        return instances.stream().map(Instance::name).collect(Collectors.toSet());
     }
 
-    boolean hasInstance(String name) {
-        return instances.containsKey(name);
+    /** The instance a name means at a use, or null. */
+    @Nullable Instance instance(String name, int use) {
+        List<Instance> seen =
+                instances.stream()
+                        .filter(i -> i.name().equals(name) && scopes().sees(name, i.at(), use))
+                        .toList();
+        return seen.isEmpty() ? null : seen.get(0);
     }
 
-    @Nullable WebNode instanceConfig(String name) {
-        return instances.get(name);
+    /** The instance declared at the top level under a name, what an import of it gets. */
+    @Nullable Instance topInstance(String name) {
+        return instance(name, -1);
     }
 
-    boolean isClient(String name) {
-        return clients.contains(name);
+    /** Whether {@code this.name} at an offset is a client: its class declares it as one. */
+    boolean isClientField(String name, int at) {
+        Cls in = classAt(at);
+        return in != null
+                && clients.stream()
+                        .anyMatch(c ->
+                                c.name().equals(name) && in.start() <= c.at() && c.at() < in.end());
+    }
+
+    /** Whether a name at an offset is a parameter typed as the client. */
+    boolean isClient(String name, int use) {
+        return clients.stream()
+                .anyMatch(c ->
+                        !c.field() && c.name().equals(name) && scopes().sees(name, c.at(), use));
     }
 }

@@ -520,6 +520,7 @@ class RequestsTest {
         assertEquals(
                 List.of(
                         "GET /api/things/{} src/app/local.service.ts:11 find",
+                        "GET /x src/app/local.service.ts:42 shadowed",
                         "DELETE /api/fixed/{} src/app/local.service.ts:47 fixed"),
                 angularWrap("local.service", 0, 99));
     }

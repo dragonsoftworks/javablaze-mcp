@@ -1,0 +1,266 @@
+package com.dragonsoftworks.javablaze.index.web;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+/** The calls of wrappers, and which declaration a name in them means. */
+class WrappersTest {
+
+    @TempDir Path root;
+
+    private List<String> rows(String... files) throws Exception {
+        return WebIndex.build(Syntax.standard(), root, List.of(files)).requests().stream()
+                .map(r ->
+                        r.verb()
+                                + " "
+                                + r.url()
+                                + " "
+                                + r.file()
+                                + ":"
+                                + r.line()
+                                + " "
+                                + r.function())
+                .sorted()
+                .toList();
+    }
+
+    private void write(String rel, String text) throws Exception {
+        Path p = root.resolve(rel);
+        Files.createDirectories(p.getParent());
+        Files.writeString(p, text);
+    }
+
+    private void apiFetch() throws Exception {
+        write(
+                "src/http.ts",
+                """
+                export function apiFetch(url: string) { return fetch(url); }
+                export { apiFetch as default };
+                """);
+    }
+
+    @Test
+    void aFileThatDeclaresAWrapperStillCallsOtherWrapperMethods() throws Exception {
+        write(
+                "src/orders.ts",
+                """
+                export class Orders {
+                  get(url: string) { return fetch(url); }
+                }
+                export const orders = new Orders();
+                """);
+        write(
+                "src/api.ts",
+                """
+                import { orders } from './orders';
+                export function apiFetch(url: string) { return fetch(url); }
+                export function load() { return orders.get('/api/orders'); }
+                """);
+        assertEquals(
+                List.of("GET /api/orders src/api.ts:3 load"), rows("src/orders.ts", "src/api.ts"));
+    }
+
+    @Test
+    void aCallWithTypeArgumentsIsACall() throws Exception {
+        apiFetch();
+        write(
+                "src/orders.ts",
+                """
+                export class Orders {
+                  get(url: string) { return fetch(url); }
+                }
+                export const orders = new Orders();
+                """);
+        write(
+                "src/plain.ts",
+                """
+                import { apiFetch } from './http';
+                export function one() { return apiFetch<Order>('/api/one'); }
+                export function page() { return apiFetch<Page<Order>>('/api/page'); }
+                """);
+        write(
+                "src/member.ts",
+                """
+                import { orders } from './orders';
+                export function all() { return orders.get<Page<Order>>('/api/all'); }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/all src/member.ts:2 all",
+                        "GET /api/one src/plain.ts:2 one",
+                        "GET /api/page src/plain.ts:3 page"),
+                rows("src/http.ts", "src/orders.ts", "src/plain.ts", "src/member.ts"));
+    }
+
+    @Test
+    void aRenamedImportOfAWrapperIsCalled() throws Exception {
+        apiFetch();
+        write(
+                "src/named.ts",
+                """
+                import { apiFetch as req } from './http';
+                export function a() { return req('/api/named'); }
+                """);
+        write(
+                "src/renamed.ts",
+                """
+                import send from './http';
+                export function b() { return send('/api/default'); }
+                """);
+        assertEquals(
+                List.of("GET /api/default src/renamed.ts:2 b", "GET /api/named src/named.ts:2 a"),
+                rows("src/http.ts", "src/named.ts", "src/renamed.ts").stream().sorted().toList());
+    }
+
+    @Test
+    void aNameIsTheInnermostDeclarationAroundItsUse() throws Exception {
+        write(
+                "src/api.ts",
+                """
+                const url = '/api/right';
+                export function outer() {
+                  function inner() { const url = '/api/wrong'; return url; }
+                  return fetch(url);
+                }
+                export function after() {
+                  const done = fetch(url);
+                  if (done) { const url = '/api/block'; }
+                }
+                export function nested() {
+                  const base = '/api/closure';
+                  return () => fetch(base);
+                }
+                export function shadowed(ids: string[]) {
+                  ids.forEach((url) => fetch(url));
+                  const { url: other } = window;
+                  return fetch(other);
+                }
+                export function hoisted(on: boolean) {
+                  if (on) { var url = '/api/var'; }
+                  return fetch(url);
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/closure src/api.ts:12 nested",
+                        "GET /api/right src/api.ts:4 outer",
+                        "GET /api/right src/api.ts:7 after",
+                        "GET /api/var src/api.ts:21 hoisted"),
+                rows("src/api.ts"));
+    }
+
+    @Test
+    void theArgumentsOfAWrapperCallReadTheirOwnScope() throws Exception {
+        apiFetch();
+        write(
+                "src/use.ts",
+                """
+                import { apiFetch } from './http';
+                const url = '/api/right';
+                export function outer() {
+                  function inner() { const url = '/api/wrong'; return url; }
+                  return apiFetch(url);
+                }
+                export function f() {
+                  const urls = { item: '/api/orders' };
+                  return apiFetch(urls.item);
+                }
+                export function g() {
+                  const urls = { item: '/api/users' };
+                  return apiFetch(urls.item);
+                }
+                export function h(urls: Urls) { return apiFetch(urls.item); }
+                export function i() {
+                  const urlFor = (id: string) => `/api/i/${id}`;
+                  return apiFetch(urlFor('1'));
+                }
+                export function j() {
+                  function urlFor(id: string) { return `/api/j/${id}`; }
+                  return apiFetch(urlFor('1'));
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/i/1 src/use.ts:18 i",
+                        "GET /api/j/1 src/use.ts:22 j",
+                        "GET /api/orders src/use.ts:9 f",
+                        "GET /api/right src/use.ts:5 outer",
+                        "GET /api/users src/use.ts:13 g"),
+                rows("src/http.ts", "src/use.ts"));
+    }
+
+    @Test
+    void anInstanceAndAClientAreSeenOnlyInTheirScope() throws Exception {
+        write(
+                "src/api.ts",
+                """
+                import axios from 'axios';
+                import { HttpClient } from '@angular/common/http';
+                export function f() {
+                  const api = axios.create({ baseURL: '/v1' });
+                  return api.get('/a');
+                }
+                export function g() {
+                  const api = axios.create({ baseURL: '/v2' });
+                  return api.get('/b');
+                }
+                export function h(api: Cache) { return api.get('/none'); }
+                export class Svc {
+                  constructor(private http: HttpClient) {}
+                  load() { return this.http.get('/api/field'); }
+                }
+                export function cached(http: Cache) { return http.get('/api/key'); }
+                export class Other {
+                  load() { return this.http.get('/api/key2'); }
+                }
+                export function typed(client: HttpClient) { return client.get('/api/param'); }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/field src/api.ts:14 load",
+                        "GET /api/param src/api.ts:20 typed",
+                        "GET /v1/a src/api.ts:5 f",
+                        "GET /v2/b src/api.ts:9 g"),
+                rows("src/api.ts"));
+    }
+
+    @Test
+    void anOmittedOptionsArgumentTakesTheVerbOfTheParameterDefault() throws Exception {
+        write(
+                "src/http.ts",
+                """
+                export function post(url: string, opts = { method: 'POST' }) {
+                  return fetch(url, opts);
+                }
+                export function plain(url: string, opts?: RequestInit) { return fetch(url, opts); }
+                export function unread(url: string, opts = defaults) { return fetch(url, opts); }
+                export function through(url: string, o?: RequestInit) { return post(url, o); }
+                export function put(url: string, o = { method: 'PUT' }) { return post(url, o); }
+                """);
+        write(
+                "src/use.ts",
+                """
+                import { post, plain, unread, through, put } from './http';
+                export function a() { return post('/api/post'); }
+                export function b() { return plain('/api/get'); }
+                export function c() { return unread('/api/unread'); }
+                export function d() { return through('/api/through'); }
+                export function e() { return put('/api/put'); }
+                export function f() { return post('/api/stated', { method: 'DELETE' }); }
+                """);
+        assertEquals(
+                List.of(
+                        "DELETE /api/stated src/use.ts:7 f",
+                        "GET /api/get src/use.ts:3 b",
+                        "POST /api/post src/use.ts:2 a",
+                        "POST /api/through src/use.ts:5 d",
+                        "PUT /api/put src/use.ts:6 e"),
+                rows("src/http.ts", "src/use.ts"));
+    }
+}

@@ -58,7 +58,8 @@ Web files (`.ts`, `.tsx`, `.js`, `.jsx`, `.html`, under a folder with `package.j
 TypeScript with its templates outside such folders) are listed at build and parsed when a question needs them, not held between asks. `Syntax` runs tree-sitter queries; only captures
 become `WebNode`s and the native tree is closed before return. `Requests`, `Routes`, `Wrappers`, `Resolve` and
 `FileInfo` turn nodes into `Request` and `UiRoute` rows. `Resolve` follows imports by path and name (tsconfig `paths`,
-`baseUrl`, barrels to a fixed depth) without types; a relative path to no file means the one file that ends in most of it. Where tree-sitter has no native library the frontend is off and
+`baseUrl`, barrels to a fixed depth) without types; a relative path to no file means the one file that ends in most of it. Inside a file a name
+means what the innermost block or function around it binds (`Scopes`), else the top level. Where tree-sitter has no native library the frontend is off and
 Java answers do not change.
 
 Config keys (`ConfigKeys`) are read from the files on the first question that names a key. A key is bound by
