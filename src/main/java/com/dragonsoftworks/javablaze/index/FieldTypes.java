@@ -28,13 +28,10 @@ final class FieldTypes {
     List<T> fieldOf(List<T> owners, String field) {
         List<T> out = new ArrayList<>();
         for (T o : owners) {
-            if (o.decl() == null) {
-                continue;
-            }
             Optional<List<T>> f = fieldTypeIn(o, field);
             if (f.isPresent()) {
                 out.addAll(f.orElseThrow());
-            } else {
+            } else if (o.decl() != null) {
                 // a nested type named like the segment
                 for (FType n : index.types(field)) {
                     if (n.outer == o.decl()) {
@@ -80,10 +77,30 @@ final class FieldTypes {
         return at < names.size() ? fieldOf(records, names.get(at)) : List.of();
     }
 
-    /** Empty when no ancestor declares the field. */
+    /** Empty when neither the type nor a known supertype, a library's too, declares the field. */
     Optional<List<T>> fieldTypeIn(T owner, String field) {
-        return scope.declarer(owner.decl(), field)
-                .map(a -> typeDeclared(a, field, arguments.of(owner, a)));
+        return Optional.ofNullable(owner.decl())
+                .flatMap(d -> scope.declarer(d, field))
+                .map(a -> typeDeclared(a, field, arguments.of(owner, a)))
+                .or(() -> libraryField(owner, field));
+    }
+
+    private Optional<List<T>> libraryField(T owner, String field) {
+        return arguments
+                .lineage(owner)
+                .filter(t -> t.decl() == null)
+                .flatMap(t ->
+                        LibraryTypes.field(t.type(), field).stream()
+                                .map(written -> typeWritten(t, written)))
+                .findFirst();
+    }
+
+    private List<T> typeWritten(T owner, String type) {
+        return written.declared(
+                WrittenTypes.head(type),
+                WrittenTypes.arguments(type),
+                new Ctx(owner.type().file, owner.type(), null),
+                TypeArguments.bound(owner));
     }
 
     private List<T> typeDeclared(FType a, String field, Substitution known) {
@@ -101,7 +118,8 @@ final class FieldTypes {
 
     FType fieldOwner(String id, Ctx ctx) {
         for (FType t = ctx.type; t != null; t = t.outer) {
-            if (scope.declarer(t, id).isPresent()) {
+            if (scope.declarer(t, id).isPresent()
+                    || libraryField(new T(t.simple, t), id).isPresent()) {
                 return t;
             }
         }

@@ -46,7 +46,8 @@ class OverloadTest {
         String out = FlatRows.of(project(root).answer("used_by Svc.read(Post)"));
         assertTrue(out.contains("Use.java:3"), out);
         assertFalse(out.contains("Use.java:4"), out);
-        assertFalse(out.contains("overload"), out);
+        assertTrue(out.contains("Use.java:5  Use.c(Object)  [or another overload]"), out);
+        assertEquals(1, out.split("another overload", -1).length - 1, out);
     }
 
     @Test
@@ -206,7 +207,8 @@ class OverloadTest {
         String add = g.answer("used_by B.add");
         assertTrue(add.contains("U.open") && add.contains("U.sum"), add);
         String number = g.answer("used_by B.add(Integer)");
-        assertTrue(number.contains("U.sum") && !number.contains("U.open"), number);
+        assertTrue(number.contains("U.sum") && !number.contains("U.sum(Integer)  [or"), number);
+        assertTrue(number.contains("U.open(Foreign)  [or another overload]"), number);
         String open = g.answer("calls U.open");
         assertTrue(open.contains("B.add(String) or another overload"), open);
         String sum = g.answer("calls U.sum");

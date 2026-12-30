@@ -328,7 +328,8 @@ record Calls(Lookup lookup) {
     private String what(ReceiverTyping.Res r) {
         if (r.candidates().size() == 1) {
             FMethod called = r.candidates().get(0);
-            return called.display() + (r.declared().size() != 1 ? " or another overload" : "");
+            return called.display()
+                    + (r.declared().size() != 1 ? " " + Lookup.ANOTHER_OVERLOAD : "");
         }
         return String.join(", ", r.candidates().stream().map(FMethod::display).toList());
     }

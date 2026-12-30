@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -235,6 +236,24 @@ final class TypeScope {
             packages = found;
         }
         return packages.contains(pkg);
+    }
+
+    private Set<String> roots;
+
+    /** Whether a type of that full name comes from others: no package of the project is near it. */
+    boolean foreign(String fullName, FFile file) {
+        if (roots == null) {
+            hasPackage("");
+            roots = packages.stream().map(TypeScope::root).collect(Collectors.toSet());
+        }
+        return index.type(fullName, file) == null && !roots.contains(root(fullName));
+    }
+
+    /** The first two segments of a package, which name who writes it. */
+    private static String root(String pkg) {
+        int first = pkg.indexOf('.');
+        int second = first < 0 ? -1 : pkg.indexOf('.', first + 1);
+        return second < 0 ? pkg : pkg.substring(0, second);
     }
 
     private static @Nullable FType outside(String name, FFile file) {

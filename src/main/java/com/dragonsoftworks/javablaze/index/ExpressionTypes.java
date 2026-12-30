@@ -30,6 +30,7 @@ import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -534,14 +535,21 @@ final class ExpressionTypes {
         List<T> cur = nameType(q.ids().get(0), q.pos(), ctx);
         int i = 1;
         if (cur.isEmpty()) {
-            // package-qualified type: longest dotted prefix that is a source type
+            // package-qualified type: longest dotted prefix that is a type
             for (int k = q.ids().size(); k > 1 && cur.isEmpty(); k--) {
-                FType t = index.type(String.join(".", q.ids().subList(0, k)), ctx.file);
+                String name = String.join(".", q.ids().subList(0, k));
+                FType t = index.type(name, ctx.file);
                 if (t != null) {
                     cur = List.of(new T(t.simple, t));
                     i = k;
+                } else if (LibraryTypes.named(name) != null) {
+                    cur = written.resolveName(name, ctx);
+                    i = k;
                 }
             }
+        }
+        if (q.ids().size() == 2 && outsideConstant(q, ctx)) {
+            return List.of(WrittenTypes.OUTSIDE_CONSTANT);
         }
         for (; i < q.ids().size() && !cur.isEmpty(); i++) {
             cur = fields.fieldOf(cur, q.ids().get(i));
@@ -550,6 +558,21 @@ final class ExpressionTypes {
         return cur.isEmpty() && namesType(q, ctx)
                 ? written.resolveName(String.join(".", q.ids()), ctx)
                 : cur;
+    }
+
+    /** Whether {@code Type.NAME} is a constant of a type outside the project that is not known. */
+    private boolean outsideConstant(QName q, Ctx ctx) {
+        String owner = q.ids().get(0);
+        String full = ctx.file.single.get(owner);
+        return full != null
+                && constantName(q.ids().get(1))
+                && !isValue(owner, q.pos(), ctx)
+                && LibraryTypes.named(full) == null
+                && scope.foreign(full, ctx.file);
+    }
+
+    private static boolean constantName(String id) {
+        return id.equals(id.toUpperCase(Locale.ROOT));
     }
 
     private List<T> nameType(String id, int pos, Ctx ctx) {

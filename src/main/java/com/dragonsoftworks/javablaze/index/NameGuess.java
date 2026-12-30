@@ -1,7 +1,6 @@
 package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.index.ReceiverTyping.Res;
-import com.dragonsoftworks.javablaze.model.Access;
 import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
@@ -30,11 +29,11 @@ import java.util.Set;
 final class NameGuess {
 
     private final SourceIndex index;
-    private final TypeScope scope;
+    private final Visibility visibility;
 
     NameGuess(SourceIndex index, TypeScope scope) {
         this.index = Objects.requireNonNull(index);
-        this.scope = Objects.requireNonNull(scope);
+        this.visibility = new Visibility(scope);
     }
 
     private static final Set<String> JAVA_STD_METHODS =
@@ -148,56 +147,6 @@ final class NameGuess {
         return false;
     }
 
-    private static FType outermost(FType t) {
-        if (t == null) {
-            return null;
-        }
-        while (t.outer != null) {
-            t = t.outer;
-        }
-        return t;
-    }
-
-    private static boolean sameOutermost(FType site, FType owner) {
-        return outermost(site) != null && outermost(site) == outermost(owner);
-    }
-
-    private static boolean samePackage(FType owner, FFile file) {
-        return owner != null && owner.file != null && owner.file.pkg.equals(file.pkg);
-    }
-
-    private boolean subtype(FType site, FType owner) {
-        return site != null && owner != null && scope.isSubtype(site, owner);
-    }
-
-    /** True when a site in {@code s} can access a member declared with {@code access} in owner. */
-    private boolean memberReachable(Access access, FType owner, Site s) {
-        if (access == null) {
-            return true;
-        }
-        FType site = s.ctx.type;
-        return switch (access) {
-            case PUBLIC -> true;
-            case PRIVATE -> sameOutermost(site, owner);
-            case PACKAGE -> samePackage(owner, s.ctx.file);
-            case PROTECTED -> samePackage(owner, s.ctx.file) || subtype(site, owner);
-        };
-    }
-
-    /** True when every type enclosing the declaration is accessible from the site. */
-    private boolean typeReachable(FType type, Site s) {
-        for (FType t = type; t != null; t = t.outer) {
-            if (!memberReachable(t.access, t.outer == null ? t : t.outer, s)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private boolean reachable(FMethod m, Site s) {
-        return memberReachable(m.access, m.owner, s) && typeReachable(m.owner, s);
-    }
-
     /** GUESS: receiver not typed: the one reachable method of that name. */
     Res byNameOnly(Site s, String recv) {
         Res none = new Res(List.of(), ReceiverTyping.GUESS);
@@ -208,7 +157,7 @@ final class NameGuess {
         if (!testFile(s.ctx.file)) {
             all = all.stream().filter(m -> !testFile(m.owner.file)).toList();
         }
-        all = all.stream().filter(m -> reachable(m, s)).toList();
+        all = all.stream().filter(m -> visibility.reachable(m, s)).toList();
         if (all.size() != 1) {
             return none;
         }

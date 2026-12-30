@@ -119,8 +119,27 @@ final class Lookup {
                 || !findMembers(name).isEmpty();
     }
 
-    /** A call site that reaches a target. */
-    record Hit(Site site, ReceiverTyping.Res res) {}
+    /**
+     * A call site that reaches a target.
+     *
+     * @param open whether the call may as well bind to an overload that is no target
+     */
+    record Hit(Site site, ReceiverTyping.Res res, boolean open) {
+        Hit(Site site, ReceiverTyping.Res res) {
+            this(site, res, false);
+        }
+
+        /** The tag of a row about the site: what else is said of it, and that it is open. */
+        String how(String known) {
+            if (!open) {
+                return known;
+            }
+            return known == null ? ANOTHER_OVERLOAD : known + "; " + ANOTHER_OVERLOAD;
+        }
+    }
+
+    /** Said of a call whose arguments do not tell which overload it is. */
+    static final String ANOTHER_OVERLOAD = "or another overload";
 
     /** A field, enum constant or record component and the type that declares it. */
     record Member(FType owner, FMember member) {
@@ -345,14 +364,15 @@ final class Lookup {
         return byPosition(hits, h -> h.site().ctx.file.path, h -> h.site().line);
     }
 
-    /** The hit when each declaration the site may bind to is a target or runs one. */
+    /** The hit when a declaration the site may bind to is a target or runs one. */
     private Optional<Hit> reaching(Site s, ReceiverTyping.Res r, List<FMethod> targets) {
-        boolean all =
-                !r.declared().isEmpty()
-                        && r.declared().stream()
-                                .allMatch(d ->
-                                        targets.stream().anyMatch(t -> typing.credits(s, d, t)));
-        return all ? Optional.of(new Hit(s, r)) : Optional.empty();
+        long credited =
+                r.declared().stream()
+                        .filter(d -> targets.stream().anyMatch(t -> typing.credits(s, d, t)))
+                        .count();
+        return credited == 0
+                ? Optional.empty()
+                : Optional.of(new Hit(s, r, credited < r.declared().size()));
     }
 
     /** Sorts by file path, then line: the one order every row list uses. */
