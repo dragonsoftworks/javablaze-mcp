@@ -91,4 +91,64 @@ class ConstructorCallsTest {
         assertFalse(g.answer("used_by Job.remind()").contains("Job.run"));
         assertTrue(g.answer("used_by Job(String[])").contains("Job.make"));
     }
+
+    @Test
+    void implicitCallsReachTheConstructor(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Base.java",
+                "package p; class Base {\n  Base() {}\n  Base(int n) { this(); } }\n"
+                        + "class Bare extends Base {}\n"
+                        + "class Written extends Base { Written() {} }\n"
+                        + "class Super extends Base { Super() { super(1); } }\n"
+                        + "class Own extends Base { Own() { this(1); } Own(int n) { super(n); } }\n"
+                        + "@lombok.AllArgsConstructor class Made extends Base { int id; }\n"
+                        + "class Anon { Base make() { return new Base() {}; }\n"
+                        + "  Object other() { return new Runnable() { public void run() {} }; } }");
+        Fixtures.write(
+                root,
+                "p/Op.java",
+                "package p; enum Op {\n"
+                        + "  ADD(\"+\") { int go() { return 1; } },\n"
+                        + "  SUB(\"-\");\n"
+                        + "  Op(String s) {}\n"
+                        + "  int go() { return 0; } }");
+        Fixtures.write(root, "p/Lone.java", "package p; class Lone { Lone() {} }");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String base = FlatRows.of(g.answer("used_by Base()"));
+        for (String caller :
+                new String[] {
+                    "Base.java:4  Bare.<init>()",
+                    "Base.java:5  Written.<init>()",
+                    "Base.java:8  Made.<init>(int)",
+                    "Base.java:9  Anon.make()",
+                    "Base.java:3  Base.<init>(int)"
+                }) {
+            assertTrue(base.contains(caller), caller + "\n" + base);
+        }
+        assertFalse(base.contains("Super.") || base.contains("Own."), base);
+        assertFalse(base.contains("Base.java:4  Bare\n"), base);
+        // nothing names the type there: the class row alone tells that it extends Base
+        String users = FlatRows.of(g.answer("used_by Base"));
+        assertTrue(users.contains("Base.java:4  Bare"), users);
+        assertFalse(users.contains("Bare.<init>") || users.contains("Written.<init>"), users);
+        String op = FlatRows.of(g.answer("used_by Op(String)"));
+        assertTrue(op.contains("Op.java:2  Op x2  [also :3]"), op);
+        String unused = FlatRows.of(g.answer("unused"));
+        assertTrue(unused.contains("Lone"), unused);
+        assertFalse(unused.contains("Base.<init>") || unused.contains("Op.<init>"), unused);
+    }
+
+    @Test
+    void aConstructorOnlyASubclassCallsIsUsed(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Jobs.java",
+                "package p; class Task { Task() {} Task(int n) {} }\n"
+                        + "class Mail extends Task {}\n"
+                        + "class Start { public static void main(String[] a) { new Mail(); } }");
+        String unused = FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("unused"));
+        assertTrue(unused.contains("Task.<init>(int)"), unused);
+        assertFalse(unused.contains("Task.<init>()"), unused);
+    }
 }

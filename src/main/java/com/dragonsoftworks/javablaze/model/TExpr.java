@@ -20,11 +20,14 @@ public sealed interface TExpr {
     /** A declared type with its type arguments as written (null = none named). */
     record Applied(String simple, List<String> args) implements TExpr {}
 
+    /** The type a call takes at an argument: what it wants of the expression written there. */
+    record Taken(Site call, int arg) implements TExpr {}
+
     /**
-     * An implicitly typed lambda parameter: parameter {@code param} of the lambda that is argument
-     * {@code arg} of a call.
+     * An implicitly typed lambda parameter: parameter {@code param} of a lambda written where the
+     * type {@code wanted} is expected.
      */
-    record LambdaParam(Site call, int arg, int param) implements TExpr {}
+    record LambdaParam(TExpr wanted, int param) implements TExpr {}
 
     /** A single identifier: a variable, field or type, not yet told apart. */
     record Name(String id, int pos) implements TExpr {}
@@ -43,6 +46,9 @@ public sealed interface TExpr {
 
     /** An element of an array, or of the collection a for-each goes over. */
     record Element(TExpr array) implements TExpr {}
+
+    /** The component at a place of a record: what a record pattern takes out of it. */
+    record Component(TExpr of, int index) implements TExpr {}
 
     /** A lambda or a method reference that gives back {@code result}. */
     record Function(TExpr result) implements TExpr {}

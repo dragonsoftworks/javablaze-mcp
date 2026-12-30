@@ -49,6 +49,8 @@ record UsedBy(Lookup lookup) {
         final List<Reach> webTests = new ArrayList<>();
         // the target is test code: the walk stays in test files
         boolean tests;
+        // the target is a type: a call no text writes does not name it
+        boolean ofType;
 
         String how() {
             return tests ? "test" : null;
@@ -604,6 +606,7 @@ record UsedBy(Lookup lookup) {
     }
 
     private void typeSeeds(FType t, Walk w) {
+        w.ofType = true;
         w.frontier.addAll(t.methods);
         for (TypeUse u : lookup.typeUses(List.of(t), t.simple, w.tests)) {
             w.rows.add(Reach.at(u, w.how()));
@@ -641,6 +644,9 @@ record UsedBy(Lookup lookup) {
      */
     private List<Lookup.Hit> directAt(List<FMethod> level, int depth, Walk w) {
         List<Lookup.Hit> hits = w.tests ? lookup.testCallers(level) : lookup.directCallers(level);
+        if (depth == 1 && w.ofType) {
+            hits = hits.stream().filter(h -> !h.site().unwritten).toList();
+        }
         return lookup.narrowed(hits, depth == 1 ? w.named : List.of());
     }
 

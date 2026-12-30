@@ -159,6 +159,7 @@ final class DeclarationReader {
     private static void addSuper(FType t, TypeReference ref) {
         t.supers.add(Names.typeName(ref));
         t.superPaths.add(Names.typePath(ref));
+        t.superArgs.add(Names.typeArgs(ref));
     }
 
     private void captureConst(FType t, TypeDeclaration td, FieldDeclaration f, String name) {

@@ -8,6 +8,7 @@ import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TExpr.Applied;
 import com.dragonsoftworks.javablaze.model.TExpr.Array;
 import com.dragonsoftworks.javablaze.model.TExpr.CallOf;
+import com.dragonsoftworks.javablaze.model.TExpr.Component;
 import com.dragonsoftworks.javablaze.model.TExpr.Either;
 import com.dragonsoftworks.javablaze.model.TExpr.Element;
 import com.dragonsoftworks.javablaze.model.TExpr.FieldOf;
@@ -17,6 +18,7 @@ import com.dragonsoftworks.javablaze.model.TExpr.Name;
 import com.dragonsoftworks.javablaze.model.TExpr.Named;
 import com.dragonsoftworks.javablaze.model.TExpr.QName;
 import com.dragonsoftworks.javablaze.model.TExpr.Super;
+import com.dragonsoftworks.javablaze.model.TExpr.Taken;
 import com.dragonsoftworks.javablaze.model.TExpr.This;
 import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
 import com.dragonsoftworks.javablaze.rules.JdkLambdas;
@@ -33,6 +35,7 @@ final class ExpressionTypes {
     private final TypeScope scope;
     private final WrittenTypes written;
     private final FieldTypes fields;
+    private final TypeArguments arguments;
     private final LambdaTypes lambdas;
     private final CallResultTypes results;
 
@@ -41,13 +44,17 @@ final class ExpressionTypes {
             TypeScope scope,
             WrittenTypes written,
             FieldTypes fields,
+            TypeArguments arguments,
             SiteResolver resolver) {
         this.index = Objects.requireNonNull(index);
         this.scope = Objects.requireNonNull(scope);
         this.written = Objects.requireNonNull(written);
         this.fields = Objects.requireNonNull(fields);
-        this.lambdas = new LambdaTypes(scope, written, this, resolver);
-        this.results = new CallResultTypes(scope, written, this, resolver);
+        this.arguments = Objects.requireNonNull(arguments);
+        LibraryResultTypes library = new LibraryResultTypes(scope, this);
+        CallVariables variables = new CallVariables(scope, arguments, this);
+        this.lambdas = new LambdaTypes(written, arguments, variables, library, this, resolver);
+        this.results = new CallResultTypes(written, variables, library, resolver);
     }
 
     /** Static type of an expression; empty = unknown. */
@@ -63,12 +70,14 @@ final class ExpressionTypes {
             case Applied a ->
                     written.withArgs(
                             written.resolveName(a.simple(), ctx), a.args(), ctx.file, ctx.type);
-            case LambdaParam p -> lambdas.lambdaParamType(p);
+            case LambdaParam p -> lambdas.handed(p.wanted(), p.param(), ctx);
+            case Taken t -> lambdas.taken(t);
             case Name n -> nameType(n.id(), n.pos(), ctx);
             case QName q -> qualifiedType(q, ctx);
             case FieldOf f -> fields.fieldOf(typeOf(f.recv(), ctx), f.field());
             case CallOf c -> results.callResultType(c.site());
             case Element el -> elementOf(typeOf(el.array(), ctx));
+            case Component c -> fields.component(typeOf(c.of(), ctx), c.index());
             case Array a -> List.of(WrittenTypes.arrayOf(typeOf(a.elem(), ctx)));
             case Either x -> agreed(x, ctx);
             default -> List.of();
@@ -87,7 +96,7 @@ final class ExpressionTypes {
                 return written.resolveName(qualifier, ctx);
             }
         }
-        return scope.supertypes(of).stream().map(d -> new T(d.simple, d)).toList();
+        return arguments.supertypes(new T(of.simple, of));
     }
 
     /** The type both sides of a choice have, else none. */
@@ -136,7 +145,7 @@ final class ExpressionTypes {
             }
         }
         for (FType o : scope.staticOwnersOf(id, ctx)) {
-            Optional<List<T>> f = fields.fieldTypeIn(o, id);
+            Optional<List<T>> f = fields.fieldTypeIn(new T(o.simple, o), id);
             if (f.isPresent()) {
                 return f.orElseThrow();
             }
@@ -153,7 +162,9 @@ final class ExpressionTypes {
             // a local is typed from its written type or, for `var`, from its initializer
             return Optional.of(local instanceof Unknown ? List.of() : typeOf(local, c));
         }
-        return c.type == null ? Optional.empty() : fields.fieldTypeIn(c.type, id);
+        return c.type == null
+                ? Optional.empty()
+                : fields.fieldTypeIn(new T(c.type.simple, c.type), id);
     }
 
     /** The source types a site's receiver is statically typed as (exact declared types only). */

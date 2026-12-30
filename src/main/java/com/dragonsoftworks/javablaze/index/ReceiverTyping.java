@@ -50,8 +50,9 @@ public final class ReceiverTyping {
         Objects.requireNonNull(index);
         scope = new TypeScope(index);
         WrittenTypes written = new WrittenTypes(scope);
-        fields = new FieldTypes(index, scope, written);
-        values = new ExpressionTypes(index, scope, written, fields, this::resolve);
+        TypeArguments arguments = new TypeArguments(scope, written);
+        fields = new FieldTypes(index, scope, written, arguments);
+        values = new ExpressionTypes(index, scope, written, fields, arguments, this::resolve);
         owners = new MemberOwners(scope, values);
         MethodSearch methods = new MethodSearch(index, scope, fields, values);
         targets = new CallTargets(index, scope, values, methods);

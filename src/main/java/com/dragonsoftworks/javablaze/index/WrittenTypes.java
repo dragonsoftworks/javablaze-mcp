@@ -67,6 +67,22 @@ final class WrittenTypes {
                 : decls.stream().map(d -> new T(d.simple, d)).toList();
     }
 
+    /** The type a declaration writes, its type variables read through what is known of them. */
+    List<T> declared(String name, List<String> args, Ctx at, Substitution known) {
+        if (name != null && known.of(name.replace("[]", "")) != null) {
+            return List.of(argument(name, at.method, at.file, at.type, known));
+        }
+        List<T> types = resolveName(name, at);
+        if (args.isEmpty()) {
+            return types;
+        }
+        List<T> resolved = new ArrayList<>();
+        for (String arg : args) {
+            resolved.add(argument(arg, at.method, at.file, at.type, known));
+        }
+        return types.stream().map(t -> new T(t.simple(), t.decl(), resolved)).toList();
+    }
+
     /** The types with their written type arguments resolved in the declaring scope. */
     List<T> withArgs(List<T> types, List<String> args, FFile file, FType from) {
         if (args.isEmpty() || types.isEmpty()) {
@@ -74,30 +90,48 @@ final class WrittenTypes {
         }
         List<T> resolved = new ArrayList<>();
         for (String name : args) {
-            resolved.add(argument(name, null, file, from));
+            resolved.add(argument(name, null, file, from, Substitution.NONE));
         }
         return types.stream().map(t -> new T(t.simple(), t.decl(), resolved)).toList();
     }
 
     /** A type argument as written, its own arguments included; null when it names no one type. */
-    T argument(String written, FMethod method, FFile file, FType from) {
+    T argument(String written, FMethod method, FFile file, FType from, Substitution known) {
         if (written == null || "?".equals(written)) {
             return null;
         }
         if (written.endsWith("[]")) {
-            T elem = argument(written.substring(0, written.length() - 2), method, file, from);
+            T elem =
+                    argument(written.substring(0, written.length() - 2), method, file, from, known);
             return new T(ARRAY, null, Collections.singletonList(elem));
         }
         int open = written.indexOf('<');
-        T head = onlyType(open < 0 ? written : written.substring(0, open), method, file, from);
+        T head =
+                onlyType(
+                        open < 0 ? written : written.substring(0, open), method, file, from, known);
         if (head == null || open < 0) {
             return head;
         }
         List<T> inner = new ArrayList<>();
         for (String part : topLevelArguments(written, open)) {
-            inner.add(argument(part, method, file, from));
+            inner.add(argument(part, method, file, from, known));
         }
         return new T(head.simple(), head.decl(), inner);
+    }
+
+    /** A library type of the rule tables, whose names of one letter are variables. */
+    static T library(String written, Substitution known) {
+        int open = written.indexOf('<');
+        String name = open < 0 ? written : written.substring(0, open);
+        T held = name.length() == 1 ? known.of(name) : new T(name, null);
+        if (held == null || open < 0) {
+            return held;
+        }
+        List<T> args = new ArrayList<>();
+        for (String part : topLevelArguments(written, open)) {
+            args.add(library(part, known));
+        }
+        return new T(held.simple(), held.decl(), args);
     }
 
     /** The arguments between the outer angle brackets, each as written. */
@@ -116,10 +150,13 @@ final class WrittenTypes {
         return parts;
     }
 
-    /** The one type a written name stands for there; a type variable stands for none. */
-    T onlyType(String name, FMethod method, FFile file, FType from) {
-        if (name == null || declaring(name, method, from).isPresent()) {
+    /** The one type a written name stands for there; a type variable, what is known of it. */
+    private T onlyType(String name, FMethod method, FFile file, FType from, Substitution known) {
+        if (name == null) {
             return null;
+        }
+        if (declaring(name, method, from).isPresent()) {
+            return known.of(name);
         }
         List<FType> d = scope.named(name, file, from);
         if (d.size() == 1) {

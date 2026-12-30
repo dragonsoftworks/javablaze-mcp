@@ -98,6 +98,8 @@ public final class JdkLambdas {
                                     "ifPresentOrElse", new int[] {0}),
                     "Stream",
                             Map.ofEntries(
+                                    // its collector gets the elements as a lambda would
+                                    Map.entry("collect", new int[] {0}),
                                     Map.entry("filter", new int[] {0}),
                                     Map.entry("map", new int[] {0}),
                                     Map.entry("flatMap", new int[] {0}),
@@ -122,8 +124,8 @@ public final class JdkLambdas {
      * arg} of {@code method} of the library type {@code type}; empty when the table does not say.
      */
     public static int[] argIndexes(String type, String method, int arg) {
-        if (arg > 0 && PUBLISHERS.contains(type)) {
-            // subscribe(value -> .., error -> ..): only the first lambda gets an element
+        if (arg > 0 && (PUBLISHERS.contains(type) || "collect".equals(method))) {
+            // subscribe(value -> .., error -> ..): only the first argument gets an element
             return NONE;
         }
         String family = family(type);
@@ -140,11 +142,12 @@ public final class JdkLambdas {
                     Map.entry("ToLongFunction", new int[] {0}),
                     Map.entry("BinaryOperator", new int[] {0, 0}),
                     Map.entry("Comparator", new int[] {0, 0}),
+                    Map.entry("Collector", new int[] {0}),
                     Map.entry("BiFunction", new int[] {0, 1}),
                     Map.entry("BiConsumer", new int[] {0, 1}),
                     Map.entry("BiPredicate", new int[] {0, 1}));
 
-    /** The type-argument index each parameter of a lambda of the JDK interface has. */
+    /** The type-argument index of each value a JDK functional interface or a collector gets. */
     public static int[] functionalIndexes(String type) {
         return FUNCTIONAL.getOrDefault(type, NONE);
     }
@@ -158,9 +161,10 @@ public final class JdkLambdas {
                     "UnaryOperator", 0,
                     "BinaryOperator", 0,
                     "Function", 1,
-                    "BiFunction", 2);
+                    "BiFunction", 2,
+                    "Collector", 2);
 
-    /** The type argument a JDK functional interface's method gives back, or -1. */
+    /** The type argument a JDK functional interface or a collector gives back, or -1. */
     public static int givenBack(String type) {
         return GIVEN_BACK.getOrDefault(type, -1);
     }
@@ -340,6 +344,95 @@ public final class JdkLambdas {
                                     "justOrEmpty", new Result("Mono", new int[] {0})),
                     "Flux", Map.of("just", new Result("Flux", new int[] {0})),
                     "Stream", Map.of("of", new Result("Stream", new int[] {0})));
+
+    /**
+     * How many leading arguments of a static factory get the elements its own result is made for:
+     * the key of {@code comparing}, the key and value of {@code toMap}.
+     */
+    private static final Map<String, Map<String, Integer>> ELEMENT_ARGS =
+            Map.of(
+                    "Comparator",
+                    Map.of(
+                            "comparing", 1,
+                            "comparingInt", 1,
+                            "comparingLong", 1,
+                            "comparingDouble", 1,
+                            "nullsFirst", 1,
+                            "nullsLast", 1),
+                    "Collectors",
+                    Map.ofEntries(
+                            Map.entry("toMap", 2),
+                            Map.entry("toUnmodifiableMap", 2),
+                            Map.entry("toConcurrentMap", 2),
+                            Map.entry("groupingBy", 3),
+                            Map.entry("groupingByConcurrent", 3),
+                            Map.entry("partitioningBy", 2),
+                            Map.entry("filtering", 2),
+                            Map.entry("mapping", 1),
+                            Map.entry("flatMapping", 1),
+                            Map.entry("collectingAndThen", 1),
+                            Map.entry("reducing", 2),
+                            Map.entry("minBy", 1),
+                            Map.entry("maxBy", 1),
+                            Map.entry("summingInt", 1),
+                            Map.entry("summingLong", 1),
+                            Map.entry("summingDouble", 1),
+                            Map.entry("averagingInt", 1),
+                            Map.entry("averagingLong", 1),
+                            Map.entry("averagingDouble", 1)));
+
+    /** Whether the argument of a static factory gets the elements the result is made for. */
+    public static boolean takesElements(String owner, String method, int arg) {
+        return arg < ELEMENT_ARGS.getOrDefault(owner, Map.of()).getOrDefault(method, 0);
+    }
+
+    /** Whether the second argument of a static factory gets what the first gives back. */
+    public static boolean passesOn(String owner, String method) {
+        return "Collectors".equals(owner)
+                && ("mapping".equals(method) || "collectingAndThen".equals(method));
+    }
+
+    /**
+     * What a static factory makes, by its name and argument count: E is the element it is made for,
+     * and A, B and C are what its arguments give back.
+     */
+    private static final Map<String, String> MADE =
+            Map.ofEntries(
+                    Map.entry("Function.identity/0", "Function<E,E>"),
+                    collector("toList/0", "List<E>"),
+                    collector("toUnmodifiableList/0", "List<E>"),
+                    collector("toSet/0", "Set<E>"),
+                    collector("toUnmodifiableSet/0", "Set<E>"),
+                    collector("toCollection/1", "A<E>"),
+                    collector("toMap/2", "Map<A,B>"),
+                    collector("toMap/3", "Map<A,B>"),
+                    collector("toMap/4", "Map<A,B>"),
+                    collector("toUnmodifiableMap/2", "Map<A,B>"),
+                    collector("toUnmodifiableMap/3", "Map<A,B>"),
+                    collector("toConcurrentMap/2", "Map<A,B>"),
+                    collector("toConcurrentMap/3", "Map<A,B>"),
+                    collector("groupingBy/1", "Map<A,List<E>>"),
+                    collector("groupingBy/2", "Map<A,B>"),
+                    collector("groupingBy/3", "Map<A,C>"),
+                    collector("groupingByConcurrent/1", "Map<A,List<E>>"),
+                    collector("groupingByConcurrent/2", "Map<A,B>"),
+                    collector("partitioningBy/1", "Map<Boolean,List<E>>"),
+                    collector("partitioningBy/2", "Map<Boolean,B>"),
+                    collector("filtering/2", "B"),
+                    collector("mapping/2", "B"),
+                    collector("flatMapping/2", "B"),
+                    collector("collectingAndThen/2", "B"),
+                    collector("minBy/1", "Optional<E>"),
+                    collector("maxBy/1", "Optional<E>"));
+
+    private static Map.Entry<String, String> collector(String call, String result) {
+        return Map.entry("Collectors." + call, "Collector<E,?," + result + ">");
+    }
+
+    /** The type a static factory makes, over E, A, B and C; empty when the table has none. */
+    public static Optional<String> made(String owner, String method, int argc) {
+        return Optional.ofNullable(MADE.get(owner + "." + method + "/" + argc));
+    }
 
     private static final Set<String> ELEMENT_LAMBDAS =
             Stream.of("Stream", "collection", "Optional")
