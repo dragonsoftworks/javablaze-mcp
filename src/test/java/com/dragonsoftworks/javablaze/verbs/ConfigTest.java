@@ -332,6 +332,58 @@ class ConfigTest {
     }
 
     @Test
+    void aMapFieldBindsAnyKeyWhateverItsValueType(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/PlatformProps.java",
+                "package p;\n"
+                        + "@ConfigurationProperties(prefix = \"acme.platform\")\n"
+                        + "record PlatformProps("
+                        + " java.util.Map<String, String> labels,"
+                        + " java.util.Map<String, java.util.List<String>> tags,"
+                        + " java.util.Map<String, Integer> limits) {}\n");
+        Fixtures.write(
+                root,
+                "p/BrokerProps.java",
+                "package p;\n"
+                    + "@ConfigurationProperties(prefix = \"acme.broker\")\n"
+                    + "class BrokerProps {\n"
+                    + "  private java.util.Map<String, String> headers;\n"
+                    + "  public java.util.Map<String, String> getHeaders() { return headers; }\n"
+                    + "  public void setHeaders(java.util.Map<String, String> headers) {"
+                    + " this.headers = headers; }\n"
+                    + "}\n");
+        Fixtures.write(
+                root,
+                "src/main/resources/application.yml",
+                "acme:\n"
+                        + "  platform:\n"
+                        + "    labels:\n"
+                        + "      env: prod\n"
+                        + "    tags:\n"
+                        + "      pool:\n"
+                        + "        - a\n"
+                        + "    limits:\n"
+                        + "      rate: 10\n"
+                        + "  broker:\n"
+                        + "    headers:\n"
+                        + "      trace-id: abc\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String labels = FlatRows.of(g.answer("used_by acme.platform.labels.env"));
+        assertTrue(labels.contains("PlatformProps.labels"), labels);
+        assertTrue(labels.contains("application.yml:4"), labels);
+        assertTrue(
+                FlatRows.of(g.answer("used_by acme.platform.tags.pool"))
+                        .contains("PlatformProps.tags"));
+        assertTrue(
+                FlatRows.of(g.answer("used_by acme.platform.limits.rate"))
+                        .contains("PlatformProps.limits"));
+        String headers = FlatRows.of(g.answer("used_by acme.broker.headers.trace-id"));
+        assertTrue(headers.contains("BrokerProps.headers"), headers);
+        assertTrue(headers.contains("application.yml:12"), headers);
+    }
+
+    @Test
     void aValueFindsEveryPlaceholderInItsText(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,

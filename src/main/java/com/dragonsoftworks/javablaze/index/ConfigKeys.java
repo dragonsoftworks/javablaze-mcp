@@ -242,21 +242,21 @@ public final class ConfigKeys {
         return bound;
     }
 
-    private record Child(String type, String prefix) {}
+    private record Child(String type, String prefix, boolean map) {}
 
     private static Child child(FMember m, String key) {
         String type = m.type();
         if (type == null) {
-            return new Child(null, key);
+            return new Child(null, key, false);
         }
         String simple = Names.simple(type);
         if (LISTS.contains(simple) && m.args().size() == 1) {
-            return new Child(m.args().get(0), key);
+            return new Child(m.args().get(0), key, false);
         }
         if (MAPS.contains(simple) && m.args().size() == 2) {
-            return new Child(m.args().get(1), key + ".*");
+            return new Child(m.args().get(1), key + ".*", true);
         }
-        return new Child(type, key);
+        return new Child(type, key, false);
     }
 
     /** A type's fields under a prefix, and those of the project types they have. */
@@ -269,6 +269,9 @@ public final class ConfigKeys {
             String key = prefix + "." + Binder.kebab(m.name());
             out.add(new Bound(t, new Bind(m.name(), key, m.line())));
             Child child = child(m, key);
+            if (child.map()) {
+                out.add(new Bound(t, new Bind(m.name(), child.prefix(), m.line())));
+            }
             List<FType> of =
                     child.type() == null ? List.of() : typing.named(child.type(), t.file, t);
             if (of.size() != 1
