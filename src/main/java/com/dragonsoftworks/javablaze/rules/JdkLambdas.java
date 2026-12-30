@@ -86,6 +86,25 @@ public final class JdkLambdas {
         return TABLE.getOrDefault(family, Map.of()).getOrDefault(method, NONE);
     }
 
+    private static final Map<String, int[]> FUNCTIONAL =
+            Map.ofEntries(
+                    Map.entry("Function", new int[] {0}),
+                    Map.entry("Consumer", new int[] {0}),
+                    Map.entry("Predicate", new int[] {0}),
+                    Map.entry("UnaryOperator", new int[] {0}),
+                    Map.entry("ToIntFunction", new int[] {0}),
+                    Map.entry("ToLongFunction", new int[] {0}),
+                    Map.entry("BinaryOperator", new int[] {0, 0}),
+                    Map.entry("Comparator", new int[] {0, 0}),
+                    Map.entry("BiFunction", new int[] {0, 1}),
+                    Map.entry("BiConsumer", new int[] {0, 1}),
+                    Map.entry("BiPredicate", new int[] {0, 1}));
+
+    /** The type-argument index each parameter of a lambda of the JDK interface has. */
+    public static int[] functionalIndexes(String type) {
+        return FUNCTIONAL.getOrDefault(type, NONE);
+    }
+
     /** A JDK method's result: a wrapper type over the parts, or the one part itself. */
     public record Result(String wrap, int[] from) {}
 

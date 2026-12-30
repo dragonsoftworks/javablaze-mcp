@@ -78,7 +78,7 @@ public final class ReceiverTyping {
      * near = all.
      */
     public List<FType> typeInScope(String simple, FFile file, FType from) {
-        List<FType> all = index.types(simple);
+        List<FType> all = index.types(simple, file);
         if (all.isEmpty()) {
             return List.of();
         }
@@ -92,7 +92,7 @@ public final class ReceiverTyping {
         }
         String single = file.single.get(simple);
         if (single != null) {
-            return Optional.ofNullable(index.typesByFqn.get(single))
+            return Optional.ofNullable(index.type(single, file))
                     .map(List::of)
                     .orElseGet(List::of);
         }
@@ -183,7 +183,7 @@ public final class ReceiverTyping {
     }
 
     private List<FType> qualified(String[] ids, FFile file, FType from) {
-        FType whole = index.typesByFqn.get(String.join(".", ids));
+        FType whole = index.type(String.join(".", ids), file);
         if (whole != null) {
             return List.of(whole);
         }
@@ -191,7 +191,7 @@ public final class ReceiverTyping {
         for (int k = 1; k < ids.length && !cur.isEmpty(); k++) {
             List<FType> next = new ArrayList<>();
             for (FType o : cur) {
-                next.addAll(index.types(ids[k]).stream().filter(n -> n.outer == o).toList());
+                next.addAll(index.types(ids[k], file).stream().filter(n -> n.outer == o).toList());
             }
             cur = next;
         }
@@ -379,11 +379,55 @@ public final class ReceiverTyping {
                                 .orElse(null));
             }
         }
+        if (hit.isEmpty()) {
+            for (FMethod m : resolve(call).candidates()) {
+                hit.add(takenType(m, p));
+            }
+        }
         if (hit.size() != 1 || hit.contains(null)) {
             return List.of();
         }
         FType d = hit.iterator().next();
         return List.of(new T(d.simple, d));
+    }
+
+    /**
+     * The type the method's functional parameter at the lambda's place hands the lambda's
+     * parameter: a type argument of a JDK interface, or the parameter of a source interface's one
+     * method. Null when neither says.
+     */
+    private FType takenType(FMethod m, LambdaParam p) {
+        if (p.arg() >= m.params.size() || m.params.get(p.arg()) == null) {
+            return null;
+        }
+        String written = m.params.get(p.arg());
+        List<FType> own = typeInScope(written, m.ctx.file, m.owner);
+        if (own.isEmpty()) {
+            int[] idx = JdkLambdas.functionalIndexes(written);
+            List<String> args = m.paramArgs.get(p.arg());
+            if (p.param() >= idx.length || idx[p.param()] >= args.size()) {
+                return null;
+            }
+            return onlyType(args.get(idx[p.param()]), m, m.ctx.file, m.owner);
+        }
+        if (own.size() != 1 || !own.get(0).isInterface) {
+            return null;
+        }
+        FType iface = own.get(0);
+        List<FMethod> abstracts = iface.methods.stream().filter(x -> !x.isStatic).toList();
+        if (abstracts.size() != 1 || p.param() >= abstracts.get(0).params.size()) {
+            return null;
+        }
+        return onlyType(abstracts.get(0).params.get(p.param()), abstracts.get(0), iface.file, iface);
+    }
+
+    /** The one source type a written name stands for there; a type variable stands for none. */
+    private FType onlyType(String name, FMethod method, FFile file, FType from) {
+        if (name == null || boundOf(name, method, from) != null) {
+            return null;
+        }
+        List<FType> d = typeInScope(name, file, from);
+        return d.size() == 1 ? d.get(0) : null;
     }
 
     private List<T> qualifiedType(QName q, Ctx ctx) {
@@ -392,7 +436,7 @@ public final class ReceiverTyping {
         if (cur.isEmpty()) {
             // package-qualified type: longest dotted prefix that is a source type
             for (int k = q.ids().size(); k > 1 && cur.isEmpty(); k--) {
-                FType t = index.typesByFqn.get(String.join(".", q.ids().subList(0, k)));
+                FType t = index.type(String.join(".", q.ids().subList(0, k)), ctx.file);
                 if (t != null) {
                     cur = List.of(new T(t.simple, t));
                     i = k;
@@ -418,7 +462,61 @@ public final class ReceiverTyping {
         if (out.size() == 1) {
             return new ArrayList<>(out.values());
         }
-        return out.isEmpty() ? jdkResultType(site) : List.of();
+        if (!out.isEmpty()) {
+            return List.of();
+        }
+        List<T> handed = handedBack(site);
+        return handed.isEmpty() ? jdkResultType(site) : handed;
+    }
+
+    private static final Set<String> STUBBERS =
+            Set.of("doReturn", "doThrow", "doNothing", "doAnswer", "doCallRealMethod");
+
+    /**
+     * A library call that gives back what it was given: Mockito's {@code verify(x)}, {@code
+     * doX().when(x)} and {@code spy(x)}, and {@code mock(C.class)} or {@code getBean(C.class)}.
+     */
+    private List<T> handedBack(Site site) {
+        if (site.args.isEmpty()) {
+            return List.of();
+        }
+        boolean echo =
+                switch (site.name) {
+                    case "verify" -> mockito(site) || receiverIs(site, "InOrder");
+                    case "when" -> stubbed(site.recv);
+                    case "spy", "mock", "getBean" -> true;
+                    default -> false;
+                };
+        if (!echo) {
+            return List.of();
+        }
+        List<T> arg = typeOf(site.args.get(0), site.ctx);
+        if (arg.size() == 1 && arg.get(0).decl() == null && "Class".equals(arg.get(0).simple())) {
+            T named = arg.get(0).args().isEmpty() ? null : arg.get(0).args().get(0);
+            return named == null ? List.of() : List.of(named);
+        }
+        boolean instance = "verify".equals(site.name) || "when".equals(site.name);
+        return instance || "spy".equals(site.name) ? arg : List.of();
+    }
+
+    private static boolean mockito(Site s) {
+        if (s.recv instanceof Name n) {
+            return "Mockito".equals(n.id()) || "BDDMockito".equals(n.id());
+        }
+        String owner = s.ctx.file.staticMembers.get(s.name);
+        return s.recv instanceof Implicit
+                && (owner != null
+                        ? owner.endsWith("Mockito")
+                        : s.ctx.file.staticOwners.contains("Mockito"));
+    }
+
+    private boolean receiverIs(Site s, String simple) {
+        return typeOf(s.recv, s.ctx).stream().anyMatch(t -> simple.equals(t.simple()));
+    }
+
+    private static boolean stubbed(TExpr recv) {
+        return recv instanceof CallOf c
+                && (STUBBERS.contains(c.site().name) || stubbed(c.site().recv));
     }
 
     /** The result type of a JDK generic method, from its receiver's or call's type arguments. */
@@ -924,7 +1022,7 @@ public final class ReceiverTyping {
     }
 
     private List<FType> typeInScopeStatic(String simple, Ctx ctx) {
-        List<FType> out = new ArrayList<>(index.types(simple));
+        List<FType> out = new ArrayList<>(index.types(simple, ctx.file));
         return out.size() <= 1 ? out : typeInScope(simple, ctx.file, ctx.type);
     }
 

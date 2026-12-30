@@ -162,6 +162,11 @@ public final class SourceIndex implements Corpus {
     final Map<String, List<TypeUse>> testTypeUses = new HashMap<>();
     final Set<String> packages = new TreeSet<>();
 
+    /** Types of test files: seen only when resolving inside a test file, never as targets. */
+    private final Map<String, List<FType>> testTypesBySimple = new HashMap<>();
+
+    private final Map<String, FType> testTypesByFqn = new HashMap<>();
+
     /** The endpoint interpreter every file is read with. */
     private final Endpoint endpoint;
 
@@ -452,6 +457,10 @@ public final class SourceIndex implements Corpus {
                 testSitesByName.computeIfAbsent(s.name, k -> new ArrayList<>()).add(s);
             }
             keepUses(p, memberNames, testMemberUses);
+            for (FType t : file.types) {
+                testTypesBySimple.computeIfAbsent(t.simple, k -> new ArrayList<>()).add(t);
+                testTypesByFqn.put(t.fqn, t);
+            }
             return;
         }
         files.add(file);
@@ -1118,8 +1127,8 @@ public final class SourceIndex implements Corpus {
             if (e instanceof StringLiteral) {
                 return new Named("String");
             }
-            if (e instanceof ClassLiteralAccess) {
-                return new Named("Class");
+            if (e instanceof ClassLiteralAccess c) {
+                return new Applied("Class", Collections.singletonList(Names.typeName(c.type)));
             }
             return new Unknown();
         }
@@ -1387,6 +1396,22 @@ public final class SourceIndex implements Corpus {
     @Override
     public List<FType> types(String simple) {
         return typesBySimple.getOrDefault(simple, List.of());
+    }
+
+    /** The types of that name; a test file sees those of test files too. */
+    List<FType> types(String simple, FFile from) {
+        List<FType> test = from.test ? testTypesBySimple.get(simple) : null;
+        if (test == null) {
+            return types(simple);
+        }
+        List<FType> all = new ArrayList<>(types(simple));
+        all.addAll(test);
+        return all;
+    }
+
+    FType type(String fqn, FFile from) {
+        FType t = typesByFqn.get(fqn);
+        return t != null || !from.test ? t : testTypesByFqn.get(fqn);
     }
 
     @Override
