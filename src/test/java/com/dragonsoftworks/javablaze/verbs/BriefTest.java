@@ -160,6 +160,27 @@ class BriefTest {
     }
 
     @Test
+    void testsThatOnlyReachATargetFillUpAShortList(@TempDir Path root) throws Exception {
+        used(root);
+        for (int i = 0; i < 7; i++) {
+            Fixtures.write(
+                    root,
+                    "src/test/java/p/Desk" + i + "Test.java",
+                    "package p; class Desk"
+                            + i
+                            + "Test {\n"
+                            + "  @org.junit.jupiter.api.Test void one() { new Desk().one(null); }\n"
+                            + "}\n");
+        }
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String reached = g.answer("brief Shop.get");
+        assertEquals(5, count(reached, "[through Desk.one"), reached);
+        assertTrue(reached.contains("  +2 more\n"), reached);
+        String used = g.answer("brief Desk.one");
+        assertEquals(7, count(used, "Test.java:2"), used);
+    }
+
+    @Test
     void theLinesOfAMethodStandForIt(@TempDir Path root) throws Exception {
         String r = used(root).answer("brief " + SRC + "Shop.java:4");
         assertTrue(r.contains("Desk.both") && r.contains("## tests"), r);
