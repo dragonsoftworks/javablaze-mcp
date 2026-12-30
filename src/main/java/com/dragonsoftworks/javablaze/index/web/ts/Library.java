@@ -187,13 +187,13 @@ final class Library {
                     Types.ext("Observable", Types.unwrap(types.returnedBy(args, 0), "Observable"));
             case "merge", "concat", "race" -> observable(first);
             case "untracked", "runInInjectionContext" -> ran(types, args, first);
-            case SignalStore.STORE -> store(call);
+            case SignalStore.STORE -> store(types, call);
             default -> react(types, name, args, typed, first);
         };
     }
 
     /** The members a signal store gathers from the feature calls it is built with. */
-    private static @Nullable Ty store(Node call) {
+    private static @Nullable Ty store(Types types, Node call) {
         List<Node> members = new ArrayList<>();
         for (Node arg : Types.arguments(call)) {
             Node fn = arg.is("call_expression") ? arg.get("function") : null;
@@ -202,7 +202,7 @@ final class Library {
             }
             String name = fn.text;
             if (SignalStore.STATE.contains(name)) {
-                Types.arguments(arg).forEach(a -> addObject(a, members));
+                Types.arguments(arg).forEach(a -> addState(types, a, members));
             } else if (SignalStore.COMPUTED.contains(name) || SignalStore.METHODS.contains(name)) {
                 Types.arguments(arg).forEach(a -> addReturned(a, members));
             }
@@ -213,6 +213,30 @@ final class Library {
         Node owner =
                 call.parent != null && call.parent.is("variable_declarator") ? call.parent : call;
         return new Ty.Group(owner, List.copyOf(members));
+    }
+
+    /**
+     * The members a state feature holds: from an object, a constant or a function returning one.
+     */
+    private static void addState(Types types, Node n, List<Node> out) {
+        addState(types, types.of(n), out, 0);
+    }
+
+    private static void addState(Types types, @Nullable Ty t, List<Node> out, int depth) {
+        if (t == null || depth > Types.DEPTH) {
+            return;
+        }
+        if (t instanceof Ty.Union u) {
+            u.of().forEach(x -> addState(types, x, out, depth + 1));
+        } else if (t instanceof Ty.Group g) {
+            out.addAll(g.decls());
+        } else if (t instanceof Ty.Obj o) {
+            if (o.node().is("object", "object_type")) {
+                out.addAll(Scopes.members(o.node()));
+            }
+        } else if (t instanceof Ty.Fn f) {
+            addState(types, types.returned(f), out, depth + 1);
+        }
     }
 
     private static void addObject(Node n, List<Node> out) {

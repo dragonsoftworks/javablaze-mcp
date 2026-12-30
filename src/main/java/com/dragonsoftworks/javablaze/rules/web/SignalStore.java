@@ -8,8 +8,8 @@ public final class SignalStore {
     /** The function that builds a store. */
     public static final String STORE = "signalStore";
 
-    /** Feature calls that take state keys as an object argument. */
-    public static final Set<String> STATE = Set.of("withState");
+    /** Feature calls that give state or props keys from an object or a factory. */
+    public static final Set<String> STATE = Set.of("withState", "withProps");
 
     /** Feature calls that return computed keys in an object. */
     public static final Set<String> COMPUTED = Set.of("withComputed");

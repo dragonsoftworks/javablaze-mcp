@@ -197,4 +197,60 @@ class WebCallsTest {
         assertTrue(
                 filter.contains("web/src/task.component.ts:3  TaskComponent  [template]"), filter);
     }
+
+    @Test
+    void signalStateGivesItsMembersFromAConstantOrFactory(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"@angular/core\": \"20.0.0\","
+                        + " \"@ngrx/signals\": \"20.0.0\" } }");
+        Fixtures.write(
+                root,
+                "web/src/state.ts",
+                "export const initialState = { items: [] as string[], busy: false };\n");
+        Fixtures.write(
+                root,
+                "web/src/store.ts",
+                "import { signalStore, withMethods, withState, withComputed, withProps } from"
+                    + " '@ngrx/signals';\n"
+                    + "import { computed } from '@angular/core';\n"
+                    + "import { initialState } from './state';\n"
+                    + "const localState = { count: 0 };\n"
+                    + "export const BigStore = signalStore(\n"
+                    + "  withState(initialState),\n"
+                    + "  withComputed((store) => ({ total: computed(() => store.items().length)"
+                    + " })),\n"
+                    + "  withMethods(() => ({ add(x: string) { return x; } }))\n"
+                    + ");\n"
+                    + "export const FactoryStore = signalStore(withState(() => ({ path: '' })));\n"
+                    + "export const PropsStore = signalStore(withProps(() => ({ title: '' })));\n"
+                    + "export const LocalStore = signalStore(withState(localState));\n");
+        Fixtures.write(
+                root,
+                "web/src/page.component.ts",
+                "import { Component, inject } from '@angular/core';\n"
+                        + "import { BigStore, FactoryStore, PropsStore, LocalStore } from"
+                        + " './store';\n"
+                        + "@Component({ selector: 'x', template: `{{ store.total() }}{{"
+                        + " store.busy() }}{{ f.path() }}{{ p.title() }}{{ l.count() }}` })\n"
+                        + "export class XComponent {\n"
+                        + "  store = inject(BigStore);\n"
+                        + "  f = inject(FactoryStore);\n"
+                        + "  p = inject(PropsStore);\n"
+                        + "  l = inject(LocalStore);\n"
+                        + "  go() { this.store.add('q'); return this.store.items(); }\n"
+                        + "}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String items = FlatRows.of(g.answer("used_by BigStore.items"));
+        assertTrue(items.contains("web/src/page.component.ts:9  XComponent.go"), items);
+        String busy = FlatRows.of(g.answer("used_by BigStore.busy"));
+        assertTrue(busy.contains("web/src/page.component.ts:3  XComponent  [template]"), busy);
+        String path = FlatRows.of(g.answer("used_by FactoryStore.path"));
+        assertTrue(path.contains("web/src/page.component.ts:3  XComponent  [template]"), path);
+        String title = FlatRows.of(g.answer("used_by PropsStore.title"));
+        assertTrue(title.contains("web/src/page.component.ts:3  XComponent  [template]"), title);
+        String count = FlatRows.of(g.answer("used_by LocalStore.count"));
+        assertTrue(count.contains("web/src/page.component.ts:3  XComponent  [template]"), count);
+    }
 }
