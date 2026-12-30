@@ -111,4 +111,31 @@ class NestedTypeNamesTest {
                 List.of("p/Use.java:3  Sheet.Row.paint()", "p/Use.java:3  View.getRow()"),
                 rows("calls Use.run"));
     }
+
+    @Test
+    void aLibraryTypeIsNotItsNamesakeInAnotherPackage() throws Exception {
+        Fixtures.write(
+                root,
+                "p/Page.java",
+                """
+                package p;
+                import ext.ui.*;
+                class Page {
+                  Row row;
+                  void run(Table.Head head) {
+                    row.paint();
+                    new Row().paint();
+                    head.lift();
+                    rows().forEach(r -> r.paint());
+                    own();
+                  }
+                  java.util.List<Row> rows() { return null; }
+                  void own() {}
+                }
+                """);
+        assertEquals(
+                List.of("p/Page.java:9  Page.rows()", "p/Page.java:10  Page.own()"),
+                rows("calls Page.run"));
+        assertEquals(List.of(), rows("used_by Sheet.Row.paint, Base.Head.lift"));
+    }
 }

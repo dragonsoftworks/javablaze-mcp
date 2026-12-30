@@ -247,7 +247,7 @@ final class NameGuess {
         if (!typeReachable(t, s)) {
             return null;
         }
-        FMethod m = methods.onType(t, s, 0);
+        FMethod m = methods.onType(t, s);
         return m != null && reachable(m, s) ? m : null;
     }
 }

@@ -74,7 +74,7 @@ public final class ReceiverTyping {
         values =
                 new ExpressionTypes(index, scope, written, fields, arguments, this::resolve, depth);
         owners = new MemberOwners(scope, values);
-        MethodSearch methods = new MethodSearch(index, scope, fields, arguments, values);
+        MethodSearch methods = new MethodSearch(scope, fields, arguments, values);
         targets = new CallTargets(index, scope, values, methods, depth);
         dispatch = new Dispatch(index, scope, fields, values, methods);
     }
