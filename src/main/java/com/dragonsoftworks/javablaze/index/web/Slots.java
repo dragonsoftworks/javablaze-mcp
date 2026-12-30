@@ -25,6 +25,24 @@ final class Slots {
         return starts ? Integer.parseInt(template.substring(1, end)) : -1;
     }
 
+    /**
+     * The parameter the template ends with when it is glued to literal text that does not end in
+     * {@code /}, {@code ?} or {@code =} ({@code '/api' + path}), or -1.
+     */
+    static int glued(String template) {
+        int open = template.lastIndexOf(OPEN);
+        boolean last = open > 0 && template.indexOf(CLOSE, open) == template.length() - 1;
+        if (!last) {
+            return -1;
+        }
+        char before = template.charAt(open - 1);
+        boolean literal =
+                "/?=".indexOf(before) < 0
+                        && before != CLOSE
+                        && !template.substring(0, open).endsWith(Fold.ANY);
+        return literal ? Integer.parseInt(template.substring(open + 1, template.length() - 1)) : -1;
+    }
+
     /** The template with each parameter replaced by its value (an unknown one by the wildcard). */
     static String fill(String template, List<@Nullable String> values) {
         StringBuilder out = new StringBuilder();

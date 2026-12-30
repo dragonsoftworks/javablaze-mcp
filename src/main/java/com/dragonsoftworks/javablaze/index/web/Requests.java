@@ -147,8 +147,9 @@ final class Requests {
             wrapper(file, around, new Wrappers.Sink(recv.base(), rel, verb, -1, null, true));
             return null;
         }
-        if (lead >= 0) {
-            int opts = afterUrl(params, lead, verb);
+        int slot = lead >= 0 ? lead : Slots.glued(rel);
+        if (slot >= 0) {
+            int opts = verbParam(options(call, config), params, slot, verb);
             String omitted = omittedVerb(around, opts);
             wrapper(file, around, new Wrappers.Sink(recv.base(), rel, verb, opts, omitted, false));
             return null;
@@ -178,6 +179,38 @@ final class Requests {
         if (fn != null && readable) {
             wrappers.add(new Resolve.Binding(file, fn.key()), sink);
         }
+    }
+
+    /** What states a call's options: its config object, or the argument after the URL. */
+    private static @Nullable WebNode options(Map<String, WebNode> call, boolean config) {
+        return config ? call.get("url") : call.get("opts");
+    }
+
+    /**
+     * Where a new wrapper's verb comes from: the parameter its options name the method from, else
+     * the one after the URL.
+     */
+    private static int verbParam(
+            @Nullable WebNode options, List<String> params, int url, @Nullable String verb) {
+        int named = verb == null ? methodParam(options, params) : -1;
+        return named >= 0 ? named : afterUrl(params, url, verb);
+    }
+
+    /** The parameter an options object takes its {@code method} from, or -1. */
+    private static int methodParam(@Nullable WebNode options, List<String> params) {
+        if (options == null || !"object".equals(options.kind())) {
+            return -1;
+        }
+        WebNode method = pair(options, "method");
+        if (method != null) {
+            return "identifier".equals(method.kind()) ? params.indexOf(method.text()) : -1;
+        }
+        boolean shorthand =
+                options.children().stream()
+                        .anyMatch(c ->
+                                "shorthand_property_identifier".equals(c.kind())
+                                        && "method".equals(c.text()));
+        return shorthand ? params.indexOf("method") : -1;
     }
 
     /**
@@ -313,13 +346,19 @@ final class Requests {
         return null;
     }
 
-    /** The verb an options or config object states: none stated is GET, an unreadable one null. */
+    /**
+     * The verb an options or config object states: none stated is GET, an unreadable one null. A
+     * string is the method itself, given for a parameter that names it.
+     */
     static @Nullable String verbOf(@Nullable WebNode options) {
         if (options == null) {
             return "GET";
         }
         if ("call_expression".equals(options.kind())) {
             return statedByCall(options);
+        }
+        if ("string".equals(options.kind())) {
+            return HttpRules.method(Fold.fold(options, Fold.Scope.NONE));
         }
         if (!"object".equals(options.kind())) {
             return null;

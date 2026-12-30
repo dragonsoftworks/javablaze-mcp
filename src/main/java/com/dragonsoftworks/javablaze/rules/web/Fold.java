@@ -83,16 +83,13 @@ public final class Fold {
                 return member(node, scope);
             case "call_expression":
                 return call(node, scope, open);
-            case "parenthesized_expression",
-            "as_expression",
-            "satisfies_expression",
-            "non_null_expression":
-                return inner(node, scope, open);
             default:
-                return null;
+                WebNode in = unwrap(node);
+                return in == node ? null : fold(in, scope, open);
         }
     }
 
+    /** The first expression inside a template substitution. */
     private static @Nullable String inner(WebNode node, Scope scope, boolean open) {
         for (WebNode c : node.children()) {
             if (c.named()) {
@@ -100,6 +97,27 @@ public final class Fold {
             }
         }
         return null;
+    }
+
+    /**
+     * The expression under parentheses, {@code as}, {@code satisfies} and {@code !}; the node
+     * itself when it has none of them.
+     */
+    public static WebNode unwrap(WebNode node) {
+        switch (node.kind()) {
+            case "parenthesized_expression",
+            "as_expression",
+            "satisfies_expression",
+            "non_null_expression":
+                for (WebNode c : node.children()) {
+                    if (c.named() && !"comment".equals(c.kind())) {
+                        return unwrap(c);
+                    }
+                }
+                return node;
+            default:
+                return node;
+        }
     }
 
     private static @Nullable String plus(WebNode node, Scope scope, boolean open) {

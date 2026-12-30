@@ -333,4 +333,58 @@ class WrappersTest {
                         "PUT /api/put src/use.ts:6 e"),
                 rows("src/http.ts", "src/use.ts"));
     }
+
+    @Test
+    void aPathGluedToAPrefixIsAWrapper() throws Exception {
+        write(
+                "src/http.ts",
+                """
+                export function call(path: string, init?: RequestInit) {
+                  return fetch('/api' + path, init);
+                }
+                export function read(path: string) { return fetch(`/api${path}`); }
+                export function again(path: string) { return read(path); }
+                """);
+        write(
+                "src/use.ts",
+                """
+                import { call, again } from './http';
+                export function load() { return call('/orders'); }
+                export function other() { return again('/users'); }
+                """);
+        assertEquals(
+                List.of("GET /api/orders src/use.ts:2 load", "GET /api/users src/use.ts:3 other"),
+                rows("src/http.ts", "src/use.ts"));
+    }
+
+    @Test
+    void aMethodNamedByAParameterIsTheCallersVerb() throws Exception {
+        write(
+                "src/http.ts",
+                """
+                export function send(method: string, url: string, body?: unknown) {
+                  return fetch(url, { method, body });
+                }
+                export function ask(url: string, verb = 'PUT') {
+                  return fetch(url, { method: verb });
+                }
+                export function pass(method: string, url: string) { return send(method, url); }
+                """);
+        write(
+                "src/use.ts",
+                """
+                import { send, ask, pass } from './http';
+                export function patch() { return send('PATCH', '/api/a'); }
+                export function put() { return ask('/api/b'); }
+                export function post() { return ask('/api/c', 'POST'); }
+                export function drop() { return pass('DELETE', '/api/d'); }
+                """);
+        assertEquals(
+                List.of(
+                        "DELETE /api/d src/use.ts:5 drop",
+                        "PATCH /api/a src/use.ts:2 patch",
+                        "POST /api/c src/use.ts:4 post",
+                        "PUT /api/b src/use.ts:3 put"),
+                rows("src/http.ts", "src/use.ts"));
+    }
 }

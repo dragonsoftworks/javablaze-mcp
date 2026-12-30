@@ -467,9 +467,11 @@ final class Wrappers {
                 boolean self) {
             String rel = Requests.tidy(Slots.fill(sink.template(), values));
             int lead = Slots.leading(rel);
-            Verb verb = verb(sink, args, around, lead);
+            // a glued wrapper passed its caller's own parameter makes that caller one too
+            int slot = lead < 0 && Slots.glued(sink.template()) >= 0 ? Slots.glued(rel) : lead;
+            Verb verb = verb(sink, args, around, slot);
             boolean through = sink.through() && self && around != null && !around.owner().isEmpty();
-            if (lead >= 0 || through) {
+            if (slot >= 0 || through) {
                 boolean readable = verb.fixed() != null || verb.opts() >= 0;
                 if (pass.grow && around != null && readable) {
                     grown.computeIfAbsent(
