@@ -133,7 +133,8 @@ class LooseNamesTest {
         Fixtures.write(
                 root,
                 "src/main/java/p/Pager.java",
-                "package p; class Pager { void at(int page) {} void to(int[] page, int depth) {} }");
+                "package p; class Pager { void at(int page) {} void to(int[] page, int depth) {}"
+                        + " }");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
         for (String verb : VERBS) {
             assertEquals(answer(g, verb + "Pager.at(int)"), answer(g, verb + "Pager.at(int page)"));

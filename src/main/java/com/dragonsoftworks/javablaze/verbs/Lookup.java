@@ -41,12 +41,14 @@ final class Lookup {
     final ReceiverTyping typing;
     final ConfigKeys config;
     final SpringListeners listeners;
+    private final NamedMembers named;
 
     Lookup(SourceIndex index) {
         this.index = index;
         this.typing = new ReceiverTyping(index);
         this.config = new ConfigKeys(index, typing);
         this.listeners = new SpringListeners(index);
+        this.named = new NamedMembers(typing, this::calledOnLibrary);
     }
 
     private List<Join.Edge> edges;
@@ -165,57 +167,7 @@ final class Lookup {
 
     /** The methods a target names, on the types the function gives for its owner. */
     List<FMethod> findMethods(String target, Function<String, List<FType>> types) {
-        TargetText t = TargetText.split(target);
-        List<FMethod> out = new ArrayList<>();
-        if (t != null) {
-            for (FType type : types.apply(t.owner())) {
-                addDeclared(out, type, t);
-                addInherited(out, type, t);
-            }
-        }
-        if (out.isEmpty()) {
-            TargetText c = TargetText.constructor(target);
-            if (c != null) {
-                for (FType type : types.apply(c.owner())) {
-                    addNamed(out, type, c);
-                }
-            }
-        }
-        if (out.isEmpty() && t != null) {
-            for (FType nested : nestedOwners(t, types)) {
-                addNamed(out, nested, t);
-            }
-        }
-        return out;
-    }
-
-    /**
-     * For a name no owner type has, inherited or not: the types nested in the owners, at any depth,
-     * that declare it; a generated type is in no source and stays out. None when the name stands for
-     * a type or a library call.
-     */
-    private List<FType> nestedOwners(TargetText t, Function<String, List<FType>> types) {
-        List<FType> owners = types.apply(t.owner());
-        if (owners.isEmpty() || !types.apply(t.owner() + "." + t.member()).isEmpty()) {
-            return List.of();
-        }
-        if (owners.stream().anyMatch(o -> has(o, t.member())) || calledOnLibrary(owners, t)) {
-            return List.of();
-        }
-        return owners.stream()
-                .flatMap(o -> o.file.types.stream().filter(n -> isNestedIn(n, o)))
-                .distinct()
-                .filter(n -> n.member(t.member()) != null || declares(n, t))
-                .toList();
-    }
-
-    private boolean has(FType type, String name) {
-        TargetText bare = new TargetText("", name, null);
-        List<FMethod> methods = new ArrayList<>();
-        addDeclared(methods, type, bare);
-        addInherited(methods, type, bare);
-        return !methods.isEmpty()
-                || typing.ancestry(type).stream().anyMatch(a -> a.member(name) != null);
+        return named.methods(target, types);
     }
 
     private boolean calledOnLibrary(List<FType> owners, TargetText t) {
@@ -224,35 +176,6 @@ final class Lookup {
         Integer count = t.sig() == null ? null : paramCount(t.sig());
         return !receivers.isEmpty()
                 && !libraryHits(new LibraryCall(receivers, t.member(), count)).isEmpty();
-    }
-
-    private static boolean isNestedIn(FType nested, FType outer) {
-        if (nested.local || nested.synthetic) {
-            return false;
-        }
-        for (FType o = nested.outer; o != null; o = o.outer) {
-            if (o == outer) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * The type's methods of the target's name; anonymous classes answer under the named type only
-     * when it declares no such method itself.
-     */
-    private static void addDeclared(List<FMethod> out, FType type, TargetText t) {
-        int before = out.size();
-        addNamed(out, type, t);
-        if (out.size() > before) {
-            return;
-        }
-        for (FType anon : type.file.types) {
-            if (anon.simple.startsWith("<anon") && enclosingNamed(anon) == type) {
-                addNamed(out, anon, t);
-            }
-        }
     }
 
     /**
@@ -265,13 +188,7 @@ final class Lookup {
 
     /** As #inheritingOwners, on the types the function gives for the owner. */
     List<FType> inheritingOwners(String target, Function<String, List<FType>> types) {
-        TargetText t = TargetText.split(target);
-        if (t == null) {
-            return List.of();
-        }
-        return types.apply(t.owner()).stream()
-                .filter(ty -> !declares(ty, t) && ancestorDeclares(ty, t))
-                .toList();
+        return named.inheritingOwners(target, types);
     }
 
     /**
@@ -294,53 +211,12 @@ final class Lookup {
                 .toList();
     }
 
-    /** The type declares no such method: the nearest supertype that does answers. */
-    private void addInherited(List<FMethod> out, FType type, TargetText t) {
-        if (declares(type, t)) {
-            return;
-        }
-        List<FType> up = typing.ancestry(type);
-        for (FType a : up.subList(1, up.size())) {
-            addNamed(out, a, t);
-            if (declares(a, t)) {
-                return;
-            }
-        }
-    }
-
-    private boolean ancestorDeclares(FType type, TargetText t) {
-        List<FType> up = typing.ancestry(type);
-        return up.subList(1, up.size()).stream().anyMatch(a -> declares(a, t));
-    }
-
     static FType enclosingNamed(FType type) {
         FType o = type.outer;
         while (o != null && o.simple.startsWith("<anon")) {
             o = o.outer;
         }
         return o;
-    }
-
-    private static boolean declares(FType type, TargetText t) {
-        List<FMethod> own = new ArrayList<>();
-        addNamed(own, type, t);
-        return !own.isEmpty();
-    }
-
-    private static void addNamed(List<FMethod> out, FType type, TargetText t) {
-        for (FMethod m : type.methods) {
-            if (m.name.equals(t.member()) && (t.sig() == null || written(m, t.sig()))) {
-                out.add(m);
-            }
-        }
-    }
-
-    /**
-     * Whether the signature is the method's; its varargs type may be written {@code T[]} or {@code
-     * T...}.
-     */
-    private static boolean written(FMethod m, String sig) {
-        return FMethod.signatureOf(m.params).equals(FMethod.signatureParam(sig));
     }
 
     /** The members a {@code Type.NAME} target names; none when it has parameters or no owner. */
@@ -350,37 +226,7 @@ final class Lookup {
 
     /** As #findMembers, on the types the function gives for the owner. */
     List<Member> findMembers(String target, Function<String, List<FType>> types) {
-        TargetText t = TargetText.split(target);
-        if (t == null || t.sig() != null) {
-            return List.of();
-        }
-        List<Member> out = new ArrayList<>();
-        for (FType type : types.apply(t.owner())) {
-            FMember m = type.member(t.member());
-            FType owner = type;
-            if (m == null) {
-                List<FType> up = typing.ancestry(type);
-                for (FType a : up.subList(1, up.size())) {
-                    m = a.member(t.member());
-                    if (m != null) {
-                        owner = a;
-                        break;
-                    }
-                }
-            }
-            if (m != null) {
-                out.add(new Member(owner, m));
-            }
-        }
-        if (out.isEmpty()) {
-            for (FType nested : nestedOwners(t, types)) {
-                FMember m = nested.member(t.member());
-                if (m != null) {
-                    out.add(new Member(nested, m));
-                }
-            }
-        }
-        return out;
+        return named.members(target, types);
     }
 
     /** The written names that resolve to one of the members, in project or in test code. */

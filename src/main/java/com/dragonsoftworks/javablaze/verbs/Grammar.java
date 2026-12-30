@@ -27,8 +27,7 @@ public final class Grammar {
             Pattern.compile("[^,\\s]\\s+(depth|page)(?=\\s|,|$)");
 
     // regex: the parameters of one method, an annotation's arguments inside them included
-    private static final Pattern PARAMETERS =
-            Pattern.compile("\\((?:[^()]|\\([^()]*\\))*\\)");
+    private static final Pattern PARAMETERS = Pattern.compile("\\((?:[^()]|\\([^()]*\\))*\\)");
 
     /** One call: the tool, its target (empty for none), the depth (0 for the default), the page. */
     public record Call(Tool tool, String target, int depth, int page) {
