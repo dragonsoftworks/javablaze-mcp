@@ -191,7 +191,8 @@ final class Lookup {
 
     /**
      * For a name no owner type has, inherited or not: the types nested in the owners, at any depth,
-     * that declare it. None when the name stands for a type or a library call.
+     * that declare it; a generated type is in no source and stays out. None when the name stands for
+     * a type or a library call.
      */
     private List<FType> nestedOwners(TargetText t, Function<String, List<FType>> types) {
         List<FType> owners = types.apply(t.owner());
@@ -226,7 +227,7 @@ final class Lookup {
     }
 
     private static boolean isNestedIn(FType nested, FType outer) {
-        if (nested.local) {
+        if (nested.local || nested.synthetic) {
             return false;
         }
         for (FType o = nested.outer; o != null; o = o.outer) {

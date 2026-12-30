@@ -26,6 +26,10 @@ public final class Grammar {
     private static final Pattern LEFT_IN_TARGET =
             Pattern.compile("[^,\\s]\\s+(depth|page)(?=\\s|,|$)");
 
+    // regex: the parameters of one method, an annotation's arguments inside them included
+    private static final Pattern PARAMETERS =
+            Pattern.compile("\\((?:[^()]|\\([^()]*\\))*\\)");
+
     /** One call: the tool, its target (empty for none), the depth (0 for the default), the page. */
     public record Call(Tool tool, String target, int depth, int page) {
 
@@ -72,7 +76,8 @@ public final class Grammar {
          * no name holds a space followed by either word.
          */
         private Optional<String> misread() {
-            Matcher left = LEFT_IN_TARGET.matcher(target);
+            // a parameter may be named depth or page
+            Matcher left = LEFT_IN_TARGET.matcher(PARAMETERS.matcher(target).replaceAll("()"));
             if (!left.find()) {
                 return Optional.empty();
             }

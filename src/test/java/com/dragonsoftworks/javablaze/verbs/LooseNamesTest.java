@@ -127,4 +127,32 @@ class LooseNamesTest {
             }
         }
     }
+
+    @Test
+    void aParameterNamedLikeAnOptionIsAParameter(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/Pager.java",
+                "package p; class Pager { void at(int page) {} void to(int[] page, int depth) {} }");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        for (String verb : VERBS) {
+            assertEquals(answer(g, verb + "Pager.at(int)"), answer(g, verb + "Pager.at(int page)"));
+            assertEquals(
+                    answer(g, verb + "Pager.to(int[],int)"),
+                    answer(g, verb + "Pager.to(int[] page, int depth)"));
+        }
+        // the option outside the parentheses is still named as misread
+        String left = answer(g, "source Pager.at(int page) page 2");
+        assertTrue(left.contains("`page`"), left);
+    }
+
+    @Test
+    void aGeneratedBuilderDoesNotAnswerForItsType(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/Order.java",
+                "package p; import lombok.Builder; @Builder class Order { int total; }");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertTrue(answer(g, "source Order.build").startsWith("Not found"));
+    }
 }
