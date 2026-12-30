@@ -64,4 +64,26 @@ class InheritedCallersTest {
         assertTrue(out.contains("library supertype"), out);
         assertFalse(out.contains("Use.java:5"), out);
     }
+
+    @Test
+    void aSameNamedTypeIsNotASupertypeOfTheReceiver(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "a/OrderRepo.java",
+                "package a; public interface OrderRepo extends lib.JpaRepository<Object, Long> {}");
+        Fixtures.write(
+                root,
+                "b/OrderRepo.java",
+                "package b; public class OrderRepo { public void save(Object o) {} }");
+        Fixtures.write(
+                root,
+                "p/Use.java",
+                "package p; import a.OrderRepo;\n"
+                        + "class Use {\n"
+                        + "  void f(OrderRepo repo, Object o) { repo.save(o); }\n"
+                        + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String out = g.answer("used_by b.OrderRepo.save");
+        assertFalse(out.contains("Use.java"), out);
+    }
 }

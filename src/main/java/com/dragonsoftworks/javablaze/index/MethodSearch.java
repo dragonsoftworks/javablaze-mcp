@@ -8,7 +8,6 @@ import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.rules.JdkLambdas;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -27,16 +26,13 @@ final class MethodSearch {
         this.values = Objects.requireNonNull(values);
     }
 
-    /** resolveOnJavaType: the type's own method, else resolveMethodOnType by its simple name. */
+    /** The type's own method, else the nearest declaration in its supertypes. */
     FMethod onType(FType t, Site s, int depth) {
         FMethod best = nearest(t.methods, s);
         if ("<init>".equals(s.name)) {
             return best;
         }
-        if (best == null) {
-            best = inherited(t, s);
-        }
-        return best != null ? best : onName(t.simple, s, depth, new HashSet<>());
+        return best != null ? best : inherited(t, s);
     }
 
     /**
