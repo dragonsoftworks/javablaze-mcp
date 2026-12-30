@@ -88,4 +88,25 @@ class FoldTest {
         assertEquals("/a/b", fold("'/a' + '/b'", Fold.Scope.NONE));
         assertNull(fold("API", Fold.Scope.NONE));
     }
+
+    @Test
+    void stringArrayAndUrlLiteralsFold() {
+        assertEquals("/api/v1/join-arr", fold("['', 'api', 'v1', 'join-arr'].join('/')"));
+        assertEquals("/api/v1/concat-str", fold("'/api/v1'.concat('/concat-str')"));
+        assertEquals("/api", fold("'/api/'.replace(/\\/$/, '')"));
+        assertEquals("v1", fold("'/v1'.replace(/^\\//, '')"));
+        assertEquals("/v2/v1", fold("'/api/v1'.replace('/api', '/v2')"));
+        assertEquals(
+                "/api/v1/url-ctor",
+                fold("new URL('/api/v1/url-ctor', 'http://localhost').pathname"));
+        assertEquals(
+                "http://localhost/api/v1/url-ctor",
+                fold("new URL('/api/v1/url-ctor', 'http://localhost').href"));
+        assertEquals(
+                "http://localhost/api/v1/url-ctor",
+                fold("new URL('/api/v1/url-ctor', 'http://localhost').toString()"));
+        assertEquals(
+                "http://localhost/api/v1/url-ctor",
+                fold("new URL('/api/v1/url-ctor', 'http://localhost')"));
+    }
 }
