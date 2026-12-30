@@ -132,4 +132,30 @@ class WebCallsTest {
         assertTrue(direct.contains("viaArrow"), direct);
         assertFalse(direct.contains("plain"), direct);
     }
+
+    @Test
+    void destructuredBindingsAreDeclaredByName(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(
+                root,
+                "web/src/store.ts",
+                "const feature = makeFeature();\n"
+                        + "export const { selectOrders, selectLoading } = feature;\n"
+                        + "export const { a: renamed } = feature;\n"
+                        + "export const [first, second] = list();\n");
+        Fixtures.write(
+                root,
+                "web/src/page.ts",
+                "import { selectLoading, renamed, second } from './store';\n"
+                        + "export function show() { return [selectLoading, renamed, second]; }\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertTrue(
+                FlatRows.of(g.answer("used_by selectLoading")).contains("web/src/page.ts:2  show"));
+        String renamed = FlatRows.of(g.answer("used_by renamed"));
+        assertTrue(renamed.contains("web/src/page.ts:2  show"), renamed);
+        assertFalse(renamed.contains("web/src/store.ts"), renamed);
+        String second = FlatRows.of(g.answer("used_by second"));
+        assertTrue(second.contains("web/src/page.ts:2  show"), second);
+        assertFalse(second.contains("web/src/store.ts"), second);
+    }
 }

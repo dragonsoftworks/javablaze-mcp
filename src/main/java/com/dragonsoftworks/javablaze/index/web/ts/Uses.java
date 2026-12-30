@@ -293,7 +293,9 @@ final class Uses {
                                         "variable_declarator",
                                         "function_signature",
                                         "type_parameter"));
-        if (declares || Scopes.around(n, "import_statement", "export_clause") != null) {
+        Node pattern = Scopes.around(n, "object_pattern", "array_pattern");
+        boolean bound = pattern != null && Scopes.bound(pattern).contains(n);
+        if (declares || bound || Scopes.around(n, "import_statement", "export_clause") != null) {
             return false;
         }
         if (p.is("nested_type_identifier") && "name".equals(n.field)) {

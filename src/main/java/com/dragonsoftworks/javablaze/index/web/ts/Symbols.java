@@ -37,6 +37,15 @@ public final class Symbols {
                     + query("(generator_function_declaration name: (_) @function)")
                     + query("(lexical_declaration (variable_declarator name: (identifier) @const))")
                     + query(
+                            "(lexical_declaration (variable_declarator name: (object_pattern"
+                                    + " (shorthand_property_identifier_pattern) @const)))")
+                    + query(
+                            "(lexical_declaration (variable_declarator name: (object_pattern"
+                                    + " (pair_pattern value: (identifier) @const))))")
+                    + query(
+                            "(lexical_declaration (variable_declarator name: (array_pattern"
+                                    + " (identifier) @const)))")
+                    + query(
                             "(ambient_declaration (lexical_declaration (variable_declarator name:"
                                     + " (identifier) @const)))")
                     + owned("class_declaration", "class_body", "public_field_definition")
