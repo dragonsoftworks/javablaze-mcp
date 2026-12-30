@@ -207,7 +207,8 @@ record Search(Lookup lookup) {
     }
 
     private static int memberCount(FType t) {
-        return Math.toIntExact(t.methods.stream().filter(m -> !m.implicit).count())
+        return Math.toIntExact(
+                        t.methods.stream().filter(m -> !m.implicit && !m.recordAccessor).count())
                 + t.members.size();
     }
 
@@ -392,7 +393,7 @@ record Search(Lookup lookup) {
     private static List<Reply.Row> methodRows(
             FFile f, FType t, Pattern exact, BiPredicate<FType, String> nested) {
         return t.methods.stream()
-                .filter(m -> !m.implicit)
+                .filter(m -> !m.implicit && !m.recordAccessor)
                 .filter(m ->
                         matches(exact, m.name)
                                 || matches(exact, t.simple + "." + m.name)

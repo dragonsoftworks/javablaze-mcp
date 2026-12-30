@@ -40,7 +40,7 @@ class SearchOrderTest {
     @Test
     void aNestedTypeIsNamedWithItsOuterType(@TempDir Path root) throws Exception {
         String out = project(root).answer("search Call");
-        assertTrue(out.contains("Grammar.Call (3 members)"), out);
+        assertTrue(out.contains("Grammar.Call (2 members)"), out);
         assertTrue(out.endsWith("members: search Grammar.Call.*\n"), out);
     }
 
@@ -49,6 +49,7 @@ class SearchOrderTest {
         String out = project(root).answer("search Grammar.Call.*");
         assertTrue(out.contains("Grammar.Call.run()"), out);
         assertTrue(out.contains("Grammar.Call.tool"), out);
+        assertFalse(out.contains("Grammar.Call.tool()"), out);
         assertFalse(out.contains("Grammar.first"), out);
         assertFalse(out.contains("members: search"), out);
     }
