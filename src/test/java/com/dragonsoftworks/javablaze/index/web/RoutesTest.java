@@ -111,4 +111,44 @@ class RoutesTest {
                         .toList();
         assertEquals(List.of("/home Home"), paths);
     }
+
+    @Test
+    void aPathFromAnEnumIsRead(@TempDir Path root) throws Exception {
+        Files.writeString(
+                root.resolve("paths.ts"),
+                """
+                export enum AppRoutes { Orders = 'orders', Order = `${Orders}/:id` }
+                export const enum Fixed { Users = '/users' }
+                enum Late { Tags = '/tags' }
+                export { Late };
+                """);
+        Files.writeString(
+                root.resolve("App.tsx"),
+                """
+                import { createBrowserRouter } from 'react-router-dom';
+                import { AppRoutes, Fixed, Late } from './paths';
+                enum Local { Home = '/home' }
+                export const router = createBrowserRouter([
+                  { path: AppRoutes.Orders, element: <Orders /> },
+                  { path: `${AppRoutes.Orders}/:id`, element: <Order /> },
+                  { path: Fixed.Users, element: <Users /> },
+                  { path: Late.Tags, element: <Tags /> },
+                ]);
+                export const x = <Route path={Local.Home} element={<Home />} />;
+                """);
+        List<String> paths =
+                WebIndex.build(Syntax.standard(), root, List.of("App.tsx", "paths.ts"))
+                        .uiRoutes()
+                        .stream()
+                        .map(r -> r.path() + " " + r.component())
+                        .toList();
+        assertEquals(
+                List.of(
+                        "/orders Orders",
+                        "/orders/:id Order",
+                        "/users Users",
+                        "/tags Tags",
+                        "/home Home"),
+                paths);
+    }
 }

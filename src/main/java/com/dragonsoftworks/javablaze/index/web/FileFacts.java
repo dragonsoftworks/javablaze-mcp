@@ -2,6 +2,7 @@ package com.dragonsoftworks.javablaze.index.web;
 
 import com.dragonsoftworks.javablaze.model.web.WebNode;
 import com.dragonsoftworks.javablaze.rules.web.Fold;
+import com.dragonsoftworks.javablaze.rules.web.HttpRules;
 
 import org.jspecify.annotations.Nullable;
 
@@ -28,6 +29,9 @@ record FileFacts(
 
     /** The name of an import or export that is the whole file. */
     static final String NAMESPACE = "*";
+
+    /** The name of a default export, and of one that has no name of its own. */
+    static final String DEFAULT = "default";
 
     private static final String FOLDABLE =
             "(string) (template_string) (binary_expression) (identifier) (member_expression)"
@@ -84,10 +88,13 @@ record FileFacts(
             decls.add(name);
         } else if (row.containsKey("xd")) {
             WebNode name = row.get("xd");
-            exports.put("default", new Exp(null, name.text()));
+            exports.put(DEFAULT, new Exp(null, name.text()));
             if (row.containsKey("xf")) {
                 decls.add(name.text());
             }
+        } else if (row.containsKey("o")) {
+            exports.put(DEFAULT, new Exp(null, DEFAULT));
+            decls.add(DEFAULT);
         } else if (row.containsKey("n")) {
             decls.add(row.get("n").text());
         }
@@ -115,11 +122,14 @@ record FileFacts(
                 + " (class_declaration name: (_) @n) (abstract_class_declaration name: (_) @n)])"
                 + " (program (enum_declaration name: (_) @n)) (program (export_statement"
                 + " declaration: (enum_declaration name: (_) @xn)))"
-                // the default export by the name it declares or names; other values have no name
+                // the default export by the name it declares or names; of other values only an
+                // axios
+                // instance is kept
                 + " (program (export_statement value: (identifier) @xd)) (program"
                 + " (export_statement \"default\" declaration: [(function_declaration name: (_)"
                 + " @xd) (generator_function_declaration name: (_) @xd) (class_declaration name:"
-                + " (_) @xd) (abstract_class_declaration name: (_) @xd)] @xf))";
+                + " (_) @xd) (abstract_class_declaration name: (_) @xd)] @xf)) "
+                + HttpRules.defaultInstance();
     }
 
     /** The values and bodies of a file, read only for a file whose values are asked. */
@@ -163,7 +173,7 @@ record FileFacts(
 
     private void importPart(WebNode part, String spec) {
         switch (part.kind()) {
-            case "identifier" -> imports.put(part.text(), new Imp(spec, "default"));
+            case "identifier" -> imports.put(part.text(), new Imp(spec, DEFAULT));
             case "namespace_import" -> {
                 for (WebNode id : part.children()) {
                     if ("identifier".equals(id.kind())) {

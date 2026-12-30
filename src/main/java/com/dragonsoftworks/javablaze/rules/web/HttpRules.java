@@ -240,26 +240,45 @@ public final class HttpRules {
                     + THIS_FIELD.replace("%s", "@fa")
                     + ")";
 
-    /** {@code const x = axios.create({...})}: the instance and its config. */
-    private static final String INSTANCES =
-            "(variable_declarator name: (identifier) @name value: (call_expression function:"
-                    + " (member_expression object: (identifier) @o property: (property_identifier)"
-                    + " @p) (#eq? @o \""
+    private static final String CREATED =
+            "(call_expression function: (member_expression object: (identifier) @o property:"
+                    + " (property_identifier) @p) (#eq? @o \""
                     + AXIOS
                     + "\") (#eq? @p \"create\") arguments: (arguments"
-                    + " (object)? @config)))";
+                    + " (object)? @config))";
 
-    /** Fields and parameters whose stated type is the angular client (typescript only). */
+    /**
+     * {@code const x = axios.create({...})}: the instance and its config; {@code anon} is one
+     * exported as the default without a name.
+     */
+    private static final String INSTANCES =
+            "(variable_declarator name: (identifier) @name value: "
+                    + CREATED
+                    + ") (export_statement \"default\" value: "
+                    + CREATED
+                    + " @anon)";
+
+    /** An instance that is the default export of its file and has no other name. */
+    public static String defaultInstance() {
+        return "(program (export_statement \"default\" value: " + CREATED + "))";
+    }
+
+    /** The type of an axios instance. */
+    public static final String AXIOS_INSTANCE = "AxiosInstance";
+
+    private static final String CLIENT_TYPES = HTTP_CLIENT + "|" + AXIOS_INSTANCE;
+
+    /** Fields and parameters whose stated type is a client (typescript only). */
     private static final String HTTP_CLIENTS =
             "(required_parameter pattern: (identifier) @name type: (type_annotation"
-                    + " (type_identifier) @t (#eq? @t \""
-                    + HTTP_CLIENT
-                    + "\")))"
+                    + " (type_identifier) @t (#match? @t \"^("
+                    + CLIENT_TYPES
+                    + ")$\")))"
                     + " (public_field_definition name: [(property_identifier)"
                     + " (private_property_identifier)] @name type:"
-                    + " (type_annotation (type_identifier) @t (#eq? @t \""
-                    + HTTP_CLIENT
-                    + "\")))"
+                    + " (type_annotation (type_identifier) @t (#match? @t \"^("
+                    + CLIENT_TYPES
+                    + ")$\")))"
                     + " (public_field_definition name: [(property_identifier)"
                     + " (private_property_identifier)] @name value:"
                     + " (call_expression function: (identifier) @inj (#eq? @inj \"inject\")"
@@ -311,6 +330,11 @@ public final class HttpRules {
             // regex: a text test before the parse, not code reading
             Pattern.compile("\\bthis\\s*\\.\\s*#?[\\w$]+\\s*\\.\\s*(" + VERB_METHODS + ")\\b");
 
+    /** A call of a verb method on a name, {@code api.get(}: the name is group 1. */
+    public static final Pattern VERB_CALL =
+            // regex: a text test before the parse, not code reading
+            Pattern.compile("([\\p{L}_$][\\w$]*)\\s*\\.\\s*(?:" + VERB_METHODS + ")\\s*[(<]");
+
     /** A text an axios instance is declared with. */
     public static final String INSTANCE_HINT = AXIOS + ".create";
 
@@ -336,6 +360,11 @@ public final class HttpRules {
                 + " arguments: (arguments . "
                 + ARGUMENT.replace("%s", " (as_expression) (non_null_expression)")
                 + " @url . (_)? @opts))";
+    }
+
+    /** The instances a file makes: the class {@code made} and the arguments {@code given}. */
+    public static String makings() {
+        return "(new_expression constructor: (identifier) @made arguments: (arguments) @given)";
     }
 
     /** The classes of a file and what gives their members a value. */

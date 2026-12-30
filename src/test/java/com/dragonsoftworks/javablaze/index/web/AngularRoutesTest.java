@@ -5,7 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import com.dragonsoftworks.javablaze.index.web.ts.Symbols;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -61,6 +63,41 @@ class AngularRoutesTest {
                                 + " src/app/users/users.routes.ts:6",
                         "/users/:id DetailComponent@src/app/users/detail.component.ts"
                                 + " src/app/users/users.routes.ts:7"),
+                rows);
+    }
+
+    @Test
+    void aPathFromAnEnumIsRead(@TempDir Path root) throws Exception {
+        Files.writeString(
+                root.resolve("paths.ts"),
+                "export enum AppRoutes { Orders = 'orders', 'All' = 'all' }\n");
+        Files.writeString(
+                root.resolve("app.routes.ts"),
+                """
+                import { Routes } from '@angular/router';
+                import { AppRoutes } from './paths';
+                enum Local { Home = 'home', Count = 1 }
+                export const routes: Routes = [
+                  { path: AppRoutes.Orders, component: OrdersComponent },
+                  { path: `${AppRoutes.Orders}/:id`, component: OrderComponent },
+                  { path: AppRoutes.All, component: AllComponent },
+                  { path: Local.Home, component: HomeComponent },
+                  { path: Local.Count, component: CountComponent },
+                ];
+                """);
+        List<String> rows =
+                new Symbols(
+                                Syntax.standard(),
+                                root,
+                                List.of("app.routes.ts", "paths.ts"),
+                                List.of())
+                        .screens().stream().map(r -> r.path() + " " + r.component()).toList();
+        assertEquals(
+                List.of(
+                        "/orders OrdersComponent",
+                        "/orders/:id OrderComponent",
+                        "/all AllComponent",
+                        "/home HomeComponent"),
                 rows);
     }
 }

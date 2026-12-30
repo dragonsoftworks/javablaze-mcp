@@ -15,6 +15,10 @@ class ClassMembersTest {
     @TempDir Path root;
 
     private List<String> rows(String... files) throws Exception {
+        return rows(root, files);
+    }
+
+    static List<String> rows(Path root, String... files) throws Exception {
         return WebIndex.build(Syntax.standard(), root, List.of(files)).requests().stream()
                 .map(r ->
                         r.verb()
@@ -603,5 +607,84 @@ class ClassMembersTest {
                         "GET /v1/b src/use.ts:3 b",
                         "GET /v1/e src/use.ts:6 e"),
                 rows("src/http.ts", "src/use.ts"));
+    }
+
+    @Test
+    void anAxiosClientHeldByAFieldSendsWithItsBase() throws Exception {
+        write(
+                "src/http.ts",
+                """
+                import axios from 'axios';
+                export const shared = axios.create({ baseURL: '/shared' });
+                """);
+        write(
+                "src/api.ts",
+                """
+                import axios, { AxiosInstance } from 'axios';
+                import { shared } from './http';
+                export class Own {
+                  private http = axios.create({ baseURL: '/api' });
+                  load() { return this.http.get('/things'); }
+                }
+                export class Made {
+                  #http: AxiosInstance;
+                  constructor() { this.#http = axios.create({ baseURL: '/made' }); }
+                  load() { return this.#http.post('/things'); }
+                }
+                export class Shared {
+                  private readonly http = shared;
+                  load() { return this.http.get('/things'); }
+                }
+                export class Typed {
+                  constructor(private http: AxiosInstance) {}
+                  load() { return this.http.get('/typed'); }
+                }
+                export class Other {
+                  private cache = new Map();
+                  load() { return this.cache.get('/no'); }
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/things src/api.ts:5 load",
+                        "GET /shared/things src/api.ts:14 load",
+                        "GET /typed src/api.ts:18 load",
+                        "POST /made/things src/api.ts:10 load"),
+                rows("src/http.ts", "src/api.ts"));
+    }
+
+    @Test
+    void anAxiosClientGivenToAConstructorSendsWithItsBase() throws Exception {
+        write(
+                "src/api.ts",
+                """
+                import type { AxiosInstance } from 'axios';
+                export class Given {
+                  private http: AxiosInstance;
+                  constructor(http: AxiosInstance) { this.http = http; }
+                  load() { return this.http.get('/given'); }
+                  one(path: string) { return this.http.get(path); }
+                }
+                export class Base { constructor(protected http: AxiosInstance) {} }
+                """);
+        write(
+                "src/use.ts",
+                """
+                import axios from 'axios';
+                import { Base, Given } from './api';
+                const http = axios.create({ baseURL: '/api' });
+                export const given = new Given(http);
+                export const one = () => given.one('/one');
+                export class Sub extends Base {
+                  constructor() { super(axios.create({ baseURL: '/sub' })); }
+                  load() { return this.http.get('/things'); }
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/given src/api.ts:5 load",
+                        "GET /api/one src/use.ts:5 one",
+                        "GET /sub/things src/use.ts:8 load"),
+                rows("src/api.ts", "src/use.ts"));
     }
 }

@@ -83,6 +83,7 @@ final class Values {
             case "false" -> new Bool(false);
             case "array" -> new Arr(items(e, env));
             case "object" -> object(e, env);
+            case "enum_declaration" -> members(e);
             case "identifier", "shorthand_property_identifier" -> name(e, env);
             case "arrow_function",
                     "function_expression",
@@ -167,6 +168,17 @@ final class Values {
                 out.put(Scopes.nameText(p.get("key")), new Field(p.get("value"), env));
             } else if (Scopes.memberName(p) != null) {
                 out.put(Scopes.nameText(Scopes.memberName(p)), new Field(p, env));
+            }
+        }
+        return new Obj(out);
+    }
+
+    /** An enum as the object it is at run time; a member without a value written is not told. */
+    private static Value members(Node declared) {
+        Map<String, Field> out = new HashMap<>();
+        for (Node p : declared.get("body").parts()) {
+            if (p.is("enum_assignment")) {
+                out.put(Scopes.nameText(p.get("name")), new Field(p.get("value"), Map.of()));
             }
         }
         return new Obj(out);

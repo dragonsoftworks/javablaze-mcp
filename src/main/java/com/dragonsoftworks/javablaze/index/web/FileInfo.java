@@ -90,8 +90,8 @@ final class FileInfo {
     /** An axios instance declared at an offset, and its config object (null when it has none). */
     record Instance(String name, int at, @Nullable WebNode config) {}
 
-    /** A name typed as the angular client: a class field, or a parameter. */
-    private record Client(String name, int at, boolean field) {}
+    /** A name typed as an angular or axios client: a class field, or a parameter. */
+    private record Client(String name, int at, boolean field, String type) {}
 
     /** The functions with the class of each member filled in. */
     static List<Fn> owned(List<Fn> fns, List<Cls> classes) {
@@ -262,11 +262,14 @@ final class FileInfo {
     /** An axios instance ({@code o}) or a name typed as the client. */
     private void receiver(Map<String, WebNode> row) {
         WebNode name = row.get("name");
-        if (row.containsKey("o")) {
+        if (row.containsKey("anon")) {
+            int at = row.get("anon").start();
+            instances.add(new Instance(FileFacts.DEFAULT, at, row.get("config")));
+        } else if (row.containsKey("o")) {
             instances.add(new Instance(name.text(), name.start(), row.get("config")));
         } else {
             boolean field = !"identifier".equals(name.kind());
-            clients.add(new Client(name.text(), name.start(), field));
+            clients.add(new Client(name.text(), name.start(), field, row.get("t").text()));
         }
     }
 
@@ -347,6 +350,19 @@ final class FileInfo {
         return best;
     }
 
+    /** The innermost named function around another one, or null. */
+    static @Nullable Fn outer(List<Fn> fns, Fn inner) {
+        List<Fn> around =
+                fns.stream()
+                        .filter(f -> f.start() < inner.start() && inner.end() <= f.end())
+                        .toList();
+        return enclosing(around, inner.start());
+    }
+
+    List<Fn> functions() {
+        return fns;
+    }
+
     /** The name of the innermost named function around an offset, "" when none. */
     String functionAt(int offset) {
         return Optional.ofNullable(enclosing(offset)).map(Fn::name).orElse("");
@@ -374,6 +390,18 @@ final class FileInfo {
     List<Decl> declared(String name, int use) {
         readBody();
         return seen(decls, name, use);
+    }
+
+    /** The top-level constant declared with the value at an offset, or null. */
+    @Nullable String madeAt(int value) {
+        readBody();
+        List<String> names =
+                decls.stream()
+                        .filter(d -> d.value().start() == value)
+                        .map(Decl::name)
+                        .filter(n -> !scopes().local(n, value))
+                        .toList();
+        return names.isEmpty() ? null : names.get(0);
     }
 
     private List<Decl> seen(List<Decl> all, String name, int use) {
@@ -447,8 +475,12 @@ final class FileInfo {
         return !instances.isEmpty();
     }
 
+    /** The names of the instances; one that is only the default export has none. */
     Set<String> instanceNames() {
-        return instances.stream().map(Instance::name).collect(Collectors.toSet());
+        return instances.stream()
+                .map(Instance::name)
+                .filter(n -> !FileFacts.DEFAULT.equals(n))
+                .collect(Collectors.toSet());
     }
 
     /** The instance a name means at a use, or null. */
@@ -465,13 +497,16 @@ final class FileInfo {
         return instance(name, -1);
     }
 
-    /** Whether {@code this.name} at an offset is a client: its class declares it as one. */
-    boolean isClientField(String name, int at) {
+    /** The client type the class at an offset states for its field of a name, or null. */
+    @Nullable String clientField(String name, int at) {
         Cls in = classAt(classes, at);
-        return in != null
-                && clients.stream()
-                        .anyMatch(c ->
-                                c.name().equals(name) && in.start() <= c.at() && c.at() < in.end());
+        List<String> types =
+                clients.stream()
+                        .filter(c -> in != null && in.start() <= c.at() && c.at() < in.end())
+                        .filter(c -> c.name().equals(name))
+                        .map(Client::type)
+                        .toList();
+        return types.isEmpty() ? null : types.get(0);
     }
 
     /** Whether a name at an offset is a parameter typed as the client. */

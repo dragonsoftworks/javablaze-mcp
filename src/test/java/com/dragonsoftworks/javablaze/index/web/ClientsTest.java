@@ -1,0 +1,131 @@
+package com.dragonsoftworks.javablaze.index.web;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+/** The clients a project makes once and calls elsewhere: exported instances, factories of calls. */
+class ClientsTest {
+
+    @TempDir Path root;
+
+    private List<String> rows(String... files) throws Exception {
+        return ClassMembersTest.rows(root, files);
+    }
+
+    private void write(String rel, String text) throws Exception {
+        Path p = root.resolve(rel);
+        Files.createDirectories(p.getParent());
+        Files.writeString(p, text);
+    }
+
+    @Test
+    void aDefaultExportedInstanceSendsUnderTheNameOfItsImport() throws Exception {
+        write(
+                "src/api.ts",
+                """
+                import axios from 'axios';
+                export default axios.create({ baseURL: '/api' });
+                """);
+        write(
+                "src/named.ts",
+                """
+                import axios from 'axios';
+                const http = axios.create({ baseURL: '/v1' });
+                export default http;
+                """);
+        write("src/index.ts", "export { default as barrel } from './api';\n");
+        write(
+                "src/a.ts",
+                """
+                import api from './api';
+                export const a = () => api.get('/things');
+                export const b = () => api({ url: '/direct', method: 'post' });
+                export const c = (api: Map<string, string>) => api.get('/no');
+                """);
+        write(
+                "src/b.ts",
+                """
+                import client from './named';
+                export const b = () => client.get<Thing>('/things');
+                """);
+        write(
+                "src/c.ts",
+                """
+                import { barrel } from './index';
+                export const c = () => barrel.delete('/things');
+                """);
+        write("src/d.ts", "import axios from './api';\nexport const d = axios.get('/axios');\n");
+        write("src/e.ts", "import cache from './cache';\nexport const e = cache.get('/no');\n");
+        write("src/cache.ts", "export default new Map();\n");
+        assertEquals(
+                List.of(
+                        "DELETE /api/things src/c.ts:2 c",
+                        "GET /api/axios src/d.ts:2 ",
+                        "GET /api/things src/a.ts:2 a",
+                        "GET /v1/things src/b.ts:2 b",
+                        "POST /api/direct src/a.ts:3 b"),
+                rows(
+                        "src/api.ts",
+                        "src/named.ts",
+                        "src/index.ts",
+                        "src/cache.ts",
+                        "src/a.ts",
+                        "src/b.ts",
+                        "src/c.ts",
+                        "src/d.ts",
+                        "src/e.ts"));
+    }
+
+    @Test
+    void aFactorySendsWhereItIsCalledWithAPath() throws Exception {
+        write(
+                "src/make.ts",
+                """
+                import axios from 'axios';
+                const client = axios.create({ baseURL: '/api' });
+                export function send(path: string) { return client.post(path); }
+                export function createApi(path: string) {
+                  const all = `${path}/all`;
+                  return {
+                    list: () => client.get(path),
+                    one: (id: number) => client.get(`${path}/${id}`),
+                    all() { return client.get(all); },
+                    add: () => send(path),
+                  };
+                }
+                export const byName = (name: string) => ({ list: () => client.get(`/${name}`) });
+                export const inner = (path: string) => createApi(path);
+                export const never = (path: string) => ({ list: () => client.get(path) });
+                export const one = (id: number) => ({ list: () => client.get(`/items/${id}`) });
+                """);
+        write(
+                "src/use.ts",
+                """
+                import { byName, createApi, inner, one } from './make';
+                export const usersApi = createApi('/users');
+                export const tagsApi = byName('tags');
+                export function load() { return inner('/deep').list(); }
+                export const unknown = byName(location.hash);
+                export const single = one(3);
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/deep src/use.ts:4 load",
+                        "GET /api/deep/all src/use.ts:4 load",
+                        "GET /api/deep/{} src/use.ts:4 load",
+                        "GET /api/items/{} src/make.ts:16 list",
+                        "GET /api/tags src/use.ts:3 tagsApi.list",
+                        "GET /api/users src/use.ts:2 usersApi.list",
+                        "GET /api/users/all src/use.ts:2 usersApi.all",
+                        "GET /api/users/{} src/use.ts:2 usersApi.one",
+                        "POST /api/deep src/use.ts:4 load",
+                        "POST /api/users src/use.ts:2 usersApi.add"),
+                rows("src/make.ts", "src/use.ts"));
+    }
+}
