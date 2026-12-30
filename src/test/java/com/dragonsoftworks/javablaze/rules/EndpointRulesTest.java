@@ -92,6 +92,8 @@ class EndpointRulesTest {
                         + "  @RequestMapping(\"/any\") String any() { return \"\"; }\n"
                         + "  @RequestMapping(path = {\"/a\", \"/b\"}, method ="
                         + " {RequestMethod.DELETE}) String many() { return \"\"; }\n"
+                        + "  @RequestMapping(value = \"/verbs\", method = {RequestMethod.PUT,"
+                        + " RequestMethod.POST}) String verbs() { return \"\"; }\n"
                         + "  @Deprecated String notARoute() { return \"\"; }\n"
                         + "  String unannotated() { return \"\"; }\n"
                         + "}\n");
@@ -241,6 +243,8 @@ class EndpointRulesTest {
         has("ANY /base/any -> SpRequest.any");
         has("DELETE /base/a -> SpRequest.many");
         has("DELETE /base/b -> SpRequest.many");
+        has("PUT /base/verbs -> SpRequest.verbs");
+        has("POST /base/verbs -> SpRequest.verbs");
         lacks("notARoute");
         lacks("unannotated");
     }

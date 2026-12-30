@@ -588,7 +588,7 @@ final class Lookup {
                 : index.types(Names.simple(r.owner())).stream()
                         .filter(t -> routeOwner(r, t))
                         .flatMap(t -> t.methods.stream())
-                        .filter(m -> m.name.equals(r.handler()))
+                        .filter(m -> m.name.equals(r.handler()) && r.at(m))
                         .toList();
     }
 

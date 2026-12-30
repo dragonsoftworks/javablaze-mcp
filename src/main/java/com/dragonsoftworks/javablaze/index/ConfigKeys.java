@@ -123,7 +123,10 @@ public final class ConfigKeys {
             }
         }
 
-        /** A field is bound by its own @Value key; the type's prefix binds it in {@link #bound}. */
+        /**
+         * A field is bound by the keys of its own @Value; the type's prefix binds it in {@link
+         * #bound}.
+         */
         public void field(FType t, FieldDeclaration f) {
             String name = new String(f.name);
             int at = line.applyAsInt(f.sourceStart);
@@ -131,7 +134,7 @@ public final class ConfigKeys {
                 for (Annotation a : f.annotations) {
                     List<String> keys = SpringRules.valueKeys(a, src, consts);
                     if (!keys.isEmpty()) {
-                        t.binds.add(new Bind(name, keys.get(0), at));
+                        keys.forEach(key -> t.binds.add(new Bind(name, key, at)));
                         return;
                     }
                 }
