@@ -22,6 +22,7 @@ import org.eclipse.jdt.internal.compiler.ast.RecordComponent;
 import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.TypeReference;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
+import org.eclipse.jdt.internal.compiler.lookup.ExtraCompilerModifiers;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -369,6 +370,9 @@ final class DeclarationReader {
         }
         m.typeParams.putAll(Names.typeParams(md.typeParameters()));
         m.isStatic = md.isStatic();
+        m.isAbstract =
+                md instanceof MethodDeclaration
+                        && (md.modifiers & ExtraCompilerModifiers.AccSemicolonBody) != 0;
         m.access = methodAccess(t, md);
         m.line = cursor.line(md.sourceStart);
         m.firstLine = cursor.line(md.declarationSourceStart);

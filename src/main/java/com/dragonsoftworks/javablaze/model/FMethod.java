@@ -41,6 +41,10 @@ public final class FMethod {
 
     public boolean varargs;
     public boolean isStatic;
+
+    /** Written without a body; a generated member has one. */
+    public boolean isAbstract;
+
     public boolean recordAccessor;
 
     /** The field a Lombok-generated getter, setter or builder method stands for; else null. */

@@ -116,12 +116,13 @@ final class CallResultTypes {
         if (own.isEmpty()) {
             return JdkLambdas.givenBack(declared) == at;
         }
-        if (own.size() != 1 || !own.get(0).isInterface) {
+        if (own.size() != 1) {
             return false;
         }
-        List<FMethod> abstracts = own.get(0).methods.stream().filter(x -> !x.isStatic).toList();
-        return abstracts.size() == 1
-                && new ArrayList<>(own.get(0).typeParams.keySet()).indexOf(abstracts.get(0).ret)
-                        == at;
+        List<String> variables = new ArrayList<>(own.get(0).typeParams.keySet());
+        return own.get(0)
+                .functionalMethod()
+                .filter(x -> variables.indexOf(x.ret) == at)
+                .isPresent();
     }
 }

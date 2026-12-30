@@ -315,4 +315,20 @@ class ReceiverTypingTest {
                         "class Use {\n java.util.List<Kid> kids;\n"
                                 + " void f() { for (var kids : kids) kids.ping(); }\n}"));
     }
+
+    @Test
+    void aDefaultOrPrivateMethodLeavesAnInterfaceFunctional() throws Exception {
+        List<String> got =
+                targets(
+                        "ship",
+                        "class Order { void ship() {} }",
+                        "class Decoy { void ship() {} }",
+                        "interface Each { void on(Order o); default void other() {}"
+                                + " private void hidden() {} }",
+                        "interface Make<R> { R make(); default void other() {} }",
+                        "class Bag { void each(Each e) {} <R> R call(Make<R> m) { return null; } }",
+                        "class Use {\n void f(Bag b) {\n b.each(t -> t.ship());\n"
+                                + " b.call(() -> new Order()).ship();\n }\n}");
+        assertEquals(List.of("Order.ship()", "Order.ship()"), got);
+    }
 }
