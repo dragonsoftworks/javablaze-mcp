@@ -213,11 +213,11 @@ All tools take `root` (another repository to query). All except `source` take `p
 how far a row is trusted: `depth N`, `test`, `outside sources`, `library supertype`, `ambiguous`. An `xN` row names its
 other lines in the bracket as `also :a, :b`, at most five then `+N`. Several comma-separated targets on `used_by`,
 `calls`, `search` or `source` (up to 10, commas inside (), <> or {} not splitting) each answer under `== name`; one
-target answers as before. `Order.{place,cancel}` names several members of one type. A name not found prints `Not found:
-X` and up to five `did you mean file:line name` rows of real names from the index: same member name with other
-parameters or on a related type (sharing a camel-case word or a small edit away, closest first), same type or member
-ignoring case, then a small edit distance, then a type whose name contains the asked type name; for a route, the routes
-that share most of its path. A suggestion never answers for the name asked.
+target answers as before. `Order.{place,cancel}` names several members of one type. A name not found prints
+`Not found: X` and up to five `did you mean  file:line  name` rows of real names from the index: same member name with
+other parameters or on a related type (sharing a camel-case word or a small edit away, closest first), same type or
+member ignoring case, then a small edit distance, then a type whose name contains the asked type name; for a route, the
+routes that share most of its path. A suggestion never answers for the name asked.
 
 Ask these before `grep` for who-uses and where-is questions, and use `source` for a known method, field or type.
 `grep` and `Read` stay right for other source text, string literals and copying a code pattern.
