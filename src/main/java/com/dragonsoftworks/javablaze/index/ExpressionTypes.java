@@ -41,6 +41,7 @@ final class ExpressionTypes {
     private final FieldTypes fields;
     private final TypeArguments arguments;
     private final LambdaTypes lambdas;
+    private final Functional functional;
     private final CallResultTypes results;
     private final LibraryMethods methods;
     private final SiteResolver resolver;
@@ -60,7 +61,7 @@ final class ExpressionTypes {
         this.arguments = Objects.requireNonNull(arguments);
         this.resolver = Objects.requireNonNull(resolver);
         LibraryResultTypes library = new LibraryResultTypes(this);
-        Functional functional = new Functional(arguments, written);
+        this.functional = new Functional(arguments, written);
         CallVariables variables = new CallVariables(written, arguments, functional, this, depth);
         this.methods = new LibraryMethods(scope, written, arguments, functional, this, depth);
         this.lambdas =
@@ -97,6 +98,26 @@ final class ExpressionTypes {
             case Binary b -> binary(b, ctx);
             default -> List.of();
         };
+    }
+
+    /**
+     * The types the functional interface expected at a reference hands each parameter; empty when
+     * the interface or its arity is unknown.
+     */
+    Optional<List<List<T>>> functionalParams(TExpr wanted, Ctx ctx) {
+        List<T> types = typeOf(wanted, ctx);
+        if (types.size() != 1) {
+            return Optional.empty();
+        }
+        FMethod method = functional.method(types.get(0).type());
+        if (method == null) {
+            return Optional.empty();
+        }
+        List<List<T>> out = new ArrayList<>();
+        for (int i = 0; i < method.params.size(); i++) {
+            out.add(lambdas.handed(wanted, i, ctx));
+        }
+        return Optional.of(out);
     }
 
     private static boolean numeric(String type) {
@@ -139,9 +160,7 @@ final class ExpressionTypes {
         String op = b.op();
         T left = one(b.left(), ctx);
         T right = one(b.right(), ctx);
-        if ("+".equals(op)
-                && ((left != null && "String".equals(left.simple()))
-                        || (right != null && "String".equals(right.simple())))) {
+        if (concatenates(op, left, right)) {
             return written.resolveName("String", ctx);
         }
         if (left == null || right == null) {
@@ -149,22 +168,42 @@ final class ExpressionTypes {
         }
         String l = Primitives.unboxed(left);
         String r = Primitives.unboxed(right);
-        if ("&".equals(op) || "|".equals(op) || "^".equals(op)) {
-            if ("boolean".equals(l) && "boolean".equals(r)) {
-                return primitive("boolean");
-            }
+        if (booleanBitwise(op, l, r)) {
+            return primitive("boolean");
         }
-        if ("<<".equals(op) || ">>".equals(op) || ">>>".equals(op)) {
-            if (!numeric(l)) {
-                return List.of();
-            }
-            return primitive(
-                    switch (l) {
-                        case "byte", "short", "char" -> "int";
-                        default -> l;
-                    });
+        if (shift(op)) {
+            return shifted(l);
         }
         return numeric(l) && numeric(r) ? promoted(l, r) : List.of();
+    }
+
+    private static boolean concatenates(String op, T left, T right) {
+        return "+".equals(op) && (isString(left) || isString(right));
+    }
+
+    private static boolean isString(T t) {
+        return t != null && "String".equals(t.simple());
+    }
+
+    private static boolean booleanBitwise(String op, String l, String r) {
+        return ("&".equals(op) || "|".equals(op) || "^".equals(op))
+                && "boolean".equals(l)
+                && "boolean".equals(r);
+    }
+
+    private static boolean shift(String op) {
+        return "<<".equals(op) || ">>".equals(op) || ">>>".equals(op);
+    }
+
+    private List<T> shifted(String l) {
+        if (!numeric(l)) {
+            return List.of();
+        }
+        return primitive(
+                switch (l) {
+                    case "byte", "short", "char" -> "int";
+                    default -> l;
+                });
     }
 
     /** Binary numeric promotion: the wider of the two, at least int. */

@@ -37,7 +37,7 @@ final class CallSites {
     private final Cursor cursor;
     private final ExpressionReader expressions;
     private final Map<LambdaExpression, TExpr> lambdas = new IdentityHashMap<>();
-    private final Map<ReferenceExpression, Taken> references = new IdentityHashMap<>();
+    private final Map<ReferenceExpression, TExpr> references = new IdentityHashMap<>();
 
     CallSites(Cursor cursor, ExpressionReader expressions) {
         this.cursor = Objects.requireNonNull(cursor);
@@ -113,10 +113,13 @@ final class CallSites {
         } else {
             site.recv = expressions.read(lhs);
         }
-        Taken at = references.get(re);
-        if (at != null && !re.isConstructorReference()) {
-            // what the functional parameter hands the referenced method picks the overload
-            site.args.add(new LambdaParam(at, 0));
+        TExpr expected = references.get(re);
+        if (expected != null) {
+            site.wanted = expected;
+            if (!re.isConstructorReference()) {
+                // what the functional parameter hands the referenced method picks the overload
+                site.args.add(new LambdaParam(expected, 0));
+            }
         }
         sites.add(site);
     }
@@ -135,6 +138,7 @@ final class CallSites {
             }
             case LambdaExpression l -> lambdas.put(l, type);
             case MessageSend ms -> expressions.site(ms).wanted = type;
+            case ReferenceExpression r -> references.put(r, type);
             case AllocationExpression a when ExpressionReader.diamond(a) ->
                     expressions.site(a).wanted = type;
             case null, default -> {}
@@ -148,9 +152,6 @@ final class CallSites {
             site.args.add(expressions.read(given[i]));
             Taken at = new Taken(site, i);
             want(given[i], at);
-            if (given[i] instanceof ReferenceExpression r) {
-                references.put(r, at);
-            }
         }
         if (cursor.file.test) {
             List<ArgExpr> values = new ArrayList<>();

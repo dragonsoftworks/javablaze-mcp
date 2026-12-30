@@ -113,14 +113,20 @@ final class CallVariables {
 
     /** A class without type arguments given for {@code C extends Collection<T>} holds a T. */
     private T bounded(T found, Variable v) {
-        String bound = v.method.typeParams.get(v.name);
-        if (bound == null || !bound.contains("<") || !TypeArguments.lacksArguments(found)) {
+        List<String> bounds = v.method.typeParams.get(v.name);
+        if (bounds == null || !TypeArguments.lacksArguments(found)) {
             return found;
         }
-        Substitution others = known(v.method, v.site, v.asked);
-        return arguments.filled(
-                found,
-                written.argument(bound, v.method, v.method.ctx.file, v.method.owner, others));
+        for (String bound : bounds) {
+            if (bound != null && bound.contains("<")) {
+                Substitution others = known(v.method, v.site, v.asked);
+                return arguments.filled(
+                        found,
+                        written.argument(
+                                bound, v.method, v.method.ctx.file, v.method.owner, others));
+            }
+        }
+        return found;
     }
 
     /** What the type expected of the call's result says the variable is. */

@@ -53,6 +53,13 @@ final class TypeScope {
         if (single != null) {
             return Optional.ofNullable(index.type(single, file)).map(List::of).orElseGet(List::of);
         }
+        String viaStatic = file.staticPaths.get(simple);
+        if (viaStatic != null && file.staticMembers.containsKey(simple)) {
+            FType imported = index.type(viaStatic, file);
+            if (imported != null) {
+                return List.of(imported);
+            }
+        }
         return samePackageOrDemand(all, file);
     }
 

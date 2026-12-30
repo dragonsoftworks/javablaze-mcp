@@ -9,7 +9,6 @@ import com.dragonsoftworks.javablaze.model.TExpr.CallOf;
 import com.dragonsoftworks.javablaze.model.TExpr.Diamond;
 import com.dragonsoftworks.javablaze.model.TExpr.Function;
 import com.dragonsoftworks.javablaze.model.TExpr.Implicit;
-import com.dragonsoftworks.javablaze.model.TExpr.LambdaParam;
 import com.dragonsoftworks.javablaze.model.TExpr.Named;
 import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
 
@@ -117,10 +116,10 @@ final class LibraryMethods {
 
     /** How many values the lambda a reference stands for gets; -1 when unknown. */
     private int handed(Site ref) {
-        if (ref.args.isEmpty() || !(ref.args.get(0) instanceof LambdaParam p)) {
+        if (ref.wanted == null) {
             return -1;
         }
-        List<T> as = values.typeOf(p.wanted(), ref.ctx);
+        List<T> as = values.typeOf(ref.wanted, ref.ctx);
         FMethod lambda = as.size() == 1 ? functional.method(as.get(0).type()) : null;
         return lambda == null ? -1 : lambda.params.size();
     }

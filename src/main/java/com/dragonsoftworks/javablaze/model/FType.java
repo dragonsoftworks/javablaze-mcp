@@ -36,8 +36,8 @@ public final class FType {
     /** The type arguments written on each supertype, parallel to {@link #supers}. */
     public final List<List<String>> superArgs = new ArrayList<>();
 
-    /** The type parameters by name, each with its first bound's simple name or null. */
-    public final Map<String, String> typeParams = new LinkedHashMap<>();
+    /** The type parameters by name, each with its bounds as written, or null when none. */
+    public final Map<String, List<String>> typeParams = new LinkedHashMap<>();
 
     /** Fields, enum constants and record components: the one source of the name-to-type view. */
     public final List<FMember> members = new ArrayList<>();

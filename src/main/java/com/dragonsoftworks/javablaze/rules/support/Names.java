@@ -33,20 +33,34 @@ public final class Names {
         return last == null ? null : new String(last);
     }
 
-    /** Type parameters by name, each with its first bound as written, or null. */
-    public static Map<String, String> typeParams(TypeParameter[] params) {
-        Map<String, String> out = new LinkedHashMap<>();
+    /** Type parameters by name, each with all its bounds as written, or null when none. */
+    public static Map<String, List<String>> typeParams(TypeParameter[] params) {
+        Map<String, List<String>> out = new LinkedHashMap<>();
         if (params != null) {
             for (TypeParameter p : params) {
-                TypeReference bound = p.type != null ? p.type : first(p.bounds);
-                out.put(new String(p.name), typePath(bound));
+                List<String> bounds = bounds(p);
+                out.put(new String(p.name), bounds.isEmpty() ? null : bounds);
             }
         }
         return out;
     }
 
-    private static TypeReference first(TypeReference[] refs) {
-        return refs == null || refs.length == 0 ? null : refs[0];
+    private static List<String> bounds(TypeParameter p) {
+        List<String> bounds = new ArrayList<>();
+        addBound(bounds, p.type);
+        if (p.bounds != null) {
+            for (TypeReference bound : p.bounds) {
+                addBound(bounds, bound);
+            }
+        }
+        return bounds;
+    }
+
+    private static void addBound(List<String> into, TypeReference tr) {
+        String path = typePath(tr);
+        if (path != null) {
+            into.add(path);
+        }
     }
 
     /** A type reference as written, dotted when qualified, without type arguments; null if none. */

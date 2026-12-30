@@ -206,4 +206,93 @@ class OverloadTest {
         String sum = g.answer("calls U.sum");
         assertTrue(sum.contains("B.add(Integer)") && !sum.contains("another"), sum);
     }
+
+    @Test
+    void superclassOverloadsCompeteWithSubclassOnes(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Base.java",
+                """
+                package p;
+                class Base {
+                  void put(CharSequence s) {}
+                  void put(Object o) {}
+                }
+                """);
+        Fixtures.write(
+                root,
+                "p/Sub.java",
+                """
+                package p;
+                class Sub extends Base {
+                  void put(String s) {}
+                  void use() {
+                    put("x");
+                    put((Object) "y");
+                    put((CharSequence) "z");
+                  }
+                }
+                """);
+        String calls = FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("calls Sub.use"));
+        assertTrue(calls.contains("Sub.put(String)"), calls);
+        assertTrue(calls.contains("Base.put(Object)"), calls);
+        assertTrue(calls.contains("Base.put(CharSequence)"), calls);
+        assertFalse(calls.contains("x3"), calls);
+        assertFalse(calls.contains("another overload"), calls);
+    }
+
+    @Test
+    void nullPicksTheMostSpecificReferenceOverload(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/O.java",
+                """
+                package p;
+                class O {
+                  void f(int i) {}
+                  void f(long l) {}
+                  void f(Integer i) {}
+                  void f(Object o) {}
+                  void use() { f(null); }
+                }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String calls = FlatRows.of(g.answer("calls O.use"));
+        assertTrue(calls.contains("O.f(Integer)"), calls);
+        assertFalse(calls.contains("another overload"), calls);
+        assertTrue(g.answer("used_by O.f(Integer)").contains("O.use"), calls);
+        assertFalse(g.answer("used_by O.f(Object)").contains("O.use"), calls);
+        assertFalse(g.answer("used_by O.f(int)").contains("O.use"), calls);
+    }
+
+    @Test
+    void methodAndConstructorReferencesBindByExpectedType(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "p/Sink.java", "package p; interface Sink<T> { void accept(T t); }");
+        Fixtures.write(
+                root,
+                "p/Base.java",
+                "package p; class Base { void put(Object o) {} void put(CharSequence c) {} }");
+        Fixtures.write(
+                root,
+                "p/Sub.java",
+                "package p; class Sub extends Base {\n"
+                        + "  void put(String s) {}\n"
+                        + "  void use(Sub s) { Sink<String> k = s::put; }\n"
+                        + "}");
+        Fixtures.write(root, "p/Obj2.java", "package p; class Obj2 { Obj2() {} Obj2(int i) {} }");
+        Fixtures.write(
+                root,
+                "p/Ref.java",
+                "package p; import java.util.function.Supplier;\n"
+                        + "class Ref { Supplier<Obj2> s = Obj2::new; }");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertTrue(g.answer("used_by Sub.put(String)").contains("Sub.use"));
+        assertFalse(g.answer("used_by Base.put(Object)").contains("Sub.use"));
+        assertFalse(g.answer("used_by Base.put(CharSequence)").contains("Sub.use"));
+        assertTrue(g.answer("used_by Obj2()").contains("Ref"));
+        assertFalse(g.answer("used_by Obj2(int)").contains("Ref"));
+        String unused = g.answer("unused");
+        assertTrue(unused.contains("Obj2.<init>(int)"), unused);
+        assertFalse(unused.contains("Obj2.<init>()"), unused);
+    }
 }

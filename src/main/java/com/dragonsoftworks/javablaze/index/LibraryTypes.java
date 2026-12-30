@@ -164,10 +164,14 @@ final class LibraryTypes {
         return m;
     }
 
-    private static Map<String, String> variables(TypeVariable<?>[] from) {
-        Map<String, String> out = new LinkedHashMap<>();
+    private static Map<String, List<String>> variables(TypeVariable<?>[] from) {
+        Map<String, List<String>> out = new LinkedHashMap<>();
         for (TypeVariable<?> v : from) {
-            out.put(v.getName(), written(v.getBounds()[0]));
+            List<String> bounds = new ArrayList<>();
+            for (Type bound : v.getBounds()) {
+                bounds.add(written(bound));
+            }
+            out.put(v.getName(), bounds.isEmpty() ? null : bounds);
         }
         return out;
     }
