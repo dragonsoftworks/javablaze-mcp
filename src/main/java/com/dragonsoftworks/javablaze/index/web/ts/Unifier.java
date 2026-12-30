@@ -194,7 +194,9 @@ final class Unifier {
     private @Nullable Ty mappedFrom(Node index, String list, @Nullable Ty item) {
         Map<String, Ty> own = new HashMap<>(env);
         new Unifier(types, open, own, asking, depth + 1).unify(index.get("type"), item);
-        return own.get(list + ITEM);
+        Ty from = own.remove(list + ITEM);
+        own.forEach(env::putIfAbsent);
+        return from;
     }
 
     /** One of several types: each gives its part. */

@@ -1,9 +1,11 @@
-import { Observable, OperatorFunction } from 'rxjs';
+import { MonoTypeOperatorFunction, Observable, OperatorFunction } from 'rxjs';
 import { Signal } from '@angular/core';
 
 export type Selector<S, R> = (state: S) => R;
 export type MemoizedSelector<S, R> = (state: S) => R;
 export type ActionReducer<S> = (state: S, action: Action) => S;
+
+export type ActionReducerMap<T, V = Action> = { [K in keyof T]: ActionReducer<T[K]> };
 
 export interface Action {
   type: string;
@@ -232,6 +234,24 @@ export declare function ofType<C>(...creators: C[]): OperatorFunction<any, Retur
 export declare function concatLatestFrom<T, R>(
   read: (value: T) => R,
 ): OperatorFunction<T, [T, R extends Observable<infer V> ? V : never]>;
+export interface ResponseObserver<T, E> {
+  next: (value: T) => void;
+  error: (error: E) => void;
+  complete?: () => void;
+  finalize?: () => void;
+}
+export declare function tapResponse<T, E>(
+  observer: ResponseObserver<T, E>,
+): MonoTypeOperatorFunction<T>;
+export declare function tapResponse<T, E>(
+  next: (value: T) => void,
+  error: (error: E) => void,
+  complete?: () => void,
+): MonoTypeOperatorFunction<T>;
+export declare function mapResponse<T, E, A, B>(observer: {
+  next: (value: T) => A;
+  error: (error: E) => B;
+}): OperatorFunction<T, A | B>;
 export declare function createSelector<S, A, Result>(
   a: Selector<S, A>,
   projector: (a: A) => Result,
@@ -291,6 +311,10 @@ export declare function createSelector<S, A, B, C, D, E, F, G, H, Result>(
   g: Selector<S, G>,
   h: Selector<S, H>,
   projector: (a: A, b: B, c: C, d: D, e: E, f: F, g: G, h: H) => Result,
+): MemoizedSelector<S, Result>;
+export declare function createSelector<S, L, Result>(
+  selectors: { [I in keyof L]: Selector<S, L[I]> },
+  projector: (...slices: L) => Result,
 ): MemoizedSelector<S, Result>;
 export declare function on<S, A>(
   a: A,

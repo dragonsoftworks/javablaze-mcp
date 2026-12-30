@@ -108,6 +108,13 @@ final class WrittenTypes {
             Set.of("ReturnType", "Parameters", "InstanceType");
 
     private @Nullable Ty ofFunction(String name, @Nullable Ty of) {
+        if (of instanceof Ty.Union u) {
+            Ty out = null;
+            for (Ty t : u.of()) {
+                out = Types.union(out, ofFunction(name, t));
+            }
+            return out;
+        }
         if ("InstanceType".equals(name) && of instanceof Ty.Stat) {
             return Types.instance(of);
         }

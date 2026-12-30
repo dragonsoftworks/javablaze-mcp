@@ -141,6 +141,44 @@ class WebAngularLibrariesTest {
         assertEquals(List.of(), lines(g, "C.b"));
     }
 
+    @Test
+    void ngrxTypesWhatSeveralCreatorsAndSelectorsGive(@TempDir Path root) throws Exception {
+        Grammar g =
+                of(
+                        root,
+                        """
+                        import { inject } from '@angular/core';
+                        import { Actions, ofType } from '@ngrx/effects';
+                        import { mapResponse, tapResponse } from '@ngrx/operators';
+                        import { ActionReducerMap, createAction, createSelector, props } from '@ngrx/store';
+                        import { map, Observable } from 'rxjs';
+                        export interface Order { id: number; status: string; }
+                        export interface AppState { orders: Order[]; sel: Order | null; }
+                        export const added = createAction('[Order] Added', props<{ order: Order }>());
+                        export const saved = createAction('[Order] Saved', props<{ order: Order; at: number }>());
+                        export const selOrders = (s: AppState) => s.orders;
+                        export const selOne = (s: AppState) => s.sel;
+                        export const selSame = createSelector([selOrders, selOne], (all, one) =>
+                          all.filter(o => o.status
+                            === one?.status));
+                        export const reducers: ActionReducerMap<AppState> = {
+                          orders: (s = []) => s.filter(o => o.status), sel: (s = null) => s };
+                        export const none = createSelector([selOrders], (all) => all.status);
+                        export class Fx {
+                          private actions$ = inject(Actions);
+                          both$ = this.actions$.pipe(ofType(added, saved), map(a => a.order.status));
+                          load(o$: Observable<Order>) { return o$.pipe(tapResponse({ next: o => console.log(o.status), error: console.error })); }
+                          old(o$: Observable<Order>) { return o$.pipe(tapResponse(o => console.log(o.status), e => e.status)); }
+                          to(o$: Observable<Order>) { return o$.pipe(mapResponse({ next: o => [o], error: () => 1 })).subscribe(l => l[0].status); }
+                          one(s: AppState) { return selSame(s).map(o => o.status); }
+                          made(): ReturnType<typeof added | typeof saved> { return null!; }
+                          use() { return this.made().order.status; }
+                        }
+                        """);
+        assertEquals(List.of(13, 14, 16, 20, 21, 22, 23, 24, 26), lines(g, "Order.status"));
+        assertEquals(List.of(10, 16), lines(g, "AppState.orders"));
+    }
+
     /** A project of one file. */
     private static Grammar of(Path root, String code) throws Exception {
         Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");

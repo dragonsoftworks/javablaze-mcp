@@ -81,7 +81,8 @@ final class Places {
         if (up.get("type") != null) {
             return types.type(up.get("type"), Types.NO_ENV);
         }
-        return up.get("value") != null ? types.of(up.get("value")) : parameter(up);
+        Ty asked = parameter(up);
+        return asked == null && up.get("value") != null ? types.of(up.get("value")) : asked;
     }
 
     private @Nullable Ty loopVariable(Node up) {
@@ -124,7 +125,10 @@ final class Places {
         List<Node> ps = Scopes.parameters(g.node());
         int last = ps.size() - 1;
         if (last >= 0 && at >= last && Scopes.pattern(ps.get(last)).is("rest_pattern")) {
-            return types.element(types.type(ps.get(last).get("type"), g.env()), null);
+            Ty rest = types.type(ps.get(last).get("type"), g.env());
+            return rest instanceof Ty.Tuple t && at - last < t.of().size()
+                    ? t.of().get(at - last)
+                    : types.element(rest, null);
         }
         return at >= 0 && at < ps.size() && ps.get(at).get("type") != null
                 ? types.type(ps.get(at).get("type"), g.env())

@@ -232,16 +232,26 @@ final class Generics {
         return null;
     }
 
-    /** Whether there is a parameter for each argument, and none asks a function of a text. */
-    private static boolean takes(Node f, List<Node> args) {
+    /**
+     * Whether there is a parameter for each argument, and none asks a function of a text or list.
+     */
+    private boolean takes(Node f, List<Node> args) {
         List<Node> ps = Scopes.parameters(f);
         for (int i = 0; i < args.size() && i < ps.size(); i++) {
             Node t = ps.get(i).get("type");
-            if (args.get(i).is("string") && t != null && t.first().is("function_type")) {
+            if (args.get(i).is("string", "array") && t != null && function(t.first())) {
                 return false;
             }
         }
         return ps.size() >= args.size();
+    }
+
+    /** Whether a written type is that of a function, itself or by the alias it names. */
+    private boolean function(Node t) {
+        Node name = t.is("generic_type") ? t.get("name") : t;
+        Node alias = name.is("type_identifier") ? types.declaration(name) : null;
+        Node value = alias == null ? t : alias.get("value");
+        return value != null && value.is("function_type");
     }
 
     /** The signatures written beside a function under its name. */

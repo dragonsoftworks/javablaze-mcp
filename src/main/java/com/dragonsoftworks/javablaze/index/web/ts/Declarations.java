@@ -43,6 +43,7 @@ final class Declarations {
                     Map.entry("@angular/core/rxjs-interop", ANGULAR),
                     Map.entry("@angular/forms", PATH + "angular-forms.d.ts"),
                     Map.entry("@angular/router", PATH + "angular-router.d.ts"),
+                    Map.entry("@ngrx/component-store", NGRX),
                     Map.entry("@ngrx/effects", NGRX),
                     Map.entry("@ngrx/entity", NGRX),
                     Map.entry("@ngrx/operators", NGRX),
