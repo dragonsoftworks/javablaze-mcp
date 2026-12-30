@@ -180,6 +180,26 @@ class GrammarTest {
     }
 
     @Test
+    void anyRouteIsATargetForUsedByAndCalls(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Orders.java",
+                "package p;\n"
+                        + "import org.springframework.web.bind.annotation.*;\n"
+                        + "@RestController\n"
+                        + "public class Orders {\n"
+                        + "  @RequestMapping(\"/orders\") void list() {}\n"
+                        + "}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String used = g.answer("used_by ANY /orders");
+        assertFalse(used.contains("Not found"), used);
+        assertTrue(used.contains("Orders.list"), used);
+        String calls = g.answer("calls ANY /orders");
+        assertFalse(calls.contains("Not found"), calls);
+        assertTrue(calls.contains("Orders.list"), calls);
+    }
+
+    @Test
     void searchListsDeclarationsAndMembers(@TempDir Path root) throws Exception {
         String out = fixture(root).answer("search Svc");
         assertTrue(out.contains("declarations (2)"), out);

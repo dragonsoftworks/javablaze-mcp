@@ -17,7 +17,7 @@ public final class Grammar {
     private static final String PAGE = " page ";
     private static final String DEPTH = " depth ";
     private static final Set<String> HTTP_VERBS =
-            Set.of("GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS");
+            Set.of("ANY", "GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS");
 
     /** One call: the tool, its target (empty for none), the depth (0 for the default), the page. */
     public record Call(Tool tool, String target, int depth, int page) {

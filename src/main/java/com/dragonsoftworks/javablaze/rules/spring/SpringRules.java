@@ -12,13 +12,11 @@ import com.dragonsoftworks.javablaze.rules.Endpoint;
 import com.dragonsoftworks.javablaze.rules.support.Literals;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
-import org.eclipse.jdt.internal.compiler.ast.ASTNode;
 import org.eclipse.jdt.internal.compiler.ast.Annotation;
 import org.eclipse.jdt.internal.compiler.ast.ArrayInitializer;
 import org.eclipse.jdt.internal.compiler.ast.ClassLiteralAccess;
 import org.eclipse.jdt.internal.compiler.ast.CompilationUnitDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.Expression;
-import org.eclipse.jdt.internal.compiler.ast.ImportReference;
 import org.eclipse.jdt.internal.compiler.ast.IntLiteral;
 import org.eclipse.jdt.internal.compiler.ast.LongLiteral;
 import org.eclipse.jdt.internal.compiler.ast.MemberValuePair;
@@ -39,8 +37,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.IntUnaryOperator;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
@@ -276,23 +274,12 @@ public final class SpringRules {
         Result out = new Result();
         UnitDeclarations found = UnitDeclarations.of(cu);
         List<TypeDeclaration> types = found.types;
-        Map<String, String> consts = new HashMap<>();
-        Map<TypeDeclaration, List<TypeFacts>> inherited = inheritConsts(types, ctx, consts);
-        UnaryOperator<String> known = name -> constant(name, consts, ctx);
-        staticConsts(cu, consts, known, out);
-        // a constant built from another resolves on a later pass
-        for (int pass = 0; pass < 3; pass++) {
-            for (TypeDeclaration td : types) {
-                Map<String, String> own = Literals.consts(td, src, known);
-                consts.putAll(own);
-                if (td.name != null) {
-                    String type = new String(td.name);
-                    own.forEach((k, v) -> consts.put(type + "." + k, v));
-                }
-            }
-        }
+        Map<TypeDeclaration, List<TypeFacts>> inherited = inheritedFacts(types, ctx);
+        SpringConstants consts = new SpringConstants(cu, types, ctx);
+        consts.resolveAll(src);
+        out.staticTypes.addAll(consts.staticTypes);
         for (TypeDeclaration td : types) {
-            if (Literals.pending(td, src, known)) {
+            if (consts.pending(td, src)) {
                 out.constRef = true;
             }
         }
@@ -302,13 +289,16 @@ public final class SpringRules {
                 found.anns.stream()
                         .map(Names::annotationName)
                         .anyMatch(n -> n != null && MARKERS.contains(n));
-        Endpoint.Source source = new Endpoint.Source(file, known, src, path, line);
-        FilePrefix filePrefix = filePrefix(types, source, endpoint);
-        recordFacts(out, types, source, endpoint);
+        Function<TypeDeclaration, Endpoint.Source> sources =
+                td -> new Endpoint.Source(file, name -> consts.resolve(td, name), src, path, line);
+        recordFacts(out, types, consts.own, sources, endpoint);
         Set<String> seen = new LinkedHashSet<>();
         for (TypeDeclaration td : types) {
+            Endpoint.Source source = sources.apply(td);
             List<String> prefixes =
-                    prefixFor(filePrefix.own() ? filePrefix.paths() : null, inherited.get(td));
+                    endpoint.prefix(td, source)
+                            .map(Endpoint.Prefix::paths)
+                            .orElseGet(() -> prefixFor(inherited.get(td)));
             endpoint.routes(
                     td,
                     ownerName(td),
@@ -333,86 +323,28 @@ public final class SpringRules {
         return new String(src, a.sourceStart, Math.max(0, end - a.sourceStart));
     }
 
-    /**
-     * The value of a constant the file knows, else of a project type's, named {@code Type.NAME};
-     * null when there is none.
-     */
-    private static String constant(
-            String name, Map<String, String> consts, Map<String, TypeFacts> ctx) {
-        String here = consts.get(name);
-        if (here != null) {
-            return here;
-        }
-        int dot = name.indexOf('.');
-        TypeFacts type = dot < 0 ? null : ctx.get(name.substring(0, dot));
-        return type == null ? null : type.consts().get(name.substring(dot + 1));
-    }
-
-    /** A bare constant imported statically resolves under its own name. */
-    private static void staticConsts(
-            CompilationUnitDeclaration cu,
-            Map<String, String> consts,
-            UnaryOperator<String> known,
-            Result out) {
-        if (cu.imports == null) {
-            return;
-        }
-        for (ImportReference imp : cu.imports) {
-            if (!imp.isStatic() || (imp.bits & ASTNode.OnDemand) != 0 || imp.tokens.length < 2) {
-                continue;
-            }
-            int n = imp.tokens.length;
-            String type = new String(imp.tokens[n - 2]);
-            String member = new String(imp.tokens[n - 1]);
-            out.staticTypes.add(type);
-            String value = known.apply(type + "." + member);
-            if (value != null) {
-                consts.putIfAbsent(member, value);
-            }
-        }
-    }
-
-    /** Own constants win over inherited ones. */
-    private static Map<TypeDeclaration, List<TypeFacts>> inheritConsts(
-            List<TypeDeclaration> types, Map<String, TypeFacts> ctx, Map<String, String> consts) {
+    private static Map<TypeDeclaration, List<TypeFacts>> inheritedFacts(
+            List<TypeDeclaration> types, Map<String, TypeFacts> ctx) {
         Map<TypeDeclaration, List<TypeFacts>> inherited = new HashMap<>();
         for (TypeDeclaration td : types) {
-            List<TypeFacts> up = ancestors(supersOf(td), ctx, new HashSet<>());
-            inherited.put(td, up);
-            for (int i = up.size() - 1; i >= 0; i--) {
-                up.get(i).consts().forEach(consts::putIfAbsent);
-            }
+            inherited.put(td, ancestors(supersOf(td), ctx, new HashSet<>()));
         }
         return inherited;
     }
 
-    /** The class-level prefix written earliest in the file, and where. */
-    private record FilePrefix(List<String> paths, int at) {
-        boolean own() {
-            return at != Integer.MAX_VALUE;
-        }
-    }
-
-    private static FilePrefix filePrefix(
-            List<TypeDeclaration> types, Endpoint.Source source, Endpoint endpoint) {
-        FilePrefix best = new FilePrefix(List.of(""), Integer.MAX_VALUE);
-        for (TypeDeclaration td : types) {
-            Optional<Endpoint.Prefix> p = endpoint.prefix(td, source);
-            if (p.isPresent() && p.orElseThrow().at() < best.at()) {
-                best = new FilePrefix(p.orElseThrow().paths(), p.orElseThrow().at());
-            }
-        }
-        return best;
-    }
-
     private static void recordFacts(
-            Result out, List<TypeDeclaration> types, Endpoint.Source source, Endpoint endpoint) {
+            Result out,
+            List<TypeDeclaration> types,
+            Map<TypeDeclaration, Map<String, String>> own,
+            Function<TypeDeclaration, Endpoint.Source> sources,
+            Endpoint endpoint) {
         for (TypeDeclaration td : types) {
+            Endpoint.Source source = sources.apply(td);
             if (td.name != null && td.name.length > 0) {
                 out.facts.put(
                         new String(td.name),
                         new TypeFacts(
-                                Literals.consts(td, source.src(), source.consts()),
+                                own.get(td),
                                 endpoint.prefix(td, source)
                                         .map(Endpoint.Prefix::paths)
                                         .orElse(null),
@@ -441,10 +373,7 @@ public final class SpringRules {
         return out;
     }
 
-    private static List<String> prefixFor(List<String> fileWide, List<TypeFacts> up) {
-        if (fileWide != null) {
-            return fileWide;
-        }
+    private static List<String> prefixFor(List<TypeFacts> up) {
         for (TypeFacts f : up) {
             if (f.prefix() != null) {
                 return f.prefix();

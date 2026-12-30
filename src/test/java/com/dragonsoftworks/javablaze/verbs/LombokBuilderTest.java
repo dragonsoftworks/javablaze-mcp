@@ -58,6 +58,31 @@ class LombokBuilderTest {
     }
 
     @Test
+    void generatedAccessorsAndBuilderKeepArrayTypes(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Packet.java",
+                "package p; @lombok.Data @lombok.Builder public class Packet { byte[] payload; }");
+        Fixtures.write(
+                root,
+                "p/Use.java",
+                "package p; class Use {\n"
+                        + "  void a(Packet p, byte[] b) {\n"
+                        + "    p.setPayload(b);\n"
+                        + "    byte[] r = p.getPayload();\n"
+                        + "    Packet.builder().payload(b).build();\n"
+                        + "  }\n"
+                        + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String setter = g.answer("used_by Packet.setPayload(byte[])");
+        assertTrue(setter.contains("Use.java:3  Use.a"), setter);
+        String getter = g.answer("used_by Packet.getPayload()");
+        assertTrue(getter.contains("Use.java:4  Use.a"), getter);
+        String builder = g.answer("used_by PacketBuilder.payload(byte[])");
+        assertTrue(builder.contains("Use.java:5  Use.a"), builder);
+    }
+
+    @Test
     void toBuilderOnAVarWithAKnownInitializerType(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,
