@@ -25,8 +25,11 @@ public final class Session {
     private Grammar grammar;
     private Path heldRoot;
 
-    /** The reply to a question written as a call; every throw becomes one reply. */
-    public Answer ask(Path root, String question) {
+    /**
+     * The reply to a question written as a call; every throw becomes one reply. One ask runs at a
+     * time: the index memoises what it resolves and is replaced when the tree changes.
+     */
+    public synchronized Answer ask(Path root, String question) {
         if (Runtime.getRuntime().maxMemory() < MIN_HEAP_BYTES) {
             return new Answer("javablaze: needs at least 512 MB of heap", true);
         }
@@ -51,7 +54,7 @@ public final class Session {
         call(root, Tool.ENTRY_POINTS, "", 0, 1);
     }
 
-    private synchronized Grammar grammarFor(Path root) throws IOException, InterruptedException {
+    private Grammar grammarFor(Path root) throws IOException, InterruptedException {
         Path real = root.toRealPath();
         if (grammar == null || !real.equals(heldRoot) || held.changed()) {
             Snapshot earlier = held != null && real.equals(heldRoot) ? held.snapshot() : null;
@@ -68,7 +71,7 @@ public final class Session {
         return grammar;
     }
 
-    private synchronized Answer failure(Throwable cause) {
+    private Answer failure(Throwable cause) {
         boolean full =
                 Stream.iterate(cause, Objects::nonNull, Throwable::getCause)
                         .anyMatch(OutOfMemoryError.class::isInstance);
