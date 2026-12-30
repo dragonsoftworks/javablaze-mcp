@@ -5,12 +5,16 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.dragonsoftworks.javablaze.FlatRows;
+import com.dragonsoftworks.javablaze.index.ReceiverTyping;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
+import com.dragonsoftworks.javablaze.model.FMethod;
+import com.dragonsoftworks.javablaze.model.Site;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 
 class OverloadTest {
@@ -526,6 +530,67 @@ class OverloadTest {
         assertEquals(
                 List.of("p/Submit.java:15  Submit.run()"),
                 rows(g, "used_by Submit.submit(Consumer)"));
+    }
+
+    @Test
+    void aConcreteOverloadBeatsAnUnboundedGenericOne(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Emit.java",
+                """
+                package p;
+                class Emit {
+                  void emit(String s) {}
+                  <T> void emit(T t) {}
+                  void useA() {
+                    emit("hello");
+                  }
+                }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertEquals(List.of("p/Emit.java:6  Emit.emit(String)"), rows(g, "calls Emit.useA"));
+        assertEquals(List.of("p/Emit.java:6  Emit.useA()"), rows(g, "used_by Emit.emit(String)"));
+        assertTrue(rows(g, "used_by Emit.emit(T)").isEmpty());
+    }
+
+    @Test
+    void boundedGenericOverloadsAreDistinguishedByTheirBounds(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Calc.java",
+                """
+                package p;
+                class Num {}
+                class Str {}
+                class Calc {
+                  <T extends Num> void calc(T t) {}
+                  <T extends Str> void calc(T t) {}
+                  void useB(Num n, Str s) {
+                    calc(n);
+                    calc(s);
+                  }
+                }
+                """);
+        SourceIndex index = SourceIndex.build(root, 2);
+        ReceiverTyping typing = new ReceiverTyping(index);
+        List<FMethod> calcs = index.methods("calc");
+        FMethod num =
+                calcs.stream()
+                        .filter(m -> "Calc".equals(m.owner.simple))
+                        .filter(m -> List.of("Num").equals(m.typeParams.get("T")))
+                        .findFirst()
+                        .orElseThrow();
+        FMethod str =
+                calcs.stream()
+                        .filter(m -> "Calc".equals(m.owner.simple))
+                        .filter(m -> List.of("Str").equals(m.typeParams.get("T")))
+                        .findFirst()
+                        .orElseThrow();
+        List<Site> calls =
+                index.sites("calc").stream().sorted(Comparator.comparingInt(s -> s.line)).toList();
+        assertEquals(2, calls.size());
+        assertEquals(num.line, typing.resolve(calls.get(0)).candidates().get(0).line);
+        assertEquals(str.line, typing.resolve(calls.get(1)).candidates().get(0).line);
     }
 
     @Test

@@ -156,6 +156,43 @@ public final class FMethod {
         return signatureOf(a).equals(signatureOf(b));
     }
 
+    /** The signature identity of a method, its type variables told apart by their bounds. */
+    public static String signatureOf(FMethod m) {
+        StringBuilder out = new StringBuilder(signatureOf(m.params));
+        for (String param : m.params) {
+            if (!m.declaresTypeVar(param)) {
+                continue;
+            }
+            String name = param.replace("...", "").replace("[]", "");
+            out.append('|').append(name).append(':').append(String.join("&", boundsOf(m, name)));
+        }
+        return out.toString();
+    }
+
+    /** Whether two methods have the same parameter signature, bounds of type variables included. */
+    public static boolean sameParams(FMethod a, FMethod b) {
+        return signatureOf(a).equals(signatureOf(b));
+    }
+
+    private static List<String> boundsOf(FMethod m, String name) {
+        if (m.typeParams.containsKey(name)) {
+            return simple(m.typeParams.get(name));
+        }
+        for (FType t = m.owner; t != null; t = t.outer) {
+            if (t.typeParams.containsKey(name)) {
+                return simple(t.typeParams.get(name));
+            }
+        }
+        return List.of("Object");
+    }
+
+    private static List<String> simple(List<String> bounds) {
+        if (bounds == null || bounds.isEmpty()) {
+            return List.of("Object");
+        }
+        return bounds.stream().map(b -> b.substring(b.lastIndexOf('.') + 1)).toList();
+    }
+
     /** True when the written name is a type parameter of this method or of a type around it. */
     public boolean declaresTypeVar(String written) {
         String name =

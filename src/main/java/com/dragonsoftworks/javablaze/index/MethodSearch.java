@@ -1,7 +1,6 @@
 package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
-import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Site;
@@ -207,6 +206,14 @@ final class MethodSearch {
         if (arg.lambda() != null) {
             return lambdaFits(m, arg.lambda(), param);
         }
+        if (param != null && declares(m, withoutEllipsis(param))) {
+            List<String> bounds = bounds(m, param);
+            return bounds.stream().allMatch(b -> acceptsType(arg, b, phase));
+        }
+        return acceptsType(arg, param, phase);
+    }
+
+    private boolean acceptsType(Arg arg, String param, int phase) {
         if (arg.unknown() || param == null || param.length() == 1) {
             return true;
         }
@@ -304,10 +311,10 @@ final class MethodSearch {
         for (int i = 0; i < compared; i++) {
             String a = paramAt(m, i, phase);
             String b = paramAt(n, i, phase);
-            if (!paramMoreSpecific(a, b, m.ctx)) {
+            if (!paramMoreSpecific(a, b, m, n)) {
                 return false;
             }
-            if (!Objects.equals(a, b)) {
+            if (!paramMoreSpecific(b, a, n, m)) {
                 strict = true;
             }
         }
@@ -315,17 +322,19 @@ final class MethodSearch {
     }
 
     /** Whether parameter type a is at least as specific as b, for Java's overload choice. */
-    private boolean paramMoreSpecific(String a, String b, Ctx ctx) {
-        if (Objects.equals(a, b)) {
-            return true;
-        }
+    private boolean paramMoreSpecific(String a, String b, FMethod m, FMethod n) {
         if (a == null || b == null) {
-            return false;
+            return a == null && b == null;
         }
         String one = withoutEllipsis(a);
         String two = withoutEllipsis(b);
-        if (one.length() == 1 || two.length() == 1) {
-            return one.equals(two);
+        boolean varOne = isVariable(one, m);
+        boolean varTwo = isVariable(two, n);
+        if (varOne || varTwo) {
+            return variableMoreSpecific(one, varOne, m, two, varTwo, n);
+        }
+        if (one.equals(two)) {
+            return true;
         }
         if (Primitives.is(one)) {
             return primitiveMoreSpecific(one, two);
@@ -334,13 +343,76 @@ final class MethodSearch {
             return false;
         }
         if (one.endsWith(WrittenTypes.ARRAY) || two.endsWith(WrittenTypes.ARRAY)) {
-            return arrayMoreSpecific(one, two, ctx);
+            return arrayMoreSpecific(one, two, m, n);
         }
         if ("Object".equals(two)) {
             return true;
         }
-        T type = arguments.paramType(one, ctx);
+        T type = arguments.paramType(one, m.ctx);
         return type != null && names(type).contains(two);
+    }
+
+    private boolean isVariable(String type, FMethod m) {
+        return declares(m, type) || type.length() == 1;
+    }
+
+    private static boolean declares(FMethod m, String written) {
+        String name = written.replace("...", "").replace("[]", "");
+        if (m == null) {
+            return false;
+        }
+        if (m.typeParams.containsKey(name)) {
+            return true;
+        }
+        for (FType t = m.owner; t != null; t = t.outer) {
+            if (t.typeParams.containsKey(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean variableMoreSpecific(
+            String one, boolean varOne, FMethod m, String two, boolean varTwo, FMethod n) {
+        if (varOne && varTwo) {
+            if (!one.equals(two) || !bounds(m, one).equals(bounds(n, two))) {
+                return bounds(m, one).stream()
+                        .allMatch(x ->
+                                bounds(n, two).stream()
+                                        .anyMatch(y -> paramMoreSpecific(x, y, m, n)));
+            }
+            return true;
+        }
+        if (varOne) {
+            return bounds(m, one).stream().anyMatch(x -> paramMoreSpecific(x, two, m, n));
+        }
+        return bounds(n, two).stream().allMatch(y -> paramMoreSpecific(one, y, m, n));
+    }
+
+    private List<String> bounds(FMethod m, String written) {
+        List<String> declared = declaredBounds(m, written);
+        if (declared.isEmpty()) {
+            return List.of("Object");
+        }
+        return declared.stream().map(b -> b.substring(b.lastIndexOf('.') + 1)).toList();
+    }
+
+    private static List<String> declaredBounds(FMethod m, String written) {
+        String name = written.replace("...", "").replace("[]", "");
+        if (m == null) {
+            return List.of();
+        }
+        if (m.typeParams.containsKey(name)) {
+            List<String> found = m.typeParams.get(name);
+            return found == null ? List.of() : found;
+        }
+        for (FType t = m.owner; t != null; t = t.outer) {
+            if (t.typeParams.containsKey(name)) {
+                List<String> found = t.typeParams.get(name);
+                return found == null ? List.of() : found;
+            }
+        }
+        return List.of();
     }
 
     private static String withoutEllipsis(String type) {
@@ -355,7 +427,7 @@ final class MethodSearch {
         return box != null && ("Object".equals(b) || names(box).contains(b));
     }
 
-    private boolean arrayMoreSpecific(String a, String b, Ctx ctx) {
+    private boolean arrayMoreSpecific(String a, String b, FMethod m, FMethod n) {
         if (!a.endsWith(WrittenTypes.ARRAY)) {
             return false;
         }
@@ -367,7 +439,7 @@ final class MethodSearch {
         if (Primitives.is(ea) || Primitives.is(eb)) {
             return ea.equals(eb);
         }
-        return paramMoreSpecific(ea, eb, ctx);
+        return paramMoreSpecific(ea, eb, m, n);
     }
 
     /**
@@ -415,9 +487,7 @@ final class MethodSearch {
         Set<String> sigs = new LinkedHashSet<>();
         for (FType a : scope.ancestry(t)) {
             for (FMethod m : a.methods) {
-                if (m.name.equals(name)
-                        && m.arityFits(argc)
-                        && sigs.add(FMethod.signatureOf(m.params))) {
+                if (m.name.equals(name) && m.arityFits(argc) && sigs.add(FMethod.signatureOf(m))) {
                     out.add(m);
                 }
             }
