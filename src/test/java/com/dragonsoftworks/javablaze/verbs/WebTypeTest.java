@@ -289,6 +289,34 @@ class WebTypeTest {
         assertTrue(got.contains("web/src/two/root.ts:3  Roottwo"), got);
     }
 
+    @Test
+    void anInputDecoratorOnAnAccessorOrWithOptionsBindsTheTemplate(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"@angular/core\": \"20.0.0\" } }");
+        Fixtures.write(
+                root,
+                "web/src/card.ts",
+                "import { Component, Input } from '@angular/core';\n"
+                        + "@Component({ selector: 'card', template: '' })\n"
+                        + "export class Card {\n"
+                        + "  @Input()\n"
+                        + "  set title(v: string) {}\n"
+                        + "  @Input({ alias: 'sub' }) subtitle = '';\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "web/src/page.ts",
+                component("Page", "page", "Card", "'<card [title]=\"a\" [sub]=\"b\"></card>'"));
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String title = g.answer("used_by Card.title");
+        assertTrue(title.contains("web/src/page.ts:3  Page  [template]"), title);
+        String subtitle = g.answer("used_by Card.subtitle");
+        assertTrue(subtitle.contains("web/src/page.ts:3  Page  [template]"), subtitle);
+    }
+
     private static String component(String name, String selector, String uses, String template) {
         String imported =
                 uses.isEmpty()

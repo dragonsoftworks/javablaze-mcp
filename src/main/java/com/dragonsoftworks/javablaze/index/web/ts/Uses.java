@@ -399,17 +399,41 @@ final class Uses {
             maker = f.is("member_expression") ? f.get("object").text : f.text;
             as = optionAlias(call);
         }
-        for (Node deco : d.children) {
-            Node in = deco.is("decorator") ? deco.first() : null;
-            if (in != null
-                    && in.is("call_expression")
-                    && in.get("function").text.matches("Input|Output")) {
+        for (Node deco : decorators(d)) {
+            Node in = deco.first();
+            if (in != null && isInput(in)) {
                 maker = "input";
-                List<Node> args = Types.arguments(in);
-                as = args.isEmpty() ? as : args.get(0).string();
+                String option = decoratorAlias(in);
+                as = option == null ? as : option;
             }
         }
         return new Binding(maker, as);
+    }
+
+    private static boolean isInput(Node call) {
+        return call.is("call_expression") && call.get("function").text.matches("Input|Output");
+    }
+
+    /** {@code @Input('name')} or {@code @Input({alias: 'name'})}, or null. */
+    private static @Nullable String decoratorAlias(Node call) {
+        List<Node> args = Types.arguments(call);
+        String written = args.isEmpty() ? null : args.get(0).string();
+        return written == null ? optionAlias(call) : written;
+    }
+
+    /** A field holds its decorators; those of a method or accessor stand before it in the body. */
+    private static List<Node> decorators(Node d) {
+        List<Node> out = new ArrayList<>(d.children);
+        List<Node> siblings = d.parent.children;
+        for (int i = siblings.indexOf(d) - 1; i >= 0; i--) {
+            Node before = siblings.get(i);
+            if (!before.is("decorator", "comment")) {
+                break;
+            }
+            out.add(before);
+        }
+        out.removeIf(n -> !n.is("decorator"));
+        return out;
     }
 
     /** The {@code alias} option of a call, or null. */
