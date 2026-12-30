@@ -190,27 +190,6 @@ final class Wrappers {
             return HttpRules.wrapperCalls(names, withMembers ? methods : Set.of());
         }
 
-        /** The names a file imports from a file of the project. */
-        private Set<String> imported(String file, String text) {
-            Set<String> out = new HashSet<>();
-            Matcher m = IMPORT.matcher(text);
-            while (m.find()) {
-                if (resolve.module(file, m.group(2)) != null) {
-                    out.addAll(matches(WORD, m.group(1), 0));
-                }
-            }
-            return out;
-        }
-
-        private Set<String> matches(Pattern pattern, String text, int group) {
-            Set<String> out = new HashSet<>();
-            Matcher m = pattern.matcher(text);
-            while (m.find()) {
-                out.add(m.group(group));
-            }
-            return out;
-        }
-
         Found read(String file) {
             Syntax.Lang lang = Syntax.langOf(file);
             String text = lang == null || lang == Syntax.Lang.HTML ? null : requests.text(file);
@@ -219,9 +198,7 @@ final class Wrappers {
             }
             boolean members = !methods.isEmpty() && member.matcher(text).find();
             // the text test only skips a file that has no call; the names are bound below
-            Set<String> mentioned = imported(file, text);
-            mentioned.addAll(plain);
-            mentioned.retainAll(matches(CALLED, text, 1));
+            Set<String> mentioned = called(file, text, plain);
             Map<String, Resolve.Binding> wanted = new TreeMap<>();
             for (String name : mentioned) {
                 Resolve.Binding b = resolve.bind(file, name);
@@ -233,6 +210,28 @@ final class Wrappers {
                     ? Found.NONE
                     : new Site(file, text, wanted, this, members).read();
         }
+    }
+
+    /** The names a file may call: {@code known} ones, and those it imports from the project. */
+    Set<String> called(String file, String text, Set<String> known) {
+        Set<String> out = new HashSet<>(known);
+        Matcher m = IMPORT.matcher(text);
+        while (m.find()) {
+            if (resolve.module(file, m.group(2)) != null) {
+                out.addAll(matches(WORD, m.group(1), 0));
+            }
+        }
+        out.retainAll(matches(CALLED, text, 1));
+        return out;
+    }
+
+    private static Set<String> matches(Pattern pattern, String text, int group) {
+        Set<String> out = new HashSet<>();
+        Matcher m = pattern.matcher(text);
+        while (m.find()) {
+            out.add(m.group(group));
+        }
+        return out;
     }
 
     private static Set<String> plainNames(Map<Resolve.Binding, Set<Sink>> frontier) {

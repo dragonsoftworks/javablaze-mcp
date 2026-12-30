@@ -55,6 +55,10 @@ final class ConfigCalls {
             if (callee == null) {
                 continue;
             }
+            if ("object".equals(row.get("cfg").kind()) && requests.isInstance(callee)) {
+                // read with its base URL where the other calls of a client are
+                continue;
+            }
             for (WebNode config : branches(row.get("cfg"))) {
                 read(file, fn, callee, config, out);
             }

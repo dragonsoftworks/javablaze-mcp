@@ -329,6 +329,15 @@ public final class HttpRules {
         return calls + " " + FUNCTIONS + " " + INSTANCES + " " + HTTP_CLIENTS + " " + GENERATED;
     }
 
+    /** The calls of a plain name, as {@link #scan} has them: an axios instance called itself. */
+    public static String instanceCalls() {
+        return "(call_expression "
+                + called("(identifier) @fn (#not-match? @fn \"^(" + CLIENT_CALLS + ")$\")")
+                + " arguments: (arguments . "
+                + ARGUMENT.replace("%s", " (as_expression) (non_null_expression)")
+                + " @url . (_)? @opts))";
+    }
+
     /** The classes of a file and what gives their members a value. */
     public static String classes() {
         return CLASSES;

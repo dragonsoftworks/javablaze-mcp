@@ -605,4 +605,42 @@ class WrappersTest {
                         "GET /v2/h src/use.ts:9 h"),
                 rows("src/base.ts", "src/use.ts"));
     }
+
+    @Test
+    void anAxiosInstanceCalledItselfHasItsBase() throws Exception {
+        write(
+                "src/http.ts",
+                """
+                import axios from 'axios';
+                const service = axios.create({ baseURL: import.meta.env.VITE_API ?? '/api' });
+                export default service;
+                export const http = axios.create({ baseURL: '/v1' });
+                export const own = () => http('/own');
+                export function send(url: string, options?: object) { return http(url, options); }
+                """);
+        write(
+                "src/use.ts",
+                """
+                import request, { http, send } from './http';
+                import { http as client } from './http';
+                export const a = () => request('/a');
+                export const b = () => request({ url: '/b', method: 'post' });
+                export const c = (id: number) => http<Item>(`/c/${id}`, { method: 'DELETE' });
+                export const d = (on: boolean) => client(on ? '/d1' : '/d2');
+                export const e = () => send('/e', { method: 'PUT' });
+                export const f = () => request({ url: '/f' });
+                export function g(http: Cache) { return http('/g'); }
+                """);
+        assertEquals(
+                List.of(
+                        "DELETE /v1/c/{} src/use.ts:5 c",
+                        "GET /api/a src/use.ts:3 a",
+                        "GET /api/f src/use.ts:8 f",
+                        "GET /v1/d1 src/use.ts:6 d",
+                        "GET /v1/d2 src/use.ts:6 d",
+                        "GET /v1/own src/http.ts:5 own",
+                        "POST /api/b src/use.ts:4 b",
+                        "PUT /v1/e src/use.ts:7 e"),
+                rows("src/http.ts", "src/use.ts"));
+    }
 }

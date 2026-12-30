@@ -79,21 +79,48 @@ final class Requests {
     List<Request> of(String file) {
         String text = text(file);
         Syntax.Lang lang = Syntax.langOf(file);
-        if (text == null || lang == null || lang == Syntax.Lang.HTML || !maySend(file, text)) {
+        if (text == null || lang == null || lang == Syntax.Lang.HTML) {
+            return List.of();
+        }
+        Set<String> called = calledInstances(file, text);
+        if (called.isEmpty() && !maySend(file, text)) {
             return List.of();
         }
         FileInfo.Scan scan = FileInfo.read(syntax, file, text);
         infos.put(file, scan.info());
         List<Request> out = new ArrayList<>();
-        Map<Integer, String> typed =
-                scan.calls().isEmpty() ? Map.of() : CallTypes.of(syntax, file, text);
-        for (Map<String, WebNode> call : scan.calls()) {
+        List<Map<String, WebNode>> calls = new ArrayList<>(scan.calls());
+        if (!called.isEmpty()) {
+            syntax.query(file, text, HttpRules.instanceCalls()).stream()
+                    .filter(c -> called.contains(c.get("fn").text()))
+                    .forEach(calls::add);
+        }
+        Map<Integer, String> typed = calls.isEmpty() ? Map.of() : CallTypes.of(syntax, file, text);
+        for (Map<String, WebNode> call : calls) {
             out.addAll(request(file, scan.info(), call, typed));
         }
         for (FileInfo.Generated g : scan.info().generated()) {
             generated(file, scan.info(), g);
         }
         return out;
+    }
+
+    /** The names by which a file calls an axios instance itself: {@code api('/x')}. */
+    private Set<String> calledInstances(String file, String text) {
+        if (instanceFiles.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> own = instanceFiles.contains(file) ? info(file).instanceNames() : Set.of();
+        Set<String> out = wrappers.called(file, text, own);
+        out.removeIf(n -> !own.contains(n) && !isInstance(resolve.bind(file, n)));
+        return out;
+    }
+
+    /** Whether a name bound at the top of a file is an axios instance. */
+    boolean isInstance(Resolve.@Nullable Binding b) {
+        return b != null
+                && instanceFiles.contains(b.file())
+                && info(b.file()).topInstance(b.name()) != null;
     }
 
     /**
@@ -136,7 +163,7 @@ final class Requests {
         WebNode word = call.get("verb");
         WebNode arg = call.get("url");
         WebNode stated = call.get("rm");
-        Receiver recv = word == null ? global(fn) : receiver(file, info, call);
+        Receiver recv = word == null ? called(file, info, fn) : receiver(file, info, call);
         boolean config = "object".equals(arg.kind());
         String verb = verb(stated, word, config ? arg : null, call.get("opts"));
         WebNode urlNode = config ? configUrl(arg) : arg;
@@ -314,10 +341,10 @@ final class Requests {
         return passed ? inner.omitted() : omittedVerb(around, opts);
     }
 
-    /** {@code fetch} and {@code axios} called by name. */
-    private static @Nullable Receiver global(WebNode fn) {
+    /** {@code fetch}, {@code axios} or an axios instance called by name. */
+    private @Nullable Receiver called(String file, FileInfo info, WebNode fn) {
         boolean named = HttpRules.FETCH.equals(fn.text()) || HttpRules.AXIOS.equals(fn.text());
-        return named ? Receiver.HERE : null;
+        return named ? Receiver.HERE : instance(file, info, fn.text(), fn.start());
     }
 
     /** The verb a call states: its method string ({@code request('GET', url)}), or as below. */
