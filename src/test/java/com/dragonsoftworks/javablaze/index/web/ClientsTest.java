@@ -154,6 +154,24 @@ class ClientsTest {
     }
 
     @Test
+    void shorthandPropertiesInConstantObjectsFold() throws Exception {
+        write(
+                "src/urls.service.ts",
+                """
+                import { HttpClient } from '@angular/common/http';
+                const ROOT_BASE = '/api/v1';
+                const SHORTHAND = { ROOT_BASE };
+                export class UrlsService {
+                  constructor(private http: HttpClient) {}
+                  get() { return this.http.get(`${SHORTHAND.ROOT_BASE}/shorthand`); }
+                }
+                """);
+        assertEquals(
+                List.of("GET /api/v1/shorthand src/urls.service.ts:6 get"),
+                rows("src/urls.service.ts"));
+    }
+
+    @Test
     void aBaseUrlWrittenAsShorthandIsRead() throws Exception {
         write(
                 "src/api.ts",

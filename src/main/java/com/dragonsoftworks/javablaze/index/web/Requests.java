@@ -498,6 +498,9 @@ final class Requests {
             if ("method_definition".equals(c.kind()) && key.equals(keyOf(c.child("name")))) {
                 return c;
             }
+            if ("shorthand_property_identifier".equals(c.kind()) && key.equals(c.text())) {
+                return c;
+            }
         }
         return null;
     }
