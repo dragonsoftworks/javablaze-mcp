@@ -20,9 +20,6 @@ public final class SignalStore {
     /** The feature call that gives a collection of entities as signals. */
     public static final String ENTITIES = "withEntities";
 
-    /** The function that changes the state of a store. */
-    public static final String PATCH = "patchState";
-
     /** Feature calls that return computed keys in an object. */
     public static final Set<String> COMPUTED = Set.of("withComputed");
 

@@ -81,6 +81,66 @@ class WebAngularLibrariesTest {
         assertEquals(List.of(13, 14, 15, 16, 17, 18, 19), lines(g, "Order.status"));
     }
 
+    @Test
+    void patchStateTakesAPartOfTheState(@TempDir Path root) throws Exception {
+        Grammar g =
+                of(
+                        root,
+                        """
+                        import { inject } from '@angular/core';
+                        import { getState, patchState, signalState, signalStore, withMethods, withState } from '@ngrx/signals';
+                        interface OrdersState { loading: boolean; query: string; }
+                        const initialState: OrdersState = { loading: false, query: '' };
+                        export const OrdersStore = signalStore(
+                          withState(initialState),
+                          withMethods(store => ({
+                            load() { patchState(store, { loading: true }); },
+                            search(query: string) { patchState(store, () => ({ query })); },
+                            both(query: string) { patchState(store, { query }, s => ({ loading: !s.loading })); },
+                            read() { return getState(store).query; },
+                          })),
+                        );
+                        export class Page {
+                          store = inject(OrdersStore);
+                          own = signalState(initialState);
+                          busy() { return this.store.loading(); }
+                          stop() { patchState(this.own, { loading: false }); return this.own.query().trim(); }
+                          other(x: { loading: boolean }) { patchState(unknown(), { loading: true }); return x.loading; }
+                        }
+                        """);
+        assertEquals(List.of(4, 8, 10, 17, 18), lines(g, "OrdersState.loading"));
+        assertEquals(List.of(4, 9, 10, 11, 18), lines(g, "OrdersState.query"));
+        assertEquals(List.of(4, 8, 10, 17, 18), lines(g, "OrdersStore.loading"));
+        assertEquals(List.of(4, 9, 10, 11, 18), lines(g, "OrdersStore.query"));
+    }
+
+    @Test
+    void entityUpdatersTakeTheEntityOfTheStore(@TempDir Path root) throws Exception {
+        Grammar g =
+                of(
+                        root,
+                        """
+                        import { patchState, signalStore, type, withMethods } from '@ngrx/signals';
+                        import { addEntity, setAllEntities, updateAllEntities, updateEntity, withEntities } from '@ngrx/signals/entities';
+                        export interface A { id: number; b: string; }
+                        export interface C { id: number; b: string; }
+                        export const Store = signalStore(
+                          withEntities<A>(),
+                          withEntities({ entity: type<C>(), collection: 'c' }),
+                          withMethods(store => ({
+                            one(id: number) { patchState(store, updateEntity({ id, changes: { b: 'x' } })); },
+                            fn(id: number) { patchState(store, updateEntity({ id, changes: a => ({ b: a.b }) })); },
+                            add() { patchState(store, addEntity({ id: 1, b: 'x' })); },
+                            all(l: number[]) { patchState(store, setAllEntities(l.map(id => ({ id, b: 'x' })))); },
+                            every() { patchState(store, updateAllEntities({ b: 'x' })); },
+                            named(id: number) { patchState(store, updateEntity({ id, changes: { b: 'x' } }, { collection: 'c' })); },
+                          })),
+                        );
+                        """);
+        assertEquals(List.of(9, 10, 11, 12, 13), lines(g, "A.b"));
+        assertEquals(List.of(), lines(g, "C.b"));
+    }
+
     /** A project of one file. */
     private static Grammar of(Path root, String code) throws Exception {
         Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");

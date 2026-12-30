@@ -91,68 +91,128 @@ export type EntityId = string | number;
 export type EntityChanges<Entity> =
   | Partial<Entity>
   | ((entity: Entity) => Partial<Entity>);
+// StateSource<State>, a store or a signal state, is read by Unifier.
 export type PartialStateUpdater<State> = (state: State) => Partial<State>;
+export type SignalState<State> = { [K in keyof State]: Signal<State[K]> };
+export declare function signalState<State>(initial: State): SignalState<State>;
+export declare function getState<State>(source: StateSource<State>): State;
+export declare function patchState<State>(
+  source: StateSource<State>,
+  ...updaters: (Partial<State> | PartialStateUpdater<State>)[]
+): void;
+
+/** What a store with one collection without a name holds; the updaters of a named one name it. */
+export interface EntityMapState<Entity> {
+  entityMap: Record<EntityId, Entity>;
+}
+export type EntityUpdater<Entity> = PartialStateUpdater<EntityMapState<Entity>>;
 
 export declare function updateEntity<Entity>(
   update: { id: EntityId; changes: EntityChanges<Entity> },
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function updateEntity<Entity>(
+  update: { id: EntityId; changes: EntityChanges<Entity> },
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function updateEntities<Entity>(
   update:
     | Array<{ id: EntityId; changes: EntityChanges<Entity> }>
     | { predicate: (entity: Entity) => boolean; changes: EntityChanges<Entity> },
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function updateEntities<Entity>(
+  update:
+    | Array<{ id: EntityId; changes: EntityChanges<Entity> }>
+    | { predicate: (entity: Entity) => boolean; changes: EntityChanges<Entity> },
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function updateAllEntities<Entity>(
   changes: EntityChanges<Entity>,
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function updateAllEntities<Entity>(
+  changes: EntityChanges<Entity>,
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function addEntity<Entity>(
   entity: Entity,
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function addEntity<Entity>(
+  entity: Entity,
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function addEntities<Entity>(
   entities: Entity[],
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function addEntities<Entity>(
+  entities: Entity[],
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function prependEntity<Entity>(
   entity: Entity,
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function prependEntity<Entity>(
+  entity: Entity,
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function prependEntities<Entity>(
   entities: Entity[],
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function prependEntities<Entity>(
+  entities: Entity[],
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function setEntity<Entity>(
   entity: Entity,
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function setEntity<Entity>(
+  entity: Entity,
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function setEntities<Entity>(
   entities: Entity[],
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function setEntities<Entity>(
+  entities: Entity[],
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function setAllEntities<Entity>(
   entities: Entity[],
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function setAllEntities<Entity>(
+  entities: Entity[],
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function upsertEntity<Entity>(
   entity: Entity,
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function upsertEntity<Entity>(
+  entity: Entity,
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function upsertEntities<Entity>(
   entities: Entity[],
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function upsertEntities<Entity>(
+  entities: Entity[],
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function removeEntity<Entity>(
   id: EntityId,
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function removeEntity<Entity>(
+  id: EntityId,
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function removeEntities<Entity>(
   idsOrPredicate: EntityId[] | ((entity: Entity) => boolean),
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function removeEntities<Entity>(
+  idsOrPredicate: EntityId[] | ((entity: Entity) => boolean),
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function removeAllEntities<Entity>(
-  config?: { entity?: Entity },
+): EntityUpdater<Entity>;
+export declare function removeAllEntities<Entity>(
+  config: { entity?: Entity },
 ): PartialStateUpdater<any>;
 export declare function entityConfig<C, E>(
   config: C & { entity: E; selectId?: (entity: E) => any },

@@ -328,10 +328,18 @@ final class Unifier {
                                     .contains(e.name());
             return list && (unify(given.get(0), types.element(wide, null)) || true);
         }
+        if ("StateSource".equals(name)) {
+            return unify(given.get(0), state(a));
+        }
         if ("Record".equals(name) && given.size() > 1 && !(wide instanceof Ty.Ext)) {
             return unify(given.get(1), values(a));
         }
         return wide instanceof Ty.Ext e && e.name().equals(name) && pairs(given, e.args());
+    }
+
+    /** The state a signal store or a signal state holds, or null. */
+    private @Nullable Ty state(Ty a) {
+        return a instanceof Ty.Obj o ? types.mappedOver(o.node(), o.env()) : Library.state(a);
     }
 
     /** What the keys of an object hold, one type for all. */

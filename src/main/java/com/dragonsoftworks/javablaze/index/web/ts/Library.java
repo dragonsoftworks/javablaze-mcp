@@ -100,7 +100,6 @@ final class Library {
         return switch (name) {
             case "inject", "viewChild", "contentChild", "viewChildren", "contentChildren" ->
                     injected(types, name, args, typed, first);
-            case "getState" -> args.isEmpty() ? null : state(types.of(args.get(0)));
             case "createActionGroup" -> NgRx.actionGroup(call, args);
             case "createFeature" -> NgRx.feature(types, args);
             case SignalStore.STORE -> store(types, call);
@@ -324,20 +323,14 @@ final class Library {
             Ty store = membersBefore(types, call);
             return args.get(0).is("object") ? Types.ext("Record", null, store) : store;
         }
-        return SignalStore.PATCH.equals(name) && at > 0 ? stateOf(types.of(args.get(0))) : null;
+        return null;
     }
 
     /** The state a store holds, as plain values rather than signals. */
-    private static @Nullable Ty state(@Nullable Ty store) {
+    static @Nullable Ty state(@Nullable Ty store) {
         return store instanceof Ty.Group g
                 ? new Ty.Group(g.owner(), List.copyOf(g.state()), Set.of())
                 : null;
-    }
-
-    /** An updater of a store: it takes the state as plain values. */
-    private static @Nullable Ty stateOf(@Nullable Ty store) {
-        Ty state = state(store);
-        return state == null ? null : callback(state);
     }
 
     /** The store members gathered by the feature calls before this call. */
