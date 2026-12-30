@@ -101,6 +101,7 @@ public final class Grammar {
             if (names.size() > 1) {
                 return answerAll(call, names, budget);
             }
+            target = names.get(0);
         }
         return answerOne(call, target, budget);
     }
@@ -126,6 +127,14 @@ public final class Grammar {
 
     /** The names of a target list: commas outside (), &lt;&gt; and {} separate them. */
     static List<String> splitTargets(String target) {
+        List<String> parts = split(target);
+        if (parts.isEmpty()) {
+            parts.add(target.strip());
+        }
+        return parts;
+    }
+
+    private static List<String> split(String target) {
         List<String> parts = new ArrayList<>();
         StringBuilder cur = new StringBuilder();
         int parens = 0;
@@ -144,17 +153,41 @@ public final class Grammar {
             cur.append(c);
         }
         addTarget(parts, cur);
-        if (parts.isEmpty()) {
-            parts.add(target.strip());
-        }
         return parts;
     }
 
+    /** Adds a name; {@code Type.{a,b}} adds {@code Type.a} and {@code Type.b}. */
     private static void addTarget(List<String> parts, StringBuilder cur) {
         String name = cur.toString().strip();
-        if (!name.isEmpty()) {
-            parts.add(name);
+        if (name.isEmpty()) {
+            return;
         }
+        int open = memberListStart(name);
+        if (open > 0) {
+            String prefix = name.substring(0, open);
+            List<String> members = split(name.substring(open + 1, name.length() - 1));
+            if (!members.isEmpty()) {
+                members.forEach(member -> parts.add(prefix + member));
+                return;
+            }
+        }
+        parts.add(name);
+    }
+
+    /** Where the brace of {@code <prefix>.{<list>}} opens, or -1 for any other name. */
+    private static int memberListStart(String name) {
+        int open = name.indexOf('{');
+        if (open < 2 || name.charAt(open - 1) != '.' || isRoute(name)) {
+            return -1;
+        }
+        int depth = 0;
+        for (int i = open; i < name.length(); i++) {
+            depth = nesting(depth, name.charAt(i), '{', '}');
+            if (depth == 0) {
+                return i == name.length() - 1 ? open : -1;
+            }
+        }
+        return -1;
     }
 
     private String answerAll(Call call, List<String> asked, int[] budget) {

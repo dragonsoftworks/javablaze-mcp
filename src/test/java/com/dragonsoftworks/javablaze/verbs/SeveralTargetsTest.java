@@ -121,4 +121,56 @@ class SeveralTargetsTest {
         assertEquals(10, out.lines().filter(l -> l.startsWith("== ")).count(), out);
         return out;
     }
+
+    @Test
+    void aMemberListAnswersSourceAsTheNamesWrittenOut(@TempDir Path root) throws Exception {
+        Grammar g = project(root);
+        assertEquals(g.answer("source A.one(), A.two"), g.answer("source A.{one(),two}"));
+    }
+
+    @Test
+    void aMemberListAnswersTheOtherToolsAsTheNamesWrittenOut(@TempDir Path root) throws Exception {
+        Grammar g = project(root);
+        for (String tool : List.of("used_by", "calls", "search")) {
+            assertEquals(g.answer(tool + " A.one, A.two"), g.answer(tool + " A.{one,two}"), tool);
+        }
+    }
+
+    @Test
+    void aMemberListStandsInsideALongerList(@TempDir Path root) throws Exception {
+        Grammar g = project(root);
+        assertEquals(g.answer("source A.one, A.two, Use.u"), g.answer("source A.{one,two}, Use.u"));
+    }
+
+    @Test
+    void theMemberListSplitsByTheRulesOfATargetList() {
+        assertEquals(
+                List.of("A.m(int, String)", "A.n(Map<K, V>)", "A.o"),
+                Grammar.splitTargets("A.{ m(int, String), n(Map<K, V>),, o }"));
+    }
+
+    @Test
+    void theNamesOfAMemberListCountAfterItIsWrittenOut(@TempDir Path root) throws Exception {
+        String members =
+                IntStream.range(0, 11).mapToObj(i -> "m" + i).collect(Collectors.joining(","));
+        String out = project(root).answer("used_by A.{" + members + ",m0}");
+        assertTrue(out.startsWith("At most 10 targets; answering the first 10 of 11.\n"), out);
+        assertTrue(out.contains("== A.m9\n"), out);
+        assertFalse(out.contains("== A.m10"), out);
+    }
+
+    @Test
+    void routesEmptyListsAndOpenBracesStayAsWritten() {
+        assertEquals(
+                List.of("A.one", "GET /files/x.{ext}", "A.{}", "A.{ , }", "A.{one, B.x"),
+                Grammar.splitTargets("A.{one}, GET /files/x.{ext}, A.{}, A.{ , }, A.{one, B.x"));
+    }
+
+    @Test
+    void aListOfOneAnswersAsThatNameWithoutAHeader(@TempDir Path root) throws Exception {
+        Grammar g = project(root);
+        String out = g.answer("used_by A.{one}");
+        assertFalse(out.contains("=="), out);
+        assertEquals(g.answer("used_by A.one"), out);
+    }
 }
