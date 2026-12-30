@@ -54,6 +54,23 @@ class MapStructCallsTest {
     }
 
     @Test
+    void aTestOfTheMapperIsATestOfAFieldTheMapperReadsByName(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/test/java/app/UserMapperTest.java",
+                """
+                package app;
+                import org.junit.jupiter.api.Test;
+                class UserMapperTest {
+                    UserMapper mapper;
+                    @Test void maps() { mapper.toEntity(null); }
+                }
+                """);
+        String tests = project(root, SAMPLE).answer("tests UserForm.password");
+        assertTrue(tests.contains("UserMapperTest"), tests);
+    }
+
+    @Test
     void ownQualifiedMethodsAndUsedTypeHelpersAreCalled(@TempDir Path root) throws Exception {
         String source =
                 """

@@ -179,6 +179,7 @@ final class JavaTests {
         List<FMethod> users = new ArrayList<>(target.users());
         if (target.onward()) {
             lookup.memberUses(target.members(), false).forEach(u -> users.add(u.ctx().method));
+            users.addAll(new NamedUses(lookup).users(target.members()));
         }
         for (FType t : target.types()) {
             lookup.typeUses(List.of(t), t.simple, false).forEach(u -> users.add(u.ctx().method));
