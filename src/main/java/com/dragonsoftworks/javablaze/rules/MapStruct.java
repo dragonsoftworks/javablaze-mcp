@@ -19,6 +19,7 @@ import org.eclipse.jdt.internal.compiler.ast.TrueLiteral;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -32,6 +33,7 @@ public final class MapStruct {
     private static final String MAPPING = "Mapping";
     private static final String MAPPINGS = "Mappings";
     private static final String INHERIT_INVERSE = "InheritInverseConfiguration";
+    private static final String INHERIT_CONFIGURATION = "InheritConfiguration";
 
     private static final String TARGET = "MappingTarget";
 
@@ -108,6 +110,7 @@ public final class MapStruct {
         }
         String source = null;
         String target = null;
+        String expression = null;
         boolean ignore = false;
         for (MemberValuePair p : na.memberValuePairs) {
             String name = new String(p.name);
@@ -115,31 +118,67 @@ public final class MapStruct {
                 source = Literals.concat(p.value, consts, src);
             } else if ("target".equals(name)) {
                 target = Literals.concat(p.value, consts, src);
+            } else if ("expression".equals(name)) {
+                expression = Literals.concat(p.value, consts, src);
             } else if ("ignore".equals(name)) {
                 ignore = p.value instanceof TrueLiteral;
             }
         }
-        if (target != null || source != null) {
-            out.add(new FieldMapping(source, target, ignore));
+        if (target != null || source != null || expression != null) {
+            out.add(new FieldMapping(source, target, ignore, expression));
         }
+    }
+
+    /** The Java code of each {@code expression = "java(...)"} mapping, in order. */
+    public static List<String> javaExpressions(List<FieldMapping> mappings) {
+        List<String> out = new ArrayList<>();
+        for (FieldMapping mapping : mappings) {
+            String code = javaCode(mapping.expression());
+            if (code != null) {
+                out.add(code);
+            }
+        }
+        return out;
+    }
+
+    private static String javaCode(String expression) {
+        if (expression == null) {
+            return null;
+        }
+        String trimmed = expression.strip();
+        if (!trimmed.startsWith("java(") || !trimmed.endsWith(")")) {
+            return null;
+        }
+        return trimmed.substring(5, trimmed.length() - 1);
     }
 
     /** The method named by {@code @InheritInverseConfiguration}, or null when absent. */
     public static String inheritInverse(
             Annotation[] anns, UnaryOperator<String> consts, char[] src) {
+        return inherited(anns, INHERIT_INVERSE, consts, src);
+    }
+
+    /** The method named by {@code @InheritConfiguration}, or null when absent. */
+    public static String inheritConfiguration(
+            Annotation[] anns, UnaryOperator<String> consts, char[] src) {
+        return inherited(anns, INHERIT_CONFIGURATION, consts, src);
+    }
+
+    private static String inherited(
+            Annotation[] anns, String annotation, UnaryOperator<String> consts, char[] src) {
         if (anns == null) {
             return null;
         }
         String name = null;
         for (Annotation a : anns) {
-            if (name == null && INHERIT_INVERSE.equals(Names.annotationName(a))) {
-                name = inverseName(a, consts, src);
+            if (name == null && annotation.equals(Names.annotationName(a))) {
+                name = annotationName(a, consts, src);
             }
         }
         return name;
     }
 
-    private static String inverseName(Annotation a, UnaryOperator<String> consts, char[] src) {
+    private static String annotationName(Annotation a, UnaryOperator<String> consts, char[] src) {
         if (!(a instanceof NormalAnnotation na) || na.memberValuePairs == null) {
             return "";
         }
@@ -200,18 +239,55 @@ public final class MapStruct {
         return out;
     }
 
-    /** A method's own mappings, then those its named inverse method gives it. */
+    /** A method's own mappings, then those its named configuration or inverse give it. */
     private static List<FieldMapping> effectiveMappings(Bean mapper, FMethod method) {
+        return effectiveMappings(
+                mapper, method, Collections.newSetFromMap(new IdentityHashMap<>()));
+    }
+
+    private static List<FieldMapping> effectiveMappings(
+            Bean mapper, FMethod method, Set<FMethod> seen) {
         List<FieldMapping> out = new ArrayList<>(method.mappings);
-        if (method.inheritInverse == null || method.inheritInverse.isBlank()) {
+        if (!seen.add(method)) {
             return out;
         }
-        mapper.methods().stream()
-                .map(Bean.Declared::method)
-                .filter(f -> f != method && f.name.equals(method.inheritInverse))
-                .findFirst()
-                .ifPresent(forward -> addInverse(method, forward, out));
+        if (method.inheritForward != null && !method.inheritForward.isBlank()) {
+            FMethod forward = named(mapper, method, method.inheritForward);
+            if (forward != null) {
+                addForward(effectiveMappings(mapper, forward, seen), out);
+            }
+        }
+        if (method.inheritInverse != null && !method.inheritInverse.isBlank()) {
+            FMethod forward = named(mapper, method, method.inheritInverse);
+            if (forward != null) {
+                addInverse(method, forward, out);
+            }
+        }
         return out;
+    }
+
+    private static FMethod named(Bean mapper, FMethod method, String name) {
+        return mapper.methods().stream()
+                .map(Bean.Declared::method)
+                .filter(f -> f != method && f.name.equals(name))
+                .findFirst()
+                .orElse(null);
+    }
+
+    private static void addForward(List<FieldMapping> forward, List<FieldMapping> out) {
+        Set<String> overridden = new HashSet<>();
+        for (FieldMapping mapping : out) {
+            if (mapping.target() != null) {
+                overridden.add(mapping.target());
+            }
+        }
+        for (FieldMapping mapping : forward) {
+            if (mapping.target() != null
+                    && !mapping.target().isBlank()
+                    && overridden.add(mapping.target())) {
+                out.add(mapping);
+            }
+        }
     }
 
     private static void addInverse(FMethod method, FMethod forward, List<FieldMapping> out) {
@@ -223,7 +299,9 @@ public final class MapStruct {
         }
         for (FieldMapping mapping : forward.mappings) {
             if (invertible(mapping) && !overridden.contains(mapping.source())) {
-                out.add(new FieldMapping(mapping.target(), mapping.source(), mapping.ignore()));
+                out.add(
+                        new FieldMapping(
+                                mapping.target(), mapping.source(), mapping.ignore(), null));
             }
         }
     }

@@ -192,6 +192,7 @@ final class Extractor extends TypeVisitor {
                         ? new Unknown()
                         : ExpressionReader.declaredOrArray(md.returnType);
         FMethod m = cursor.ctx().method;
+        MapStructExpressions.add(cursor.file, m, calls.sites, names.members);
         boolean bean = m != null && m.owner.beanMethods.containsKey(m.name);
         returned.push(new Body(wanted, bean ? m : null));
         return true;

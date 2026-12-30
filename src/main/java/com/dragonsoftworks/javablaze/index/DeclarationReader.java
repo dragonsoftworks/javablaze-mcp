@@ -426,6 +426,8 @@ final class DeclarationReader {
         }
         m.mappings.addAll(MapStruct.mappings(md.annotations, cursor.consts::get, cursor.src));
         m.inheritInverse = MapStruct.inheritInverse(md.annotations, cursor.consts::get, cursor.src);
+        m.inheritForward =
+                MapStruct.inheritConfiguration(md.annotations, cursor.consts::get, cursor.src);
         m.listens.addAll(SpringRules.listenedClasses(md.annotations));
         binder.methodKeys(t, md, m.name);
         m.runs.addAll(
