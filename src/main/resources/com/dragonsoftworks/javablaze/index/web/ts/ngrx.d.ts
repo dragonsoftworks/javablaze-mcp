@@ -38,6 +38,49 @@ export declare function createFeatureSelector<S, R>(name: string): MemoizedSelec
 export declare function createReducer<S>(initial: S, ...ons: ReducerTypes<S>[]): ActionReducer<S>;
 
 export declare function type<T>(): T;
+
+export interface Dictionary<T> {
+  [id: string]: T;
+}
+export type IdSelector<T> = (entity: T) => string | number;
+export interface Update<T> {
+  id: string | number;
+  changes: Partial<T>;
+}
+export interface EntityState<T> {
+  ids: Array<string | number>;
+  entities: Dictionary<T>;
+}
+export interface EntitySelectors<T, V> {
+  selectIds: (state: V) => Array<string | number>;
+  selectEntities: (state: V) => Dictionary<T>;
+  selectAll: (state: V) => T[];
+  selectTotal: (state: V) => number;
+}
+export interface EntityAdapter<T> {
+  getInitialState(): EntityState<T>;
+  getInitialState<S>(state: S): S;
+  getSelectors(): EntitySelectors<T, EntityState<T>>;
+  getSelectors<V>(selectState: (state: V) => EntityState<T>): EntitySelectors<T, V>;
+  addOne<S>(entity: T, state: S): S;
+  addMany<S>(entities: T[], state: S): S;
+  setAll<S>(entities: T[], state: S): S;
+  setOne<S>(entity: T, state: S): S;
+  setMany<S>(entities: T[], state: S): S;
+  removeOne<S>(key: string | number, state: S): S;
+  removeMany<S>(keys: Array<string | number>, state: S): S;
+  removeAll<S>(state: S): S;
+  updateOne<S>(update: Update<T>, state: S): S;
+  updateMany<S>(updates: Update<T>[], state: S): S;
+  upsertOne<S>(entity: T, state: S): S;
+  upsertMany<S>(entities: T[], state: S): S;
+  mapOne<S>(update: { id: string | number; map: (entity: T) => T }, state: S): S;
+  map<S>(map: (entity: T) => T, state: S): S;
+}
+export declare function createEntityAdapter<T>(options?: {
+  selectId?: IdSelector<T>;
+  sortComparer?: false | ((a: T, b: T) => number);
+}): EntityAdapter<T>;
 export declare function entityConfig<C, E>(
   config: C & { entity: E; selectId?: (entity: E) => any },
 ): C;

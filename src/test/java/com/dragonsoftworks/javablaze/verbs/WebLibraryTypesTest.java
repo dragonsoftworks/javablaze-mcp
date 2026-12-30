@@ -1,6 +1,7 @@
 package com.dragonsoftworks.javablaze.verbs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
@@ -138,6 +139,35 @@ class WebLibraryTypesTest {
             toSignal(o$)()!.t;
             Optional(one)!.t;
             """;
+
+    @Test
+    void entityAdapterReadsItsEntityType(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(
+                root,
+                "web/src/code.ts",
+                "import { createEntityAdapter, EntityState } from '@ngrx/entity';\n"
+                    + "import { createFeatureSelector } from '@ngrx/store';\n"
+                    + "export interface Crate { crateNum: number; weight: number }\n"
+                    + "export interface CrateState extends EntityState<Crate> { selected: number"
+                    + " }\n"
+                    + "export const adapter = createEntityAdapter<Crate>({ selectId: (c) =>"
+                    + " c.crateNum });\n"
+                    + "export const initial = adapter.getInitialState({ selected: 0 });\n"
+                    + "export const added = adapter.addOne({ crateNum: 1, weight: 2 }, initial);\n"
+                    + "export const updated = adapter.updateOne({ id: 1, changes: { weight: 3 } },"
+                    + " initial);\n"
+                    + "export const all ="
+                    + " adapter.getSelectors(createFeatureSelector<CrateState>('crates')).selectAll;\n"
+                    + "export const fromState = adapter.getSelectors().selectAll(initial);\n"
+                    + "export function read() { return all(initial)[0].weight +"
+                    + " fromState[0].weight; }\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String id = FlatRows.of(g.answer("used_by Crate.crateNum"));
+        assertTrue(id.contains("code.ts:5"), id);
+        String weight = FlatRows.of(g.answer("used_by Crate.weight"));
+        assertTrue(weight.contains("code.ts:11"), weight);
+    }
 
     @Test
     void everyCaseUsesTheMemberOfTheTypeThatFlows(@TempDir Path root) throws Exception {
