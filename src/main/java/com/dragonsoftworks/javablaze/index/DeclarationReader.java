@@ -12,6 +12,7 @@ import com.dragonsoftworks.javablaze.rules.MapStruct;
 import com.dragonsoftworks.javablaze.rules.spring.BeanNames;
 import com.dragonsoftworks.javablaze.rules.spring.SpringFunctional;
 import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
+import com.dragonsoftworks.javablaze.rules.support.AnnotationText;
 import com.dragonsoftworks.javablaze.rules.support.Literals;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
@@ -85,6 +86,10 @@ final class DeclarationReader {
     /** Keeps what the annotation strings of a declaration name, for when every type is known. */
     private void keepStrings(Ctx ctx, Annotation[] anns, TypeReference declared) {
         WrittenUses.keep(cursor.written, ctx, anns, cursor.consts::get, cursor::line, declared);
+        for (Annotation a : anns == null ? new Annotation[0] : anns) {
+            AnnotationText.classes(
+                    a, type -> cursor.file.annotationClasses.add(Names.typePath(type)));
+        }
     }
 
     /** Adds the written annotations of a declaration, by simple and qualified written name. */

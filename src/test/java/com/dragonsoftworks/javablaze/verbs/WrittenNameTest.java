@@ -183,4 +183,49 @@ class WrittenNameTest {
         assertTrue(tax.contains("Dao.wipe"), tax);
         assertFalse(tax.contains("Repo.nativeOne"), tax);
     }
+
+    @Test
+    void aDltHandlerIsAnEntryPoint(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Jobs.java",
+                "package p;\n"
+                        + "class Jobs {\n"
+                        + "  @KafkaListener(topics = \"t\") void on(String s) {}\n"
+                        + "  @DltHandler void dead(String s) {}\n"
+                        + "}\n");
+        String out = ask(root, "entry_points");
+        assertTrue(out.contains("Jobs.dead"), out);
+    }
+
+    @Test
+    void unusedLeavesOutConstructorsAFrameworkCalls(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "p/Codec.java", "package p; class Codec { public Codec() {} }");
+        Fixtures.write(
+                root,
+                "p/Dto.java",
+                "package p; class Dto { @JsonDeserialize(using = Codec.class) String a; }");
+        Fixtures.write(
+                root,
+                "p/Check.java",
+                "package p; class Check implements ConstraintValidator<Ok, String> {"
+                        + " public Check() {} }");
+        Fixtures.write(
+                root, "p/Base.java", "package p; abstract class Base extends QuartzJobBean {}");
+        Fixtures.write(
+                root,
+                "p/Nightly.java",
+                "package p; class Nightly extends Base { public Nightly() {} }");
+        Fixtures.write(root, "p/Plain.java", "package p; class Plain { public Plain() {} }");
+        Fixtures.write(
+                root,
+                "p/Use.java",
+                "package p; class Use { static void main(String[] a) { Object[] all = {Codec.class,"
+                        + " Check.class, Nightly.class, Plain.class}; } }");
+        String out = ask(root, "unused");
+        assertTrue(out.contains("Plain.<init>"), out);
+        assertFalse(out.contains("Check.<init>"), out);
+        assertFalse(out.contains("Nightly.<init>"), out);
+        assertFalse(out.contains("Codec.<init>"), out);
+    }
 }

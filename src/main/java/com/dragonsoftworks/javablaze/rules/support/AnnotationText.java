@@ -4,14 +4,17 @@ import org.eclipse.jdt.internal.compiler.ast.ASTNode;
 import org.eclipse.jdt.internal.compiler.ast.Annotation;
 import org.eclipse.jdt.internal.compiler.ast.ArrayInitializer;
 import org.eclipse.jdt.internal.compiler.ast.BinaryExpression;
+import org.eclipse.jdt.internal.compiler.ast.ClassLiteralAccess;
 import org.eclipse.jdt.internal.compiler.ast.Expression;
 import org.eclipse.jdt.internal.compiler.ast.MemberValuePair;
 import org.eclipse.jdt.internal.compiler.ast.OperatorIds;
 import org.eclipse.jdt.internal.compiler.ast.QualifiedNameReference;
 import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
 import org.eclipse.jdt.internal.compiler.ast.StringLiteral;
+import org.eclipse.jdt.internal.compiler.ast.TypeReference;
 
 import java.util.Arrays;
+import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
@@ -29,6 +32,25 @@ public final class AnnotationText {
         String name = Names.annotationName(a);
         for (MemberValuePair p : a.memberValuePairs()) {
             walk(name, new String(p.name), p.value, consts, found);
+        }
+    }
+
+    /** Gives every class literal of the annotation, as written. */
+    public static void classes(Annotation a, Consumer<TypeReference> found) {
+        for (MemberValuePair p : a.memberValuePairs()) {
+            classesIn(p.value, found);
+        }
+    }
+
+    private static void classesIn(Expression e, Consumer<TypeReference> found) {
+        if (e instanceof ArrayInitializer ai) {
+            for (Expression x : ai.expressions == null ? new Expression[0] : ai.expressions) {
+                classesIn(x, found);
+            }
+        } else if (e instanceof Annotation nested) {
+            classes(nested, found);
+        } else if (e instanceof ClassLiteralAccess c) {
+            found.accept(c.type);
         }
     }
 

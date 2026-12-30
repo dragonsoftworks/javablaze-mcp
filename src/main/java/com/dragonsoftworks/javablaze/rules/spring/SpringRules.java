@@ -172,7 +172,10 @@ public final class SpringRules {
 
     /** The method annotation of a class listener, to the class annotation it serves. */
     public static final Map<String, String> HANDLERS =
-            Map.of("KafkaHandler", "KafkaListener", "RabbitHandler", "RabbitListener");
+            Map.of(
+                    "KafkaHandler", "KafkaListener",
+                    "DltHandler", "KafkaListener",
+                    "RabbitHandler", "RabbitListener");
 
     /** The attributes of a broker listener that name what it consumes. */
     static final List<String> CHANNEL_ATTRS = List.of("topics", "topicPattern", "queues");

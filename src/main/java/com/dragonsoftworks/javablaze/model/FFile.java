@@ -35,4 +35,7 @@ public final class FFile {
     public FFile(String path) {
         this.path = Objects.requireNonNull(path);
     }
+
+    /** The classes an annotation of this file names by a class literal, as written. */
+    public final java.util.Set<String> annotationClasses = new java.util.LinkedHashSet<>();
 }
