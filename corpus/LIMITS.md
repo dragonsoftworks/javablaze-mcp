@@ -47,3 +47,14 @@ Truth: halo `corpus/tools/requests-axios.mjs` (368 rows), thingsboard `corpus/to
 
 | a local app | request | call through a hook that takes an options object (`hook({ url, ... })`) whose body binds `fetchFn = fetch` by default parameter and passes it on | about 160 | No public-framework name and no second corpus app shows the shape, so no general rule is written; a hook name in a rules table would fit one app. |
 | a local app | request | `apiFetch(url, { method, headers })` inside a mutation callback, 2 sites with a literal path | 2 | Not classified further; the wrapper and the verb override read on the other sites. |
+
+## Shapes that are not read
+
+Correct code whose rows are missing or keep a wildcard; no wrong row is known for them.
+
+| area | shape | what happens |
+|---|---|---|
+| URL values | an array pattern (`const [a] = X`), a `useFactory` provider, an object with a spread, `NAME.join('/')` in a route path constant | The value is unknown and counts as a base or a wildcard. |
+| interceptors | the request is sent inside a callback (`switchMap(() => next(req.clone(...)))`), in a `try`, or tested by a helper of its own (`if (this.isAbsolute(req.url))`) | The interceptor cannot be read, so URLs stay as the code states them. |
+| beans in tests | an injected field whose type also has a fake in the test sources | Each implementation is kept: which one runs depends on the test's configuration. |
+| choices | a `switch` over a constant argument | Each arm's value is kept; only `? :` is narrowed by a known argument. |
