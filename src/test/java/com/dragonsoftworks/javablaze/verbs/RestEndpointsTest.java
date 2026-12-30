@@ -280,6 +280,39 @@ class RestEndpointsTest {
     }
 
     @Test
+    void aMappingTwoAnnotationsDeepStillCounts(@TempDir Path root) throws Exception {
+        Path p = root.resolve("src/main/java/p");
+        Files.createDirectories(p);
+        Files.writeString(
+                p.resolve("ApiController.java"),
+                "package p;\n"
+                        + "import org.springframework.web.bind.annotation.RequestMapping;\n"
+                        + "@RequestMapping(\"/api\")\n"
+                        + "@interface ApiController {}\n");
+        Files.writeString(
+                p.resolve("AdminController.java"),
+                "package p;\n" + "@ApiController\n" + "@interface AdminController {}\n");
+        Files.writeString(
+                p.resolve("Ping.java"),
+                "package p;\n"
+                        + "import org.springframework.web.bind.annotation.GetMapping;\n"
+                        + "@GetMapping(\"/ping\")\n"
+                        + "@interface Ping {}\n");
+        Files.writeString(
+                p.resolve("Health.java"), "package p;\n" + "@Ping\n" + "@interface Health {}\n");
+        Files.writeString(
+                p.resolve("Users.java"),
+                "package p;\n"
+                        + "@AdminController\n"
+                        + "class Users {\n"
+                        + "  @Health\n"
+                        + "  String health() { return \"\"; }\n"
+                        + "}\n");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("entry_points");
+        assertTrue(out.contains("GET /api/ping -> Users.health"), out);
+    }
+
+    @Test
     void feignClientInterfaceIsNotAnEndpoint(@TempDir Path root) throws Exception {
         String out =
                 entries(

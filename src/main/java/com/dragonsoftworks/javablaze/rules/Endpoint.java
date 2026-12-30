@@ -70,9 +70,20 @@ public final class Endpoint {
 
     /**
      * What a project annotation declaration contributes when another file uses it: the class paths
-     * (null without a class-level mapping), the members that alias a path, and the routes.
+     * (null without a class-level mapping), the members that alias a path, the routes, and the full
+     * names of the annotations on it.
      */
-    public record Meta(List<String> bases, List<String> pathAttrs, List<RouteMeta> routes) {}
+    public record Meta(
+            List<String> bases,
+            List<String> pathAttrs,
+            List<RouteMeta> routes,
+            List<String> carried) {
+
+        /** Whether the declaration itself maps a class or a method. */
+        public boolean maps() {
+            return bases != null || !routes.isEmpty();
+        }
+    }
 
     /** One route a meta-annotation declares: verb and fixed paths. */
     public record RouteMeta(String verb, List<String> paths, List<String> unlessOwnerHas) {}
@@ -147,16 +158,15 @@ public final class Endpoint {
                 return ownPrefix(a, rule, td, s);
             }
         }
-        for (Annotation a : anns) {
-            Meta meta = metaFor(a, s);
-            if (meta != null && meta.bases() != null) {
-                List<String> paths = MetaAliases.paths(a, meta.pathAttrs(), meta.bases(), s);
-                return paths.isEmpty()
-                        ? Optional.empty()
-                        : Optional.of(new Prefix(a.sourceStart, paths));
-            }
-        }
-        return Optional.empty();
+        return MetaAliases.carried(anns, s, meta -> meta.bases() != null)
+                .flatMap(c -> carriedPrefix(c, s));
+    }
+
+    private static Optional<Prefix> carriedPrefix(MetaAliases.Carried c, Source s) {
+        List<String> paths = MetaAliases.paths(c.at(), c.meta().pathAttrs(), c.meta().bases(), s);
+        return paths.isEmpty()
+                ? Optional.empty()
+                : Optional.of(new Prefix(c.at().sourceStart, paths));
     }
 
     private Optional<Prefix> ownPrefix(Annotation a, Rule rule, TypeDeclaration td, Source s) {
@@ -170,7 +180,7 @@ public final class Endpoint {
     }
 
     /** What a project annotation declaration means when another file uses it; null when none. */
-    public Meta meta(TypeDeclaration td, Source s) {
+    public Meta meta(TypeDeclaration td, Source s, List<String> carried) {
         if (TypeDeclaration.kind(td.modifiers) != TypeDeclaration.ANNOTATION_TYPE_DECL) {
             return null;
         }
@@ -187,10 +197,10 @@ public final class Endpoint {
                 addMetaRoutesOf(a, rule, s, routes);
             }
         }
-        if (bases == null && routes.isEmpty()) {
+        if (bases == null && routes.isEmpty() && carried.isEmpty()) {
             return null;
         }
-        return new Meta(bases, MetaAliases.members(td, s, this::mapping), routes);
+        return new Meta(bases, MetaAliases.members(td, s, this::mapping), routes, carried);
     }
 
     /** Whether an annotation of this simple name maps a class or a method. */
@@ -205,11 +215,6 @@ public final class Endpoint {
         for (String verb : verbs(a, rule)) {
             routes.add(new RouteMeta(verb, fixed, rule.unlessOwnerHas()));
         }
-    }
-
-    private Meta metaFor(Annotation a, Source s) {
-        String written = Names.typePath(a.type);
-        return written == null || s.meta() == null ? null : s.meta().apply(written);
     }
 
     /**
@@ -312,7 +317,13 @@ public final class Endpoint {
                 mapped = true;
             }
         }
-        mapped |= own || carriedRoutes(anns, md, type, s, seen, found);
+        if (!own) {
+            Optional<MetaAliases.Carried> carried =
+                    MetaAliases.carried(anns, s, m -> !m.routes().isEmpty());
+            carried.ifPresent(c -> addMetaRoutes(c, md, type, s, seen, found));
+            mapped |= carried.isPresent();
+        }
+        mapped |= own;
         if (!mapped && hasBody(md)) {
             inheritedRoutes(md, type, s, seen, found);
         }
@@ -335,32 +346,15 @@ public final class Endpoint {
         }
     }
 
-    /** The routes of the first annotation that carries a mapping; whether there is one. */
-    private boolean carriedRoutes(
-            Annotation[] anns,
-            AbstractMethodDeclaration md,
-            Declaring type,
-            Source s,
-            Set<String> seen,
-            List<Route> found) {
-        for (Annotation a : anns) {
-            Meta meta = metaFor(a, s);
-            if (meta != null && !meta.routes().isEmpty()) {
-                addMetaRoutes(a, meta, md, type, s, seen, found);
-                return true;
-            }
-        }
-        return false;
-    }
-
     private void addMetaRoutes(
-            Annotation a,
-            Meta meta,
+            MetaAliases.Carried carried,
             AbstractMethodDeclaration md,
             Declaring type,
             Source s,
             Set<String> seen,
             List<Route> found) {
+        Annotation a = carried.at();
+        Meta meta = carried.meta();
         for (RouteMeta route : meta.routes()) {
             if (clientOwner(route.unlessOwnerHas(), type.anns(), s.file())) {
                 continue;

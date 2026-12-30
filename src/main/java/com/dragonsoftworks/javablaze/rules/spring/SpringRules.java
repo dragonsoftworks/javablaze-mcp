@@ -388,7 +388,7 @@ public final class SpringRules {
                                         .orElse(null),
                                 consts.superFqns(td),
                                 endpoint.inheritedMethods(td, source),
-                                endpoint.meta(td, source)));
+                                endpoint.meta(td, source, SpringMeta.carried(td, consts))));
             }
             if (!consts.superFqns(td).isEmpty() && endpoint.mapped(td, source.file())) {
                 out.inheritCandidate = true;

@@ -14,11 +14,52 @@ import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Predicate;
 
-/** Annotation members that alias a path attribute through {@code @AliasFor}. */
+/**
+ * What a use of a project annotation takes from its declaration: the nearest mapping and the
+ * members that alias a path through {@code @AliasFor}.
+ */
 final class MetaAliases {
     private MetaAliases() {}
+
+    /** An annotation and the mapping it carries. */
+    record Carried(Annotation at, Endpoint.Meta meta) {}
+
+    /**
+     * The first annotation that carries what is wanted itself, else the first whose own annotations
+     * do: the nearest wins, and nothing deeper is read.
+     */
+    static Optional<Carried> carried(
+            Annotation[] anns, Endpoint.Source s, Predicate<Endpoint.Meta> wanted) {
+        for (Annotation a : anns) {
+            Endpoint.Meta meta = metaFor(a, s);
+            if (meta != null && wanted.test(meta)) {
+                return Optional.of(new Carried(a, meta));
+            }
+        }
+        for (Annotation a : anns) {
+            Endpoint.Meta meta = metaFor(a, s);
+            for (String name : meta == null ? List.<String>of() : meta.carried()) {
+                Endpoint.Meta deep = s.meta().apply(name);
+                if (deep != null && wanted.test(deep)) {
+                    // its aliasing members are not written at this use
+                    return Optional.of(
+                            new Carried(
+                                    a,
+                                    new Endpoint.Meta(
+                                            deep.bases(), List.of(), deep.routes(), List.of())));
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static Endpoint.Meta metaFor(Annotation a, Endpoint.Source s) {
+        String written = Names.typePath(a.type);
+        return written == null ? null : s.meta().apply(written);
+    }
 
     /** The paths a use of the annotation writes into an aliasing member, else the fallback. */
     static List<String> paths(

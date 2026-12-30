@@ -8,6 +8,7 @@ import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.Annotation;
 import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.IntUnaryOperator;
@@ -49,6 +50,19 @@ final class SpringMeta {
         return ctx.getOrDefault(fqn, NONE).meta();
     }
 
+    /** The full names of the annotations on a declaration, those of the JDK left out. */
+    static List<String> carried(TypeDeclaration td, SpringConstants consts) {
+        List<String> out = new ArrayList<>();
+        for (int i = 0; td.annotations != null && i < td.annotations.length; i++) {
+            String written = Names.typePath(td.annotations[i].type);
+            String fqn = written == null ? null : consts.qualifyType(td, written);
+            if (fqn != null && !fqn.startsWith("java.")) {
+                out.add(fqn);
+            }
+        }
+        return out;
+    }
+
     /** Records the annotation types a file names, so a meta-annotation triggers a reread. */
     static void collectRefs(
             List<TypeDeclaration> types, SpringConstants consts, SpringRules.Result out) {
@@ -82,11 +96,17 @@ final class SpringMeta {
     /** Whether one of the named annotations is a project meta-annotation with endpoint meaning. */
     static boolean needsReread(SpringRules.Result r, Map<String, SpringRules.TypeFacts> ctx) {
         for (String ref : r.metaRefs) {
-            SpringRules.TypeFacts facts = ctx.get(ref);
-            if (facts != null && facts.meta() != null) {
+            Endpoint.Meta meta = ctx.getOrDefault(ref, NONE).meta();
+            if (meta != null
+                    && (meta.maps() || meta.carried().stream().anyMatch(n -> maps(n, ctx)))) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static boolean maps(String fqn, Map<String, SpringRules.TypeFacts> ctx) {
+        Endpoint.Meta meta = ctx.getOrDefault(fqn, NONE).meta();
+        return meta != null && meta.maps();
     }
 }
