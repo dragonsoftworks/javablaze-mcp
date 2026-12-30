@@ -191,6 +191,7 @@ class SuggestionsTest {
         assertEquals(
                 "Not found: Invoice.stats\nmembers: search Invoice.*",
                 g.answer("used_by Invoice.stats"));
+        assertFalse(g.answer("used_by Invoice.<init>(int,int)").contains("members:"));
         String part = g.answer("used_by Invoice.placeOrder");
         assertTrue(part.contains("Invoice.place(int)") && !part.contains("members:"), part);
     }

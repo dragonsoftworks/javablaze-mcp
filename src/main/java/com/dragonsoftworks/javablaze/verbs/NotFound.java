@@ -39,7 +39,7 @@ final class NotFound {
         if (name.owner() != null && name.typeExists() && !own) {
             // the type is real and has nothing like it: what it does have beats strangers
             picks = picks.stream().filter(p -> p.tier() < Pick.FAR).toList();
-            if (!"*".equals(name.member())) {
+            if (!"*".equals(name.member()) && !"<init>".equals(name.member())) {
                 out.append("\nmembers: search ").append(name.owner()).append(".*");
             }
         }

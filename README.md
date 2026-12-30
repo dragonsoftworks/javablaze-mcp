@@ -228,6 +228,8 @@ target answers as before. `Order.{place,cancel}` names several members of one ty
 other parameters or on a related type (sharing a camel-case word or a small edit away, closest first), same type or
 member ignoring case, then a small edit distance, then a type whose name contains the asked type name; for a route, the
 routes that share most of its path. A suggestion never answers for the name asked.
+When the type is real and has nothing like the member, the reply names the `search` that lists its members; a path to a
+file that has no outline is answered with a hint to read it directly.
 
 Ask these before `grep` for who-uses and where-is questions, and use `source` for a known method, field or type.
 `grep` and `Read` stay right for other source text, string literals and copying a code pattern.

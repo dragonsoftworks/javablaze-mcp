@@ -125,7 +125,8 @@ is followed by up to five `did you mean  file:line  name` rows of real names fro
 from the same member name with other parameters or on another type, keeping a type that shares a camel-case word with
 the asked type or is a small edit away, closest first; then the same type or member ignoring case; then a small edit
 distance; then a type whose simple name contains the asked type name. When the asked type exists, its own similar
-members come before types and the type itself is not suggested; a suggestion never answers for the name asked, and no
+members come before types and the type itself is not suggested; when it has none, `members: search Type.*` stands instead
+of names from other types that are only spelled alike; a suggestion never answers for the name asked, and no
 suggestion leaves the reply as before. Replies are text rows `file:line  subject  [tags]` in sections of 100 rows
 (`Reply`). Neighbouring rows of one section that stand in one file are printed under one line with the path, each as
 `:line  subject  [tags]`; a verb hands `Reply` rows as data. A folded `xN` row names its other lines in its tag bracket
