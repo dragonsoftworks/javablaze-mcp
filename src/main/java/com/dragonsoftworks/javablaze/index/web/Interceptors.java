@@ -120,7 +120,7 @@ final class Interceptors {
         for (Map<String, WebNode> row : syntax.query(file, text, HttpRules.interceptors())) {
             WebNode given = row.get("given");
             List<WebNode> names =
-                    "arguments".equals(given.kind()) ? elements(given) : List.of(given);
+                    "arguments".equals(given.kind()) ? elements(file, given) : List.of(given);
             for (WebNode name : names) {
                 if (!"identifier".equals(name.kind())) {
                     return false;
@@ -135,11 +135,27 @@ final class Interceptors {
     }
 
     /** The elements of the array an argument list holds, or the arguments when it is no array. */
-    private static List<WebNode> elements(WebNode arguments) {
+    private List<WebNode> elements(String file, WebNode arguments) {
         List<WebNode> args = FileInfo.named(arguments);
-        boolean array = args.size() == 1 && "array".equals(args.get(0).kind());
-        // a list held by a name is not read: its node stands for itself and is no interceptor
-        return array ? FileInfo.named(args.get(0)) : List.of(arguments);
+        if (args.size() == 1) {
+            WebNode array = array(file, args.get(0));
+            if (array != null) {
+                return FileInfo.named(array);
+            }
+        }
+        // a list held by a name that is not read stands for itself and is no interceptor
+        return List.of(arguments);
+    }
+
+    private @Nullable WebNode array(String file, WebNode node) {
+        WebNode value = "identifier".equals(node.kind()) ? held(file, node) : node;
+        value = value == null ? null : Fold.unwrap(value);
+        return value != null && "array".equals(value.kind()) ? value : null;
+    }
+
+    private @Nullable WebNode held(String file, WebNode name) {
+        Resolve.Binding b = name.text() == null ? null : resolve.bind(file, name.text());
+        return b == null ? null : resolve.declared(b);
     }
 
     /** The prefix an interceptor puts, "" when it leaves the URL, null when that is not known. */
@@ -301,7 +317,22 @@ final class Interceptors {
                     || statement.child("alternative") != null) {
                 return false;
             }
-            WebNode test = Fold.unwrap(condition);
+            return hostCheck(Fold.unwrap(condition));
+        }
+
+        /** Whether a test is {@code req.url.startsWith('http...')} or an {@code ||} of them. */
+        private boolean hostCheck(WebNode test) {
+            if ("binary_expression".equals(test.kind())) {
+                WebNode op = test.child("operator");
+                WebNode left = test.child("left");
+                WebNode right = test.child("right");
+                return op != null
+                        && "||".equals(op.kind())
+                        && left != null
+                        && right != null
+                        && hostCheck(Fold.unwrap(left))
+                        && hostCheck(Fold.unwrap(right));
+            }
             WebNode callee = test.child("function");
             WebNode args = test.child("arguments");
             if (callee == null || args == null || FileInfo.named(args).size() != 1) {

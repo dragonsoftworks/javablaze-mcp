@@ -126,15 +126,23 @@ public final class Resolve {
         return named ? bind(home.file(), ctor.text()) : null;
     }
 
-    /** The value at the end of a property chain through nested object literals, or null. */
+    /** The value at the end of a property chain through nested objects and arrays, or null. */
     static @Nullable WebNode descend(@Nullable WebNode start, List<String> props) {
         WebNode value = start;
         for (String p : props) {
             WebNode object = value == null ? null : Fold.unwrap(value);
-            value =
-                    object == null || !"object".equals(object.kind())
-                            ? null
-                            : Requests.pair(object, p);
+            if (object == null) {
+                return null;
+            }
+            if ("object".equals(object.kind())) {
+                value = Requests.pair(object, p);
+            } else if ("array".equals(object.kind()) && p.matches("\\d+")) {
+                List<WebNode> items = FileInfo.named(object);
+                int index = Integer.parseInt(p);
+                value = index < items.size() ? items.get(index) : null;
+            } else {
+                return null;
+            }
         }
         return value;
     }
@@ -296,6 +304,21 @@ public final class Resolve {
         }
     }
 
+    /** An enum member folded with the other members of its enum in scope. */
+    private @Nullable String enumValue(
+            Binding object, WebNode declared, String name, Set<Binding> active) {
+        WebNode member = enumMember(declared, name);
+        Binding key = new Binding(object.file(), "#enum:" + declared.start() + ":" + name);
+        if (member == null || !active.add(key)) {
+            return null;
+        }
+        try {
+            return Fold.fold(member, new FileScope(object.file(), active, declared, object));
+        } finally {
+            active.remove(key);
+        }
+    }
+
     /** The names visible at the top level of a file, for {@link Fold}. */
     public Fold.Scope scope(String file) {
         return new FileScope(file, new HashSet<>());
@@ -304,20 +327,39 @@ public final class Resolve {
     private final class FileScope implements Fold.Scope {
         private final String file;
         private final Set<Binding> active;
+        private final @Nullable WebNode enumDecl;
+        private final @Nullable Binding enumOwner;
 
         FileScope(String file, Set<Binding> active) {
+            this(file, active, null, null);
+        }
+
+        FileScope(
+                String file,
+                Set<Binding> active,
+                @Nullable WebNode enumDecl,
+                @Nullable Binding enumOwner) {
             this.file = Objects.requireNonNull(file);
             this.active = Objects.requireNonNull(active);
+            this.enumDecl = enumDecl;
+            this.enumOwner = enumOwner;
         }
 
         @Override
         public @Nullable String value(String name) {
+            if (enumDecl != null && enumOwner != null && enumMember(enumDecl, name) != null) {
+                return enumValue(enumOwner, enumDecl, name, active);
+            }
             Binding b = bind(file, name);
             return b == null ? null : constant(b, active);
         }
 
-        /** A property of a constant object literal, folded in the file that declares it. */
+        /** A property of a constant object literal or an enum, folded in its own file. */
         private @Nullable String objectMember(Binding object, String property) {
+            WebNode declared = declared(object);
+            if (declared != null && "enum_declaration".equals(declared.kind())) {
+                return enumValue(object, declared, property, active);
+            }
             WebNode member = property(object, property);
             if (member == null || !active.add(object)) {
                 return null;

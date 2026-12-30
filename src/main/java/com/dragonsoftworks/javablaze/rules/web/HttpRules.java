@@ -82,7 +82,7 @@ public final class HttpRules {
     private static final String ARGUMENT =
             "[(string) (template_string) (binary_expression) (identifier) (member_expression)"
                     + " (parenthesized_expression) (call_expression) (object)"
-                    + " (ternary_expression)%s]";
+                    + " (subscript_expression) (ternary_expression)%s]";
 
     private static final String CLIENT_CALLS = FETCH + "|" + AXIOS;
 
@@ -155,7 +155,7 @@ public final class HttpRules {
     private static final String VALUES =
             "[(string) (template_string) (binary_expression) (call_expression) (identifier)"
                     + " (member_expression) (parenthesized_expression) (as_expression)"
-                    + " (non_null_expression) (ternary_expression)]";
+                    + " (non_null_expression) (ternary_expression) (subscript_expression)]";
 
     /** What a function value is: an arrow or function expression, with its parameters. */
     private static final String FN_VALUE =

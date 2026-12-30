@@ -36,6 +36,7 @@ record ClassFacts(List<Type> types) {
             boolean isStatic,
             int index,
             List<String> params,
+            Map<Integer, WebNode> defaults,
             @Nullable WebNode node) {}
 
     /** What the constructor of a class takes and what it passes on to {@code super}. */
@@ -171,13 +172,18 @@ record ClassFacts(List<Type> types) {
 
         private void member(Map<String, WebNode> row) {
             if (mine(row.get("fd"))) {
-                add(row.get("fd"), Kind.FIELD, List.of(), row.get("fv"));
+                add(row.get("fd"), Kind.FIELD, List.of(), Map.of(), row.get("fv"));
             } else if (mine(row.get("ca"))) {
-                add(row.get("ca"), Kind.ASSIGNED, List.of(), row.get("cv"));
+                add(row.get("ca"), Kind.ASSIGNED, List.of(), Map.of(), row.get("cv"));
             } else if (mine(row.get("mv"))) {
                 WebNode name = row.get("mn");
                 Kind kind = getters.contains(name.start()) ? Kind.GETTER : Kind.METHOD;
-                add(name, kind, FileInfo.paramNames(row.get("mp")), row.get("mv"));
+                add(
+                        name,
+                        kind,
+                        FileInfo.paramNames(row.get("mp")),
+                        FileInfo.paramDefaults(row.get("mp")),
+                        row.get("mv"));
             } else if (mine(row.get("method"))) {
                 methods.add(row.get("method").text());
             } else if (mine(row.get("fa"))) {
@@ -185,9 +191,14 @@ record ClassFacts(List<Type> types) {
             }
         }
 
-        private void add(WebNode name, Kind kind, List<String> given, WebNode node) {
+        private void add(
+                WebNode name,
+                Kind kind,
+                List<String> given,
+                Map<Integer, WebNode> defaults,
+                WebNode node) {
             boolean isStatic = statics.contains(name.start());
-            members.add(new Member(name.text(), kind, isStatic, -1, given, node));
+            members.add(new Member(name.text(), kind, isStatic, -1, given, defaults, node));
         }
 
         /** A parameter with a modifier declares a field. */
@@ -200,7 +211,15 @@ record ClassFacts(List<Type> types) {
                                             || "override_modifier".equals(c.kind())
                                             || "readonly".equals(c.kind()));
             if (field && name != null && name.text() != null) {
-                members.add(new Member(name.text(), Kind.PARAMETER, false, index, List.of(), null));
+                members.add(
+                        new Member(
+                                name.text(),
+                                Kind.PARAMETER,
+                                false,
+                                index,
+                                List.of(),
+                                Map.of(),
+                                null));
             }
         }
     }

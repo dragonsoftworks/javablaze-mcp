@@ -116,6 +116,10 @@ public final class Fold {
     }
 
     private static List<String> known(WebNode node, Values scope, boolean open) {
+        WebNode frozen = frozen(node);
+        if (frozen != null) {
+            return fold(frozen, scope, open);
+        }
         switch (node.kind()) {
             case "string":
                 return one(text(node.children()));
@@ -131,6 +135,8 @@ public final class Fold {
                 return node.text() == null ? List.of() : scope.values(node.text());
             case "member_expression":
                 return member(node, scope);
+            case "subscript_expression":
+                return subscript(node, scope, open);
             case "call_expression":
                 return call(node, scope, open);
             default:
@@ -269,9 +275,29 @@ public final class Fold {
                     }
                 }
                 return node;
+            case "call_expression":
+                WebNode frozen = frozen(node);
+                return frozen == null ? node : unwrap(frozen);
             default:
                 return node;
         }
+    }
+
+    /** The argument of {@code Object.freeze(x)}, or null when the node is not that call. */
+    private static @Nullable WebNode frozen(WebNode node) {
+        if (!"call_expression".equals(node.kind())) {
+            return null;
+        }
+        WebNode callee = node.child("function");
+        WebNode arguments = node.child("arguments");
+        if (callee == null || arguments == null || !"Object.freeze".equals(chain(callee))) {
+            return null;
+        }
+        List<WebNode> args =
+                arguments.children().stream()
+                        .filter(c -> c.named() && !"comment".equals(c.kind()))
+                        .toList();
+        return args.size() == 1 ? args.get(0) : null;
     }
 
     private static List<String> plus(WebNode node, Values scope, boolean open) {
@@ -292,6 +318,36 @@ public final class Fold {
         return holder == null || property == null || !named(object, property)
                 ? List.of()
                 : scope.members(holder, property.text());
+    }
+
+    private static List<String> subscript(WebNode node, Values scope, boolean open) {
+        WebNode object = node.child("object");
+        WebNode index = node.child("index");
+        String key = index == null ? null : indexName(index);
+        if (object == null || key == null) {
+            return List.of();
+        }
+        String holder = chain(object);
+        if (holder != null) {
+            return scope.members(holder, key);
+        }
+        WebNode inner = unwrap(object);
+        if (!"array".equals(inner.kind()) || !key.matches("\\d+")) {
+            return List.of();
+        }
+        List<WebNode> items =
+                inner.children().stream()
+                        .filter(c -> c.named() && !"comment".equals(c.kind()))
+                        .toList();
+        int at = Integer.parseInt(key);
+        return at < items.size() ? fold(items.get(at), scope, open) : List.of();
+    }
+
+    private static @Nullable String indexName(WebNode index) {
+        if ("number".equals(index.kind()) && index.text() != null && index.text().matches("\\d+")) {
+            return index.text();
+        }
+        return "string".equals(index.kind()) ? fold(index, Scope.NONE) : null;
     }
 
     /** The names of a chain {@code a.b.c} as written, or null when a part is no plain name. */
