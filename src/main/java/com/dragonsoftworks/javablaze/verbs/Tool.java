@@ -17,15 +17,15 @@ public enum Tool {
                     + " `Order*Service`, `Order.*`, `POST /orders`. Send it as the argument"
                     + " `pattern`.",
             null,
-            "Where is it: find a type, member, route or config key by name when you do not know the"
-                + " exact name. `Type.*` lists the members of a type, `Outer.Inner.*` of a nested"
-                + " one, test types stand in a last section `tests` (their members for a dotted"
-                + " pattern), `app.mail.*` the config keys and the fields they bind. `@Scheduled`"
-                + " lists the declarations with that annotation, a library's too. Rows are"
-                + " `file:line  name`, or `:line  name` under their file: read those lines. Ask"
-                + " before grep for where-is questions; use `source` for a known declaration and"
-                + " grep or Read for other source text and string literals. Arguments: `pattern`"
-                + " (required), `root`, `page`. Examples: `search` with `pattern`=`Order*Service`;"
+            "Where is it: use it instead of `find -name` or a grep for a declaration. It finds a"
+                + " type, member, route or config key when you do not know the exact name. `Type.*`"
+                + " lists the members of a type, `Outer.Inner.*` of a nested one, test types stand"
+                + " in a last section `tests` (their members for a dotted pattern), `app.mail.*`"
+                + " the config keys and the fields they bind. `@Scheduled` lists the declarations"
+                + " with that annotation, a library's too. Rows are `file:line  name`, or `:line "
+                + " name` under their file: read those lines. Use `source` for a name you know,"
+                + " grep for a word inside texts and strings. Arguments: `pattern` (required),"
+                + " `root`, `page`. Examples: `search` with `pattern`=`Order*Service`;"
                 + " `pattern`=`Order.*`."),
     USED_BY(
             "used_by",
@@ -40,22 +40,23 @@ public enum Tool {
                     + " `Order.place(Order)`. Type arguments on a parameter match as if left out.",
             "How many levels of users to follow, 1 to 5; default 1 (direct users only). A larger"
                     + " number is cut to 5.",
-            "Who uses it. Ask this before grep, and before you change a DTO, entity, method or"
-                + " field. A type's users include the code that must carry a new field (mappers,"
-                + " export, import). A route such as `GET /api/x` lists the frontend code that"
-                + " calls it. Each row is one user, a method or a type (`:line` under its file when"
-                + " several share one), with the first line of its use; an `xN` row names its other"
-                + " lines as `also :a, :b`. Tags: `[test]` the user is test code; `[depth N]` the"
-                + " user is N levels from the target (direct users have no depth tag); `[library"
-                + " supertype]` the call goes to a method inherited from a library class, matched"
-                + " by name and receiver type; `[by name]` a framework refers to the field by a"
-                + " name written in code, not by a call; `[type]` a declaration of the type in web"
-                + " code; `[type T]` a web call that names type T; `[path reference]` a string in"
-                + " web code equal to the route path, verb unknown. A test type or member answers"
-                + " for a name main code lacks, every row `[test]`. A last line counts the tests"
-                + " that reach the target. Arguments: `target` (required), `depth`, `root`, `page`."
-                + " Examples: `used_by` with `target`=`Item`; `target`=`Item.title`; `target`=`GET"
-                + " /api/items`; `target`=`Item.title` with `depth`=3."),
+            "Who uses it: use it instead of `grep -rn Name`, and before you change a DTO, entity,"
+                + " method or field. For `grep -rn 'new Order('` ask `Order::new`. Tests that use"
+                + " it are listed too. A type's users include the code that must carry a new field"
+                + " (mappers, export, import). A route such as `GET /api/x` lists the frontend code"
+                + " that calls it. Each row is one user, a method or a type (`:line` under its file"
+                + " when several share one), with the first line of its use; an `xN` row names its"
+                + " other lines as `also :a, :b`. Tags: `[test]` the user is test code; `[depth N]`"
+                + " the user is N levels from the target (direct users have no depth tag);"
+                + " `[library supertype]` the call goes to a method inherited from a library class,"
+                + " matched by name and receiver type; `[by name]` a framework refers to the field"
+                + " by a name written in code, not by a call; `[type]` a declaration of the type in"
+                + " web code; `[type T]` a web call that names type T; `[path reference]` a string"
+                + " in web code equal to the route path, verb unknown. A test type or member"
+                + " answers for a name main code lacks, every row `[test]`. A last line counts the"
+                + " tests that reach the target. Arguments: `target` (required), `depth`, `root`,"
+                + " `page`. Examples: `used_by` with `target`=`Item`; `target`=`Item.title`;"
+                + " `target`=`GET /api/items`; `target`=`Item.title` with `depth`=3."),
     CALLS(
             "calls",
             "target",
@@ -87,12 +88,16 @@ public enum Tool {
                     + " targets separated by commas (commas inside (), <> or {} do not split);"
                     + " `Order.{place,cancel}` names two members.",
             null,
-            "Reads code, by name or path, with line numbers to edit from: use it instead of a file"
-                    + " read. A file or type of up to "
+            "Reads code: use it instead of `cat`, `sed -n`, `head` or a file read of any .java, .ts"
+                    + " or .html file, tests and their helpers too. For `cat a/Order.java` ask"
+                    + " `a/Order.java`, for `sed -n '10,80p' a/Order.java` ask"
+                    + " `a/Order.java:10-80`, for `grep -n 'class Order'` ask `Order`. Ask for all"
+                    + " you want to read in one call. Lines are numbered, to edit from. A file or"
+                    + " type of up to "
                     + Source.SHORT
                     + " lines comes whole, a file with its imports; a longer one as an outline,"
                     + " members with signatures and doc sentences, and the call that gives all its"
-                    + " code. `Order.java:1-80` gives those lines, `:120` the member on that line."
+                    + " code. Lines inside one member or template block give all of it, `:120` too."
                     + " In an outline `:3-9` is a declaration of several lines, a nested type is"
                     + " one row. Test code answers, tagged `[test]`, for a name main code lacks or"
                     + " a test file path; a name several types share lists them. A method or"
@@ -113,9 +118,10 @@ public enum Tool {
                     + Grammar.TARGETS
                     + " targets separated by commas: they get one answer, each test once.",
             null,
-            "Which tests to run after a change: the test classes and Angular specs that reach the"
-                + " names or files given, also through helpers, other code or a route, `[through"
-                + " X]`, the nearest first, "
+            "Which tests to extend and run for a change, instead of a grep through the test"
+                + " folders: the test classes and Angular specs that reach the names or files"
+                + " given, also through helpers, other code or a route, `[through X]`, the nearest"
+                + " first, "
                     + Tests.CLASSES
                     + " a page. It ends with `run` lines, the Maven, Gradle or Angular commands"
                     + " that run the tests listed: copy them. A test asked for itself answers too."
@@ -140,14 +146,19 @@ public enum Tool {
 
     /** The server instructions: how the answers are read and how to ask. */
     public static final String INSTRUCTIONS =
-            "Facts about this Java codebase and the web code that calls it, read from source"
-                + " without a build. Name a thing by its name: `Order`, `Order.total`,"
-                + " `Order.place()`, `GET /orders/{id}`. Arguments: `search(pattern)`,"
-                + " `used_by(target)`, `calls(target)`, `source(target)`, `tests(target)`,"
-                + " `entry_points(filter)`, each with optional `root`; all but `source` take"
-                + " `page`. Rows are `file:line  name  [tag]`: read only those lines. Neighbouring"
-                + " rows of one file stand under one line with its path, each as `:line  name "
-                + " [tag]`. `source` returns code, or the outline of a file or type of over "
+            "Reads and searches the Java, TypeScript and Angular template code of this repository,"
+                + " tests included. Before you run `cat`, `sed`, `head`, `grep` or `find` on a"
+                + " .java, .ts or .html file, ask here: `source` for `cat F` (`F`) and `sed -n"
+                + " '10,80p' F` (`F:10-80`), `used_by` for `grep -rn Name`, `search` for `find"
+                + " -name` and a grep for a declaration, `tests` for the tests of a change. Grep"
+                + " stays right for a word inside texts and strings, and for other files. Name a"
+                + " thing by its name: `Order`, `Order.total`, `Order.place()`, `GET /orders/{id}`."
+                + " Arguments: `search(pattern)`, `used_by(target)`, `calls(target)`,"
+                + " `source(target)`, `tests(target)`, `entry_points(filter)`, each with optional"
+                + " `root`; all but `source` take `page`. Rows are `file:line  name  [tag]`: read"
+                + " only those lines. Neighbouring rows of one file stand under one line with its"
+                + " path, each as `:line  name  [tag]`. `source` returns code, or the outline of a"
+                + " file or type of over "
                     + Source.SHORT
                     + " lines, at most "
                     + Source.CODE_LINES
@@ -171,9 +182,7 @@ public enum Tool {
                     + " rows (`tests` "
                     + Tests.CLASSES
                     + "); when more are left it ends `+N more (page K)`: ask again with `page K`. A"
-                    + " missing row means not found by name, not proof there is none; use grep for"
-                    + " string literals, other source text and non-Java files. Ask before grep for"
-                    + " who-uses and where-is questions, and use `source` for a known declaration."
+                    + " missing row means not found by name, not proof there is none."
                     + " Always pass `root` (the absolute path of the repository, or of the git"
                     + " worktree you edit) when it is not the repository this server was started"
                     + " in; without it you read the wrong code.";
