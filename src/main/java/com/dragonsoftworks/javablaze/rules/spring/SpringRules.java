@@ -192,9 +192,8 @@ public final class SpringRules {
     private static final Set<String> MARKERS =
             Set.of("SpringBootApplication", "RestController", "Service", "Repository");
 
-    // regex: reads a @Value string value, the same shape Spring accepts
-    private static final Pattern VALUE_KEY =
-            Pattern.compile("[\"']\\$\\{([^}:]+)(?::[^}]*)?\\}[\"']");
+    // regex: one ${key} or ${key:default} placeholder in a string value
+    private static final Pattern VALUE_KEY = Pattern.compile("\\$\\{([^}:]+)(?::[^}]*)?\\}");
 
     /** Annotations that name a bean on its class. */
     public static final Set<String> BEAN_NAMERS =
@@ -527,11 +526,13 @@ public final class SpringRules {
         if (raw == null) {
             return;
         }
-        // regex: the whole folded string must be one ${key[:default]} placeholder
-        Matcher m = VALUE_KEY.matcher("\"" + raw + "\"");
-        // regex: the whole written string must have that shape
-        if (m.matches() && !m.group(1).isBlank()) {
-            out.add(m.group(1).trim());
+        // regex: every ${key[:default]} placeholder in the folded string
+        Matcher m = VALUE_KEY.matcher(raw);
+        while (m.find()) {
+            String key = m.group(1).trim();
+            if (!key.isEmpty() && !out.contains(key)) {
+                out.add(key);
+            }
         }
     }
 }
