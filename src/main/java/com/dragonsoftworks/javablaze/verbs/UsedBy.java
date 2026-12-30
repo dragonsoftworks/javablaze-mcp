@@ -34,7 +34,7 @@ import java.util.stream.Stream;
 record UsedBy(Lookup lookup) {
 
     static final int DEPTH = 5;
-    private static final int ROW_BUDGET = 1200;
+    static final int ROW_BUDGET = 1200;
 
     private static final String PATH_REF = "path reference";
 
