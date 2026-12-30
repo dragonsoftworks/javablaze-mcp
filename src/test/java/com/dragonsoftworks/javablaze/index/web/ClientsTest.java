@@ -15,19 +15,7 @@ class ClientsTest {
     @TempDir Path root;
 
     private List<String> rows(String... files) throws Exception {
-        return WebIndex.build(Syntax.standard(), root, List.of(files)).requests().stream()
-                .map(r ->
-                        r.verb()
-                                + " "
-                                + r.url()
-                                + " "
-                                + r.file()
-                                + ":"
-                                + r.line()
-                                + " "
-                                + r.function())
-                .sorted()
-                .toList();
+        return ClassMembersTest.rows(root, files);
     }
 
     private void write(String rel, String text) throws Exception {

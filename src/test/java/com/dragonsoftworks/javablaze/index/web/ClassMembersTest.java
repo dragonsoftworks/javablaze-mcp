@@ -15,6 +15,10 @@ class ClassMembersTest {
     @TempDir Path root;
 
     private List<String> rows(String... files) throws Exception {
+        return rows(root, files);
+    }
+
+    static List<String> rows(Path root, String... files) throws Exception {
         return WebIndex.build(Syntax.standard(), root, List.of(files)).requests().stream()
                 .map(r ->
                         r.verb()
