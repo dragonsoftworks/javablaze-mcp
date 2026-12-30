@@ -307,4 +307,93 @@ class ResolveTest {
         Files.writeString(dir.resolve("app/tsconfig.json"), "{}");
         assertNull(new Resolve(Syntax.standard(), dir).module("app/a.ts", "@lib"));
     }
+
+    @Test
+    void dotAndDotDotSpecifiersReachADirectoryIndex(@TempDir Path dir) throws Exception {
+        Files.createDirectories(dir.resolve("src/sub"));
+        Files.writeString(dir.resolve("src/index.ts"), "");
+        Files.writeString(dir.resolve("src/sub/index.ts"), "");
+        Files.writeString(dir.resolve("src/sub/a.ts"), "");
+        Resolve r = new Resolve(Syntax.standard(), dir);
+        assertEquals("src/sub/index.ts", r.module("src/sub/a.ts", "."));
+        assertEquals("src/index.ts", r.module("src/sub/a.ts", ".."));
+    }
+
+    @Test
+    void pathsPickTheLongestKeyAndAWildcardKeepsItsTail(@TempDir Path dir) throws Exception {
+        Files.createDirectories(dir.resolve("src/old"));
+        Files.createDirectories(dir.resolve("src/api/v2"));
+        Files.createDirectories(dir.resolve("src/pages/home"));
+        Files.createDirectories(dir.resolve("src/lib"));
+        Files.writeString(dir.resolve("src/old/thing.ts"), "");
+        Files.writeString(dir.resolve("src/api/v2/orders.ts"), "");
+        Files.writeString(dir.resolve("src/pages/home/index.ts"), "");
+        Files.writeString(dir.resolve("src/lib/thing.ts"), "");
+        Files.writeString(
+                dir.resolve("tsconfig.json"),
+                """
+                {"compilerOptions": {"baseUrl": ".", "paths": {
+                  "@api/*": ["src/old/*"],
+                  "@api/v2/*": ["src/api/v2/*"],
+                  "@pages/*/index": ["src/pages/*/index"],
+                  "@lib/*.js": ["src/lib/*.js"]
+                }}}
+                """);
+        Resolve r = new Resolve(Syntax.standard(), dir);
+        assertEquals("src/old/thing.ts", r.module("src/a.ts", "@api/thing"));
+        assertEquals("src/api/v2/orders.ts", r.module("src/a.ts", "@api/v2/orders"));
+        assertNull(r.module("src/a.ts", "@api"));
+        assertNull(r.module("src/a.ts", "@nope/x"));
+        assertEquals("src/pages/home/index.ts", r.module("src/a.ts", "@pages/home/index"));
+        assertNull(r.module("src/a.ts", "@pages/home/other"));
+        assertNull(r.module("src/a.ts", "@lib/thing"));
+        assertEquals("src/lib/thing.ts", r.module("src/a.ts", "@lib/thing.js"));
+    }
+
+    @Test
+    void aPackageOutputEntryFindsItsSourceFile(@TempDir Path dir) throws Exception {
+        Files.createDirectories(dir.resolve("libs/shop"));
+        Files.writeString(dir.resolve("libs/shop/index.ts"), "");
+        Files.writeString(
+                dir.resolve("libs/shop/package.json"),
+                """
+                {
+                  "name": "shop",
+                  "exports": {".": {"import": ["./dist/index.js"], "types": "./dist/index.d.ts"}},
+                  "files": ["dist"]
+                }
+                """);
+        Files.writeString(
+                dir.resolve("tsconfig.json"),
+                """
+                {"compilerOptions": {"paths": {
+                  "@shop": ["libs/shop/dist/index.js"],
+                  "@bare/*": ["dist/*"]
+                }}}
+                """);
+        Resolve r = new Resolve(Syntax.standard(), dir);
+        assertEquals("libs/shop/index.ts", r.module("src/main.ts", "@shop"));
+        assertNull(r.module("src/main.ts", "@bare/thing"));
+    }
+
+    @Test
+    void anImportOfAFileThatIsNotCodeResolvesToNothing(@TempDir Path dir) throws Exception {
+        Files.createDirectories(dir.resolve("src"));
+        Files.writeString(dir.resolve("src/data.json"), "{}");
+        Files.writeString(dir.resolve("src/legacy.cjs"), "module.exports = {};\n");
+        Resolve r = new Resolve(Syntax.standard(), dir);
+        assertNull(r.module("src/a.ts", "./data.json"));
+        assertEquals("src/legacy.cjs", r.module("src/a.ts", "./legacy"));
+        assertEquals("src/legacy.cjs", r.module("src/a.ts", "./legacy.cjs"));
+    }
+
+    @Test
+    void aSharedPathLeadOfSeveralPartsPicksTheNearestFile() {
+        Resolve r =
+                new Resolve(
+                        Syntax.standard(),
+                        Path.of("nowhere"),
+                        List.of("one/auth/session.ts", "two/auth/session.ts"));
+        assertEquals("one/auth/session.ts", r.module("one/auth/app/page.ts", "../../auth/session"));
+    }
 }
