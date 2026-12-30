@@ -172,6 +172,41 @@ class ClientsTest {
     }
 
     @Test
+    void branchedAndDestructuredUrlHelpersFold() throws Exception {
+        write(
+                "src/urls.service.ts",
+                """
+                import { HttpClient } from '@angular/common/http';
+                function switchBase(env: string) {
+                  switch (env) {
+                    case 'prod': return '/api/v1';
+                    default: return '/api/v1';
+                  }
+                }
+                function makeOptUrl({ base = '/api/v1', path }: { base?: string; path: string }) {
+                  return `${base}${path}`;
+                }
+                function ifBase(flag: boolean) {
+                  if (flag) { return '/api/v1'; }
+                  return '/api/v2';
+                }
+                export class UrlsService {
+                  constructor(private http: HttpClient) {}
+                  switchFn() { return this.http.get(`${switchBase('dev')}/switch-fn`); }
+                  optParam() { return this.http.get(makeOptUrl({ path: '/opt-param' })); }
+                  ifFn() { return this.http.get(`${ifBase(true)}/if-fn`); }
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/v1/if-fn src/urls.service.ts:19 ifFn",
+                        "GET /api/v1/opt-param src/urls.service.ts:18 optParam",
+                        "GET /api/v1/switch-fn src/urls.service.ts:17 switchFn",
+                        "GET /api/v2/if-fn src/urls.service.ts:19 ifFn"),
+                rows("src/urls.service.ts"));
+    }
+
+    @Test
     void aBaseUrlWrittenAsShorthandIsRead() throws Exception {
         write(
                 "src/api.ts",

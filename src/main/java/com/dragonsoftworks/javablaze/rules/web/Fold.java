@@ -45,6 +45,11 @@ public final class Fold {
          */
         List<String> calls(String callee, List<String> args);
 
+        /** The same, with the argument nodes the values were folded from. */
+        default List<String> calls(String callee, List<String> args, List<WebNode> nodes) {
+            return calls(callee, args);
+        }
+
         /** What an open fold puts for a part it cannot read. */
         default String unread(WebNode part) {
             return ANY;
@@ -87,7 +92,7 @@ public final class Fold {
     public static final String BASE = "\u0004";
 
     /** How many values of one expression are followed. */
-    private static final int LIMIT = 4;
+    public static final int LIMIT = 4;
 
     /** The string the node stands for, or null when any part is unknown. */
     public static @Nullable String fold(WebNode node, Scope scope) {
@@ -388,18 +393,21 @@ public final class Fold {
         if (name == null || arguments == null) {
             return List.of();
         }
+        List<WebNode> given =
+                arguments.children().stream()
+                        .filter(a -> a.named() && !"comment".equals(a.kind()))
+                        .toList();
         List<List<String>> ways =
                 ways(
-                        arguments.children().stream()
-                                .filter(a -> a.named() && !"comment".equals(a.kind()))
+                        given.stream()
                                 .map(a ->
                                         "spread_element".equals(a.kind())
                                                 ? List.<String>of()
                                                 : fold(a, scope, open))
                                 .toList());
         return ways.size() == 1
-                ? scope.calls(name, ways.get(0))
-                : either(ways.stream().flatMap(w -> scope.calls(name, w).stream()).toList());
+                ? scope.calls(name, ways.get(0), given)
+                : either(ways.stream().flatMap(w -> scope.calls(name, w, given).stream()).toList());
     }
 
     /**
