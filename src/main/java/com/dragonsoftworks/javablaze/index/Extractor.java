@@ -94,7 +94,9 @@ final class Extractor extends TypeVisitor {
                 ex.calls.sites,
                 ex.names.types,
                 ex.names.members,
-                SpringRules.extract(cu, file, slashed, chars, ex.cursor::line, Map.of(), endpoint));
+                SpringRules.extract(cu, file, slashed, chars, ex.cursor::line, Map.of(), endpoint),
+                ex.calls.argValues,
+                ex.cursor.constDefs);
     }
 
     static int[] lineEnds(CompilationResult result) {

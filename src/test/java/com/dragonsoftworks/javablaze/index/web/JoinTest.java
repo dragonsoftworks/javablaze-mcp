@@ -51,6 +51,13 @@ class JoinTest {
     }
 
     @Test
+    void unknownPartNeverStandsForALiteralRouteSegmentInAStrictJoin() {
+        Route r = route("GET", "/orders/new");
+        assertTrue(Join.joinStrict(List.of(req("GET", "/orders/{}")), List.of(r)).isEmpty());
+        assertEquals(1, join(req("GET", "/orders/{}"), r).size());
+    }
+
+    @Test
     void mostLiteralRouteWins() {
         Route wildcard = route("GET", "/orders/{id}");
         Route literal = route("GET", "/orders/new");
