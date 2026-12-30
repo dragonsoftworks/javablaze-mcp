@@ -32,10 +32,13 @@ public final class Decls {
                     + " (variable_declarator name: (identifier) @n"
                     + " value: (call_expression function: (_) @fn)))))";
 
-    /** {@code type X = z.infer<typeof S>}: the alias and the schema it names. */
-    private static final String ALIASES =
+    private static final String ALIAS =
             "(type_alias_declaration name: (type_identifier) @n value: (generic_type name: (_) @g"
                     + " type_arguments: (type_arguments (type_query (identifier) @q))))";
+
+    /** {@code type X = z.infer<typeof S>}, at the top of the file: the alias and its schema. */
+    private static final String ALIASES =
+            "(program " + ALIAS + ") (program (export_statement declaration: " + ALIAS + "))";
 
     private static final String IMPORTS =
             "(import_statement (import_clause) @c source: (string (string_fragment) @src))";
