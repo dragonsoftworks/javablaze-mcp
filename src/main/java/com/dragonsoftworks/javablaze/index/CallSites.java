@@ -54,7 +54,7 @@ final class CallSites {
             site.recv = new Named(Names.typePath(a.type));
         } else {
             // an enum constant with arguments builds its own enum
-            site.recv = a.enumConstant != null ? new This() : new Unknown();
+            site.recv = a.enumConstant != null ? new This(null) : new Unknown();
         }
         arguments(site, a.arguments);
         sites.add(site);
@@ -66,7 +66,7 @@ final class CallSites {
         site.ctx = cursor.ctx();
         site.line = cursor.line(c.sourceStart);
         site.name = "<init>";
-        site.recv = c.isSuperAccess() ? new Super(null) : new This();
+        site.recv = c.isSuperAccess() ? new Super(null) : new This(null);
         arguments(site, c.arguments);
         sites.add(site);
     }
@@ -83,6 +83,17 @@ final class CallSites {
         site.recv = new Super(null);
         site.unwritten = true;
         arguments(site, NO_ARGS);
+        sites.add(site);
+    }
+
+    /** The {@code close()} a try-with-resources runs on each resource when it ends. */
+    void implicitClose(TExpr resource, Ctx ctx, int line) {
+        Site site = new Site();
+        site.ctx = ctx;
+        site.line = line;
+        site.name = "close";
+        site.recv = resource;
+        site.unwritten = true;
         sites.add(site);
     }
 

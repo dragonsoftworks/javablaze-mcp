@@ -237,7 +237,15 @@ final class TypeScope {
         List<String> owners =
                 owner != null ? List.of(owner) : new ArrayList<>(ctx.file.staticOwners);
         List<FType> out = new ArrayList<>();
-        owners.forEach(o -> out.addAll(typeInScopeStatic(o, ctx)));
+        for (String o : owners) {
+            String path = ctx.file.staticPaths.get(o);
+            FType exact = path == null ? null : index.type(path, ctx.file);
+            if (exact != null) {
+                out.add(exact);
+            } else {
+                out.addAll(typeInScopeStatic(o, ctx));
+            }
+        }
         return out;
     }
 

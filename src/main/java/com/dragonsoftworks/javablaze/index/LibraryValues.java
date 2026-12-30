@@ -44,12 +44,17 @@ final class LibraryValues {
             Site s = c.site();
             return s.argc == 0 && !s.methodRef && libraryValue(s.recv, s.ctx, depth + 1);
         }
-        return e instanceof Name n
-                && LocalScopes.at(ctx, n.id(), n.pos()) instanceof LambdaParam p
-                && p.wanted() instanceof Taken at
-                && handsElements(at.call().name)
-                && at.call().argc == 1
-                && libraryValue(at.call().recv, at.call().ctx, depth + 1);
+        if (e instanceof Name n) {
+            TExpr local = LocalScopes.at(ctx, n.id(), n.pos());
+            if (local instanceof LambdaParam p) {
+                return p.wanted() instanceof Taken at
+                        && handsElements(at.call().name)
+                        && at.call().argc == 1
+                        && libraryValue(at.call().recv, at.call().ctx, depth + 1);
+            }
+            return local instanceof CallOf && fromLibrary(local, ctx, depth + 1);
+        }
+        return false;
     }
 
     private boolean libraryValue(TExpr e, Ctx ctx, int depth) {

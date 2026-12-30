@@ -73,8 +73,12 @@ final class ExpressionTypes {
 
     /** Static type of an expression; empty = unknown. */
     List<T> typeOf(TExpr e, Ctx ctx) {
-        if (e instanceof Implicit || e instanceof This) {
+        if (e instanceof Implicit) {
             return List.of(new T(ctx.type.simple, ctx.type));
+        }
+        if (e instanceof This t) {
+            FType of = t.qualifier() == null ? ctx.type : enclosingThis(t.qualifier(), ctx);
+            return of == null ? List.of() : List.of(new T(of.simple, of));
         }
         if (e instanceof Super s) {
             return superTypes(s.qualifier(), ctx);
@@ -243,6 +247,17 @@ final class ExpressionTypes {
             return primitive("long");
         }
         return primitive("int");
+    }
+
+    /** The enclosing type a qualified {@code X.this} names; null when none matches. */
+    private static FType enclosingThis(String qualifier, Ctx ctx) {
+        String simple = qualifier.substring(qualifier.lastIndexOf('.') + 1);
+        for (FType of = ctx.type; of != null; of = of.outer) {
+            if (of.simple.equals(simple)) {
+                return of;
+            }
+        }
+        return null;
     }
 
     /** The supertypes of the class, or of the enclosing class X; else the interface X itself. */
