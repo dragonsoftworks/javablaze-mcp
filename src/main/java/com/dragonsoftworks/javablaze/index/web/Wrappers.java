@@ -46,7 +46,8 @@ final class Wrappers {
      * {@code through} sink sends only when called: a method of its class that calls it becomes a
      * wrapper too and sends nothing itself. {@code omitted} is the verb of a call that leaves the
      * options parameter out, null when its default cannot be read. {@code choice} marks one of
-     * several URLs the same call can send.
+     * several URLs the same call can send. {@code member} names the function that sends it when the
+     * wrapper only makes that one ({@link Factories}), else "".
      */
     record Sink(
             String base,
@@ -55,11 +56,12 @@ final class Wrappers {
             int opts,
             @Nullable String omitted,
             boolean through,
-            boolean choice) {
+            boolean choice,
+            String member) {
 
         /** The same with the verb taken from the parameter {@code opts}. */
         Sink with(int from, @Nullable String without) {
-            return new Sink(base, template, verb, from, without, through, choice);
+            return new Sink(base, template, verb, from, without, through, choice, member);
         }
 
         /** What the URL puts before the parameter {@code slot} it ends with, or null. */
@@ -506,32 +508,75 @@ final class Wrappers {
                 if (reached == null) {
                     continue;
                 }
-                String function = requests.functionAt(file, name.start());
-                sent(reached, new Call(args, around, self, wrapper == null))
-                        .forEach((verb, urls) ->
-                                Requests.paths(urls.stream().sorted()).stream()
-                                        .map(u -> new Request(verb, u, file, name.line(), function))
-                                        .forEach(r -> sent.add(new Classes.Sent(self, r))));
+                Call call = new Call(args, around, self, wrapper == null);
+                Map<String, Set<Sink>> byMember =
+                        reached.stream()
+                                .collect(
+                                        Collectors.groupingBy(
+                                                Sink::member, TreeMap::new, Collectors.toSet()));
+                byMember.forEach((member, sinks) -> {
+                    String function = function(name, member);
+                    sent(sinks, call)
+                            .forEach((verb, urls) ->
+                                    Requests.paths(urls.stream().sorted()).stream()
+                                            .map(u ->
+                                                    new Request(
+                                                            verb, u, file, name.line(), function))
+                                            .forEach(r -> sent.add(new Classes.Sent(self, r))));
+                });
             }
             rows.addAll(Classes.kept(running, sent));
         }
 
+        /** The function that sends: around the call, or the one a factory makes for a constant. */
+        private String function(WebNode name, String member) {
+            String made = member.isEmpty() ? null : requests.info(file).madeAt(name.start());
+            return made == null ? requests.functionAt(file, name.start()) : made + "." + member;
+        }
+
         /** The paths one call sends through the wrapper's requests, by verb. */
         private Map<String, List<String>> sent(Set<Sink> reached, Call call) {
-            List<List<String>> values = new ArrayList<>();
-            for (WebNode a : call.args()) {
-                values.add(Fold.foldOpen(a, requests.at(file, a, call.around(), call.self())));
-            }
+            List<List<String>> values = values(call, call.around());
             Map<String, List<String>> paths = new TreeMap<>();
             for (Sink s : reached) {
-                for (String url :
-                        s.takes(reached, values)
-                                ? Slots.fills(s.template(), values)
-                                : List.<String>of()) {
-                    send(s, call, Requests.tidy(url), paths);
+                if (s.takes(reached, values)) {
+                    List<String> urls = Requests.tidy(Slots.fills(s.template(), values));
+                    boolean outside = pass.grow && !s.through() && outside(s, call, urls);
+                    urls.stream()
+                            .filter(u -> !outside || !Factories.open(u))
+                            .forEach(u -> send(s, call, u, paths));
                 }
             }
             return paths;
+        }
+
+        /** What the arguments of a call can be, as a function around it sees them. */
+        private List<List<String>> values(Call call, FileInfo.@Nullable Fn around) {
+            return call.args().stream()
+                    .map(a -> Fold.foldOpen(a, requests.at(file, a, around, call.self())))
+                    .toList();
+        }
+
+        /** Whether the path comes from a function further out: then that one is a wrapper. */
+        private boolean outside(Sink sink, Call call, List<String> urls) {
+            String verb = verb(sink, call.args(), null, -1).fixed();
+            Factories.Factory factory =
+                    verb == null
+                            ? null
+                            : Factories.around(
+                                    call.around(),
+                                    fns,
+                                    urls,
+                                    f ->
+                                            Requests.tidy(
+                                                    Slots.fills(sink.template(), values(call, f))));
+            if (factory != null) {
+                grown.computeIfAbsent(
+                                requests.wrapperOf(file, factory.fn(), call.self()),
+                                k -> new HashSet<>())
+                        .addAll(factory.sinks(sink.base(), verb));
+            }
+            return factory != null;
         }
 
         /** Adds the path a call sends by its verb, or makes the function around a wrapper too. */
@@ -558,8 +603,13 @@ final class Wrappers {
                                             verb.opts(),
                                             omitted,
                                             sink.through(),
-                                            sink.choice()));
+                                            sink.choice(),
+                                            sink.member()));
                 }
+                return;
+            }
+            if (!sink.member().isEmpty() && Slots.blank(rel)) {
+                // a factory given a path that is not known says nothing
                 return;
             }
             String path = verb.fixed() == null ? null : Requests.full(sink.base(), Slots.open(rel));

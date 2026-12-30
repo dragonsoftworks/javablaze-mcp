@@ -350,6 +350,19 @@ final class FileInfo {
         return best;
     }
 
+    /** The innermost named function around another one, or null. */
+    static @Nullable Fn outer(List<Fn> fns, Fn inner) {
+        List<Fn> around =
+                fns.stream()
+                        .filter(f -> f.start() < inner.start() && inner.end() <= f.end())
+                        .toList();
+        return enclosing(around, inner.start());
+    }
+
+    List<Fn> functions() {
+        return fns;
+    }
+
     /** The name of the innermost named function around an offset, "" when none. */
     String functionAt(int offset) {
         return Optional.ofNullable(enclosing(offset)).map(Fn::name).orElse("");
@@ -377,6 +390,18 @@ final class FileInfo {
     List<Decl> declared(String name, int use) {
         readBody();
         return seen(decls, name, use);
+    }
+
+    /** The top-level constant declared with the value at an offset, or null. */
+    @Nullable String madeAt(int value) {
+        readBody();
+        List<String> names =
+                decls.stream()
+                        .filter(d -> d.value().start() == value)
+                        .map(Decl::name)
+                        .filter(n -> !scopes().local(n, value))
+                        .toList();
+        return names.isEmpty() ? null : names.get(0);
     }
 
     private List<Decl> seen(List<Decl> all, String name, int use) {

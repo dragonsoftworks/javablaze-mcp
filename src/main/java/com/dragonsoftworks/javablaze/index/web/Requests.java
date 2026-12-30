@@ -120,7 +120,7 @@ final class Requests {
                         file,
                         method,
                         null,
-                        new Wrappers.Sink("", tidy(url), verb, -1, null, false, false));
+                        new Wrappers.Sink("", tidy(url), verb, -1, null, false, false, ""));
             }
         }
     }
@@ -191,13 +191,32 @@ final class Requests {
         List<String> urls = new ArrayList<>();
         List<String> all = Fold.urls(Fold.foldOpen(urlNode, at(file, urlNode, around, self)));
         boolean choice = all.size() > 1;
+        if (verb != null && !call.containsKey("self")) {
+            Factories.Factory factory =
+                    Factories.around(
+                            around,
+                            info(file).functions(),
+                            tidy(all),
+                            f ->
+                                    tidy(
+                                            Fold.urls(
+                                                    Fold.foldOpen(
+                                                            urlNode, at(file, urlNode, f, self)))));
+            if (factory != null) {
+                bases.stream()
+                        .flatMap(b -> factory.sinks(b, verb).stream())
+                        .forEach(s -> wrapper(file, factory.fn(), self, s));
+                all = all.stream().filter(u -> !Factories.open(u)).toList();
+            }
+        }
         for (String url : all) {
             String rel = tidy(url);
             // one side of a choice that says nothing of the path is no request
             boolean stated = !choice || !Slots.blank(rel);
             boolean through = call.containsKey("self");
             for (String base : bases) {
-                Wrappers.Sink sink = new Wrappers.Sink(base, rel, verb, -1, null, through, choice);
+                Wrappers.Sink sink =
+                        new Wrappers.Sink(base, rel, verb, -1, null, through, choice, "");
                 if (!passedOn(file, around, self, call, sink) && verb != null && stated) {
                     urls.add(full(base, Slots.open(rel)));
                 }
@@ -428,6 +447,10 @@ final class Requests {
                         ? null
                         : args.children().stream().filter(WebNode::named).findFirst().orElse(null);
         return first == null ? null : HttpRules.method(Fold.fold(first, Fold.Scope.NONE));
+    }
+
+    static List<String> tidy(List<String> folded) {
+        return folded.stream().map(Requests::tidy).toList();
     }
 
     /** A folded string without its stand-ins: a leading base goes, any other becomes a wildcard. */

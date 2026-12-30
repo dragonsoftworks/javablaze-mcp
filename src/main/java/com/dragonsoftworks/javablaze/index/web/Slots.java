@@ -71,6 +71,21 @@ final class Slots {
                 : null;
     }
 
+    /**
+     * The templates a function with these parameters only passes on: a parameter starts it, is
+     * glued to it, or is there with no literal part beside it.
+     */
+    static List<String> passed(List<String> templates) {
+        return templates.stream()
+                .filter(t -> given(t) || t.indexOf(OPEN) >= 0 && blank(t))
+                .toList();
+    }
+
+    /** Whether a parameter starts a template or is glued to it. */
+    static boolean given(String template) {
+        return leading(template) >= 0 || glued(template) >= 0;
+    }
+
     /** Whether a path has a part that is not known and no other. */
     static boolean blank(String template) {
         List<String> parts = Join.segments(open(template));
