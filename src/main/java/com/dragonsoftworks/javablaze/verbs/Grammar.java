@@ -17,7 +17,6 @@ import java.util.regex.Pattern;
 public final class Grammar {
 
     private static final String PAGE = " page ";
-    private static final String BRIEF = "brief";
     private static final String UNUSED = "unused";
     private static final String CHANGED = "changed";
     private static final String DEPTH = " depth ";
@@ -114,7 +113,6 @@ public final class Grammar {
     private final Source source;
     private final EntryPoints entries;
     private final Changed changed;
-    private final Brief brief;
     private final Unused unused;
 
     public Grammar(SourceIndex index) {
@@ -123,7 +121,6 @@ public final class Grammar {
         this.calls = new Calls(lookup);
         this.search = new Search(lookup);
         this.source = new Source(lookup);
-        this.brief = new Brief(lookup, source, usedBy);
         this.unused = new Unused(lookup);
         this.entries = new EntryPoints(lookup);
         this.changed = new Changed(lookup, source, usedBy);
@@ -132,24 +129,14 @@ public final class Grammar {
     /** The reply to a question of ask alone; failed when the text only says what is wrong. */
     public record Briefed(String text, boolean failed) {}
 
-    /**
-     * The answer to a {@code brief}, {@code changed} or {@code unused} question; empty for any
-     * other.
-     */
+    /** The answer to a {@code changed} or {@code unused} question; empty for any other. */
     public Optional<Briefed> brief(String question) {
         String q = question.strip();
         Optional<Rest> change = Rest.of(q, CHANGED);
         if (change.isPresent()) {
             return change.map(r -> changed.of(r.text(), r.page()));
         }
-        Optional<Rest> dead = Rest.of(q, UNUSED);
-        if (dead.isPresent()) {
-            return dead.map(r -> new Briefed(unused.of(r.text(), r.page()), false));
-        }
-        if (!BRIEF.equals(q) && !q.startsWith(BRIEF + " ")) {
-            return Optional.empty();
-        }
-        return Optional.of(brief.of(splitTargets(q.substring(BRIEF.length()).strip())));
+        return Rest.of(q, UNUSED).map(r -> new Briefed(unused.of(r.text(), r.page()), false));
     }
 
     /** What follows the word of a question, and the page it asks for. */

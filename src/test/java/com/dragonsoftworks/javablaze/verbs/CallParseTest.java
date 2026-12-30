@@ -64,6 +64,7 @@ class CallParseTest {
         Grammar g = new Grammar(SourceIndex.build(root, 1));
         assertEquals("Unknown question: frobnicate x", g.answer("  frobnicate x "));
         assertEquals("Unknown question: used_by", g.answer("used_by"));
+        assertEquals("Unknown question: brief A.b", g.answer("brief A.b"));
         assertTrue(g.answer("used_by Order.place(").startsWith("Not found"), "open paren");
         assertTrue(g.answer("used_by GET orders").startsWith("Not found"), "route without slash");
         assertTrue(g.answer("used_by Missing").startsWith("Not found"), "missing type");

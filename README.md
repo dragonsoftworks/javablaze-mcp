@@ -207,10 +207,6 @@ used_by (3)
 | `source` | Read the source of a method, constructor, field or type: declaration lines with annotations and Javadoc, a `uses` section for fields of its own type it reads or writes, interface implementations, the code of a type of up to 60 lines, or a longer type's members with their signatures and first doc sentence (an Angular class also its selector or pipe name, template and styles); the same for TypeScript declarations; the nearest tests of what it shows; a file path gives the outline of the file, for an Angular `.html` template its components, control flow, forms and headings with their lines (its code when under 40 lines); in an outline a longer declaration reads `:first-last` and each nested type is one row. Java test code answers, tagged `[test]`, for a name main code lacks or the path of a test file. `Order.java:120` or `Order.java:120-140` gives the member or short type on those lines; a name several types share lists them. Up to 10 names may be comma-separated; no `page` or `depth`. | `source("OrderService.place(Order)")` |
 | `entry_points` | What runs on its own: routes, listeners, scheduled jobs, UI routes. Angular routes name their guards, `[guard signedInGuard]`, with `unread` for one that cannot be read, and `not mounted` for a table no app in the sources mounts. Takes an optional filter word, which finds these tags too. | `entry_points("scheduled")` |
 
-To hand code to someone who will change it, `ask --source <repo> 'brief Order.{place,cancel}, order.page.html:120'` prints
-one text: the code of the targets, who uses them, their tests and the outline around them. Up to 40 targets; a name that is
-missing or ambiguous fails and says so. It is a question of `ask` only, not a tool of the server.
-
 `ask --source <repo> changed` tells what a diff does not show: the code that uses what your branch changed and was not
 changed with it, and the tests that reach the change, those that changed themselves first. It compares the working tree,
 uncommitted and new files included, with where the branch left the main one; `changed <branch>` names another. Edited doc
