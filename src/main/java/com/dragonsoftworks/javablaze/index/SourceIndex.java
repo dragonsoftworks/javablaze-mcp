@@ -159,6 +159,7 @@ public final class SourceIndex implements Corpus {
     final Map<String, List<MemberUse>> memberUsesByName = new HashMap<>();
     final Map<String, List<MemberUse>> testMemberUses = new HashMap<>();
     final Map<String, List<TypeUse>> typeUses = new HashMap<>();
+    final Map<String, List<TypeUse>> testTypeUses = new HashMap<>();
     final Set<String> packages = new TreeSet<>();
 
     /** The endpoint interpreter every file is read with. */
@@ -337,8 +338,11 @@ public final class SourceIndex implements Corpus {
         for (Parsed p : parsed) {
             p.file().types.forEach(t -> t.members.forEach(m -> memberNames.add(m.name())));
         }
+        Set<String> typeNames = new HashSet<>();
+        parsed.forEach(p -> p.file().types.forEach(t -> typeNames.add(t.simple)));
         for (Parsed p : parsed) {
             add(p, memberNames);
+            keepTypeUses(p, typeNames, p.file().test ? testTypeUses : typeUses);
         }
         // test sources add call sites only: their routes are never entries
         List<Parsed> project = parsed.stream().filter(p -> !p.file().test).toList();
@@ -465,8 +469,15 @@ public final class SourceIndex implements Corpus {
             sitesByName.computeIfAbsent(s.name, k -> new ArrayList<>()).add(s);
         }
         keepUses(p, memberNames, memberUsesByName);
+    }
+
+    /** A name in value position is a type use only when some type has that name. */
+    private static void keepTypeUses(
+            Parsed p, Set<String> typeNames, Map<String, List<TypeUse>> into) {
         for (TypeUse u : p.uses()) {
-            typeUses.computeIfAbsent(u.simple(), k -> new ArrayList<>()).add(u);
+            if (!u.expression() || typeNames.contains(u.simple())) {
+                into.computeIfAbsent(u.simple(), k -> new ArrayList<>()).add(u);
+            }
         }
     }
 
@@ -1184,14 +1195,39 @@ public final class SourceIndex implements Corpus {
             return true;
         }
 
+        /** A written type, and each qualifier before it that may name an outer type. */
         void use(TypeReference tr) {
-            if (ctxStack.isEmpty()) {
+            if (ctxStack.isEmpty() || tr.getTypeName() == null) {
                 return;
             }
-            String n = Names.typeName(tr);
             int line = line(tr.sourceStart);
-            if (useKeys.add(n + ":" + line)) {
-                uses.add(new TypeUse(ctx(), line, n));
+            StringBuilder path = new StringBuilder();
+            for (char[] token : tr.getTypeName()) {
+                typeUse(path, new String(token), line, false);
+            }
+        }
+
+        /** Appends the segment to the path and records it once per line. */
+        private void typeUse(StringBuilder path, String simple, int line, boolean expression) {
+            if (path.length() > 0) {
+                path.append('.');
+            }
+            path.append(simple);
+            if (!simple.isEmpty()
+                    && Character.isUpperCase(simple.charAt(0))
+                    && useKeys.add(path + ":" + line + ":" + expression)) {
+                uses.add(new TypeUse(ctx(), line, simple, path.toString(), expression));
+            }
+        }
+
+        /** The segments of a name in value position that may be types; a local never starts one. */
+        private void namedUse(char[][] tokens, int pos) {
+            if (ctxStack.isEmpty() || ctx().localAt(new String(tokens[0]), pos) != null) {
+                return;
+            }
+            StringBuilder path = new StringBuilder();
+            for (char[] token : tokens) {
+                typeUse(path, new String(token), line(pos), true);
             }
         }
 
@@ -1279,6 +1315,9 @@ public final class SourceIndex implements Corpus {
 
         private boolean single(SingleNameReference n) {
             Expression sel = caseOwner.get(n);
+            if (sel == null) {
+                namedUse(new char[][] {n.token}, n.sourceStart);
+            }
             memberUse(
                     new String(n.token),
                     n.sourceStart,
@@ -1288,6 +1327,7 @@ public final class SourceIndex implements Corpus {
         }
 
         private boolean qualified(QualifiedNameReference q) {
+            namedUse(q.tokens, q.sourceStart);
             List<String> ids = new ArrayList<>();
             for (char[] t : q.tokens) {
                 ids.add(new String(t));
@@ -1362,6 +1402,11 @@ public final class SourceIndex implements Corpus {
     @Override
     public List<TypeUse> typeUses(String simple) {
         return typeUses.getOrDefault(simple, List.of());
+    }
+
+    /** The same in test code. */
+    public List<TypeUse> testTypeUses(String simple) {
+        return testTypeUses.getOrDefault(simple, List.of());
     }
 
     @Override

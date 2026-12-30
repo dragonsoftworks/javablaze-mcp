@@ -51,4 +51,37 @@ class TypeUsersTest {
         assertTrue(out.contains("PhoneListener.java:3"), out);
         assertFalse(out.contains("OrderListener"), out);
     }
+
+    @Test
+    void usedByListsTypesNamedInBodiesAndTests(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/Kind.java",
+                "package p; public enum Kind { TEXT; public static Kind of() { return TEXT; } }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/Box.java",
+                "package p; public class Box { public record Lid() {} }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/Reader.java",
+                "package p; class Reader {\n"
+                        + "  Object read() { return Kind.TEXT; }\n"
+                        + "  Object make() { return Kind.of(); }\n"
+                        + "  Object lid(Object o) { return (Box.Lid) o; }\n"
+                        + "  Object shadowed(String Kind) { return Kind.length(); }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "src/test/java/p/ReaderTest.java",
+                "package p; class ReaderTest { void reads() { Object k = Kind.TEXT; } }");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String out = g.answer("used_by Kind");
+        assertTrue(out.contains("Reader.java:2  Reader.read()"), out);
+        assertTrue(out.contains("Reader.java:3  Reader.make()"), out);
+        assertFalse(out.contains("shadowed"), out);
+        assertTrue(out.indexOf("ReaderTest.reads()  [test]") > out.indexOf("Reader.make()"), out);
+        assertTrue(g.answer("used_by Box").contains("Reader.lid"), out);
+        assertTrue(g.answer("used_by Box.Lid").contains("Reader.lid"), out);
+    }
 }

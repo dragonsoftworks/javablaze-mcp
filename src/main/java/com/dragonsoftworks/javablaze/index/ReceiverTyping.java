@@ -11,6 +11,7 @@ import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.MemberUse;
 import com.dragonsoftworks.javablaze.model.Site;
+import com.dragonsoftworks.javablaze.model.TypeUse;
 import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TExpr.Applied;
 import com.dragonsoftworks.javablaze.model.TExpr.Array;
@@ -98,6 +99,21 @@ public final class ReceiverTyping {
         return samePackageOrDemand(all, file);
     }
 
+    /** The types a type use names; none when the written name is a value there. */
+    public List<FType> typesNamed(TypeUse u) {
+        Ctx ctx = u.ctx();
+        int dot = u.path().indexOf('.');
+        String head = dot < 0 ? u.path() : u.path().substring(0, dot);
+        if (u.expression()
+                && (fieldOwner(head, ctx) != null || ctx.file.staticMembers.containsKey(head))) {
+            return List.of();
+        }
+        return dot < 0
+                ? typeInScope(u.simple(), ctx.file, ctx.type)
+                // regex: splits a written dotted type name
+                : qualified(u.path().split("\\."), ctx.file, ctx.type);
+    }
+
     /** A candidate nested in an enclosing type or in one of its supertypes. */
     private List<FType> memberOfEnclosing(List<FType> all, FType from) {
         for (FType t = from; t != null; t = t.outer) {
@@ -158,7 +174,7 @@ public final class ReceiverTyping {
         String path = t.superPaths.get(i);
         if (simple != null && path != null && path.contains(".")) {
             // regex: splits a written dotted type name
-            List<FType> qualified = qualifiedSuper(path.split("\\."), t);
+            List<FType> qualified = qualified(path.split("\\."), t.file, t.outer);
             if (!qualified.isEmpty()) {
                 return qualified;
             }
@@ -166,12 +182,12 @@ public final class ReceiverTyping {
         return typeInScope(simple, t.file, t.outer);
     }
 
-    private List<FType> qualifiedSuper(String[] ids, FType from) {
+    private List<FType> qualified(String[] ids, FFile file, FType from) {
         FType whole = index.typesByFqn.get(String.join(".", ids));
         if (whole != null) {
             return List.of(whole);
         }
-        List<FType> cur = typeInScope(ids[0], from.file, from.outer);
+        List<FType> cur = typeInScope(ids[0], file, from);
         for (int k = 1; k < ids.length && !cur.isEmpty(); k++) {
             List<FType> next = new ArrayList<>();
             for (FType o : cur) {

@@ -763,14 +763,13 @@ final class Lookup {
 
     // ---- types, routes, config
 
-    /** Uses of a type by simple name whose name resolves, in scope, to one of the types. */
-    List<TypeUse> typeUses(List<FType> types, String simple) {
+    /** The written names, in project or in test code, that resolve to one of the types. */
+    List<TypeUse> typeUses(List<FType> types, String simple, boolean test) {
         List<TypeUse> rows =
-                index.typeUses(simple).stream()
-                        .filter(u ->
-                                typing.typeInScope(u.simple(), u.ctx().file, u.ctx().type).stream()
-                                        .anyMatch(types::contains))
-                        .toList();
+                (test ? index.testTypeUses(simple) : index.typeUses(simple))
+                        .stream()
+                                .filter(u -> typing.typesNamed(u).stream().anyMatch(types::contains))
+                                .toList();
         return byPosition(rows, u -> u.ctx().file.path, TypeUse::line);
     }
 
