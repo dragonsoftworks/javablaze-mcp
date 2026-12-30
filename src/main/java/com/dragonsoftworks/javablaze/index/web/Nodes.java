@@ -7,8 +7,10 @@ import com.dragonsoftworks.javablaze.rules.web.HttpRules;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Which node, in which file, an expression stands for: through names, other names for them, taken
@@ -135,6 +137,19 @@ final class Nodes {
         };
     }
 
+    /** How many items the arrays have, or -1 when they differ or one is not known. */
+    static int length(List<At> arrays) {
+        Set<Integer> out = new HashSet<>();
+        for (At at : arrays) {
+            List<WebNode> items = FileInfo.named(at.node());
+            boolean known =
+                    "array".equals(at.node().kind())
+                            && items.stream().noneMatch(i -> "spread_element".equals(i.kind()));
+            out.add(known ? items.size() : -1);
+        }
+        return out.size() == 1 ? out.iterator().next() : -1;
+    }
+
     /** What a read of a property gives, not followed further; any other expression is itself. */
     List<At> held(At at) {
         return held(at, DEPTH);
@@ -220,7 +235,8 @@ final class Nodes {
         if (requests != null && Tokens.isToken(stored)) {
             return requests.tokens().of(b, stored);
         }
-        return List.of(value(new At(b.file(), stored, null, false), depth));
+        boolean grows = requests != null && requests.info(b.file()).grows(b.name(), -1);
+        return grows ? List.of() : List.of(value(new At(b.file(), stored, null, false), depth));
     }
 
     // ---- members

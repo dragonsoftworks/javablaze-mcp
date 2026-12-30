@@ -580,6 +580,11 @@ final class Interceptors {
         }
 
         @Override
+        public int length(WebNode array) {
+            return base.length(array);
+        }
+
+        @Override
         public String unread(WebNode part) {
             return base.unread(part);
         }

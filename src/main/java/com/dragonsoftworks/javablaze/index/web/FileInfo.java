@@ -353,6 +353,7 @@ final class FileInfo {
     private final Map<Integer, WebNode> steps = new HashMap<>();
     private final Map<Integer, String> unset = new HashMap<>();
     private final List<Decl> objects = new ArrayList<>();
+    private final List<WebNode> grown = new ArrayList<>();
     private final List<Named> functions = new ArrayList<>();
     private final List<WebNode> generatedPaths = new ArrayList<>();
     private final List<WebNode> generatedVerbs = new ArrayList<>();
@@ -456,6 +457,8 @@ final class FileInfo {
                 FileFacts.bound(name, row.get("ov"))
                         .forEach((n, held) ->
                                 objects.add(new Decl(n, name.start(), held, name.text() == null)));
+            } else if (row.containsKey("gn")) {
+                grown.add(row.get("gn"));
             } else if (row.containsKey("tn")) {
                 WebNode name = row.get("tn");
                 Function made =
@@ -575,7 +578,18 @@ final class FileInfo {
     /** The one value a name that never changes means at a use, or null. */
     @Nullable Decl held(String name, int use) {
         List<Decl> hits = declared(name, use);
-        return hits.size() == 1 && assigned(name, hits.get(0).at()).isEmpty() ? hits.get(0) : null;
+        boolean stays =
+                hits.size() == 1
+                        && assigned(name, hits.get(0).at()).isEmpty()
+                        && !grows(name, hits.get(0).at());
+        return stays ? hits.get(0) : null;
+    }
+
+    /** Whether a call changes the array that a name means at a use. */
+    boolean grows(String name, int use) {
+        readBody();
+        return grown.stream()
+                .anyMatch(g -> name.equals(g.text()) && scopes().same(name, g.start(), use));
     }
 
     /** The one function a name means at a use, or null. */

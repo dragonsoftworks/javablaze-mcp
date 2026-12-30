@@ -185,7 +185,7 @@ public final class HttpRules {
      * What names a value inside a body: its constants, its functions with a body and assignments to
      * a name. Rows with {@code ln}, {@code on} (a name or a pattern), {@code tn} or {@code an};
      * {@code un} is a name declared without a value, {@code dn} one assigned in a statement of the
-     * block {@code span_d} itself.
+     * block {@code span_d} itself, {@code gn} an array that a call changes.
      */
     private static final String BODY =
             "(variable_declarator name: (identifier) @ln value: "
@@ -193,12 +193,15 @@ public final class HttpRules {
                     + " @lv)"
                     + " (variable_declarator name: (identifier) @un !value)"
                     + " (variable_declarator name: (identifier) @un value: [(null) (undefined)])"
-                    + " (variable_declarator name: (identifier) @on value: [(object)"
+                    + " (variable_declarator name: (identifier) @on value: [(object) (array)"
                     + " (satisfies_expression)] @ov)"
                     + " (variable_declarator name: (object_pattern) @on value: [(object)"
                     + " (satisfies_expression) (this) "
                     + VALUES
                     + "] @ov)"
+                    + " (call_expression function: (member_expression object: (identifier) @gn"
+                    + " property: (property_identifier) @gp) (#match? @gp"
+                    + " \"^(push|pop|shift|unshift|splice|reverse|sort|fill)$\"))"
                     + " (function_declaration name: (identifier) @tn parameters:"
                     + " (formal_parameters) @tp body: (statement_block) @tb)"
                     + " (variable_declarator name: (identifier) @tn value: (arrow_function"

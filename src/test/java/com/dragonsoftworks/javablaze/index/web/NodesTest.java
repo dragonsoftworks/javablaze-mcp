@@ -190,4 +190,69 @@ class NodesTest {
                         }
                         """));
     }
+
+    @Test
+    void aNamedArrayIsJoined() throws Exception {
+        assertEquals(
+                List.of(
+                        "GET /api/orders a",
+                        "GET /api/b b",
+                        "GET /api/orders c",
+                        "GET /api/orders d",
+                        "GET /orders e",
+                        "GET /api/{}/f f",
+                        "GET /api/orders g"),
+                rows(
+                        """
+                        import { SEGMENTS } from "./config";
+                        const HERE = ["", "api", "b"] as const;
+                        const PATH = SEGMENTS.join("/");
+                        const API = { parts: SEGMENTS };
+                        export const a = () => fetch(SEGMENTS.join("/"));
+                        export const b = () => fetch(HERE.join("/"));
+                        export const c = () => fetch(PATH);
+                        export const d = () => fetch(API.parts.join("/"));
+                        export const e = () => { const s = SEGMENTS; return fetch(`/${s[2]}`); };
+                        export const f = (id) => { const s = ["", "api", id, "f"]; return fetch(s.join("/")); };
+                        export class Api {
+                          private parts = SEGMENTS;
+                          g() { return fetch(this.parts.join("/")); }
+                        }
+                        """));
+    }
+
+    @Test
+    void anArrayThatGrowsIsNotJoined() throws Exception {
+        assertEquals(
+                List.of("GET /x c", "GET /e e"),
+                rows(
+                        """
+                        import { SEGMENTS } from "./config";
+                        const MORE = [""];
+                        MORE.push("late");
+                        const LATE = MORE.join("/");
+                        export const a = () => { const s = ["/api"]; s.push("x"); return fetch(s.join("/")); };
+                        export const b = () => { const s = [...SEGMENTS, "x"]; return fetch(s.join("/")); };
+                        export const c = () => fetch(MORE.join("/") + "x");
+                        export const d = (s) => fetch(s.join("/"));
+                        export const e = () => fetch(LATE + "/e");
+                        """));
+    }
+
+    @Test
+    void arraysThatHoldThemselvesTerminate() throws Exception {
+        assertEquals(
+                List.of("GET /api/z z"),
+                rows(
+                                """
+                                const LOOP = ["", LOOP.join("/")];
+                                const ONE = [TWO.join("/")];
+                                const TWO = [ONE.join("/")];
+                                export const a = () => { LOOP.join("/"); return fetch(ONE.join("/") + LOOP[1]); };
+                                export const z = () => fetch("/api/z");
+                                """)
+                        .stream()
+                        .filter(r -> r.endsWith(" z"))
+                        .toList());
+    }
 }

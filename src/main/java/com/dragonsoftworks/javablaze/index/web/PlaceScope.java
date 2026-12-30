@@ -280,6 +280,11 @@ final class PlaceScope implements Fold.Values {
         return texts.isEmpty() && top != null ? BASE : texts;
     }
 
+    @Override
+    public int length(WebNode array) {
+        return Nodes.length(nodes.of(here(array)));
+    }
+
     private Nodes.At here(WebNode node) {
         return new Nodes.At(file, node, self, true);
     }

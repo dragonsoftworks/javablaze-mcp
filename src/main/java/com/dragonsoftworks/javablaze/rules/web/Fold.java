@@ -45,6 +45,11 @@ public final class Fold {
          */
         List<String> calls(WebNode callee, List<String> args, List<WebNode> nodes);
 
+        /** How many items the array an expression stands for has, or -1 when that is not known. */
+        default int length(WebNode array) {
+            return -1;
+        }
+
         /** What an open fold puts for a part it cannot read. */
         default String unread(WebNode part) {
             return ANY;
@@ -468,25 +473,14 @@ public final class Fold {
 
     private static List<String> joinedLiteral(
             WebNode object, WebNode arguments, Values scope, boolean open) {
-        WebNode array = unwrap(object);
-        if (!"array".equals(array.kind())) {
+        List<List<String>> parts = items(unwrap(object), scope, open);
+        if (parts == null) {
             return List.of();
         }
         List<WebNode> args = arguments(arguments);
         List<String> separator = args.isEmpty() ? List.of(",") : fold(args.get(0), scope, false);
         if (separator.isEmpty()) {
             return List.of();
-        }
-        List<List<String>> parts = new ArrayList<>();
-        for (WebNode item : arguments(array)) {
-            if ("spread_element".equals(item.kind())) {
-                return List.of();
-            }
-            List<String> values = fold(item, scope, open);
-            if (values.isEmpty()) {
-                return List.of();
-            }
-            parts.add(values);
         }
         parts.add(separator);
         List<String> out = new ArrayList<>();
@@ -495,6 +489,27 @@ public final class Fold {
             out.add(String.join(sep, way.subList(0, way.size() - 1)));
         }
         return limited(out.stream());
+    }
+
+    /** What each item of an array can be, or null when one or their number is not known. */
+    private static @Nullable List<List<String>> items(WebNode array, Values scope, boolean open) {
+        boolean stated = "array".equals(array.kind());
+        List<WebNode> nodes = stated ? arguments(array) : List.of();
+        int length = stated ? nodes.size() : scope.length(array);
+        List<List<String>> out = new ArrayList<>();
+        for (int i = 0; i < length; i++) {
+            List<String> values =
+                    !stated
+                            ? scope.members(array, Integer.toString(i))
+                            : "spread_element".equals(nodes.get(i).kind())
+                                    ? List.of()
+                                    : fold(nodes.get(i), scope, open);
+            if (values.isEmpty() && (stated || !open)) {
+                return null;
+            }
+            out.add(values.isEmpty() ? List.of(scope.unread(array)) : values);
+        }
+        return length < 0 ? null : out;
     }
 
     private static List<String> concatenated(
