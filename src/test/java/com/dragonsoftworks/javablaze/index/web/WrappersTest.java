@@ -643,4 +643,53 @@ class WrappersTest {
                         "PUT /v1/e src/use.ts:7 e"),
                 rows("src/http.ts", "src/use.ts"));
     }
+
+    @Test
+    void aWrapperMayHandItsParametersOnInAConfigObject() throws Exception {
+        write(
+                "src/http.ts",
+                """
+                import axios from 'axios';
+                const http = axios.create({ baseURL: process.env.API ?? '/api' });
+                export async function request<T>(method: string, url: string, body?: unknown) {
+                  return http.request({ method, url, data: body });
+                }
+                export const pairs = (verb: string, path: string) => http({ method: verb, url: path });
+                export function plain(url: string) { return axios({ url }); }
+                export function local(id: number) {
+                  const url = `/local/${id}`;
+                  return http.request({ url, method: 'patch' });
+                }
+                export class Client {
+                  send(url: string, method = 'GET') { return http.request({ url, method }); }
+                }
+                """);
+        write(
+                "src/use.ts",
+                """
+                import { request, pairs, plain, Client } from './http';
+                export const a = () => request('GET', '/a');
+                export const b = (id: number) => request<Item>('DELETE', `/b/${id}`);
+                export const c = () => pairs('put', '/c');
+                export const d = () => plain('/d');
+                export const e = (on: boolean) => request('POST', on ? '/e1' : '/e2');
+                export class Use {
+                  constructor(private client: Client) {}
+                  f() { return this.client.send('/f'); }
+                  g() { return this.client.send('/g', 'POST'); }
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "DELETE /api/b/{} src/use.ts:3 b",
+                        "GET /api/a src/use.ts:2 a",
+                        "GET /api/f src/use.ts:9 f",
+                        "GET /d src/use.ts:5 d",
+                        "PATCH /api/local/{} src/http.ts:10 local",
+                        "POST /api/e1 src/use.ts:6 e",
+                        "POST /api/e2 src/use.ts:6 e",
+                        "POST /api/g src/use.ts:10 g",
+                        "PUT /api/c src/use.ts:4 c"),
+                rows("src/http.ts", "src/use.ts"));
+    }
 }

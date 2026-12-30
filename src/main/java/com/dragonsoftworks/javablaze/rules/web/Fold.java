@@ -127,7 +127,7 @@ public final class Fold {
                         : plus(node, scope, open);
             case "ternary_expression":
                 return choice(node, "consequence", "alternative", scope, open);
-            case "identifier":
+            case "identifier", "shorthand_property_identifier":
                 return node.text() == null ? List.of() : scope.values(node.text());
             case "member_expression":
                 return member(node, scope);

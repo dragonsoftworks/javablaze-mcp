@@ -28,6 +28,9 @@ final class Requests {
     /** Stands for a value that is not known but may be a base URL (an environment constant). */
     static final String BASE = Fold.BASE;
 
+    /** What a name is as the value of a property: written out, or the shorthand. */
+    private static final Set<String> NAMES = Set.of("identifier", "shorthand_property_identifier");
+
     private final Syntax syntax;
     private final Resolve resolve;
     private final Path root;
@@ -298,16 +301,9 @@ final class Requests {
         if (options == null || !"object".equals(options.kind())) {
             return -1;
         }
-        WebNode method = pair(options, "method");
-        if (method != null) {
-            return "identifier".equals(method.kind()) ? params.indexOf(method.text()) : -1;
-        }
-        boolean shorthand =
-                options.children().stream()
-                        .anyMatch(c ->
-                                "shorthand_property_identifier".equals(c.kind())
-                                        && "method".equals(c.text()));
-        return shorthand ? params.indexOf("method") : -1;
+        WebNode method = stated(options, "method");
+        boolean named = method != null && NAMES.contains(method.kind());
+        return named ? params.indexOf(method.text()) : -1;
     }
 
     /**
@@ -437,8 +433,20 @@ final class Requests {
      * The URL of a request config: its {@code url}, or its {@code path} when it states a method.
      */
     private static @Nullable WebNode configUrl(WebNode config) {
-        WebNode url = pair(config, "url");
-        return url == null && pair(config, "method") != null ? pair(config, "path") : url;
+        WebNode url = stated(config, "url");
+        return url == null && stated(config, "method") != null ? stated(config, "path") : url;
+    }
+
+    /** What a request config gives for {@code key}: its value, or the shorthand {@code {key}}. */
+    private static @Nullable WebNode stated(WebNode config, String key) {
+        WebNode value = pair(config, key);
+        return value != null
+                ? value
+                : config.children().stream()
+                        .filter(c -> "shorthand_property_identifier".equals(c.kind()))
+                        .filter(c -> key.equals(c.text()))
+                        .findFirst()
+                        .orElse(null);
     }
 
     /** The value node of the property {@code key} of an object literal, or null. */
