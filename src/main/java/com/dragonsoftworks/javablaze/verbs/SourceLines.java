@@ -66,7 +66,11 @@ record SourceLines(Source source, Lookup lookup) {
             return new Read(null, lookup.noOutline(asked), "");
         }
         String file = files.get(0);
-        int length = source.readLines(file).size();
+        SourceFiles.Text text = SourceFiles.read(lookup, file);
+        if (text.problem() != null) {
+            return new Read(null, text.problem(), "");
+        }
+        int length = text.lines().size();
         String end = file + " has " + length + " lines\n";
         if (first > length) {
             return new Read(null, end, "");
