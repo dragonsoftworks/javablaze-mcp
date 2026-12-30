@@ -228,6 +228,34 @@ class UsedByTestsTest {
     }
 
     @Test
+    void anInverseMappingIsInheritedFromTheNamedMethod(@TempDir Path root) throws Exception {
+        write(root, "b/Customer.java", "package b; class Customer { String email; String phone; }");
+        write(
+                root,
+                "b/OrderEntity.java",
+                "package b; class OrderEntity { Long id; String email; Customer customer; }");
+        write(
+                root,
+                "b/OrderView.java",
+                "package b; class OrderView { Long id; String email; String customerEmail; }");
+        write(
+                root,
+                "b/OrderMapper.java",
+                "package b; "
+                        + MAPPER
+                        + "@Mapper interface OrderMapper {\n"
+                        + "  @Mapping(target = \"customerEmail\", source = \"customer.email\")\n"
+                        + "  OrderView toView(OrderEntity entity);\n"
+                        + "  @InheritInverseConfiguration(name = \"toView\")\n"
+                        + "  OrderEntity toEntity(OrderView view);\n"
+                        + "}");
+        assertUsers(
+                root, "b.OrderView.customerEmail", "OrderMapper.toView", "OrderMapper.toEntity");
+        assertUsers(root, "b.Customer.email", "OrderMapper.toView", "OrderMapper.toEntity");
+        assertUsers(root, "b.OrderEntity.customer", "OrderMapper.toView", "OrderMapper.toEntity");
+    }
+
+    @Test
     void equalPropertyNamesMapWithoutAnAnnotation(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,
