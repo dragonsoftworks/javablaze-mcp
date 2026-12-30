@@ -1,7 +1,5 @@
 package com.dragonsoftworks.javablaze.index;
 
-import com.dragonsoftworks.javablaze.model.Route;
-
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
@@ -48,13 +46,12 @@ final class RoutePlaceholders {
             String next =
                     PLACEHOLDER
                             .matcher(current)
-                            .replaceAll(
-                                    m -> {
-                                        String value = value(m.group(1).trim(), module, configs);
-                                        String filled = value != null ? value : m.group(2);
-                                        return Matcher.quoteReplacement(
-                                                filled != null ? filled : m.group());
-                                    });
+                            .replaceAll(m -> {
+                                String value = value(m.group(1).trim(), module, configs);
+                                String filled = value != null ? value : m.group(2);
+                                return Matcher.quoteReplacement(
+                                        filled != null ? filled : m.group());
+                            });
             if (next.equals(current)) {
                 break;
             }
@@ -89,8 +86,7 @@ final class RoutePlaceholders {
             }
             try {
                 String text =
-                        Files.readString(
-                                Path.of(index.root).resolve(file), StandardCharsets.UTF_8);
+                        Files.readString(Path.of(index.root).resolve(file), StandardCharsets.UTF_8);
                 Map<String, String> values = new HashMap<>();
                 for (ConfigFiles.Key key : ConfigFiles.keys(name, text)) {
                     if (key.raw() != null) {

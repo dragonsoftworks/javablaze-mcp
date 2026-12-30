@@ -544,10 +544,14 @@ class ConfigTest {
             Fixtures.write(
                     root,
                     m + "/src/main/java/" + m + "/Api.java",
-                    "package " + m + ";\n"
-                        + "import org.springframework.web.bind.annotation.*;\n"
-                        + "@RestController @RequestMapping(\"${api.base:/none}\")\n"
-                        + "class Api { @GetMapping(\"/x\") void " + m + "() {} }\n");
+                    "package "
+                            + m
+                            + ";\n"
+                            + "import org.springframework.web.bind.annotation.*;\n"
+                            + "@RestController @RequestMapping(\"${api.base:/none}\")\n"
+                            + "class Api { @GetMapping(\"/x\") void "
+                            + m
+                            + "() {} }\n");
             Fixtures.write(
                     root,
                     m + "/src/main/resources/application.properties",
@@ -557,9 +561,9 @@ class ConfigTest {
                 root,
                 "shared/src/main/java/shared/Api.java",
                 "package shared;\n"
-                    + "import org.springframework.web.bind.annotation.*;\n"
-                    + "@RestController @RequestMapping(\"${api.base:/none}\")\n"
-                    + "class Api { @GetMapping(\"/x\") void shared() {} }\n");
+                        + "import org.springframework.web.bind.annotation.*;\n"
+                        + "@RestController @RequestMapping(\"${api.base:/none}\")\n"
+                        + "class Api { @GetMapping(\"/x\") void shared() {} }\n");
         String entries = new Grammar(SourceIndex.build(root, 2)).answer("entry_points");
         assertTrue(entries.contains("GET /billing/x -> Api.billing"), entries);
         assertTrue(entries.contains("GET /stock/x -> Api.stock"), entries);

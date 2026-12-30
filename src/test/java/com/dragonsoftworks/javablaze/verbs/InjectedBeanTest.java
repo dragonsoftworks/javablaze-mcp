@@ -331,6 +331,48 @@ class InjectedBeanTest {
     }
 
     @Test
+    void aFieldOfATestMayHoldAFakeOfTheTests(@TempDir Path root) throws Exception {
+        String head = "package p; import org.springframework.beans.factory.annotation.Autowired;\n";
+        Fixtures.write(
+                root,
+                "src/main/java/p/Store.java",
+                "package p; public interface Store { void put(); }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/DiskStore.java",
+                "package p; import org.springframework.stereotype.Component;\n"
+                        + "@Component class DiskStore implements Store { public void put() {} }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/Saver.java",
+                head
+                        + "@org.springframework.stereotype.Service class Saver {\n"
+                        + "  @Autowired Store store;\n"
+                        + "  void save() { store.put(); }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "src/test/java/p/FakeStore.java",
+                "package p; class FakeStore implements Store { public void put() {} }");
+        Fixtures.write(
+                root,
+                "src/test/java/p/SaverTest.java",
+                head
+                        + "@org.springframework.context.annotation.Import(FakeStore.class)\n"
+                        + "class SaverTest {\n"
+                        + "  @Autowired Store store;\n"
+                        + "  @org.junit.jupiter.api.Test void saves() { store.put(); }\n"
+                        + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String fake = g.answer("used_by FakeStore.put");
+        assertTrue(fake.contains("SaverTest.saves"), fake);
+        assertFalse(fake.contains("Saver.save()"), fake);
+        String real = g.answer("used_by DiskStore.put");
+        assertTrue(real.contains("Saver.save()"), real);
+        assertTrue(real.contains("SaverTest"), real);
+    }
+
+    @Test
     void aMemberThatIsLeftOutHasItsDefault(@TempDir Path root) throws Exception {
         Grammar g =
                 beans(

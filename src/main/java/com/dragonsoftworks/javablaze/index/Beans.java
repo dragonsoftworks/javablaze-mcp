@@ -108,6 +108,9 @@ final class Beans {
         if (!qualified && !point.injected()) {
             return List.of();
         }
+        if (declaring.file.test && faked(declaring, field)) {
+            return List.of();
+        }
         List<Bean> fitting = fitting(declaring, field);
         if (fitting.stream().anyMatch(b -> Qualifiers.shareUnknown(asked, b.marks()))) {
             return List.of();
@@ -120,6 +123,17 @@ final class Beans {
                         && (!qualified || surely(left, point, asked));
         List<Bean> one = narrow ? one(left, point, declaring) : List.of();
         return one.isEmpty() && qualified ? left : one;
+    }
+
+    /**
+     * Whether the tests have a class of the field's type: which beans a test runs with depends on
+     * the configuration it asks for, so its field may hold that one.
+     */
+    private boolean faked(FType declaring, FMember field) {
+        List<FType> types = scope.named(field.type(), declaring.file, declaring);
+        return types.stream()
+                .anyMatch(type ->
+                        index.testTypes().anyMatch(t -> t != type && scope.isSubtype(t, type)));
     }
 
     /** Those that may have the qualifiers; none when no bean surely has them. */
