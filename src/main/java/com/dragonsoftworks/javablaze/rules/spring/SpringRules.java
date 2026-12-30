@@ -67,6 +67,9 @@ public final class SpringRules {
         /** Types named by single static imports: a constant may come from one. */
         final Set<String> staticTypes = new HashSet<>();
 
+        /** Annotation types this file names: a project meta-annotation may need a reread. */
+        final Set<String> metaRefs = new HashSet<>();
+
         /** The broker listener detail of each type, by owner name. */
         public final Map<String, String> channels = new HashMap<>();
 
@@ -84,7 +87,8 @@ public final class SpringRules {
             Map<String, String> consts,
             List<String> prefix,
             List<String> supers,
-            List<Endpoint.Inherited> methods) {}
+            List<Endpoint.Inherited> methods,
+            Endpoint.Meta meta) {}
 
     /** The facts of every type declared once in the project, by full name. */
     public static Map<String, TypeFacts> context(Iterable<Result> results) {
@@ -107,6 +111,9 @@ public final class SpringRules {
     /** Whether a first read needs a second one with the project context. */
     public static boolean needsReread(Result r, Map<String, TypeFacts> ctx) {
         if (r.inheritCandidate || (r.qualifiedRef || r.constRef || r.detailRef) && !ctx.isEmpty()) {
+            return true;
+        }
+        if (SpringMeta.needsReread(r, ctx)) {
             return true;
         }
         for (String type : r.staticTypes) {
@@ -318,8 +325,9 @@ public final class SpringRules {
                 found.anns.stream()
                         .map(Names::annotationName)
                         .anyMatch(n -> n != null && MARKERS.contains(n));
+        SpringMeta.collectRefs(types, consts, out);
         Function<TypeDeclaration, Endpoint.Source> sources =
-                td -> new Endpoint.Source(file, name -> consts.resolve(td, name), src, path, line);
+                td -> SpringMeta.source(td, file, src, path, line, consts, ctx);
         recordFacts(out, types, consts, sources, endpoint);
         SpringDetails.apply(out, types, src, line, consts);
         Set<String> seen = new LinkedHashSet<>();
@@ -379,7 +387,8 @@ public final class SpringRules {
                                         .map(Endpoint.Prefix::paths)
                                         .orElse(null),
                                 consts.superFqns(td),
-                                endpoint.inheritedMethods(td, source)));
+                                endpoint.inheritedMethods(td, source),
+                                endpoint.meta(td, source)));
             }
             if (!consts.superFqns(td).isEmpty() && endpoint.mapped(td, source.file())) {
                 out.inheritCandidate = true;
