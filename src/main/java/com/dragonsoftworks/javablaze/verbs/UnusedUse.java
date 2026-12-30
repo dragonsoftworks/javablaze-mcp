@@ -118,20 +118,30 @@ final class UnusedUse {
     }
 
     /**
-     * Another same-arity overload on the owner is used on this side; the call could bind to this
-     * one.
+     * A call to the same-name, same-arity overloads on the owner leaves the overload open, so it
+     * may bind to this one.
      */
     private boolean siblingUsed(FMethod m, boolean main) {
         if (m.owner == null) {
             return false;
         }
+        List<FMethod> overloads = new ArrayList<>();
         for (FMethod o : m.owner.methods) {
-            boolean same = o != m && o.name.equals(m.name) && o.params.size() == m.params.size();
-            if (same && (main ? mainDirect(o) : testDirect(o))) {
-                return true;
+            if (o.name.equals(m.name) && o.params.size() == m.params.size()) {
+                overloads.add(o);
             }
         }
-        return false;
+        if (overloads.size() < 2) {
+            return false;
+        }
+        if ("<init>".equals(m.name)) {
+            // a constructor may take a function whose type is not known
+            return overloads.stream()
+                    .anyMatch(o -> o != m && (main ? mainDirect(o) : testDirect(o)));
+        }
+        List<Lookup.Hit> hits =
+                main ? lookup.directCallers(overloads) : lookup.testCallers(overloads);
+        return hits.stream().anyMatch(h -> h.tag() == null);
     }
 
     boolean[] memberUsed(FType owner, FMember f) {
