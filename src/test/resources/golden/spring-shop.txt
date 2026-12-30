@@ -51,10 +51,12 @@ used_by (3)
   src/main/java/shop/OrderController.java:11  OrderController.create(Order)
   src/main/java/shop/OrderListener.java:9  OrderListener.onOrder(Order)
   src/test/java/shop/OrderServiceTest.java:3  OrderServiceTest.places()  [test]
+tests (0)
 
 ### used_by GET /orders/{id}
 target  OrderController.get(Long)  src/main/java/shop/OrderController.java:9
 used_by (0)
+tests (0)
 
 ### calls OrderController.create(Order)
 calls (2)
@@ -68,10 +70,12 @@ calls (1)
 ### used_by OrderService.purge() depth 5
 used_by (1)
   src/main/java/shop/PurgeJob.java:9  PurgeJob.run()
+tests (0)
 
 ### used_by Order.setStatus depth 5
 used_by (3)
   src/main/java/shop/OrderService.java:9  OrderService.place(Order)
   src/main/java/shop/OrderController.java:11  OrderController.create(Order)  [depth 2]
   src/main/java/shop/OrderListener.java:9  OrderListener.onOrder(Order)  [depth 2]
+tests (0)
 

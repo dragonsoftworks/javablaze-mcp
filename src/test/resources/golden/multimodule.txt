@@ -22,6 +22,7 @@ tests (1)
 ### used_by Greeter.greet(String)
 used_by (1)
   web/src/main/java/web/GreetController.java:9  GreetController.greet()
+tests (0)
 
 ### calls GreetController.greet()
 calls (1)
@@ -30,6 +31,7 @@ calls (1)
 ### used_by Greeter.greet(String) depth 5
 used_by (1)
   web/src/main/java/web/GreetController.java:9  GreetController.greet()
+tests (0)
 
 ### search greeter.prefix
 config (2)

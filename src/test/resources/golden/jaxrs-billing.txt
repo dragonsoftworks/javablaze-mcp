@@ -30,10 +30,12 @@ tests (1)
 ### used_by InvoiceStore.load(String)
 used_by (1)
   src/main/java/billing/InvoiceResource.java:4  InvoiceResource.get(String)
+tests (0)
 
 ### used_by CustomerClient.find(String)
 used_by (1)
   src/main/java/billing/Dunning.java:6  Dunning.remind(String)
+tests (0)
 
 ### calls InvoiceResource.create(Invoice)
 calls (1)
@@ -48,4 +50,5 @@ calls (2)
 ### used_by InvoiceStore.save(Invoice) depth 5
 used_by (1)
   src/main/java/billing/InvoiceResource.java:5  InvoiceResource.create(Invoice)
+tests (0)
 
