@@ -301,7 +301,22 @@ final class Interceptors {
                     || statement.child("alternative") != null) {
                 return false;
             }
-            WebNode test = Fold.unwrap(condition);
+            return hostCheck(Fold.unwrap(condition));
+        }
+
+        /** Whether a test is {@code req.url.startsWith('http...')} or an {@code ||} of them. */
+        private boolean hostCheck(WebNode test) {
+            if ("binary_expression".equals(test.kind())) {
+                WebNode op = test.child("operator");
+                WebNode left = test.child("left");
+                WebNode right = test.child("right");
+                return op != null
+                        && "||".equals(op.kind())
+                        && left != null
+                        && right != null
+                        && hostCheck(Fold.unwrap(left))
+                        && hostCheck(Fold.unwrap(right));
+            }
             WebNode callee = test.child("function");
             WebNode args = test.child("arguments");
             if (callee == null || args == null || FileInfo.named(args).size() != 1) {

@@ -373,6 +373,12 @@ class ClientsTest {
                           const sent = req.clone({ url: base + req.url, withCredentials: true });
                           return next(sent).pipe(retry(1));
                         }
+                        """,
+                        """
+                        export const prefix: HttpInterceptorFn = (req, next) => {
+                          if (req.url.startsWith("http://") || req.url.startsWith("https://")) return next(req);
+                          return next(req.clone({ url: "/api" + req.url }));
+                        };
                         """)) {
             assertEquals(served("/api"), intercepted(plain, FUNCTIONAL), plain);
         }
