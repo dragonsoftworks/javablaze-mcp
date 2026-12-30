@@ -1,6 +1,7 @@
 package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.model.FFile;
+import com.dragonsoftworks.javablaze.model.FMember;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.rules.support.Names;
@@ -31,16 +32,117 @@ final class TestConsts {
     private final SourceIndex index;
     private final Map<FType, Map<String, ArgExpr>> defs;
     private final Map<FMethod, Map<String, ArgExpr>> locals;
+    private final Map<FMethod, ArgExpr> returns;
     private final Map<FType, Map<String, Found>> cache = new IdentityHashMap<>();
     private final Set<String> active = new HashSet<>();
 
     TestConsts(
             SourceIndex index,
             Map<FType, Map<String, ArgExpr>> defs,
-            Map<FMethod, Map<String, ArgExpr>> locals) {
+            Map<FMethod, Map<String, ArgExpr>> locals,
+            Map<FMethod, ArgExpr> returns) {
         this.index = Objects.requireNonNull(index);
         this.defs = Objects.requireNonNull(defs);
         this.locals = Objects.requireNonNull(locals);
+        this.returns = Objects.requireNonNull(returns);
+    }
+
+    /** The one returned expression of a source method, else null. */
+    @Nullable ArgExpr returned(FMethod method) {
+        return returns.get(method);
+    }
+
+    /** The source method a call names, from its receiver, type or static import; else null. */
+    @Nullable FMethod target(ArgExpr.Call call, FType type, @Nullable FMethod method) {
+        String name = call.name();
+        int argc = call.args().size();
+        if (call.recv() == null) {
+            FMethod own = findMethod(type, name, argc, new HashSet<>());
+            if (own != null) {
+                return own;
+            }
+            return importedMethod(type.file, name, argc);
+        }
+        FType owner = receiverType(call.recv(), type);
+        return owner == null ? null : findMethod(owner, name, argc, new HashSet<>());
+    }
+
+    private @Nullable FMethod importedMethod(FFile file, String name, int argc) {
+        String owner = file.staticMembers.get(name);
+        if (owner != null) {
+            FType t = findStaticOwner(file, owner);
+            FMethod found = findMethod(t, name, argc, new HashSet<>());
+            if (found != null) {
+                return found;
+            }
+        }
+        for (String star : file.staticOwners) {
+            FMethod found = findMethod(findStaticOwner(file, star), name, argc, new HashSet<>());
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    private FType findStaticOwner(FFile file, String simple) {
+        String path = file.staticPaths.get(simple);
+        return findType(index, path != null ? path : simple, file);
+    }
+
+    private @Nullable FType receiverType(ArgExpr recv, FType from) {
+        if (recv instanceof ArgExpr.Ref r) {
+            FType type = findType(index, r.id(), from.file);
+            return type != null ? type : fieldType(from, r.id(), new HashSet<>());
+        }
+        if (recv instanceof ArgExpr.Qual q) {
+            FType type = findType(index, String.join(".", q.ids()), from.file);
+            if (type != null) {
+                return type;
+            }
+            return q.ids().isEmpty() ? null : fieldType(from, q.ids().get(0), new HashSet<>());
+        }
+        return null;
+    }
+
+    private @Nullable FType fieldType(FType type, String field, Set<FType> seen) {
+        if (type == null || !seen.add(type)) {
+            return null;
+        }
+        for (FType t = type; t != null; t = t.outer) {
+            FMember m = t.member(field);
+            if (m != null && m.type() != null) {
+                FType found = findType(index, m.type(), t.file);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        for (String sup : type.supers) {
+            FType found = fieldType(findType(index, sup, type.file), field, seen);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    private @Nullable FMethod findMethod(FType type, String name, int argc, Set<FType> seen) {
+        if (type == null || !seen.add(type)) {
+            return null;
+        }
+        for (FMethod m : type.methods) {
+            if (m.name.equals(name) && m.arityFits(argc)) {
+                return m;
+            }
+        }
+        for (String sup : type.supers) {
+            FMethod found = findMethod(findType(index, sup, type.file), name, argc, seen);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
     }
 
     /** The value of a local variable of that method, else missing. */

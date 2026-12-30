@@ -82,6 +82,74 @@ class RouteTestsTest {
     }
 
     @Test
+    void aTestUrlBuiltByAHelperStillReachesTheRoute(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/Items.java",
+                "package p; public class Items { public void update() {} }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/ItemController.java",
+                """
+                package p;
+                import org.springframework.web.bind.annotation.*;
+                @RestController
+                class ItemController {
+                  @PutMapping("/api/items/{id}") void update() {}
+                }
+                """);
+        Fixtures.write(
+                root,
+                "src/test/java/p/AbstractIntegrationTest.java",
+                """
+                package p;
+                import org.springframework.boot.test.web.client.TestRestTemplate;
+                abstract class AbstractIntegrationTest {
+                  protected TestRestTemplate rest;
+                  protected int port;
+                  protected String url(String path) {
+                    return "http://localhost:" + port + path;
+                  }
+                  protected String base() {
+                    return "http://localhost:" + port + "/api/items";
+                  }
+                  protected static String createURLWithPort(String path) {
+                    return "http://localhost:8080" + path;
+                  }
+                }
+                """);
+        Fixtures.write(
+                root,
+                "src/test/java/p/Urls.java",
+                """
+                package p;
+                class Urls {
+                  static String path(String id) { return "/api/items/" + id; }
+                }
+                """);
+        Fixtures.write(
+                root,
+                "src/test/java/p/ItemTest.java",
+                """
+                package p;
+                import org.junit.jupiter.api.Test;
+                class ItemTest extends AbstractIntegrationTest {
+                  @Test void inline() { rest.put("/api/items/1", null); }
+                  @Test void fromHelper() { rest.put(url("/api/items/") + 1, null); }
+                  @Test void fromBase() { rest.put(base() + "/1", null); }
+                  @Test void fromStatic() { rest.put(createURLWithPort("/api/items/1"), null); }
+                  @Test void fromOtherClass() { rest.put(Urls.path(1), null); }
+                }
+                """);
+        String reply =
+                new Grammar(SourceIndex.build(root, 2)).answer("used_by PUT /api/items/{id}");
+        ends(
+                reply,
+                "tests (1)\n  src/test/java/p/ItemTest.java:4  inline, +4"
+                        + "  [through PUT /api/items/{id}]\n");
+    }
+
+    @Test
     void aLambdaRouteGivesItsTestsOnlyToWhatItHolds(@TempDir Path root) throws Exception {
         String row =
                 "tests (1)\n  src/test/java/p/HttpTest.java:6  lists  [through GET /fn/orders]\n";

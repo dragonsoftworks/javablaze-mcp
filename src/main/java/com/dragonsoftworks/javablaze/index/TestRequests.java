@@ -105,11 +105,13 @@ public final class TestRequests {
     private Data data() {
         Map<FType, Map<String, ArgExpr>> defs = new IdentityHashMap<>();
         Map<FMethod, Map<String, ArgExpr>> locals = new IdentityHashMap<>();
+        Map<FMethod, ArgExpr> returns = new IdentityHashMap<>();
         Map<Site, List<ArgExpr>> args = new IdentityHashMap<>();
         List<Site> testSites = new ArrayList<>();
         for (SourceIndex.Parsed p : List.copyOf(index.snapshot().parsed.values())) {
             p.consts().forEach(defs::putIfAbsent);
             p.locals().forEach(locals::putIfAbsent);
+            p.returns().forEach(returns::putIfAbsent);
             if (p.file().test) {
                 args.putAll(p.args());
                 testSites.addAll(p.sites());
@@ -119,7 +121,7 @@ public final class TestRequests {
         for (Site site : testSites) {
             sitesByName.computeIfAbsent(site.name, k -> new ArrayList<>()).add(site);
         }
-        return new Data(new TestConsts(index, defs, locals), args, sitesByName, testSites);
+        return new Data(new TestConsts(index, defs, locals, returns), args, sitesByName, testSites);
     }
 
     private void draft(Raw raw, Data data, List<Draft> out) {

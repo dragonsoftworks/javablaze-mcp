@@ -6,6 +6,7 @@ import com.dragonsoftworks.javablaze.model.FType;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -15,6 +16,20 @@ final class TestValues {
 
     private static final Set<String> VERBS =
             Set.of("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE");
+
+    private static final int MAX_HELPER_DEPTH = 8;
+
+    private record State(TestConsts consts, int depth, Set<FMethod> active) {
+        State enter(FMethod method) {
+            Set<FMethod> next = new HashSet<>(active);
+            next.add(method);
+            return new State(consts, depth + 1, next);
+        }
+
+        State arguments() {
+            return new State(consts, depth + 1, active);
+        }
+    }
 
     sealed interface Piece permits Text, Any, Param {}
 
@@ -27,11 +42,18 @@ final class TestValues {
     private TestValues() {}
 
     static List<Piece> value(ArgExpr e, FType type, @Nullable FMethod method, TestConsts consts) {
+        return value(e, type, method, new State(consts, 0, Set.of()));
+    }
+
+    private static List<Piece> value(ArgExpr e, FType type, @Nullable FMethod method, State state) {
         if (e instanceof ArgExpr.Plus p) {
             return concat(
-                    value(p.left(), type, method, consts), value(p.right(), type, method, consts));
+                    value(p.left(), type, method, state), value(p.right(), type, method, state));
         }
-        return single(valuePiece(e, type, method, consts));
+        if (e instanceof ArgExpr.Call call) {
+            return expand(call, type, method, state, false);
+        }
+        return single(valuePiece(e, type, method, state.consts()));
     }
 
     private static Piece valuePiece(
@@ -63,11 +85,40 @@ final class TestValues {
     }
 
     static List<Piece> verb(ArgExpr e, FType type, @Nullable FMethod method, TestConsts consts) {
+        return verb(e, type, method, new State(consts, 0, Set.of()));
+    }
+
+    private static List<Piece> verb(ArgExpr e, FType type, @Nullable FMethod method, State state) {
         if (e instanceof ArgExpr.Plus p) {
             return concat(
-                    verb(p.left(), type, method, consts), verb(p.right(), type, method, consts));
+                    verb(p.left(), type, method, state), verb(p.right(), type, method, state));
         }
-        return single(verbPiece(e, type, method, consts));
+        if (e instanceof ArgExpr.Call call) {
+            return expand(call, type, method, state, true);
+        }
+        return single(verbPiece(e, type, method, state.consts()));
+    }
+
+    private static List<Piece> expand(
+            ArgExpr.Call call, FType type, @Nullable FMethod method, State state, boolean forVerb) {
+        TestConsts consts = state.consts();
+        if (state.depth() >= MAX_HELPER_DEPTH) {
+            return single(new Any());
+        }
+        FMethod callee = consts.target(call, type, method);
+        if (callee == null || callee.owner == null || state.active().contains(callee)) {
+            return single(new Any());
+        }
+        ArgExpr body = consts.returned(callee);
+        if (body == null) {
+            return single(new Any());
+        }
+        State inside = state.enter(callee);
+        List<Piece> parts =
+                forVerb
+                        ? verb(body, callee.owner, callee, inside)
+                        : value(body, callee.owner, callee, inside);
+        return substitute(parts, callee, call.args(), method, type, state.arguments(), forVerb);
     }
 
     private static Piece verbPiece(
@@ -149,6 +200,24 @@ final class TestValues {
             FMethod caller,
             TestConsts consts,
             boolean forVerb) {
+        return substitute(
+                parts,
+                callee,
+                callArgs,
+                caller,
+                caller.owner,
+                new State(consts, 0, Set.of()),
+                forVerb);
+    }
+
+    private static List<Piece> substitute(
+            List<Piece> parts,
+            FMethod callee,
+            @Nullable List<ArgExpr> callArgs,
+            @Nullable FMethod caller,
+            FType callerType,
+            State state,
+            boolean forVerb) {
         List<Piece> out = new ArrayList<>();
         for (Piece p : parts) {
             if (p instanceof Param param && param.method() == callee) {
@@ -158,8 +227,8 @@ final class TestValues {
                                 : new ArgExpr.Unknown();
                 List<Piece> replacement =
                         forVerb
-                                ? verb(given, caller.owner, caller, consts)
-                                : value(given, caller.owner, caller, consts);
+                                ? verb(given, callerType, caller, state)
+                                : value(given, callerType, caller, state);
                 appendAll(out, replacement);
             } else if (p instanceof Param) {
                 append(out, new Any());

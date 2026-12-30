@@ -1,8 +1,10 @@
 package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.rules.support.Literals;
+import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import org.eclipse.jdt.internal.compiler.ast.ASTNode;
+import org.eclipse.jdt.internal.compiler.ast.AllocationExpression;
 import org.eclipse.jdt.internal.compiler.ast.BinaryExpression;
 import org.eclipse.jdt.internal.compiler.ast.Block;
 import org.eclipse.jdt.internal.compiler.ast.CastExpression;
@@ -15,6 +17,7 @@ import org.eclipse.jdt.internal.compiler.ast.QualifiedNameReference;
 import org.eclipse.jdt.internal.compiler.ast.ReturnStatement;
 import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
 import org.eclipse.jdt.internal.compiler.ast.ThisReference;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -29,6 +32,10 @@ sealed interface ArgExpr {
     record Qual(List<String> ids) implements ArgExpr {}
 
     record Plus(ArgExpr left, ArgExpr right) implements ArgExpr {}
+
+    record Call(@Nullable ArgExpr recv, String name, List<ArgExpr> args) implements ArgExpr {}
+
+    record New(String type, List<ArgExpr> args) implements ArgExpr {}
 
     record Unknown() implements ArgExpr {}
 
@@ -46,7 +53,36 @@ sealed interface ArgExpr {
         if (e instanceof LambdaExpression l) {
             return lambda(l, src);
         }
+        if (e instanceof MessageSend ms) {
+            return call(ms, src);
+        }
+        if (e instanceof AllocationExpression a) {
+            return allocation(a, src);
+        }
         return reference(e, src);
+    }
+
+    private static ArgExpr call(MessageSend ms, char[] src) {
+        ArgExpr recv = null;
+        if (ms.receiver != null && !(ms.receiver instanceof ThisReference)) {
+            recv = of(ms.receiver, src);
+        }
+        return new Call(recv, new String(ms.selector), arguments(ms.arguments, src));
+    }
+
+    private static ArgExpr allocation(AllocationExpression a, char[] src) {
+        String type = Names.typePath(a.type);
+        return new New(type == null ? "" : type, arguments(a.arguments, src));
+    }
+
+    private static List<ArgExpr> arguments(Expression[] args, char[] src) {
+        List<ArgExpr> out = new ArrayList<>();
+        if (args != null) {
+            for (Expression e : args) {
+                out.add(of(e, src));
+            }
+        }
+        return out;
     }
 
     private static ArgExpr lambda(LambdaExpression l, char[] src) {
