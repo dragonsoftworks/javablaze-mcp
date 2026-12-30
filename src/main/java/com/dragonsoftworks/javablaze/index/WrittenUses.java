@@ -7,13 +7,18 @@ import com.dragonsoftworks.javablaze.model.Marker;
 import com.dragonsoftworks.javablaze.model.MemberUse;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr;
+import com.dragonsoftworks.javablaze.model.TypeUse;
 import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
 import com.dragonsoftworks.javablaze.rules.support.AnnotationText;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import org.eclipse.jdt.internal.compiler.ast.Annotation;
 import org.eclipse.jdt.internal.compiler.ast.ClassLiteralAccess;
+import org.eclipse.jdt.internal.compiler.ast.Expression;
 import org.eclipse.jdt.internal.compiler.ast.MemberValuePair;
+import org.eclipse.jdt.internal.compiler.ast.MessageSend;
+import org.eclipse.jdt.internal.compiler.ast.TextBlock;
+import org.eclipse.jdt.internal.compiler.ast.TrueLiteral;
 import org.eclipse.jdt.internal.compiler.ast.TypeReference;
 import org.jspecify.annotations.Nullable;
 
@@ -40,7 +45,11 @@ final class WrittenUses {
         /** An expression that may call beans by name. */
         EXPRESSION,
         /** The member of another entity that owns a JPA relation. */
-        MAPPED_BY
+        MAPPED_BY,
+        /** A JPQL query on one line, or folded from several literals. */
+        QUERY,
+        /** A JPQL query in a text block: its lines are those of the source. */
+        QUERY_BLOCK
     }
 
     /** One kept string: where it is written, what it says and, when told, of which type. */
@@ -70,10 +79,50 @@ final class WrittenUses {
                         if ("mappedBy".equals(attribute) && declared != null && !text.isBlank()) {
                             TExpr other = otherSide(a, declared);
                             out.add(new Written(ctx, here, Kind.MAPPED_BY, text, other));
+                        } else if (query(a, annotation, attribute)) {
+                            out.add(query(ctx, text, at, line));
                         } else if (BEAN_CALL.matcher(text).find()) {
                             out.add(new Written(ctx, here, Kind.EXPRESSION, text, null));
                         }
                     });
+        }
+    }
+
+    /** Whether an attribute holds JPQL; {@code nativeQuery = true} says it is SQL. */
+    private static boolean query(Annotation a, String annotation, String attribute) {
+        if ("NamedQuery".equals(annotation)) {
+            return "query".equals(attribute);
+        }
+        if (!"Query".equals(annotation)
+                || !("value".equals(attribute) || "countQuery".equals(attribute))) {
+            return false;
+        }
+        for (MemberValuePair p : a.memberValuePairs()) {
+            if ("nativeQuery".equals(new String(p.name)) && p.value instanceof TrueLiteral) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static Written query(Ctx ctx, String text, Expression at, IntUnaryOperator line) {
+        Kind kind = at instanceof TextBlock ? Kind.QUERY_BLOCK : Kind.QUERY;
+        return new Written(ctx, line.applyAsInt(at.sourceStart), kind, text, null);
+    }
+
+    /** Keeps the query a {@code createQuery} call is given as text. */
+    static void call(
+            List<Written> out,
+            Ctx ctx,
+            MessageSend ms,
+            UnaryOperator<String> consts,
+            IntUnaryOperator line) {
+        if (ms.arguments == null || !"createQuery".equals(new String(ms.selector))) {
+            return;
+        }
+        String text = AnnotationText.text(ms.arguments[0], consts);
+        if (text != null) {
+            out.add(query(ctx, text, ms.arguments[0], line));
         }
     }
 
@@ -97,6 +146,7 @@ final class WrittenUses {
     private final Set<String> memberNames;
     private final TypeScope scope;
     private Map<String, Set<FType>> beans;
+    private Map<String, Set<FType>> entities;
 
     WrittenUses(SourceIndex index, Set<String> memberNames) {
         this.index = Objects.requireNonNull(index);
@@ -111,6 +161,7 @@ final class WrittenUses {
                 switch (w.kind()) {
                     case EXPRESSION -> beanCalls(w);
                     case MAPPED_BY -> path(w, w.on(), w.text().split("\\."));
+                    case QUERY, QUERY_BLOCK -> jpql(w);
                 }
             }
         }
@@ -131,6 +182,67 @@ final class WrittenUses {
                     .computeIfAbsent(name, k -> new ArrayList<>())
                     .add(new MemberUse(w.ctx(), w.line(), name, on));
         }
+    }
+
+    private void jpql(Written w) {
+        for (Jpql.Use use : Jpql.uses(w.text(), this::entity, this::constructed, scope)) {
+            Written here = w;
+            if (w.kind() == Kind.QUERY_BLOCK) {
+                long above = w.text().substring(0, use.at()).chars().filter(c -> c == '\n').count();
+                int line = w.line() + 1 + Math.toIntExact(above);
+                here = new Written(w.ctx(), line, w.kind(), w.text(), null);
+            }
+            if (use.member() != null) {
+                member(here, new TExpr.Named(use.type().fqn), use.member());
+                continue;
+            }
+            typeUse(here, use.type());
+            if (use.arguments() >= 0) {
+                call(here, new TExpr.Named(use.type().fqn), "<init>", use.arguments());
+            }
+        }
+    }
+
+    private void typeUse(Written w, FType type) {
+        (w.ctx().file.test ? index.testTypeUses : index.typeUses)
+                .computeIfAbsent(type.simple, k -> new ArrayList<>())
+                .add(new TypeUse(w.ctx(), w.line(), type.simple, type.fqn, false));
+    }
+
+    /** The one entity of that name, or of that full name. */
+    private @Nullable FType entity(String name) {
+        if (entities == null) {
+            entities = new HashMap<>();
+            index.typesBySimple.values().forEach(ts -> ts.forEach(this::addEntity));
+        }
+        Set<FType> named = entities.getOrDefault(name, Set.of());
+        if (named.size() == 1) {
+            return named.iterator().next();
+        }
+        FType full = constructed(name);
+        return full != null && full.annotations.contains("Entity") ? full : null;
+    }
+
+    private void addEntity(FType t) {
+        if (!t.annotations.contains("Entity")) {
+            return;
+        }
+        String name = t.simple;
+        for (Marker m : t.markers) {
+            for (String written : m.values().getOrDefault("name", List.of())) {
+                if ("Entity".equals(m.simple()) && Marker.isString(written)) {
+                    name = written.substring(1);
+                }
+            }
+        }
+        entities.computeIfAbsent(name, k -> new LinkedHashSet<>()).add(t);
+    }
+
+    /** The one class a query names, by its full or else its simple name. */
+    private @Nullable FType constructed(String name) {
+        List<FType> full = index.typesByFqn.getOrDefault(name, List.of());
+        List<FType> named = full.isEmpty() ? index.types(name) : full;
+        return named.size() == 1 ? named.get(0) : null;
     }
 
     private void beanCalls(Written w) {

@@ -520,7 +520,7 @@ final class Extractor extends TypeVisitor {
     @Override
     public boolean visit(MessageSend ms, BlockScope s) {
         calls.messageSend(ms);
-        declarations.configCall(ms);
+        declarations.stringCall(ms);
         return true;
     }
 

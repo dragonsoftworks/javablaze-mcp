@@ -48,10 +48,11 @@ final class DeclarationReader {
                 new ConfigKeys.Binder(cursor.file, cursor.src, cursor.consts::get, cursor::line);
     }
 
-    /** Records a config key that a call in a body reads. */
-    void configCall(MessageSend ms) {
+    /** Records what a call in a body names in a string: a config key or a query. */
+    void stringCall(MessageSend ms) {
         if (cursor.inside()) {
             binder.call(cursor.ctx(), ms);
+            WrittenUses.call(cursor.written, cursor.ctx(), ms, cursor.consts::get, cursor::line);
         }
     }
 

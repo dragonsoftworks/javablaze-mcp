@@ -128,4 +128,59 @@ class WrittenNameTest {
         assertTrue(ask(root, "used_by Card.owner").contains("p/Customer.java:5  Customer"));
         assertTrue(ask(root, "used_by Note.about").contains("Customer.getNotes"));
     }
+
+    @Test
+    void aJpqlStringUsesEntitiesMembersAndConstructors(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "com/acme/Customer.java",
+                "package com.acme;\n"
+                    + "@Entity(name = \"Client\")\n"
+                    + "@NamedQuery(name = \"c\", query = \"select c.name from Client c\")\n"
+                    + "class Customer { Tier tier; String name; java.util.List<Purchase> purchases;"
+                    + " }\n");
+        Fixtures.write(root, "com/acme/Tier.java", "package com.acme; class Tier { String name; }");
+        Fixtures.write(
+                root,
+                "com/acme/Purchase.java",
+                "package com.acme; @Entity class Purchase { int total; int tax; Customer buyer; }");
+        Fixtures.write(
+                root,
+                "com/acme/TierCount.java",
+                "package com.acme; record TierCount(String name, long count) {}");
+        Fixtures.write(
+                root,
+                "com/acme/other/Repo.java",
+                "package com.acme.other;\n"
+                        + "interface Repo {\n"
+                        + "  @Query(\"\"\"\n"
+                        + "      select new com.acme.TierCount(c.tier.name, count(p.total))\n"
+                        + "      from Client c join c.purchases as p\n"
+                        + "      where p.buyer.name like 'x.tax' group by c.tier.name\"\"\")\n"
+                        + "  java.util.List<Object> counts();\n"
+                        + "  @Query(value = \"select p.tax from Purchase p\", nativeQuery = true)\n"
+                        + "  int nativeOne();\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "com/acme/Dao.java",
+                "package com.acme;\n"
+                        + "class Dao {\n"
+                        + "  void wipe(EntityManager em) {\n"
+                        + "    em.createQuery(\"update Purchase p set p.tax = 0 \"\n"
+                        + "        + \"where p.total > :min\");\n"
+                        + "  }\n"
+                        + "}\n");
+        String tier = ask(root, "used_by Customer.tier");
+        assertTrue(tier.contains("com/acme/other/Repo.java:4  Repo.counts"), tier);
+        assertTrue(ask(root, "used_by Tier.name").contains("Repo.counts"));
+        assertTrue(ask(root, "used_by Customer.purchases").contains("Repo.counts"));
+        assertTrue(ask(root, "used_by Customer.name").contains("Repo.counts"));
+        assertTrue(ask(root, "used_by Customer.name").contains("com/acme/Customer.java:3"));
+        assertTrue(ask(root, "used_by TierCount").contains("Repo.counts"));
+        assertTrue(ask(root, "used_by TierCount(String,long)").contains("Repo.counts"));
+        String tax = ask(root, "used_by Purchase.tax");
+        assertTrue(tax.contains("Dao.wipe"), tax);
+        assertFalse(tax.contains("Repo.nativeOne"), tax);
+    }
 }
