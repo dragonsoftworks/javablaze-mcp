@@ -1,6 +1,7 @@
 package com.dragonsoftworks.javablaze.verbs;
 
 import com.dragonsoftworks.javablaze.index.ReceiverTyping;
+import com.dragonsoftworks.javablaze.index.SourceIndex;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.verbs.Lookup.Member;
@@ -19,10 +20,15 @@ import java.util.stream.Stream;
 final class NamedMembers {
 
     private final ReceiverTyping typing;
+    private final FullParams full;
     private final BiPredicate<List<FType>, TargetText> onLibrary;
 
     /** {@code onLibrary}: whether the name is a library method called on one of the types. */
-    NamedMembers(ReceiverTyping typing, BiPredicate<List<FType>, TargetText> onLibrary) {
+    NamedMembers(
+            SourceIndex index,
+            ReceiverTyping typing,
+            BiPredicate<List<FType>, TargetText> onLibrary) {
+        this.full = new FullParams(index);
         this.typing = typing;
         this.onLibrary = onLibrary;
     }
@@ -138,7 +144,7 @@ final class NamedMembers {
      * The type's methods of the target's name; anonymous classes answer under the named type only
      * when it declares no such method itself.
      */
-    private static void addDeclared(List<FMethod> out, FType type, TargetText t) {
+    private void addDeclared(List<FMethod> out, FType type, TargetText t) {
         int before = out.size();
         addNamed(out, type, t);
         if (out.size() > before) {
@@ -170,18 +176,22 @@ final class NamedMembers {
         return up.subList(1, up.size()).stream().anyMatch(a -> declares(a, t));
     }
 
-    private static boolean declares(FType type, TargetText t) {
+    private boolean declares(FType type, TargetText t) {
         List<FMethod> own = new ArrayList<>();
         addNamed(own, type, t);
         return !own.isEmpty();
     }
 
-    private static void addNamed(List<FMethod> out, FType type, TargetText t) {
-        for (FMethod m : type.methods) {
-            if (m.name.equals(t.member()) && (t.sig() == null || written(m, t.sig()))) {
-                out.add(m);
-            }
+    private void addNamed(List<FMethod> out, FType type, TargetText t) {
+        List<FMethod> named = type.methods.stream().filter(m -> m.name.equals(t.member())).toList();
+        if (t.sig() == null) {
+            out.addAll(named);
+            return;
         }
+        List<FMethod> same = named.stream().filter(m -> written(m, t.sig())).toList();
+        // types written with their package match only where no method is written as asked
+        out.addAll(
+                same.isEmpty() ? named.stream().filter(m -> full.are(m, t.sig())).toList() : same);
     }
 
     /**
