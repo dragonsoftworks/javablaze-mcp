@@ -1,0 +1,134 @@
+package com.dragonsoftworks.javablaze.verbs;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import com.dragonsoftworks.javablaze.FlatRows;
+import com.dragonsoftworks.javablaze.index.SourceIndex;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.List;
+
+/** A receiver whose type is in no source is guessed by its name, within what Java allows. */
+class UntypedReceiverTest {
+
+    @TempDir Path root;
+
+    @BeforeEach
+    void cart() throws Exception {
+        Fixtures.write(
+                root,
+                "p/Cart.java",
+                """
+                package p;
+                public class Cart {
+                  public void add(String s) {}
+                  public int total() { return 0; }
+                  private void secret() {}
+                  void near() {}
+                  protected void kept() {}
+                  public void settle(int cents) {}
+                }
+                """);
+    }
+
+    private List<String> rows(String question) throws Exception {
+        return FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer(question))
+                .lines()
+                .filter(l -> l.startsWith("  "))
+                .map(String::strip)
+                .toList();
+    }
+
+    @Test
+    void anInheritedLibraryFieldIsKnownByItsName() throws Exception {
+        Fixtures.write(
+                root,
+                "p/Page.java",
+                """
+                package p;
+                class Page extends ext.BasePage {
+                  void run() {
+                    cart.add("x");
+                    this.shoppingCart.add("x");
+                    this.stock.add("x");
+                    stock.add("x");
+                    this.stock.total();
+                    this.stock.near();
+                    this.stock.secret();
+                    this.stock.settle();
+                    this.stock.probe();
+                    this.stock.hush();
+                  }
+                }
+                """);
+        Fixtures.write(
+                root,
+                "p/Other.java",
+                "package p; class Other { Object o = new Object() { public void hush() {} }; }");
+        Fixtures.write(
+                root,
+                "src/test/java/p/PageTest.java",
+                "package p; class PageTest { void probe() {} }");
+        assertEquals(
+                List.of(
+                        "p/Page.java:4  Cart.add(String) x2  [also :5]",
+                        "p/Page.java:8  Cart.total()",
+                        "p/Page.java:9  Cart.near()"),
+                rows("calls Page.run"));
+    }
+
+    @Test
+    void whatAnotherPackageCannotSeeIsNotCalledThere() throws Exception {
+        Fixtures.write(
+                root,
+                "q/Far.java",
+                """
+                package q;
+                class Far extends ext.BasePage {
+                  void run() {
+                    this.cart.near();
+                    cart.near();
+                    this.stock.kept();
+                    this.stock.total();
+                  }
+                }
+                """);
+        Fixtures.write(
+                root,
+                "q/Special.java",
+                """
+                package q;
+                class Special extends p.Cart {
+                  void run(ext.Shelf shelf) {
+                    shelf.each(c -> c.kept());
+                  }
+                }
+                """);
+        assertEquals(List.of("q/Far.java:7  Cart.total()"), rows("calls Far.run"));
+        assertEquals(List.of("q/Special.java:4  Cart.kept()"), rows("calls Special.run"));
+    }
+
+    @Test
+    void aStaticCallOnALibraryClassGoesToThatClass() throws Exception {
+        Fixtures.write(
+                root,
+                "p/Books.java",
+                """
+                package p;
+                import ext.Ledger;
+                class Books {
+                  void run() {
+                    Ledger.total();
+                    ext.Ledger.total();
+                    ext.Ledger.Page.total();
+                  }
+                }
+                """);
+        assertEquals(List.of(), rows("calls Books.run"));
+        assertEquals(List.of(), rows("used_by Cart.total"));
+    }
+}

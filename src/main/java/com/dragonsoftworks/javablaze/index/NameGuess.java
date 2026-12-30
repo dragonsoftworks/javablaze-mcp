@@ -72,6 +72,13 @@ final class NameGuess {
         return links.length > 1 && last.matches("[A-Z][A-Z0-9_]+") ? links[links.length - 2] : last;
     }
 
+    /** Whether a receiver is a class by its name; one of the sources would have been found. */
+    private static boolean namesClass(String recv) {
+        String last = Names.simple(recv);
+        return Character.isUpperCase(last.charAt(0))
+                && last.chars().anyMatch(Character::isLowerCase);
+    }
+
     /** Camel-case words of a name, as in the receiver-word match. */
     private static List<String> camel(String str) {
         // regex: camel-case word split
@@ -199,7 +206,7 @@ final class NameGuess {
         }
         Res none = new Res(List.of(), ReceiverTyping.GUESS);
         List<FMethod> all = index.methodsByName.getOrDefault(s.name, List.of());
-        if (recv == null) {
+        if (recv == null || namesClass(recv)) {
             return none;
         }
         if (!testFile(s.ctx.file)) {
