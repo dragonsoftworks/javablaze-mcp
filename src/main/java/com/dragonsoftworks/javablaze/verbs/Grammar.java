@@ -83,7 +83,9 @@ public final class Grammar {
 
     public String answer(Call call) {
         String target = call.target();
-        if (call.tool() == Tool.USED_BY || call.tool() == Tool.CALLS) {
+        if (call.tool() == Tool.USED_BY
+                || call.tool() == Tool.CALLS
+                || call.tool() == Tool.SEARCH) {
             List<String> names = splitTargets(target);
             if (names.size() > 1) {
                 return answerAll(call, names);
