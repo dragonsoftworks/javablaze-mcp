@@ -42,6 +42,7 @@ final class Declarations {
                     Map.entry("@angular/core", ANGULAR),
                     Map.entry("@angular/core/rxjs-interop", ANGULAR),
                     Map.entry("@angular/forms", PATH + "angular-forms.d.ts"),
+                    Map.entry("@angular/router", PATH + "angular-router.d.ts"),
                     Map.entry("@ngrx/effects", NGRX),
                     Map.entry("@ngrx/entity", NGRX),
                     Map.entry("@ngrx/operators", NGRX),
@@ -87,6 +88,11 @@ final class Declarations {
     /** The path of the source that declares a module, or null when none does. */
     static @Nullable String of(String module) {
         return MODULES.get(module);
+    }
+
+    /** Whether a name comes from RxJS. */
+    static boolean rxjs(@Nullable Symbol s) {
+        return s != null && s.library() && RXJS.equals(of(s.file()));
     }
 
     /** Whether a path names a library's declarations rather than a file of the project. */

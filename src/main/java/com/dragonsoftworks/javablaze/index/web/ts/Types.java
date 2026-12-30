@@ -6,7 +6,6 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +37,7 @@ final class Types {
     private final Generics generics;
     private final WrittenTypes written;
     private final Members memberTable;
+    private final TemplateNames templateNames;
     private Map<Node, Ty> bound = Map.of();
     private @Nullable Map<Node, Ty> memo;
     private boolean apart;
@@ -48,6 +48,7 @@ final class Types {
         this.generics = new Generics(this);
         this.written = new WrittenTypes(this, project);
         this.memberTable = new Members(this, project);
+        this.templateNames = new TemplateNames(this, generics, places);
     }
 
     // ---- expressions
@@ -141,7 +142,8 @@ final class Types {
             }
             case "member_expression" -> {
                 Node p = e.get("property");
-                yield p == null ? null : property(e.get("object"), p.text);
+                Ty known = p == null ? null : property(e.get("object"), p.text);
+                yield known == null && piped(e) ? member(anyStream(), "pipe") : known;
             }
             case "nested_identifier" -> property(e.get("object"), e.get("property").text);
             case "type_assertion" -> type(e.first().first(), NO_ENV);
@@ -265,11 +267,41 @@ final class Types {
     }
 
     private @Nullable Ty property(Node object, String name) {
-        Symbol named =
-                object.is("identifier") && Scopes.local(object, object.text) == null
-                        ? project.libraryMember(project.top(object.source, object.text), name)
-                        : null;
+        Symbol named = libraryMember(object, name);
         return named != null ? value(named) : member(of(object), name);
+    }
+
+    /** What a name read off a library's namespace import stands for, or null. */
+    private @Nullable Symbol libraryMember(Node object, String name) {
+        return object.is("identifier") && Scopes.local(object, object.text) == null
+                ? project.libraryMember(project.top(object.source, object.text), name)
+                : null;
+    }
+
+    /** Whether this is the {@code x.pipe} of a call with an operator of RxJS: a stream's then. */
+    private boolean piped(Node e) {
+        return "pipe".equals(e.textAt("property"))
+                && "function".equals(e.field)
+                && e.parent.is("call_expression")
+                && arguments(e.parent).stream().anyMatch(this::operator);
+    }
+
+    private boolean operator(Node argument) {
+        Node f = argument.is("call_expression") ? argument.get("function") : null;
+        if (f == null) {
+            return false;
+        }
+        if (f.is("member_expression")) {
+            return Declarations.rxjs(libraryMember(f.get("object"), f.textAt("property")));
+        }
+        return f.is("identifier")
+                && Scopes.local(f, f.text) == null
+                && Declarations.rxjs(project.top(f.source, f.text));
+    }
+
+    /** A stream of which only that it is one is known. */
+    private @Nullable Ty anyStream() {
+        return library("rxjs", "Observable", listOf(null));
     }
 
     /** The declaration nodes a value name reaches, local first. */
@@ -283,92 +315,9 @@ final class Types {
         Source s = at.source;
         if (s.component != null) {
             Ty ref = s.refs.get(name);
-            return ref != null ? ref : templateName(at, name);
+            return ref != null ? ref : templateNames.name(at, name);
         }
         return value(project.top(s, name));
-    }
-
-    /** A name in a template: a pipe, an event, else a member of the component. */
-    private @Nullable Ty templateName(Node at, String name) {
-        Source s = at.source;
-        if (name.startsWith(PipeCalls.PIPE)) {
-            Node pipe = s.pipes.get(name);
-            Ty made =
-                    pipe == null
-                            ? instance(value(Declarations.pipe(name)))
-                            : new Ty.Inst(pipe, List.of());
-            return member(made, "transform");
-        }
-        if (s.contexts.containsKey(name)) {
-            return context(at, s.contexts.get(name));
-        }
-        List<Source.Event> events = s.events.get(name);
-        return events == null
-                ? member(new Ty.Inst(s.component, List.of()), name)
-                : event(at, events);
-    }
-
-    /**
-     * What the first directive that has a context guard says its context is, else what the outlets
-     * of the template give it. An outlet inside the template itself passes on what it was given.
-     */
-    private @Nullable Ty context(Node at, Source.Context context) {
-        Map<String, Node> inputs = contextInputs(at, context);
-        for (Node d : context.on()) {
-            Ty.Inst directive = new Ty.Inst(d, generics.bound(d, inputs, 0));
-            for (Member guard : members(directive, "ngTemplateContextGuard")) {
-                Ty said = guarded(guard, directive);
-                if (said != null) {
-                    return said;
-                }
-            }
-        }
-        Node own = Scopes.around(at, "statement_block");
-        Ty out = null;
-        for (String name : context.given()) {
-            Node given = at.source.given(name);
-            if (given != null && (own == null || given.start < own.start || given.end > own.end)) {
-                out = union(out, of(given));
-            }
-        }
-        return out;
-    }
-
-    private static Map<String, Node> contextInputs(Node at, Source.Context context) {
-        Map<String, Node> inputs = new LinkedHashMap<>();
-        context.inputs()
-                .forEach((name, given) -> {
-                    Node value = at.source.given(given);
-                    if (value != null) {
-                        inputs.put(name, value);
-                    }
-                });
-        return inputs;
-    }
-
-    /** What a context guard says for a directive instance, or null when it says nothing. */
-    private @Nullable Ty guarded(Member guard, Ty.Inst directive) {
-        Node fn = guard.decls().get(0);
-        Node says = fn.firstAt("return_type");
-        if (says == null || !says.is("type_predicate")) {
-            return null;
-        }
-        Ty.Fn called = generics.given(new Ty.Fn(fn, guard.env()), List.of(directive));
-        return type(says.get("type"), called.env());
-    }
-
-    /** What an event hands over; the inputs beside it say what the class is generic in. */
-    private @Nullable Ty event(Node at, List<Source.Event> events) {
-        for (Source.Event e : events) {
-            String output = Bindings.member(this, e.on(), e.name(), 0);
-            if (output != null) {
-                Map<String, Node> inputs = new LinkedHashMap<>();
-                e.inputs().forEach((name, given) -> inputs.put(name, at.source.given(given)));
-                List<Ty> args = generics.bound(e.on(), inputs, 0);
-                return places.emitted(member(new Ty.Inst(e.on(), args), output));
-            }
-        }
-        return null;
     }
 
     @Nullable Ty value(@Nullable Symbol s) {
