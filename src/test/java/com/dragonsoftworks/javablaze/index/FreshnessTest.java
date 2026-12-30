@@ -1,5 +1,6 @@
 package com.dragonsoftworks.javablaze.index;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -128,5 +129,34 @@ class FreshnessTest {
         assertFalse(index.changed());
         write(setting, "{ }");
         assertTrue(index.changed());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {".gitignore", "mid/.gitignore"})
+    void anIgnoreFileAboveTheRootIsHeld(String above) throws Exception {
+        new ProcessBuilder("git", "init", "-q").directory(root.toFile()).start().waitFor();
+        write("mid/app/Kept.java", "class Kept {}");
+        write("mid/app/Gen.java", "class Gen {}");
+        Path app = root.resolve("mid/app");
+        index = SourceIndex.build(app, 1);
+        assertFalse(index.changed());
+
+        write(above, "Gen.java\n");
+        assertTrue(index.changed());
+        index = SourceIndex.update(app.toRealPath(), 1, index.snapshot());
+        assertEquals(0, index.types("Gen").size());
+        assertFalse(index.changed());
+
+        write(above, "Kept.java\n");
+        assertTrue(index.changed());
+        index = SourceIndex.update(app.toRealPath(), 1, index.snapshot());
+        assertEquals(1, index.types("Gen").size());
+        assertEquals(0, index.types("Kept").size());
+
+        Files.delete(root.resolve(above));
+        assertTrue(index.changed());
+        index = SourceIndex.update(app.toRealPath(), 1, index.snapshot());
+        assertEquals(1, index.types("Kept").size());
+        assertFalse(index.changed());
     }
 }
