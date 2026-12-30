@@ -316,11 +316,13 @@ final class Types {
      * of the template give it. An outlet inside the template itself passes on what it was given.
      */
     private @Nullable Ty context(Node at, Source.Context context) {
+        Map<String, Node> inputs = contextInputs(at, context);
         for (Node d : context.on()) {
-            for (Member guard : members(new Ty.Stat(d), "ngTemplateContextGuard")) {
-                Node says = guard.decls().get(0).firstAt("return_type");
-                if (says != null && says.is("type_predicate")) {
-                    return type(says.get("type"), guard.env());
+            Ty.Inst directive = new Ty.Inst(d, generics.bound(d, inputs, 0));
+            for (Member guard : members(directive, "ngTemplateContextGuard")) {
+                Ty said = guarded(guard, directive);
+                if (said != null) {
+                    return said;
                 }
             }
         }
@@ -333,6 +335,29 @@ final class Types {
             }
         }
         return out;
+    }
+
+    private static Map<String, Node> contextInputs(Node at, Source.Context context) {
+        Map<String, Node> inputs = new LinkedHashMap<>();
+        context.inputs()
+                .forEach((name, given) -> {
+                    Node value = at.source.given(given);
+                    if (value != null) {
+                        inputs.put(name, value);
+                    }
+                });
+        return inputs;
+    }
+
+    /** What a context guard says for a directive instance, or null when it says nothing. */
+    private @Nullable Ty guarded(Member guard, Ty.Inst directive) {
+        Node fn = guard.decls().get(0);
+        Node says = fn.firstAt("return_type");
+        if (says == null || !says.is("type_predicate")) {
+            return null;
+        }
+        Ty.Fn called = generics.given(new Ty.Fn(fn, guard.env()), List.of(directive));
+        return type(says.get("type"), called.env());
     }
 
     /** What an event hands over; the inputs beside it say what the class is generic in. */

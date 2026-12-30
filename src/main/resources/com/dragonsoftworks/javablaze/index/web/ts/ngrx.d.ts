@@ -13,6 +13,11 @@ export interface Props<P> {
   _as: 'props';
   _p: P;
 }
+export interface ActionCreatorProps<T> {
+  _as: 'props';
+  _p: T;
+}
+export declare function emptyProps(): ActionCreatorProps<void>;
 
 export interface ReducerTypes<S> {
   reducer: (state: S, action: Action) => S;
@@ -38,6 +43,117 @@ export declare function createFeatureSelector<S, R>(name: string): MemoizedSelec
 export declare function createReducer<S>(initial: S, ...ons: ReducerTypes<S>[]): ActionReducer<S>;
 
 export declare function type<T>(): T;
+
+export interface Dictionary<T> {
+  [id: string]: T;
+}
+export type IdSelector<T> = (entity: T) => string | number;
+export interface Update<T> {
+  id: string | number;
+  changes: Partial<T>;
+}
+export interface EntityState<T> {
+  ids: Array<string | number>;
+  entities: Dictionary<T>;
+}
+export interface EntitySelectors<T, V> {
+  selectIds: (state: V) => Array<string | number>;
+  selectEntities: (state: V) => Dictionary<T>;
+  selectAll: (state: V) => T[];
+  selectTotal: (state: V) => number;
+}
+export interface EntityAdapter<T> {
+  getInitialState(): EntityState<T>;
+  getInitialState<S>(state: S): S;
+  getSelectors(): EntitySelectors<T, EntityState<T>>;
+  getSelectors<V>(selectState: (state: V) => EntityState<T>): EntitySelectors<T, V>;
+  addOne<S>(entity: T, state: S): S;
+  addMany<S>(entities: T[], state: S): S;
+  setAll<S>(entities: T[], state: S): S;
+  setOne<S>(entity: T, state: S): S;
+  setMany<S>(entities: T[], state: S): S;
+  removeOne<S>(key: string | number, state: S): S;
+  removeMany<S>(keys: Array<string | number>, state: S): S;
+  removeAll<S>(state: S): S;
+  updateOne<S>(update: Update<T>, state: S): S;
+  updateMany<S>(updates: Update<T>[], state: S): S;
+  upsertOne<S>(entity: T, state: S): S;
+  upsertMany<S>(entities: T[], state: S): S;
+  mapOne<S>(update: { id: string | number; map: (entity: T) => T }, state: S): S;
+  map<S>(map: (entity: T) => T, state: S): S;
+}
+export declare function createEntityAdapter<T>(options?: {
+  selectId?: IdSelector<T>;
+  sortComparer?: false | ((a: T, b: T) => number);
+}): EntityAdapter<T>;
+
+export type EntityId = string | number;
+export type EntityChanges<Entity> =
+  | Partial<Entity>
+  | ((entity: Entity) => Partial<Entity>);
+export type PartialStateUpdater<State> = (state: State) => Partial<State>;
+
+export declare function updateEntity<Entity>(
+  update: { id: EntityId; changes: EntityChanges<Entity> },
+  config?: { entity?: Entity },
+): PartialStateUpdater<any>;
+export declare function updateEntities<Entity>(
+  update:
+    | Array<{ id: EntityId; changes: EntityChanges<Entity> }>
+    | { predicate: (entity: Entity) => boolean; changes: EntityChanges<Entity> },
+  config?: { entity?: Entity },
+): PartialStateUpdater<any>;
+export declare function updateAllEntities<Entity>(
+  changes: EntityChanges<Entity>,
+  config?: { entity?: Entity },
+): PartialStateUpdater<any>;
+export declare function addEntity<Entity>(
+  entity: Entity,
+  config?: { entity?: Entity },
+): PartialStateUpdater<any>;
+export declare function addEntities<Entity>(
+  entities: Entity[],
+  config?: { entity?: Entity },
+): PartialStateUpdater<any>;
+export declare function prependEntity<Entity>(
+  entity: Entity,
+  config?: { entity?: Entity },
+): PartialStateUpdater<any>;
+export declare function prependEntities<Entity>(
+  entities: Entity[],
+  config?: { entity?: Entity },
+): PartialStateUpdater<any>;
+export declare function setEntity<Entity>(
+  entity: Entity,
+  config?: { entity?: Entity },
+): PartialStateUpdater<any>;
+export declare function setEntities<Entity>(
+  entities: Entity[],
+  config?: { entity?: Entity },
+): PartialStateUpdater<any>;
+export declare function setAllEntities<Entity>(
+  entities: Entity[],
+  config?: { entity?: Entity },
+): PartialStateUpdater<any>;
+export declare function upsertEntity<Entity>(
+  entity: Entity,
+  config?: { entity?: Entity },
+): PartialStateUpdater<any>;
+export declare function upsertEntities<Entity>(
+  entities: Entity[],
+  config?: { entity?: Entity },
+): PartialStateUpdater<any>;
+export declare function removeEntity<Entity>(
+  id: EntityId,
+  config?: { entity?: Entity },
+): PartialStateUpdater<any>;
+export declare function removeEntities<Entity>(
+  idsOrPredicate: EntityId[] | ((entity: Entity) => boolean),
+  config?: { entity?: Entity },
+): PartialStateUpdater<any>;
+export declare function removeAllEntities<Entity>(
+  config?: { entity?: Entity },
+): PartialStateUpdater<any>;
 export declare function entityConfig<C, E>(
   config: C & { entity: E; selectId?: (entity: E) => any },
 ): C;
