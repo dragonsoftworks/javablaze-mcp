@@ -31,6 +31,7 @@ public final class MapStruct {
     private static final String MAPPER = "Mapper";
     private static final String MAPPING = "Mapping";
     private static final String MAPPINGS = "Mappings";
+    private static final String INHERIT_INVERSE = "InheritInverseConfiguration";
 
     private static final String TARGET = "MappingTarget";
 
@@ -123,6 +124,34 @@ public final class MapStruct {
         }
     }
 
+    /** The method named by {@code @InheritInverseConfiguration}, or null when absent. */
+    public static String inheritInverse(
+            Annotation[] anns, UnaryOperator<String> consts, char[] src) {
+        if (anns == null) {
+            return null;
+        }
+        String name = null;
+        for (Annotation a : anns) {
+            if (name == null && INHERIT_INVERSE.equals(Names.annotationName(a))) {
+                name = inverseName(a, consts, src);
+            }
+        }
+        return name;
+    }
+
+    private static String inverseName(Annotation a, UnaryOperator<String> consts, char[] src) {
+        if (!(a instanceof NormalAnnotation na) || na.memberValuePairs == null) {
+            return "";
+        }
+        String name = "";
+        for (MemberValuePair p : na.memberValuePairs) {
+            if ("name".equals(new String(p.name))) {
+                name = Literals.concat(p.value, consts, src);
+            }
+        }
+        return name == null ? "" : name;
+    }
+
     /** Whether the type carries MapStruct's mapper annotation, not one of that name elsewhere. */
     public static boolean mapper(FType type) {
         if (type.annotationLines.containsKey(PACKAGE + "." + MAPPER)) {
@@ -158,7 +187,7 @@ public final class MapStruct {
         List<Source> sources = sources(mapper, method);
         List<PropertyUse> out = new ArrayList<>();
         Set<String> overridden = new HashSet<>();
-        for (FieldMapping mapping : method.mappings) {
+        for (FieldMapping mapping : effectiveMappings(mapper, method)) {
             addMapping(sources, target, mapping, out, overridden);
         }
         for (Source source : sources) {
@@ -169,6 +198,38 @@ public final class MapStruct {
             }
         }
         return out;
+    }
+
+    /** A method's own mappings, then those its named inverse method gives it. */
+    private static List<FieldMapping> effectiveMappings(Bean mapper, FMethod method) {
+        List<FieldMapping> out = new ArrayList<>(method.mappings);
+        if (method.inheritInverse == null || method.inheritInverse.isBlank()) {
+            return out;
+        }
+        mapper.methods().stream()
+                .map(Bean.Declared::method)
+                .filter(f -> f != method && f.name.equals(method.inheritInverse))
+                .findFirst()
+                .ifPresent(forward -> addInverse(method, forward, out));
+        return out;
+    }
+
+    private static void addInverse(FMethod method, FMethod forward, List<FieldMapping> out) {
+        Set<String> overridden = new HashSet<>();
+        for (FieldMapping mapping : method.mappings) {
+            if (mapping.target() != null) {
+                overridden.add(mapping.target());
+            }
+        }
+        for (FieldMapping mapping : forward.mappings) {
+            if (invertible(mapping) && !overridden.contains(mapping.source())) {
+                out.add(new FieldMapping(mapping.target(), mapping.source(), mapping.ignore()));
+            }
+        }
+    }
+
+    private static boolean invertible(FieldMapping mapping) {
+        return mapping.source() != null && !mapping.source().isBlank() && mapping.target() != null;
     }
 
     /** What the method fills: its target parameter, else the object it returns. */

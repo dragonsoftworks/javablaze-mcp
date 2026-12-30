@@ -1,5 +1,6 @@
 package com.dragonsoftworks.javablaze.verbs;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.dragonsoftworks.javablaze.FlatRows;
@@ -71,6 +72,44 @@ class ConfigTest {
                 FlatRows.of(ask.answer("search halo.cache")).contains("Plain.c"),
                 "value key binds the field");
         assertTrue(FlatRows.of(ask.answer("used_by no.such.key")).startsWith("Not found"));
+    }
+
+    @Test
+    void aYamlListIndexKeyMatchesOnlyItsOwnEntry(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Rules.java",
+                "package p;\n"
+                        + "@ConfigurationProperties(prefix = \"app\")\n"
+                        + "record Rules(Features features) {\n"
+                        + "  record Features(java.util.List<Rule> rules) {}\n"
+                        + "  record Rule(String code, String label) {}\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "src/main/resources/application.yaml",
+                "app:\n"
+                        + "  features:\n"
+                        + "    rules:\n"
+                        + "      - code: A\n"
+                        + "        label: first\n"
+                        + "      - code: B\n"
+                        + "        label: second\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String zero = FlatRows.of(g.answer("used_by app.features.rules[0].code"));
+        assertTrue(zero.contains("application.yaml:4"), zero);
+        assertFalse(zero.contains("application.yaml:6"), zero);
+        String one = FlatRows.of(g.answer("used_by app.features.rules[1].code"));
+        assertTrue(one.contains("application.yaml:6"), one);
+        assertFalse(one.contains("application.yaml:4"), one);
+        String base = FlatRows.of(g.answer("used_by app.features.rules.code"));
+        assertTrue(base.contains("Rules.Rule.code"), base);
+        assertTrue(base.contains("application.yaml:4"), base);
+        assertTrue(base.contains("application.yaml:6"), base);
+        String search = FlatRows.of(g.answer("search app.features.*"));
+        assertTrue(search.contains("app.features.rules.code -> Rules.Rule.code"), search);
+        assertTrue(search.contains("application.yaml:4  app.features.rules[0].code"), search);
+        assertTrue(search.contains("application.yaml:6  app.features.rules[1].code"), search);
     }
 
     @Test

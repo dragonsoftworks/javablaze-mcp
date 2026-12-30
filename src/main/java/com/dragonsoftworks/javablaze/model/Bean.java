@@ -50,10 +50,16 @@ public interface Bean {
     /** Its methods, inherited ones included, less those declared again nearer. */
     List<Declared> methods();
 
-    /** The type a method the type itself declares returns; of an array, its element. */
+    /**
+     * The type a method the type itself declares returns; of an array, a collection or a map, its
+     * element.
+     */
     Optional<Bean> returned(FMethod method);
 
-    /** The type of a parameter of a method the type itself declares; of an array, its element. */
+    /**
+     * The type of a parameter of a method the type itself declares; of an array, a collection or a
+     * map, its element.
+     */
     Optional<Bean> parameter(FMethod method, int at);
 
     /** The type of a property the type itself declares; of an array, its element. */

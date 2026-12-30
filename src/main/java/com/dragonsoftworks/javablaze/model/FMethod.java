@@ -97,6 +97,9 @@ public final class FMethod {
     /** The property mappings a mapper annotation on the method names. */
     public final List<FieldMapping> mappings = new ArrayList<>();
 
+    /** The method named by {@code @InheritInverseConfiguration}, or null when absent. */
+    public String inheritInverse;
+
     /** The line of the named annotation, else the method line. */
     public int annotationLine(String simple) {
         return annotationLines.getOrDefault(simple, line);

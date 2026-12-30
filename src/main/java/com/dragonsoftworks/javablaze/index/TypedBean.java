@@ -31,6 +31,28 @@ final class TypedBean implements Bean {
             while (t != null && WrittenTypes.ARRAY.equals(t.simple())) {
                 t = WrittenTypes.typeArg(t, 0);
             }
+            return bean(t);
+        }
+
+        /**
+         * The bean the types stand for: the only one, a source type, of an array, a collection or a
+         * map its element.
+         */
+        Optional<Bean> element(List<T> types) {
+            T t = types.size() == 1 ? types.get(0) : null;
+            while (t != null) {
+                if (WrittenTypes.ARRAY.equals(t.simple())) {
+                    t = WrittenTypes.typeArg(t, 0);
+                } else if (t.decl() == null && !t.args().isEmpty()) {
+                    t = t.args().getLast();
+                } else {
+                    break;
+                }
+            }
+            return bean(t);
+        }
+
+        private Optional<Bean> bean(T t) {
             return t == null || t.decl() == null
                     ? Optional.empty()
                     : Optional.of(new TypedBean(this, t));
@@ -199,12 +221,12 @@ final class TypedBean implements Bean {
 
     @Override
     public Optional<Bean> returned(FMethod method) {
-        return typing.only(types(method.ret, method.retArgs, method));
+        return typing.element(types(method.ret, method.retArgs, method));
     }
 
     @Override
     public Optional<Bean> parameter(FMethod method, int at) {
-        return typing.only(types(method, at));
+        return typing.element(types(method, at));
     }
 
     private List<T> types(FMethod method, int param) {

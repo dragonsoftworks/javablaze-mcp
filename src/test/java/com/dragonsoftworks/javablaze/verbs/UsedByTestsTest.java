@@ -174,6 +174,24 @@ class UsedByTestsTest {
     }
 
     @Test
+    void anInterfaceProjectionGetterUsesTheEntityFieldByName(@TempDir Path root) throws Exception {
+        write(root, "b/Customer.java", "package b; class Customer { Long id; String email; }");
+        write(
+                root,
+                "b/CustomerRepository.java",
+                "package b; "
+                        + REPO
+                        + "interface CustomerRepository extends JpaRepository<Customer, Long> {\n"
+                        + "  java.util.List<NameOnly> findNameOnlyByEmailContaining(String e);\n"
+                        + "  interface NameOnly { String getEmail(); }\n"
+                        + "}");
+        String email = new Grammar(SourceIndex.build(root, 2)).answer("used_by Customer.email");
+        assertTrue(email.contains("used_by (2)"), email);
+        assertTrue(email.contains("findNameOnlyByEmailContaining"), email);
+        assertTrue(email.contains("NameOnly.getEmail"), email);
+    }
+
+    @Test
     void mappingAnnotationsNameTheFieldsTheyMap(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,
@@ -207,6 +225,34 @@ class UsedByTestsTest {
         assertTrue(g.answer("used_by Person.address").contains("PersonMapper.toDto(Person)"));
         assertTrue(g.answer("used_by Address.city").contains("PersonMapper.toDto(Person)"));
         assertTrue(g.answer("used_by PersonDto.city").contains("PersonMapper.toDto(Person)"));
+    }
+
+    @Test
+    void anInverseMappingIsInheritedFromTheNamedMethod(@TempDir Path root) throws Exception {
+        write(root, "b/Customer.java", "package b; class Customer { String email; String phone; }");
+        write(
+                root,
+                "b/OrderEntity.java",
+                "package b; class OrderEntity { Long id; String email; Customer customer; }");
+        write(
+                root,
+                "b/OrderView.java",
+                "package b; class OrderView { Long id; String email; String customerEmail; }");
+        write(
+                root,
+                "b/OrderMapper.java",
+                "package b; "
+                        + MAPPER
+                        + "@Mapper interface OrderMapper {\n"
+                        + "  @Mapping(target = \"customerEmail\", source = \"customer.email\")\n"
+                        + "  OrderView toView(OrderEntity entity);\n"
+                        + "  @InheritInverseConfiguration(name = \"toView\")\n"
+                        + "  OrderEntity toEntity(OrderView view);\n"
+                        + "}");
+        assertUsers(
+                root, "b.OrderView.customerEmail", "OrderMapper.toView", "OrderMapper.toEntity");
+        assertUsers(root, "b.Customer.email", "OrderMapper.toView", "OrderMapper.toEntity");
+        assertUsers(root, "b.OrderEntity.customer", "OrderMapper.toView", "OrderMapper.toEntity");
     }
 
     @Test
@@ -486,6 +532,35 @@ class UsedByTestsTest {
         assertUsers(root, "UserDto.phone", phone);
         assertUsers(root, "User.nick", "UserMapper.toDto", "UserMapper.update");
         assertUsers(root, "UserDto.nick", "UserMapper.toDto", "UserMapper.update");
+    }
+
+    @Test
+    void aMapperMapsTheElementsOfACollection(@TempDir Path root) throws Exception {
+        write(root, "b/Order.java", "package b; class Order { String email; }");
+        write(root, "b/OrderView.java", "package b; class OrderView { String email; }");
+        write(
+                root,
+                "b/OrderViewMapper.java",
+                "package b; "
+                        + MAPPER
+                        + "@Mapper interface OrderViewMapper {\n"
+                        + "  OrderView toView(Order o);\n"
+                        + "  java.util.List<OrderView> toViews(java.util.List<Order> os);\n"
+                        + "  java.util.Map<String, OrderView> toMap(java.util.Map<String, Order>"
+                        + " os);\n"
+                        + "}");
+        assertUsers(
+                root,
+                "b.Order.email",
+                "OrderViewMapper.toView",
+                "OrderViewMapper.toViews",
+                "OrderViewMapper.toMap");
+        assertUsers(
+                root,
+                "b.OrderView.email",
+                "OrderViewMapper.toView",
+                "OrderViewMapper.toViews",
+                "OrderViewMapper.toMap");
     }
 
     @Test

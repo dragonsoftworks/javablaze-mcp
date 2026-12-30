@@ -103,16 +103,57 @@ public final class SpringData {
     private static void addQueries(Bean repository, List<Query> out) {
         List<Bean> entities = entities(repository);
         for (FMethod method : repository.type().methods) {
-            if (!derived(method)) {
+            if (derived(method)) {
+                for (Bean entity : entities) {
+                    List<Step> steps = steps(method, entity);
+                    if (!steps.isEmpty()) {
+                        out.add(new Query(method, steps));
+                    }
+                }
+            }
+            addProjection(repository, method, entities, out);
+        }
+    }
+
+    /** The getters of an interface projection a method returns read the matching entity fields. */
+    private static void addProjection(
+            Bean repository, FMethod method, List<Bean> entities, List<Query> out) {
+        Bean projection = repository.returned(method).orElse(null);
+        if (projection == null || !projection.type().isInterface) {
+            return;
+        }
+        for (Bean.Declared declared : projection.methods()) {
+            FMethod getter = declared.method();
+            if (!getter.isAbstract || !getter.params.isEmpty()) {
+                continue;
+            }
+            String name = propertyOf(getter.name);
+            if (name == null) {
                 continue;
             }
             for (Bean entity : entities) {
-                List<Step> steps = steps(method, entity);
-                if (!steps.isEmpty()) {
-                    out.add(new Query(method, steps));
+                Bean.Property property = entity.property(name).orElse(null);
+                if (property != null && property.member() != null) {
+                    out.add(
+                            new Query(
+                                    getter,
+                                    List.of(new Step(property.owner(), property.member()))));
                 }
             }
         }
+    }
+
+    /** The property a projection getter of that name reads, or null for another method. */
+    private static String propertyOf(String method) {
+        String stem;
+        if (method.startsWith("get") && method.length() > 3) {
+            stem = method.substring(3);
+        } else if (method.startsWith("is") && method.length() > 2) {
+            stem = method.substring(2);
+        } else {
+            return null;
+        }
+        return decapitalize(stem);
     }
 
     /** The entity types of a repository, following generic base interfaces. */
