@@ -1,0 +1,284 @@
+package com.dragonsoftworks.javablaze.index;
+
+import com.dragonsoftworks.javablaze.model.Ctx;
+import com.dragonsoftworks.javablaze.model.FMethod;
+import com.dragonsoftworks.javablaze.model.FType;
+import com.dragonsoftworks.javablaze.rules.Lombok;
+import com.dragonsoftworks.javablaze.rules.spring.SpringFunctional;
+import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
+import com.dragonsoftworks.javablaze.rules.support.Literals;
+import com.dragonsoftworks.javablaze.rules.support.Names;
+
+import org.eclipse.jdt.internal.compiler.ast.ASTNode;
+import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.Annotation;
+import org.eclipse.jdt.internal.compiler.ast.Argument;
+import org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.MethodDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.RecordComponent;
+import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.TypeReference;
+import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
+
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/** Reads type, field and method declarations into the model, and opens their contexts. */
+final class DeclarationReader {
+    private final Cursor cursor;
+    private final ConfigKeys.Binder binder;
+    private final Map<AbstractMethodDeclaration, FMethod> methodOf = new IdentityHashMap<>();
+
+    DeclarationReader(Cursor cursor) {
+        this.cursor = Objects.requireNonNull(cursor);
+        this.binder = new ConfigKeys.Binder(cursor.file, cursor.src, cursor.consts, cursor::line);
+    }
+
+    /** Reads a type with its fields and methods, and makes it the one the walk stands in. */
+    void enterType(TypeDeclaration td) {
+        FType t = header(td);
+        t.annotations.addAll(Names.annotationNames(td.annotations));
+        t.isAbstract = (td.modifiers & ClassFileConstants.AccAbstract) != 0;
+        t.configPrefix = binder.prefix(td);
+        cursor.consts.putAll(Literals.consts(td, cursor.src));
+        binder.typeKeys(t, td);
+        t.beanName = SpringRules.writtenName(td.annotations, SpringRules.BEAN_NAMERS, cursor.src);
+        addFields(t, td);
+        cursor.types.add(t);
+        cursor.file.types.add(t);
+        cursor.contexts.add(new Ctx(cursor.file, t, null));
+        addMethods(t, td);
+        Lombok.synthesize(td, t, cursor.file, cursor::line);
+    }
+
+    /** Makes a method's context the current one, its parameters declared. */
+    void enterMethod(AbstractMethodDeclaration md) {
+        FMethod m = methodOf.get(md);
+        Ctx c =
+                m != null
+                        ? m.ctx
+                        : new Ctx(cursor.file, cursor.types.get(cursor.types.size() - 1), null);
+        if (md.arguments != null) {
+            for (Argument a : md.arguments) {
+                c.declare(
+                        new String(a.name),
+                        ExpressionReader.declaredOrArray(a.type),
+                        0,
+                        Integer.MAX_VALUE);
+            }
+        }
+        cursor.contexts.add(c);
+    }
+
+    /** The type's name, place and supertypes. */
+    private FType header(TypeDeclaration td) {
+        FType t = new FType();
+        FType outer = cursor.types.isEmpty() ? null : cursor.types.get(cursor.types.size() - 1);
+        boolean anon = (td.bits & ASTNode.IsAnonymousType) != 0;
+        t.simple = anon ? "<anon@" + cursor.line(td.sourceStart) + ">" : new String(td.name);
+        t.outer = outer;
+        t.file = cursor.file;
+        t.fqn =
+                outer != null
+                        ? outer.fqn + "." + t.simple
+                        : (cursor.file.pkg.isEmpty() ? t.simple : cursor.file.pkg + "." + t.simple);
+        t.line = cursor.line(td.sourceStart);
+        t.firstLine = cursor.line(td.declarationSourceStart);
+        t.lastLine = cursor.line(td.declarationSourceEnd);
+        t.typeParams.putAll(Names.typeParams(td.typeParameters));
+        t.isInterface = TypeDeclaration.kind(td.modifiers) == TypeDeclaration.INTERFACE_DECL;
+        t.isAnnotation = TypeDeclaration.kind(td.modifiers) == TypeDeclaration.ANNOTATION_TYPE_DECL;
+        t.isEnum = TypeDeclaration.kind(td.modifiers) == TypeDeclaration.ENUM_DECL;
+        if (anon && td.allocation != null && td.allocation.type != null) {
+            addSuper(t, td.allocation.type);
+        }
+        if (td.superclass != null) {
+            addSuper(t, td.superclass);
+        }
+        if (td.superInterfaces != null) {
+            for (TypeReference s : td.superInterfaces) {
+                addSuper(t, s);
+            }
+        }
+        return t;
+    }
+
+    private static void addSuper(FType t, TypeReference ref) {
+        t.supers.add(Names.typeName(ref));
+        t.superPaths.add(Names.typePath(ref));
+    }
+
+    private void addFields(FType t, TypeDeclaration td) {
+        if (td.fields == null) {
+            return;
+        }
+        for (FieldDeclaration f : td.fields) {
+            if (f.name == null) {
+                continue;
+            }
+            String name = new String(f.name);
+            boolean constant = f.type == null;
+            t.addMember(
+                    name,
+                    constant ? null : Names.written(f.type),
+                    cursor.line(f.sourceStart),
+                    Names.typeArgs(f.type),
+                    cursor.line(f.declarationSourceStart),
+                    cursor.line(f.declarationSourceEnd));
+            if (constant) {
+                continue;
+            }
+            if (f.isStatic()) {
+                t.statics.add(name);
+            }
+            binder.field(t, f);
+            String wire =
+                    SpringRules.writtenName(f.annotations, SpringRules.WIRE_NAMERS, cursor.src);
+            if (wire != null) {
+                t.wires.put(name, wire);
+            }
+        }
+    }
+
+    private void addMethods(FType t, TypeDeclaration td) {
+        if (td.methods != null) {
+            for (AbstractMethodDeclaration md : td.methods) {
+                if (!md.isClinit() && !md.isDefaultConstructor()) {
+                    addMethod(t, td, md);
+                }
+            }
+        }
+        int kind = TypeDeclaration.kind(td.modifiers);
+        if (kind == TypeDeclaration.RECORD_DECL) {
+            List<String> canonical = recordParams(td.recordComponents, null);
+            boolean present =
+                    t.methods.stream()
+                            .anyMatch(m -> "<init>".equals(m.name) && m.params.equals(canonical));
+            if (!present) {
+                addImplicitConstructor(t, canonical, recordArgs(td.recordComponents));
+            }
+        } else if (kind == TypeDeclaration.CLASS_DECL
+                && t.simple != null
+                && !t.simple.startsWith("<anon")
+                && t.methods.stream().noneMatch(m -> "<init>".equals(m.name))) {
+            addImplicitConstructor(t, List.of(), List.of());
+        }
+    }
+
+    private static List<String> recordParams(
+            RecordComponent[] components, List<List<String>> args) {
+        List<String> out = new ArrayList<>();
+        if (components != null) {
+            for (RecordComponent rc : components) {
+                if (args != null) {
+                    args.add(Names.typeArgs(rc.type));
+                }
+                out.add(recordType(rc));
+            }
+        }
+        return out;
+    }
+
+    private static List<List<String>> recordArgs(RecordComponent[] components) {
+        List<List<String>> out = new ArrayList<>();
+        recordParams(components, out);
+        return out;
+    }
+
+    private static String recordType(RecordComponent rc) {
+        String type = Names.typeName(rc.type);
+        if (type == null) {
+            return null;
+        }
+        return rc.type.dimensions() > 0 ? type + "[]" : type;
+    }
+
+    private void addImplicitConstructor(
+            FType t, List<String> params, List<List<String>> paramArgs) {
+        FMethod m = new FMethod();
+        m.owner = t;
+        m.name = "<init>";
+        m.params.addAll(params);
+        m.paramArgs.addAll(paramArgs);
+        m.line = t.line;
+        m.firstLine = t.line;
+        m.lastLine = t.line;
+        m.implicit = true;
+        m.ctx = new Ctx(cursor.file, t, m);
+        t.methods.add(m);
+    }
+
+    private void addMethod(FType t, TypeDeclaration td, AbstractMethodDeclaration md) {
+        FMethod m = new FMethod();
+        m.owner = t;
+        m.name = md instanceof ConstructorDeclaration ? "<init>" : new String(md.selector);
+        if (md instanceof MethodDeclaration mdd) {
+            m.ret = returnType(mdd);
+            m.retArgs = m.ret == null ? List.of() : Names.typeArgs(mdd.returnType);
+        }
+        addParams(m, md);
+        if (md instanceof ConstructorDeclaration
+                && td.recordComponents != null
+                && md.arguments == null) {
+            m.params.clear();
+            m.paramArgs.clear();
+            recordParams(td.recordComponents, m.paramArgs);
+            m.params.addAll(recordParams(td.recordComponents, null));
+        }
+        m.typeParams.putAll(Names.typeParams(md.typeParameters()));
+        m.isStatic = md.isStatic();
+        m.line = cursor.line(md.sourceStart);
+        m.firstLine = cursor.line(md.declarationSourceStart);
+        m.lastLine = cursor.line(md.declarationSourceEnd);
+        m.annotations.addAll(Names.annotationNames(md.annotations));
+        if (md.annotations != null) {
+            for (Annotation a : md.annotations) {
+                String name = Names.annotationName(a);
+                if (name != null) {
+                    m.annotationLines.putIfAbsent(name, cursor.line(a.sourceStart));
+                }
+            }
+        }
+        m.listens.addAll(SpringRules.listenedClasses(md.annotations));
+        binder.methodKeys(t, md, m.name);
+        if (md instanceof MethodDeclaration) {
+            m.schedule = SpringRules.schedule(md.annotations, binder.src(), binder.consts());
+        }
+        m.mount = m.params.isEmpty() ? SpringFunctional.returnedLiteralCall(md) : null;
+        m.ctx = new Ctx(cursor.file, t, m);
+        t.methods.add(m);
+        methodOf.put(md, m);
+    }
+
+    private static String returnType(MethodDeclaration mdd) {
+        return Names.written(mdd.returnType);
+    }
+
+    private void addParams(FMethod m, AbstractMethodDeclaration md) {
+        if (md.arguments == null) {
+            return;
+        }
+        for (Argument a : md.arguments) {
+            boolean array = a.type.dimensions() > 0 && !a.isVarArgs();
+            m.params.add(Names.typeName(a.type) + (array ? "[]" : ""));
+            m.paramArgs.add(Names.typeArgs(a.type));
+            observed(m, a);
+        }
+        m.varargs = md.arguments[md.arguments.length - 1].isVarArgs();
+    }
+
+    /** A CDI observer marks its parameter, not the method: the method then listens to that type. */
+    private void observed(FMethod m, Argument a) {
+        for (String name : Names.annotationNames(a.annotations)) {
+            if (SpringRules.OBSERVES.contains(name)) {
+                m.annotations.add(name);
+                m.annotationLines.putIfAbsent(name, cursor.line(a.sourceStart));
+                m.listens.add(Names.typeName(a.type));
+            }
+        }
+    }
+}

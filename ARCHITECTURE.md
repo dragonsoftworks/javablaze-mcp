@@ -20,7 +20,8 @@ route or edge it cannot settle is left out, never guessed.
 ## The index
 
 `SourceIndex.build(root, threads)` lists the files (`Sources`), parses each Java file on a thread pool and assembles
-the maps. The parser is ECJ, syntax only, with no bindings.
+the maps. The parser is ECJ, syntax only, with no bindings. `Extractor` walks one file's tree and keeps its scopes;
+`DeclarationReader`, `ExpressionReader`, `CallSites` and `NameUses` turn what it meets into the model.
 
 `Sources` is the one owner of what is read: Java files, configuration files (`ConfigFiles`) and web files, as sorted
 relative paths. Hidden folders, dependency folders, other checkouts and what git ignores are skipped. Generated

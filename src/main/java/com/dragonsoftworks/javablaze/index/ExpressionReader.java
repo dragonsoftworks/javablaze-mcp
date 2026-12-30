@@ -1,0 +1,181 @@
+package com.dragonsoftworks.javablaze.index;
+
+import com.dragonsoftworks.javablaze.model.Site;
+import com.dragonsoftworks.javablaze.model.TExpr;
+import com.dragonsoftworks.javablaze.model.TExpr.Applied;
+import com.dragonsoftworks.javablaze.model.TExpr.Array;
+import com.dragonsoftworks.javablaze.model.TExpr.CallOf;
+import com.dragonsoftworks.javablaze.model.TExpr.Either;
+import com.dragonsoftworks.javablaze.model.TExpr.Element;
+import com.dragonsoftworks.javablaze.model.TExpr.FieldOf;
+import com.dragonsoftworks.javablaze.model.TExpr.Function;
+import com.dragonsoftworks.javablaze.model.TExpr.Implicit;
+import com.dragonsoftworks.javablaze.model.TExpr.Name;
+import com.dragonsoftworks.javablaze.model.TExpr.Named;
+import com.dragonsoftworks.javablaze.model.TExpr.QName;
+import com.dragonsoftworks.javablaze.model.TExpr.Super;
+import com.dragonsoftworks.javablaze.model.TExpr.This;
+import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
+import com.dragonsoftworks.javablaze.rules.support.Names;
+
+import org.eclipse.jdt.internal.compiler.ast.ASTNode;
+import org.eclipse.jdt.internal.compiler.ast.AllocationExpression;
+import org.eclipse.jdt.internal.compiler.ast.ArrayReference;
+import org.eclipse.jdt.internal.compiler.ast.BinaryExpression;
+import org.eclipse.jdt.internal.compiler.ast.Block;
+import org.eclipse.jdt.internal.compiler.ast.CastExpression;
+import org.eclipse.jdt.internal.compiler.ast.ClassLiteralAccess;
+import org.eclipse.jdt.internal.compiler.ast.ConditionalExpression;
+import org.eclipse.jdt.internal.compiler.ast.Expression;
+import org.eclipse.jdt.internal.compiler.ast.FieldReference;
+import org.eclipse.jdt.internal.compiler.ast.LambdaExpression;
+import org.eclipse.jdt.internal.compiler.ast.MessageSend;
+import org.eclipse.jdt.internal.compiler.ast.NullLiteral;
+import org.eclipse.jdt.internal.compiler.ast.OperatorIds;
+import org.eclipse.jdt.internal.compiler.ast.QualifiedNameReference;
+import org.eclipse.jdt.internal.compiler.ast.ReferenceExpression;
+import org.eclipse.jdt.internal.compiler.ast.ReturnStatement;
+import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
+import org.eclipse.jdt.internal.compiler.ast.Statement;
+import org.eclipse.jdt.internal.compiler.ast.StringLiteral;
+import org.eclipse.jdt.internal.compiler.ast.SuperReference;
+import org.eclipse.jdt.internal.compiler.ast.ThisReference;
+import org.eclipse.jdt.internal.compiler.ast.TypeReference;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Turns the compiler's expressions into the model's, one call site per written call. */
+final class ExpressionReader {
+    private final Map<MessageSend, Site> calls = new IdentityHashMap<>();
+    private final Map<ReferenceExpression, Site> references = new IdentityHashMap<>();
+
+    Site site(MessageSend ms) {
+        return calls.computeIfAbsent(ms, k -> new Site());
+    }
+
+    Site site(ReferenceExpression re) {
+        return references.computeIfAbsent(re, k -> new Site());
+    }
+
+    TExpr read(Expression e) {
+        if (e == null) {
+            return new Unknown();
+        }
+        if (e instanceof MessageSend ms) {
+            return new CallOf(site(ms));
+        }
+        if (e instanceof ArrayReference ar) {
+            return new Element(read(ar.receiver));
+        }
+        if (e instanceof FieldReference f) {
+            return new FieldOf(read(f.receiver), new String(f.token));
+        }
+        if (e instanceof ReferenceExpression r) {
+            return new Function(
+                    r.isConstructorReference() && r.lhs instanceof TypeReference made
+                            ? declaredOrArray(made)
+                            : new CallOf(site(r)));
+        }
+        if (e instanceof LambdaExpression l) {
+            return function(l);
+        }
+        if (e instanceof ConditionalExpression c) {
+            return choice(c);
+        }
+        TExpr ref = reference(e);
+        return ref != null ? ref : typed(e);
+    }
+
+    private TExpr function(LambdaExpression l) {
+        Expression body = result(l);
+        return body == null ? new Unknown() : new Function(read(body));
+    }
+
+    /** Either branch of a conditional; a null branch says nothing about the type. */
+    private TExpr choice(ConditionalExpression c) {
+        TExpr a = read(c.valueIfTrue);
+        TExpr b = read(c.valueIfFalse);
+        if (c.valueIfTrue instanceof NullLiteral) {
+            return b;
+        }
+        return c.valueIfFalse instanceof NullLiteral ? a : new Either(a, b);
+    }
+
+    /** What a lambda gives back: its expression, or that of the one return that ends its block. */
+    private static Expression result(LambdaExpression l) {
+        if (l.body instanceof Expression e) {
+            return e;
+        }
+        Statement[] in = l.body instanceof Block b ? b.statements : null;
+        return in != null && in.length > 0 && in[in.length - 1] instanceof ReturnStatement r
+                ? r.expression
+                : null;
+    }
+
+    /** A this, super or name; null when {@code e} is none of them. */
+    private static TExpr reference(Expression e) {
+        if (e instanceof SuperReference) {
+            return new Super();
+        }
+        if (e instanceof ThisReference tr) {
+            return tr.isImplicitThis() ? new Implicit() : new This();
+        }
+        if (e instanceof SingleNameReference n) {
+            return new Name(new String(n.token), n.sourceStart);
+        }
+        if (e instanceof QualifiedNameReference q) {
+            List<String> ids = new ArrayList<>();
+            for (char[] t : q.tokens) {
+                ids.add(new String(t));
+            }
+            return new QName(ids, q.sourceStart);
+        }
+        return null;
+    }
+
+    /** A {@code +} with a string literal among its operands. */
+    private static boolean concatenation(Expression e) {
+        return e instanceof BinaryExpression b
+                && ((b.bits & ASTNode.OperatorMASK) >> ASTNode.OperatorSHIFT) == OperatorIds.PLUS
+                && (b.left instanceof StringLiteral
+                        || b.right instanceof StringLiteral
+                        || concatenation(b.left));
+    }
+
+    /** The type an expression builds or is written as, else unknown. */
+    private static TExpr typed(Expression e) {
+        if (e instanceof AllocationExpression a && a.type != null) {
+            return declaredOrArray(a.type);
+        }
+        if (e instanceof CastExpression c && c.type != null) {
+            return declaredOrArray(c.type);
+        }
+        if (e instanceof StringLiteral || concatenation(e)) {
+            return new Named("String");
+        }
+        if (e instanceof ClassLiteralAccess c) {
+            return new Applied("Class", Collections.singletonList(Names.written(c.type)));
+        }
+        return new Unknown();
+    }
+
+    /** A written type; an array type wraps the element type once per dimension. */
+    static TExpr declaredOrArray(TypeReference tr) {
+        TExpr out = declared(tr);
+        for (int i = 0; i < tr.dimensions(); i++) {
+            out = new Array(out);
+        }
+        return out;
+    }
+
+    /** A written type, with its type arguments when it has any. */
+    static TExpr declared(TypeReference tr) {
+        List<String> args = Names.typeArgs(tr);
+        String name = Names.typePath(tr);
+        return args.isEmpty() ? new Named(name) : new Applied(name, args);
+    }
+}

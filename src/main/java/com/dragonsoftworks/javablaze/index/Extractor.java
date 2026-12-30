@@ -1,0 +1,481 @@
+package com.dragonsoftworks.javablaze.index;
+
+import com.dragonsoftworks.javablaze.model.FFile;
+import com.dragonsoftworks.javablaze.model.TExpr;
+import com.dragonsoftworks.javablaze.model.TExpr.Element;
+import com.dragonsoftworks.javablaze.model.TExpr.LambdaParam;
+import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
+import com.dragonsoftworks.javablaze.rules.Endpoint;
+import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
+import com.dragonsoftworks.javablaze.rules.support.Names;
+import com.dragonsoftworks.javablaze.rules.support.TypeVisitor;
+
+import org.eclipse.jdt.internal.compiler.CompilationResult;
+import org.eclipse.jdt.internal.compiler.ast.ASTNode;
+import org.eclipse.jdt.internal.compiler.ast.AllocationExpression;
+import org.eclipse.jdt.internal.compiler.ast.Argument;
+import org.eclipse.jdt.internal.compiler.ast.ArrayQualifiedTypeReference;
+import org.eclipse.jdt.internal.compiler.ast.ArrayTypeReference;
+import org.eclipse.jdt.internal.compiler.ast.Block;
+import org.eclipse.jdt.internal.compiler.ast.CaseStatement;
+import org.eclipse.jdt.internal.compiler.ast.CompilationUnitDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.ExplicitConstructorCall;
+import org.eclipse.jdt.internal.compiler.ast.Expression;
+import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.FieldReference;
+import org.eclipse.jdt.internal.compiler.ast.ForStatement;
+import org.eclipse.jdt.internal.compiler.ast.ForeachStatement;
+import org.eclipse.jdt.internal.compiler.ast.ImportReference;
+import org.eclipse.jdt.internal.compiler.ast.LambdaExpression;
+import org.eclipse.jdt.internal.compiler.ast.LocalDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.MessageSend;
+import org.eclipse.jdt.internal.compiler.ast.MethodDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.ParameterizedQualifiedTypeReference;
+import org.eclipse.jdt.internal.compiler.ast.ParameterizedSingleTypeReference;
+import org.eclipse.jdt.internal.compiler.ast.QualifiedNameReference;
+import org.eclipse.jdt.internal.compiler.ast.QualifiedTypeReference;
+import org.eclipse.jdt.internal.compiler.ast.ReferenceExpression;
+import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
+import org.eclipse.jdt.internal.compiler.ast.SingleTypeReference;
+import org.eclipse.jdt.internal.compiler.ast.SwitchExpression;
+import org.eclipse.jdt.internal.compiler.ast.SwitchStatement;
+import org.eclipse.jdt.internal.compiler.ast.TryStatement;
+import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
+import org.eclipse.jdt.internal.compiler.batch.CompilationUnit;
+import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
+import org.eclipse.jdt.internal.compiler.lookup.ClassScope;
+import org.eclipse.jdt.internal.compiler.lookup.MethodScope;
+import org.eclipse.jdt.internal.compiler.parser.Parser;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+/** Reads one file: walks its syntax tree, keeps the scopes, and hands each node to its reader. */
+final class Extractor extends TypeVisitor {
+    private final Cursor cursor;
+    private final DeclarationReader declarations;
+    private final ExpressionReader expressions = new ExpressionReader();
+    private final CallSites calls;
+    private final NameUses names;
+
+    private Extractor(Cursor cursor) {
+        this.cursor = Objects.requireNonNull(cursor);
+        this.declarations = new DeclarationReader(cursor);
+        this.calls = new CallSites(cursor, expressions);
+        this.names = new NameUses(cursor, expressions);
+    }
+
+    /** Parses one file with the JDT compiler parser (no bindings) and extracts its rows. */
+    static SourceIndex.Parsed extract(
+            Parser parser, String path, String source, Endpoint endpoint) {
+        char[] chars = source.toCharArray();
+        CompilationUnit unit = new CompilationUnit(chars, path, "UTF-8");
+        CompilationResult result = new CompilationResult(unit, 0, 1, 100);
+        CompilationUnitDeclaration cu = parser.parse(unit, result);
+        FFile file = new FFile(path);
+        file.test = Sources.isTest(path);
+        if (cu.currentPackage != null) {
+            file.pkg = join(cu.currentPackage.tokens);
+        }
+        readImports(file, cu.imports);
+        Extractor ex = new Extractor(new Cursor(file, lineEnds(result), chars));
+        cu.traverse(ex, cu.scope);
+        String slashed = path.replace('\\', '/');
+        return new SourceIndex.Parsed(
+                file,
+                ex.calls.sites,
+                ex.names.types,
+                ex.names.members,
+                SpringRules.extract(cu, file, slashed, chars, ex.cursor::line, Map.of(), endpoint));
+    }
+
+    static int[] lineEnds(CompilationResult result) {
+        return result.lineSeparatorPositions == null ? new int[0] : result.lineSeparatorPositions;
+    }
+
+    private static void readImports(FFile file, ImportReference[] imports) {
+        if (imports == null) {
+            return;
+        }
+        for (ImportReference imp : imports) {
+            addImport(file, join(imp.tokens), imp.isStatic(), (imp.bits & ASTNode.OnDemand) != 0);
+        }
+    }
+
+    private static void addImport(FFile file, String name, boolean isStatic, boolean star) {
+        if (!isStatic) {
+            if (star) {
+                file.demand.add(name);
+            } else {
+                file.single.put(Names.simple(name), name);
+            }
+            return;
+        }
+        if (star) {
+            file.staticOwners.add(Names.simple(name));
+            return;
+        }
+        String owner = name.substring(0, Math.max(0, name.lastIndexOf('.')));
+        file.staticMembers.put(Names.simple(name), Names.simple(owner));
+    }
+
+    static String join(char[][] tokens) {
+        StringBuilder b = new StringBuilder();
+        for (char[] t : tokens) {
+            if (b.length() > 0) {
+                b.append('.');
+            }
+            b.append(t);
+        }
+        return b.toString();
+    }
+
+    @Override
+    protected boolean enterType(TypeDeclaration td) {
+        declarations.enterType(td);
+        return true;
+    }
+
+    @Override
+    protected void exitType() {
+        cursor.exitType();
+    }
+
+    @Override
+    public boolean visit(MethodDeclaration md, ClassScope s) {
+        declarations.enterMethod(md);
+        return true;
+    }
+
+    @Override
+    public void endVisit(MethodDeclaration md, ClassScope s) {
+        cursor.exitContext();
+    }
+
+    @Override
+    public boolean visit(ConstructorDeclaration md, ClassScope s) {
+        declarations.enterMethod(md);
+        return true;
+    }
+
+    @Override
+    public void endVisit(ConstructorDeclaration md, ClassScope s) {
+        cursor.exitContext();
+    }
+
+    /** Ends of the open scopes: a name declared now is visible to the innermost one's end. */
+    final List<Integer> scopeEnds = new ArrayList<>();
+
+    final Set<Argument> catchArgs = Collections.newSetFromMap(new IdentityHashMap<>());
+    final Set<Argument> lambdaArgs = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    void local(String name, TExpr type, int from) {
+        int end = scopeEnds.isEmpty() ? Integer.MAX_VALUE : scopeEnds.get(scopeEnds.size() - 1);
+        cursor.ctx().declare(name, type, from, end);
+    }
+
+    boolean open(ASTNode n) {
+        scopeEnds.add(n.sourceEnd);
+        return true;
+    }
+
+    void close() {
+        scopeEnds.remove(scopeEnds.size() - 1);
+    }
+
+    @Override
+    public boolean visit(Block b, BlockScope s) {
+        return open(b);
+    }
+
+    @Override
+    public void endVisit(Block b, BlockScope s) {
+        close();
+    }
+
+    @Override
+    public boolean visit(LambdaExpression l, BlockScope s) {
+        boolean opened = open(l);
+        CallSites.Passed at = calls.passed(l);
+        if (at != null && l.arguments() != null) {
+            for (int i = 0; i < l.arguments().length; i++) {
+                Argument a = l.arguments()[i];
+                if (a.type == null) {
+                    lambdaArgs.add(a);
+                    local(
+                            new String(a.name),
+                            new LambdaParam(at.site(), at.arg(), i),
+                            a.sourceStart);
+                }
+            }
+        }
+        return opened;
+    }
+
+    @Override
+    public void endVisit(LambdaExpression l, BlockScope s) {
+        close();
+    }
+
+    @Override
+    public boolean visit(ForStatement f, BlockScope s) {
+        return open(f);
+    }
+
+    @Override
+    public void endVisit(ForStatement f, BlockScope s) {
+        close();
+    }
+
+    @Override
+    public boolean visit(ForeachStatement f, BlockScope s) {
+        eachOf.put(f.elementVariable, f.collection);
+        return open(f);
+    }
+
+    @Override
+    public void endVisit(ForeachStatement f, BlockScope s) {
+        close();
+    }
+
+    @Override
+    public boolean visit(SwitchStatement f, BlockScope s) {
+        caseNames(f);
+        return open(f);
+    }
+
+    @Override
+    public boolean visit(SwitchExpression f, BlockScope s) {
+        caseNames(f);
+        return open(f);
+    }
+
+    @Override
+    public void endVisit(SwitchExpression f, BlockScope s) {
+        close();
+    }
+
+    /** A bare case label names a member of the selector's type: remember it with that owner. */
+    private void caseNames(SwitchStatement f) {
+        if (f.statements == null) {
+            return;
+        }
+        for (var st : f.statements) {
+            if (st instanceof CaseStatement c && c.constantExpressions != null) {
+                for (Expression e : c.constantExpressions) {
+                    if (e instanceof SingleNameReference n) {
+                        names.caseLabel(n, f.expression);
+                    }
+                }
+            }
+        }
+    }
+
+    @Override
+    public void endVisit(SwitchStatement f, BlockScope s) {
+        close();
+    }
+
+    @Override
+    public boolean visit(TryStatement t, BlockScope s) {
+        if (t.catchArguments != null) {
+            for (int i = 0; i < t.catchArguments.length; i++) {
+                Argument a = t.catchArguments[i];
+                catchArgs.add(a);
+                TExpr ty = a.type == null ? new Unknown() : ExpressionReader.declared(a.type);
+                cursor.ctx()
+                        .declare(new String(a.name), ty, a.sourceStart, t.catchBlocks[i].sourceEnd);
+            }
+        }
+        return open(t);
+    }
+
+    @Override
+    public void endVisit(TryStatement t, BlockScope s) {
+        close();
+    }
+
+    @Override
+    public boolean visit(LocalDeclaration ld, BlockScope s) {
+        String t = Names.typeName(ld.type);
+        TExpr te;
+        if (ld.type == null) {
+            te = new Unknown();
+        } else if (ld.type.dimensions() > 0) {
+            te = ExpressionReader.declaredOrArray(ld.type);
+        } else if ("var".equals(t)) {
+            Expression over = eachOf.get(ld);
+            te =
+                    over == null
+                            ? expressions.read(ld.initialization)
+                            : new Element(expressions.read(over));
+        } else {
+            te = ExpressionReader.declared(ld.type);
+        }
+        local(new String(ld.name), te, ld.sourceStart);
+        return true;
+    }
+
+    @Override
+    public boolean visit(Argument a, BlockScope s) {
+        if (catchArgs.contains(a) || lambdaArgs.contains(a)) {
+            return true;
+        }
+        if (a.type == null) {
+            local(new String(a.name), new Unknown(), a.sourceStart);
+        } else {
+            local(new String(a.name), ExpressionReader.declaredOrArray(a.type), a.sourceStart);
+        }
+        return true;
+    }
+
+    /** What a for-each goes over, by its variable. */
+    private final Map<LocalDeclaration, Expression> eachOf = new IdentityHashMap<>();
+
+    @Override
+    public boolean visit(AllocationExpression a, BlockScope s) {
+        if (cursor.inside()) {
+            calls.allocation(a);
+        }
+        return true;
+    }
+
+    @Override
+    public boolean visit(ExplicitConstructorCall c, BlockScope s) {
+        if (!c.isImplicitSuper()) {
+            calls.constructorCall(c);
+        }
+        return true;
+    }
+
+    @Override
+    public boolean visit(MessageSend ms, BlockScope s) {
+        calls.messageSend(ms);
+        return true;
+    }
+
+    @Override
+    public boolean visit(ReferenceExpression re, BlockScope s) {
+        calls.methodReference(re);
+        return true;
+    }
+
+    @Override
+    public boolean visit(SingleTypeReference tr, BlockScope s) {
+        names.type(tr);
+        return true;
+    }
+
+    @Override
+    public boolean visit(SingleTypeReference tr, ClassScope s) {
+        names.type(tr);
+        return true;
+    }
+
+    @Override
+    public boolean visit(QualifiedTypeReference tr, BlockScope s) {
+        names.type(tr);
+        return true;
+    }
+
+    @Override
+    public boolean visit(QualifiedTypeReference tr, ClassScope s) {
+        names.type(tr);
+        return true;
+    }
+
+    @Override
+    public boolean visit(ParameterizedSingleTypeReference tr, BlockScope s) {
+        names.type(tr);
+        return true;
+    }
+
+    @Override
+    public boolean visit(ParameterizedSingleTypeReference tr, ClassScope s) {
+        names.type(tr);
+        return true;
+    }
+
+    @Override
+    public boolean visit(ParameterizedQualifiedTypeReference tr, BlockScope s) {
+        names.type(tr);
+        return true;
+    }
+
+    @Override
+    public boolean visit(ParameterizedQualifiedTypeReference tr, ClassScope s) {
+        names.type(tr);
+        return true;
+    }
+
+    @Override
+    public boolean visit(ArrayTypeReference tr, BlockScope s) {
+        names.type(tr);
+        return true;
+    }
+
+    @Override
+    public boolean visit(ArrayTypeReference tr, ClassScope s) {
+        names.type(tr);
+        return true;
+    }
+
+    @Override
+    public boolean visit(ArrayQualifiedTypeReference tr, BlockScope s) {
+        names.type(tr);
+        return true;
+    }
+
+    @Override
+    public boolean visit(ArrayQualifiedTypeReference tr, ClassScope s) {
+        names.type(tr);
+        return true;
+    }
+
+    @Override
+    public boolean visit(SingleNameReference n, BlockScope s) {
+        names.single(n);
+        return true;
+    }
+
+    @Override
+    public boolean visit(SingleNameReference n, ClassScope s) {
+        names.single(n);
+        return true;
+    }
+
+    @Override
+    public boolean visit(QualifiedNameReference q, BlockScope s) {
+        names.qualified(q);
+        return true;
+    }
+
+    @Override
+    public boolean visit(QualifiedNameReference q, ClassScope s) {
+        names.qualified(q);
+        return true;
+    }
+
+    @Override
+    public boolean visit(FieldReference f, BlockScope s) {
+        names.field(f);
+        return true;
+    }
+
+    @Override
+    public boolean visit(FieldReference f, ClassScope s) {
+        names.field(f);
+        return true;
+    }
+
+    @Override
+    public boolean visit(FieldDeclaration fd, MethodScope s) {
+        return true;
+    }
+}
