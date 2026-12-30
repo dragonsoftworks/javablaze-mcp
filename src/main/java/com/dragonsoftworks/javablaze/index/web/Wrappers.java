@@ -13,7 +13,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -58,6 +57,19 @@ final class Wrappers {
 
     /** A verb read at a call: stated, or taken from the caller's own parameter {@code opts}. */
     private record Verb(@Nullable String fixed, int opts) {}
+
+    /**
+     * A call of a wrapper by an instance of {@code self}: its arguments and what they fold to;
+     * {@code own} when it calls a method of {@code this}.
+     */
+    private record Call(
+            int line,
+            int at,
+            List<WebNode> args,
+            List<@Nullable String> values,
+            FileInfo.@Nullable Fn around,
+            ClassFacts.@Nullable Type self,
+            boolean own) {}
 
     private record Found(List<Request> rows, Map<Resolve.Binding, Set<Sink>> sinks) {
         static final Found NONE = new Found(List.of(), Map.of());
@@ -269,21 +281,26 @@ final class Wrappers {
          */
         private void member(Map<String, WebNode> call) {
             WebNode method = call.get("mn");
-            Resolve.Binding t = holder(call, method);
-            Resolve.Binding wrapper =
-                    t == null
-                            ? null
-                            : new Resolve.Binding(t.file(), t.name() + "." + method.text());
             if (call.containsKey("mt")) {
-                FileInfo.Fn around = FileInfo.enclosing(fns, method.start());
-                wrapper =
-                        around == null || around.owner().isEmpty()
-                                ? null
-                                : new Resolve.Binding(file, around.owner() + "." + method.text());
+                site(method, null, call.get("margs"));
+                return;
             }
-            if (wrapper != null && pass.frontier.containsKey(wrapper)) {
-                site(method, wrapper, call.get("margs"), call.containsKey("mt"));
+            Resolve.Binding t = holder(call, method);
+            if (t != null) {
+                String key = t.name() + "." + method.text();
+                site(method, new Resolve.Binding(t.file(), key), call.get("margs"));
             }
+        }
+
+        /** The method {@code this.m} names in an instance of {@code self}, or null. */
+        private Resolve.@Nullable Binding ownMethod(
+                WebNode method, FileInfo.@Nullable Fn around, ClassFacts.@Nullable Type self) {
+            if (self != null) {
+                return self.binding(method.text());
+            }
+            return around == null || around.owner().isEmpty()
+                    ? null
+                    : new Resolve.Binding(file, around.owner() + "." + method.text());
         }
 
         /**
@@ -300,7 +317,7 @@ final class Wrappers {
                 return resolve.bind(file, call.get("mi").text());
             }
             String receiver = receiver(call);
-            if (receiver == null || call.containsKey("mt")) {
+            if (receiver == null) {
                 return null;
             }
             String type = typeOf(receiver, method.start());
@@ -315,26 +332,14 @@ final class Wrappers {
 
         /** The class a field holds that a base class declares, some levels up. */
         private Resolve.@Nullable Binding inherited(FileInfo.@Nullable Cls cls, String field) {
-            if (cls == null) {
+            if (cls == null || !requests.classes().mayExtend(file)) {
                 return null;
             }
-            Resolve.Binding at = new Resolve.Binding(file, cls.name());
-            for (int up = 0; up < DEPTH && at != null; up++) {
-                String read = requests.text(at.file());
-                // regex: the base class in the head of a class
-                Matcher head =
-                        Pattern.compile(
-                                        "\\bclass\\s+"
-                                                + Pattern.quote(at.name())
-                                                + "\\b[^{]*?\\bextends\\s+(\\w+)")
-                                .matcher(read == null ? "" : read);
-                at = head.find() ? resolve.bind(at.file(), head.group(1)) : null;
-                if (at == null) {
-                    return null;
-                }
-                String type = fieldType(at, field);
+            ClassFacts.Type own = requests.classes().facts(file).at(cls.start());
+            for (ClassFacts.Type up : requests.classes().chain(own)) {
+                String type = up.equals(own) ? null : fieldType(up.binding(), field);
                 if (type != null) {
-                    return resolve.bind(at.file(), type);
+                    return resolve.bind(up.file(), type);
                 }
             }
             return null;
@@ -412,61 +417,83 @@ final class Wrappers {
             WebNode name = call.get("fn");
             Resolve.Binding wrapper = wanted.get(name.text());
             if (wrapper != null) {
-                site(name, wrapper, call.get("args"), false);
+                site(name, wrapper, call.get("args"));
             }
         }
 
-        private void site(WebNode name, Resolve.Binding wrapper, WebNode argList, boolean self) {
-            List<WebNode> args = FileInfo.named(argList);
+        /**
+         * What a call of a wrapper sends, for each class whose instances make it; the wrapper is
+         * null for a method of {@code this}.
+         */
+        private void site(WebNode name, Resolve.@Nullable Binding wrapper, WebNode argList) {
             FileInfo.Fn around = FileInfo.enclosing(fns, name.start());
-            List<@Nullable String> values = new ArrayList<>();
-            for (WebNode a : args) {
-                values.add(Fold.foldOpen(a, requests.at(file, a, around)));
+            List<WebNode> args = FileInfo.named(argList);
+            List<ClassFacts.@Nullable Type> running =
+                    requests.classes()
+                            .running(file, FileInfo.classAt(classes, name.start()), around);
+            List<Classes.Sent> sent = new ArrayList<>();
+            for (ClassFacts.Type self : running) {
+                Resolve.Binding called = wrapper == null ? ownMethod(name, around, self) : wrapper;
+                Set<Sink> reached = called == null ? null : pass.frontier.get(called);
+                if (reached == null) {
+                    continue;
+                }
+                List<@Nullable String> values = new ArrayList<>();
+                for (WebNode a : args) {
+                    values.add(Fold.foldOpen(a, requests.at(file, a, around, self)));
+                }
+                Call call =
+                        new Call(
+                                name.line(),
+                                name.start(),
+                                args,
+                                values,
+                                around,
+                                self,
+                                wrapper == null);
+                for (Sink s : reached) {
+                    Request row = send(s, call);
+                    if (row != null) {
+                        sent.add(new Classes.Sent(self, row));
+                    }
+                }
             }
-            for (Sink s : pass.frontier.get(wrapper)) {
-                send(s, args, values, around, name.line(), self);
-            }
+            rows.addAll(Classes.kept(running, sent));
         }
 
-        private void send(
-                Sink sink,
-                List<WebNode> args,
-                List<@Nullable String> values,
-                FileInfo.@Nullable Fn around,
-                int line,
-                boolean self) {
-            String rel = Requests.tidy(Slots.fill(sink.template(), values));
+        /** The request a call sends, or null: none, or the function around is a wrapper too. */
+        private @Nullable Request send(Sink sink, Call call) {
+            FileInfo.Fn around = call.around();
+            String rel = Requests.tidy(Slots.fill(sink.template(), call.values()));
             int lead = Slots.leading(rel);
             // a glued wrapper passed its caller's own parameter makes that caller one too
             int slot = lead < 0 && Slots.glued(sink.template()) >= 0 ? Slots.glued(rel) : lead;
-            Verb verb = verb(sink, args, around, slot);
-            boolean through = sink.through() && self && around != null && !around.owner().isEmpty();
+            Verb verb = verb(sink, call.args(), around, slot);
+            boolean through =
+                    sink.through() && call.own() && around != null && !around.owner().isEmpty();
             if (slot >= 0 || through) {
                 boolean readable = verb.fixed() != null || verb.opts() >= 0;
                 if (pass.grow && around != null && readable) {
+                    String omitted = Requests.omittedVerb(sink, call.args(), around, verb.opts());
                     grown.computeIfAbsent(
-                                    new Resolve.Binding(file, around.key()), k -> new HashSet<>())
+                                    Requests.wrapperOf(file, around, call.self()),
+                                    k -> new HashSet<>())
                             .add(
                                     new Sink(
                                             sink.base(),
                                             rel,
                                             verb.fixed(),
                                             verb.opts(),
-                                            Requests.omittedVerb(sink, args, around, verb.opts()),
+                                            omitted,
                                             sink.through()));
                 }
-                return;
+                return null;
             }
             String path = verb.fixed() == null ? null : Requests.full(sink.base(), Slots.open(rel));
-            if (path != null) {
-                rows.add(
-                        new Request(
-                                verb.fixed(),
-                                path,
-                                file,
-                                line,
-                                Optional.ofNullable(around).map(FileInfo.Fn::name).orElse("")));
-            }
+            String function = requests.functionAt(file, call.at());
+            return path == null
+                    ? null
+                    : new Request(verb.fixed(), path, file, call.line(), function);
         }
 
         /** The verb of a call: the wrapper's own, the one the options state, or the caller's. */

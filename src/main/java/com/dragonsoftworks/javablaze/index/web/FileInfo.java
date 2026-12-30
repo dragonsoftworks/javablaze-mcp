@@ -398,6 +398,11 @@ final class FileInfo {
                 .toList();
     }
 
+    /** The innermost class of this file around an offset, or null. */
+    @Nullable Cls classAt(int at) {
+        return classAt(classes, at);
+    }
+
     /** The innermost class around an offset, or null. */
     static @Nullable Cls classAt(List<Cls> classes, int at) {
         Cls in = null;

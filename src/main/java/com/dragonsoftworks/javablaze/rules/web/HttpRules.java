@@ -261,6 +261,11 @@ public final class HttpRules {
                         + (names.isEmpty() ? "" : "|\\b(?:" + names + ")\\b"));
     }
 
+    /** A text a class must hold to send a request through a client its base class declares. */
+    public static final Pattern INHERITED_CLIENT =
+            // regex: a text test before the parse, not code reading
+            Pattern.compile("\\bthis\\s*\\.\\s*#?[\\w$]+\\s*\\.\\s*(" + VERB_METHODS + ")\\b");
+
     /** A text an axios instance is declared with. */
     public static final String INSTANCE_HINT = AXIOS + ".create";
 

@@ -153,4 +153,148 @@ class ClassMembersTest {
                         "GET /api/stat/{}/of src/svc.ts:12 g"),
                 rows("src/urls.ts", "src/other.ts", "src/svc.ts"));
     }
+
+    @Test
+    void aRequestOfABaseClassIsReadForEachConcreteSubclass() throws Exception {
+        write(
+                "src/base.ts",
+                """
+                import { HttpClient } from '@angular/common/http';
+                export abstract class Base {
+                  protected abstract path: string;
+                  protected http = inject(HttpClient);
+                  all() { return this.http.get(`/api/${this.path}`); }
+                  fixed() { return this.http.get('/api/fixed'); }
+                }
+                export abstract class Mid extends Base { kind = 'mid'; }
+                """);
+        write(
+                "src/crud.ts",
+                """
+                import { HttpClient } from '@angular/common/http';
+                export class Crud<T> {
+                  constructor(protected http: HttpClient, private name: string) {}
+                  find() { return this.http.get<T[]>(`/api/${this.name}`); }
+                }
+                """);
+        write(
+                "src/svc.ts",
+                """
+                import { Base, Mid } from './base';
+                import { Crud as Rest } from './crud';
+                const TAGS = 'tags';
+                export class Notes extends Base { protected path = 'notes'; }
+                export class Users extends Mid { get path() { return 'users'; } }
+                export class Set extends Mid { constructor() { super(); this.path = 'set'; } }
+                export class Own extends Mid { path = 'own'; all() { return null; } }
+                export class Customers extends Rest<string> {
+                  constructor(http: HttpClient) { super(http, 'customers'); }
+                }
+                export class Tagged extends Rest<string> {
+                  constructor(http: HttpClient, kind = TAGS) { super(http, kind); }
+                }
+                export class Deep extends Customers {}
+                """);
+        write(
+                "src/same.ts",
+                """
+                export class Base { path = 'none'; }
+                export class Other extends Base { path = 'other'; }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/customers src/crud.ts:4 find",
+                        "GET /api/fixed src/base.ts:6 fixed",
+                        "GET /api/notes src/base.ts:5 all",
+                        "GET /api/set src/base.ts:5 all",
+                        "GET /api/tags src/crud.ts:4 find",
+                        "GET /api/users src/base.ts:5 all"),
+                rows("src/base.ts", "src/crud.ts", "src/svc.ts", "src/same.ts"));
+    }
+
+    @Test
+    void aBaseClassThatIsUsedItselfKeepsItsOwnRequest() throws Exception {
+        write(
+                "src/svc.ts",
+                """
+                import { HttpClient } from '@angular/common/http';
+                export class Items {
+                  protected path = 'items';
+                  constructor(protected http: HttpClient) {}
+                  all() { return this.http.get(`/api/${this.path}`); }
+                }
+                export class Old extends Items { protected path = 'old'; }
+                export class Alone {
+                  constructor(private http: HttpClient, private name: string) {}
+                  one() { return this.http.get(`/api/${this.name}/one`); }
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/items src/svc.ts:5 all",
+                        "GET /api/old src/svc.ts:5 all",
+                        "GET /api/{}/one src/svc.ts:10 one"),
+                rows("src/svc.ts"));
+    }
+
+    @Test
+    void aSubclassSendsThroughTheClientItInherits() throws Exception {
+        write(
+                "src/base.ts",
+                """
+                import { HttpClient } from '@angular/common/http';
+                export abstract class Base {
+                  protected url = '/api/base';
+                  constructor(protected http: HttpClient) {}
+                }
+                export abstract class Mid extends Base {}
+                """);
+        write(
+                "src/svc.ts",
+                """
+                import { Mid } from './base';
+                export class Sub extends Mid {
+                  load() { return this.http.get(`${this.url}/sub`); }
+                  cached() { return this.cache.get('/api/no'); }
+                }
+                """);
+        assertEquals(
+                List.of("GET /api/base/sub src/svc.ts:3 load"), rows("src/base.ts", "src/svc.ts"));
+    }
+
+    @Test
+    void aWrapperOfABaseClassIsCalledOnItsSubclasses() throws Exception {
+        write(
+                "src/base.ts",
+                """
+                import { HttpClient } from '@angular/common/http';
+                export abstract class Base {
+                  protected abstract path: string;
+                  constructor(protected http: HttpClient) {}
+                  read(tail: string) { return this.http.get(`/api/${this.path}${tail}`); }
+                  list() { return this.read('/list'); }
+                }
+                """);
+        write(
+                "src/svc.ts",
+                """
+                import { Base } from './base';
+                export class Notes extends Base {
+                  path = 'notes';
+                  mine() { return this.read('/mine'); }
+                }
+                export class Users extends Base { path = 'users'; }
+                export class Page {
+                  constructor(private notes: Notes) {}
+                  open() { return this.notes.read('/open'); }
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/notes/list src/base.ts:6 list",
+                        "GET /api/notes/mine src/svc.ts:4 mine",
+                        "GET /api/notes/open src/svc.ts:9 open",
+                        "GET /api/users/list src/base.ts:6 list"),
+                rows("src/base.ts", "src/svc.ts"));
+    }
 }

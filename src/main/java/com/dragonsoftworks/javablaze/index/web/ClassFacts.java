@@ -58,6 +58,22 @@ record ClassFacts(List<Type> types) {
         boolean holds(int at) {
             return cls.start() <= at && at < cls.end();
         }
+
+        Resolve.Binding binding() {
+            return new Resolve.Binding(file, cls.name());
+        }
+
+        /** What callers of one of its methods bind to. */
+        Resolve.Binding binding(String method) {
+            return new Resolve.Binding(file, cls.name() + "." + method);
+        }
+
+        /** Whether it has a method of its own of that name; a constructor hides none. */
+        boolean declares(String method) {
+            return !"constructor".equals(method)
+                    && (methods.contains(method)
+                            || members.stream().anyMatch(m -> m.name().equals(method)));
+        }
     }
 
     static ClassFacts of(Syntax syntax, String file, String text) {

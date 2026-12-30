@@ -108,14 +108,15 @@ record FileFacts(
                 + " (program (export_statement !declaration !value) @e) (program (export_statement"
                 + " declaration: (lexical_declaration (variable_declarator name: (identifier)"
                 + " @xn)))) (program (export_statement declaration: [(function_declaration name:"
-                + " (_) @xn) (class_declaration name: (_) @xn)])) (program (lexical_declaration"
-                + " (variable_declarator name: (identifier) @n))) (program [(function_declaration"
-                + " name: (_) @n) (class_declaration name: (_) @n)])"
+                + " (_) @xn) (class_declaration name: (_) @xn) (abstract_class_declaration name:"
+                + " (_) @xn)])) (program (lexical_declaration (variable_declarator name:"
+                + " (identifier) @n))) (program [(function_declaration name: (_) @n)"
+                + " (class_declaration name: (_) @n) (abstract_class_declaration name: (_) @n)])"
                 // the default export by the name it declares or names; other values have no name
                 + " (program (export_statement value: (identifier) @xd)) (program"
                 + " (export_statement \"default\" declaration: [(function_declaration name: (_)"
                 + " @xd) (generator_function_declaration name: (_) @xd) (class_declaration name:"
-                + " (_) @xd)] @xf))";
+                + " (_) @xd) (abstract_class_declaration name: (_) @xd)] @xf))";
     }
 
     /** The values and bodies of a file, read only for a file whose values are asked. */
