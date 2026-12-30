@@ -26,6 +26,7 @@ public final class Grammar {
     public record Call(Tool tool, String target, int depth, int page) {
 
         public Call {
+            target = target.strip();
             page = Math.max(1, page);
             depth = Math.max(0, depth);
         }
