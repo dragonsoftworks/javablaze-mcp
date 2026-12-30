@@ -328,7 +328,8 @@ record Calls(Lookup lookup) {
     /** Whether the arguments leave open which overload a call takes. */
     private boolean open(Site s, FMethod called) {
         ReceiverTyping.Bound bound = lookup.typing.bindOverload(s, called, List.of(called));
-        return !s.methodRef && s.ctx.method != called && !bound.binds() && bound.tag() == null;
+        boolean told = s.methodRef && lookup.typing.hasReferenceArgs(s);
+        return !told && s.ctx.method != called && !bound.binds() && bound.tag() == null;
     }
 
     private String what(Site s, ReceiverTyping.Res r) {

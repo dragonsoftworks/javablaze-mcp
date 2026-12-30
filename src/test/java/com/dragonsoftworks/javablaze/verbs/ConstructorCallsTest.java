@@ -177,4 +177,30 @@ class ConstructorCallsTest {
         String calls = g.answer("calls Use.f");
         assertTrue(calls.contains("Res.close()"), calls);
     }
+
+    @Test
+    void aReferenceWithNoExpectedTypeMayBeEveryOverload(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Use.java",
+                """
+                package p;
+                class Base { Base() {} }
+                class One extends Base { One(String a) {} }
+                class Two { Two(Long a) {} Two(String a) {} }
+                class Use {
+                  void one(Unknown u) { u.bar(One::new); }
+                  void two(Unknown u) { u.bar(Two::new); }
+                }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String one = FlatRows.of(g.answer("used_by One.<init>"));
+        assertTrue(one.contains("Use.one"), one);
+        String two = FlatRows.of(g.answer("used_by Two.<init>"));
+        assertTrue(two.contains("Use.two"), two);
+        String calls = g.answer("calls Use.two");
+        assertTrue(calls.contains("Two.<init>(Long) or another overload"), calls);
+        String sole = g.answer("calls Use.one");
+        assertFalse(sole.contains("another overload"), sole);
+    }
 }
