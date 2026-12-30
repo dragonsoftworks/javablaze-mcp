@@ -1,11 +1,15 @@
 package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.model.Bind;
+import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.FMember;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
+import com.dragonsoftworks.javablaze.model.TExpr;
+import com.dragonsoftworks.javablaze.rules.spring.ConfigUses;
 import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
+import com.dragonsoftworks.javablaze.rules.support.AnnotationText;
 import com.dragonsoftworks.javablaze.rules.support.Literals;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
@@ -14,9 +18,12 @@ import org.eclipse.jdt.internal.compiler.ast.Annotation;
 import org.eclipse.jdt.internal.compiler.ast.Argument;
 import org.eclipse.jdt.internal.compiler.ast.Expression;
 import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.FieldReference;
 import org.eclipse.jdt.internal.compiler.ast.MemberValuePair;
+import org.eclipse.jdt.internal.compiler.ast.MessageSend;
 import org.eclipse.jdt.internal.compiler.ast.NormalAnnotation;
 import org.eclipse.jdt.internal.compiler.ast.SingleMemberAnnotation;
+import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
 import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
 
 import java.io.IOException;
@@ -97,7 +104,7 @@ public final class ConfigKeys {
         public void typeKeys(FType t, TypeDeclaration td) {
             if (td.annotations != null) {
                 for (Annotation a : td.annotations) {
-                    for (String key : SpringRules.valueKeys(a, src, consts)) {
+                    for (String key : ConfigUses.keys(a, src, consts)) {
                         t.binds.add(new Bind(t.simple, key, line.applyAsInt(a.sourceStart)));
                     }
                 }
@@ -123,7 +130,7 @@ public final class ConfigKeys {
         }
 
         private void bindKeys(FType t, Annotation a, String name) {
-            for (String key : SpringRules.valueKeys(a, src, consts)) {
+            for (String key : ConfigUses.keys(a, src, consts)) {
                 t.binds.add(new Bind(name, key, line.applyAsInt(a.sourceStart)));
             }
         }
@@ -137,11 +144,80 @@ public final class ConfigKeys {
             int at = line.applyAsInt(f.sourceStart);
             if (f.annotations != null) {
                 for (Annotation a : f.annotations) {
-                    List<String> keys = SpringRules.valueKeys(a, src, consts);
+                    List<String> keys = ConfigUses.keys(a, src, consts);
                     if (!keys.isEmpty()) {
                         keys.forEach(key -> t.binds.add(new Bind(name, key, at)));
                         return;
                     }
+                }
+            }
+        }
+
+        /** A {@code env.getProperty("key")} of an Environment, bound to the method it is in. */
+        public void call(Ctx ctx, MessageSend ms) {
+            String selector = new String(ms.selector);
+            boolean read = "getProperty".equals(selector) || "getRequiredProperty".equals(selector);
+            if (!read || ms.arguments == null || !environment(ctx, ms.receiver)) {
+                return;
+            }
+            String key = AnnotationText.text(ms.arguments[0], consts);
+            if (key != null && !key.isBlank()) {
+                String name = ctx.method == null ? ctx.type.simple : ctx.method.name;
+                ctx.type.binds.add(new Bind(name, key, line.applyAsInt(ms.sourceStart)));
+            }
+        }
+
+        /** Whether an expression is Spring's Environment, as far as its declaration says. */
+        private boolean environment(Ctx ctx, Expression receiver) {
+            if (receiver instanceof MessageSend get) {
+                return "getEnvironment".equals(new String(get.selector));
+            }
+            String type = null;
+            if (receiver instanceof SingleNameReference n) {
+                String name = new String(n.token);
+                TExpr local = ctx.localAt(name, n.sourceStart);
+                type =
+                        local instanceof TExpr.Named t
+                                ? t.simple()
+                                : local == null ? fieldType(ctx.type, name) : null;
+            } else if (receiver instanceof FieldReference f) {
+                type = fieldType(ctx.type, new String(f.token));
+            }
+            if (type == null) {
+                return false;
+            }
+            String simple = Names.simple(type);
+            String full = simple.equals(type) ? file.single.get(simple) : type;
+            boolean spring =
+                    full == null
+                            ? file.demand.contains("org.springframework.core.env")
+                            : full.startsWith("org.springframework.");
+            return spring && ENVIRONMENTS.contains(simple);
+        }
+
+        private static String fieldType(FType from, String name) {
+            for (FType t = from; t != null; t = t.outer) {
+                if (t.member(name) != null) {
+                    return t.writtenTypes.get(name);
+                }
+            }
+            return null;
+        }
+
+        /** Spring Boot's {@code @Name} says what a component or parameter binds from. */
+        public void boundName(FType t, String field, Annotation[] anns) {
+            for (Annotation a : anns == null ? new Annotation[0] : anns) {
+                String full = file.single.get("Name");
+                boolean spring =
+                        full == null
+                                ? file.demand.contains(
+                                        "org.springframework.boot.context.properties.bind")
+                                : full.startsWith("org.springframework.");
+                if (spring && "Name".equals(Names.annotationName(a))) {
+                    AnnotationText.strings(
+                            a,
+                            consts,
+                            (annotation, attribute, text, at) -> t.boundNames.put(field, text));
                 }
             }
         }
@@ -158,6 +234,9 @@ public final class ConfigKeys {
             return b.toString();
         }
     }
+
+    private static final Set<String> ENVIRONMENTS =
+            Set.of("Environment", "ConfigurableEnvironment");
 
     private static final Set<String> LISTS = Set.of("List", "Set", "Collection");
 
@@ -290,7 +369,7 @@ public final class ConfigKeys {
                     || t.binds.stream().anyMatch(b -> b.field().equals(m.name()))) {
                 continue;
             }
-            String key = prefix + "." + Binder.kebab(m.name());
+            String key = prefix + "." + t.boundNames.getOrDefault(m.name(), Binder.kebab(m.name()));
             out.add(new Bound(t, new Bind(m.name(), key, m.line())));
             Child child = child(m, key);
             if (child.map()) {

@@ -93,6 +93,9 @@ public final class FType {
     /** Fields bound to a config key, by {@code @Value} or by the type's prefix. */
     public final List<Bind> binds = new ArrayList<>();
 
+    /** Field name to the name it binds from, where an annotation gives another. */
+    public final Map<String, String> boundNames = new HashMap<>();
+
     /** The names of the static fields. */
     public final Set<String> statics = new HashSet<>();
 

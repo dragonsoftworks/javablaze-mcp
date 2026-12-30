@@ -21,6 +21,7 @@ import org.eclipse.jdt.internal.compiler.ast.Annotation;
 import org.eclipse.jdt.internal.compiler.ast.Argument;
 import org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.MessageSend;
 import org.eclipse.jdt.internal.compiler.ast.MethodDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.RecordComponent;
 import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
@@ -45,6 +46,13 @@ final class DeclarationReader {
         this.cursor = Objects.requireNonNull(cursor);
         this.binder =
                 new ConfigKeys.Binder(cursor.file, cursor.src, cursor.consts::get, cursor::line);
+    }
+
+    /** Records a config key that a call in a body reads. */
+    void configCall(MessageSend ms) {
+        if (cursor.inside()) {
+            binder.call(cursor.ctx(), ms);
+        }
     }
 
     /** Reads a type with its fields and methods, and makes it the one the walk stands in. */
@@ -112,6 +120,7 @@ final class DeclarationReader {
             if (m != null) {
                 addAnnotations(m.annotationLines(), rc.annotations);
                 addWire(t, m.name(), rc.annotations);
+                binder.boundName(t, m.name(), rc.annotations);
             }
         }
     }
@@ -465,6 +474,9 @@ final class DeclarationReader {
                 m.paramMarkers.put(new String(a.name), markers(a.annotations));
             }
             observed(m, a);
+            if ("<init>".equals(m.name)) {
+                binder.boundName(m.owner, new String(a.name), a.annotations);
+            }
         }
         m.varargs = md.arguments[md.arguments.length - 1].isVarArgs();
     }
