@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /** Turns a type as written, type arguments and type variables included, into a {@link T}. */
 final class WrittenTypes {
@@ -29,6 +30,9 @@ final class WrittenTypes {
 
     /** The name of a type variable without a bound: no class can have it. */
     private static final String UNBOUNDED = "?";
+
+    // regex: matches a Java type-variable name read from the index, not code text.
+    private static final Pattern VARIABLE_NAME = Pattern.compile("[A-Z][A-Z0-9]{0,2}");
 
     static T arrayOf(List<T> elem) {
         return new T(ARRAY, null, Collections.singletonList(elem.size() == 1 ? elem.get(0) : null));
@@ -146,7 +150,6 @@ final class WrittenTypes {
     }
 
     static boolean allTypeVariables(List<T> types, FFile file) {
-        // regex: matches a Java type-variable name read from the index, not code text.
         return types.stream()
                 .allMatch(t ->
                         t.decl() == null
@@ -154,6 +157,6 @@ final class WrittenTypes {
                                 // an imported one is a class: URI
                                 && !file.single.containsKey(t.simple())
                                 && (UNBOUNDED.equals(t.simple())
-                                        || t.simple().matches("[A-Z][A-Z0-9]{0,2}")));
+                                        || VARIABLE_NAME.matcher(t.simple()).matches()));
     }
 }
