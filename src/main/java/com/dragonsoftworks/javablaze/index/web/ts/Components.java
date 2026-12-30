@@ -81,12 +81,13 @@ final class Components {
         }
     }
 
-    /** The declarations, imports and exports of an Angular module. */
-    private record NgModule(
+    /** The declarations, imports, exports and bootstrap of an Angular module. */
+    record NgModule(
             Node decl,
             @Nullable Node declarations,
             @Nullable Node imports,
-            @Nullable Node exports) {}
+            @Nullable Node exports,
+            @Nullable Node bootstrap) {}
 
     /** A template as written, and the line it starts at. */
     private record Text(String text, int line) {}
@@ -163,8 +164,8 @@ final class Components {
         return !args.isEmpty() && args.get(0).is("object") ? args.get(0) : null;
     }
 
-    /** Every Angular module, by its class. */
-    private Map<Node, NgModule> modules() {
+    /** Every Angular module, by its class, in the order of the files. */
+    Map<Node, NgModule> modules() {
         if (modules == null) {
             List<String> files =
                     project.texts.entrySet().stream()
@@ -173,7 +174,7 @@ final class Components {
                             .map(Map.Entry::getKey)
                             .toList();
             project.warm(files);
-            Map<Node, NgModule> out = new IdentityHashMap<>();
+            Map<Node, NgModule> out = new LinkedHashMap<>();
             for (String f : files) {
                 Source s = project.source(f);
                 if (s != null) {
@@ -197,13 +198,15 @@ final class Components {
         Node declarations = null;
         Node imports = null;
         Node exports = null;
+        Node bootstrap = null;
         Node meta = metadata(call);
         if (meta != null) {
             declarations = value(meta, "declarations");
             imports = value(meta, "imports");
             exports = value(meta, "exports");
+            bootstrap = value(meta, "bootstrap");
         }
-        out.put(c, new NgModule(c, declarations, imports, exports));
+        out.put(c, new NgModule(c, declarations, imports, exports, bootstrap));
     }
 
     /** Takes over what the object of a decorator of this kind says. */
