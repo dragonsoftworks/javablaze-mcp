@@ -8,8 +8,6 @@ import com.dragonsoftworks.javablaze.verbs.Tool;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Objects;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.FutureTask;
 import java.util.stream.Stream;
 
 /** One held index per process, replaced when the root changes or a source file does. */
@@ -33,15 +31,13 @@ public final class Session {
         if (Runtime.getRuntime().maxMemory() < MIN_HEAP_BYTES) {
             return new Answer("javablaze: needs at least 512 MB of heap", true);
         }
-        FutureTask<String> task = new FutureTask<>(() -> grammarFor(root).answer(question));
-        task.run();
         try {
-            return new Answer(task.get(), false);
+            return new Answer(grammarFor(root).answer(question), false);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return new Answer("Check failed: interrupted", true);
-        } catch (ExecutionException e) {
-            return failure(e.getCause());
+        } catch (Throwable t) {
+            return failure(t);
         }
     }
 

@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -78,6 +79,28 @@ public final class FMethod {
             }
         }
         return false;
+    }
+
+    /**
+     * True when either method can override the other: same name, matching parameters, neither
+     * static, not a constructor. A type variable on either side matches any type.
+     */
+    public boolean overrides(FMethod other) {
+        if (!name.equals(other.name)
+                || "<init>".equals(name)
+                || isStatic
+                || other.isStatic
+                || params.size() != other.params.size()) {
+            return false;
+        }
+        for (int i = 0; i < params.size(); i++) {
+            String x = params.get(i);
+            String y = other.params.get(i);
+            if (!Objects.equals(x, y) && !declaresTypeVar(x) && !other.declaresTypeVar(y)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public String display() {

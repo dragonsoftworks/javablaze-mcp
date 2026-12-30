@@ -55,17 +55,7 @@ public final class FType {
     /** The names of the static fields. */
     public final Set<String> statics = new HashSet<>();
 
-    /** Adds a member unless one of that name is there. */
-    public void addMember(String name, String type, int line) {
-        addMember(name, type, line, List.of());
-    }
-
-    /** Adds a member with the type arguments written on its type. */
-    public void addMember(String name, String type, int line, List<String> args) {
-        addMember(name, type, line, args, line, line);
-    }
-
-    /** Adds a member with its declaration's first and last source line. */
+    /** Adds a member with its first and last source line, unless one of that name is there. */
     public void addMember(
             String name, String type, int line, List<String> args, int firstLine, int lastLine) {
         if (!memberByName.containsKey(name)) {
@@ -78,6 +68,16 @@ public final class FType {
     /** The member of that name declared here, or null. */
     public FMember member(String name) {
         return memberByName.get(name);
+    }
+
+    /** The method of that name whose declaration or annotation is on that line, or null. */
+    public FMethod methodAt(String name, int line) {
+        for (FMethod m : methods) {
+            if (m.name.equals(name) && (m.line == line || m.annotationLines.containsValue(line))) {
+                return m;
+            }
+        }
+        return null;
     }
 
     public String display() {

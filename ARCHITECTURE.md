@@ -88,12 +88,12 @@ A `Parsed` is never written to after its parse. So an update and a build from no
 One file per framework in `rules/` (`SpringWeb`, `Jaxrs`), each a `List<Rule>`:
 
 ```java
-record Rule(String means, List<String> fqns, Set<On> on, String httpMethod,
+record Rule(String means, List<String> fqns, String httpMethod,
             String httpMethodArg, List<String> pathArgs,
             List<String> unlessOwnerHas, boolean inherited)
 ```
 
-A rule says what an annotation means (`endpoint`, `endpoint-base`, `endpoint-path`) and where it may stand (`On`).
+A rule says what an annotation means (`endpoint`, `endpoint-base`, `endpoint-path`).
 `Rules.TABLES` lists the tables and fails at class load when one FQN is in two of them. One interpreter reads each
 meaning: `Endpoint` reads the three endpoint meanings, matching an annotation by written name, imports and package.
 Code shapes that are not one annotation have their own interpreter: `spring/SpringRules` (routes, `@Value` bindings; `UnitDeclarations` gathers the types and annotations it reads),

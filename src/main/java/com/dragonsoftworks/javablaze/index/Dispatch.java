@@ -181,31 +181,12 @@ final class Dispatch {
         return recv.stream().anyMatch(r -> scope.isSubtype(target.owner, r));
     }
 
-    /** Equal parameter types; a type variable on either side matches any type. */
-    private static boolean paramsMatch(FMethod a, FMethod b) {
-        for (int i = 0; i < a.params.size(); i++) {
-            String x = a.params.get(i);
-            String y = b.params.get(i);
-            if (!Objects.equals(x, y) && !a.declaresTypeVar(x) && !b.declaresTypeVar(y)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     /** A candidate reaches a target: same method, or an override either way (dispatch). */
     boolean reaches(FMethod c, FMethod target) {
         if (c == target) {
             return true;
         }
-        if (!c.name.equals(target.name)
-                || "<init>".equals(c.name)
-                || c.params.size() != target.params.size()
-                || c.isStatic
-                || target.isStatic) {
-            return false;
-        }
-        if (!paramsMatch(c, target)) {
+        if (!c.overrides(target)) {
             return false;
         }
         return scope.isSubtype(c.owner, target.owner) || scope.isSubtype(target.owner, c.owner);

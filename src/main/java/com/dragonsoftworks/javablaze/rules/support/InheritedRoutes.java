@@ -45,11 +45,15 @@ public final class InheritedRoutes {
     private static List<Route> served(
             Corpus index, Route r, FType owner, Function<String, List<String>> prefixOf) {
         List<String> written = prefixOf(chain(index, owner), prefixOf);
+        FMethod handler = owner.methodAt(r.handler(), r.line());
+        if (handler == null) {
+            return List.of();
+        }
         List<Route> out = new ArrayList<>();
         for (FType t : index.allTypes()) {
             List<FType> chain = t.isAbstract || t.isInterface ? List.of() : chain(index, t);
             int at = chain.indexOf(owner);
-            if (at < 1 || chain.subList(0, at).stream().anyMatch(c -> declares(c, r.handler()))) {
+            if (at < 1 || chain.subList(0, at).stream().anyMatch(c -> declares(c, handler))) {
                 continue;
             }
             written.stream()
@@ -110,9 +114,9 @@ public final class InheritedRoutes {
         return List.of("");
     }
 
-    private static boolean declares(FType t, String method) {
+    private static boolean declares(FType t, FMethod handler) {
         for (FMethod m : t.methods) {
-            if (m.name.equals(method)) {
+            if (m.overrides(handler)) {
                 return true;
             }
         }

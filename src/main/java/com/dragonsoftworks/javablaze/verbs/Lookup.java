@@ -14,6 +14,7 @@ import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TypeUse;
 import com.dragonsoftworks.javablaze.model.web.WebSymbol;
+import com.dragonsoftworks.javablaze.rules.spring.SpringFunctional;
 import com.dragonsoftworks.javablaze.rules.spring.SpringListeners;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
@@ -599,7 +600,7 @@ final class Lookup {
                         .filter(s ->
                                 s.methodRef
                                         && rel(s.ctx.file.path).equals(rel(r.file()))
-                                        && ("(initializer)".equals(r.enclosing())
+                                        && (SpringFunctional.OUTSIDE.equals(r.enclosing())
                                                 ? s.ctx.method == null
                                                 : s.ctx.method != null
                                                         && r.enclosing().equals(s.ctx.method.name))
@@ -627,10 +628,10 @@ final class Lookup {
                 });
     }
 
-    /** Whether the route's handler is the method, or its lambda holds the line in the method. */
+    /** Whether the route's handler is the method or its override, or its lambda holds the line. */
     boolean handles(Route r, FMethod by, int line) {
         if (r.handler() != null) {
-            return handlerMethods(r).contains(by);
+            return handlerMethods(r).stream().anyMatch(h -> typing.reaches(h, by));
         }
         return routeOwner(r, by.owner)
                 && r.enclosing().equals(by.name)

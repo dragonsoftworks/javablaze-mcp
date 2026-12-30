@@ -44,15 +44,6 @@ public final class ReactRouter {
                     + " (object (pair key: (property_identifier) @ck (#eq? @ck \"children\")"
                     + " value: (identifier) @cl)) @span_o";
 
-    /** Calls whose arguments are route tables. */
-    public static final Set<String> ROUTERS =
-            Set.of(
-                    "createBrowserRouter",
-                    "createHashRouter",
-                    "createMemoryRouter",
-                    "useRoutes",
-                    "createRoutesFromElements");
-
     /** A router call with its arguments. */
     private static final String CALLS =
             "(call_expression function: [(identifier) @fn (member_expression property:"

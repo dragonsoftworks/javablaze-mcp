@@ -114,7 +114,7 @@ public final class SpringRules {
         return false;
     }
 
-    private static List<String> supersOf(TypeDeclaration td) {
+    static List<String> supersOf(TypeDeclaration td) {
         List<String> out = new ArrayList<>();
         if (td.superclass != null) {
             out.add(Names.typeName(td.superclass));
@@ -142,24 +142,32 @@ public final class SpringRules {
         return out;
     }
 
-    /** Listener annotations that run on their own, by simple name. */
-    public static final Set<String> LISTENERS =
-            Names.words(
-                    "EventListener TransactionalEventListener ApplicationModuleListener "
-                            + "KafkaListener RabbitListener "
-                            + "JmsListener SqsListener Observes ObservesAsync");
-
     /** CDI observer annotations: they sit on the event parameter. */
     public static final Set<String> OBSERVES = Set.of("Observes", "ObservesAsync");
+
+    /** Listener annotations that run on their own, by simple name. */
+    public static final Set<String> LISTENERS =
+            union(
+                    Names.words(
+                            "EventListener TransactionalEventListener ApplicationModuleListener "
+                                    + "KafkaListener RabbitListener "
+                                    + "JmsListener SqsListener"),
+                    OBSERVES);
+
+    /** The background annotation that has a timing; entry_points groups it apart. */
+    public static final Set<String> SCHEDULED = Set.of("Scheduled", "Schedule");
 
     /**
      * Annotations that run a method on their own without an event: schedules and bean lifecycle.
      */
     public static final Set<String> BACKGROUND =
-            Set.of("Scheduled", "Schedule", "PostConstruct", "PreDestroy");
+            union(SCHEDULED, Set.of("PostConstruct", "PreDestroy"));
 
-    /** The background annotation that has a timing; entry_points groups it apart. */
-    public static final Set<String> SCHEDULED = Set.of("Scheduled", "Schedule");
+    private static Set<String> union(Set<String> a, Set<String> b) {
+        Set<String> out = new HashSet<>(a);
+        out.addAll(b);
+        return Set.copyOf(out);
+    }
 
     /** String attributes of @Scheduled that carry a placeholder key. */
     private static final Set<String> SCHEDULED_KEYS =
@@ -252,15 +260,6 @@ public final class SpringRules {
         } catch (IOException e) {
             return false; // an unreadable build file says nothing
         }
-    }
-
-    public static Result extract(
-            CompilationUnitDeclaration cu,
-            FFile file,
-            String path,
-            char[] src,
-            IntUnaryOperator line) {
-        return extract(cu, file, path, src, line, Map.of(), Endpoint.ALL);
     }
 
     public static Result extract(
@@ -382,7 +381,7 @@ public final class SpringRules {
         return List.of("");
     }
 
-    private static String ownerName(TypeDeclaration td) {
+    static String ownerName(TypeDeclaration td) {
         StringBuilder b = new StringBuilder(new String(td.name));
         for (TypeDeclaration t = td.enclosingType; t != null; t = t.enclosingType) {
             b.insert(0, new String(t.name) + ".");
