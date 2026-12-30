@@ -472,6 +472,10 @@ final class Uses {
             return types.expected(
                     n.is("shorthand_property_identifier") ? n.parent : n.parent.parent);
         }
+        Ty props = types.props(n);
+        if (props != null) {
+            return props;
+        }
         boolean bare = n.is("identifier") && !isBinding(n) && n.source.component != null;
         return bare ? new Ty.Inst(n.source.component, List.of()) : null;
     }

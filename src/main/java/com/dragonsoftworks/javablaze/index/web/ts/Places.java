@@ -122,6 +122,20 @@ final class Places {
 
     // ---- what a place wants
 
+    /** The props of the component whose JSX element an attribute name stands on, or null. */
+    @Nullable Ty props(Node name) {
+        Node attribute = name.parent;
+        if (attribute == null || !attribute.is("jsx_attribute") || attribute.first() != name) {
+            return null;
+        }
+        Node tag = attribute.parent.get("name");
+        // a lower-case tag is an element of the page, not a component
+        if (tag == null || Character.isLowerCase(tag.text.charAt(0)) && tag.is("identifier")) {
+            return null;
+        }
+        return parameterOf(types.of(tag), 0);
+    }
+
     /** The type the place of an expression asks for, or null. */
     @Nullable Ty expected(Node e) {
         Node up = e.parent;

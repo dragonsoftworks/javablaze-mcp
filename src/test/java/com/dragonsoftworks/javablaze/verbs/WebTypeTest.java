@@ -496,6 +496,24 @@ class WebTypeTest {
         assertFalse(got.contains("routes.ts:3"), got);
     }
 
+    @Test
+    void aJsxAttributeUsesThePropOfItsComponent(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(
+                root,
+                "web/src/Form.tsx",
+                "export interface Props { onSave(): void }\n"
+                        + "export function Form({ onSave }: Props) { return null; }\n");
+        Fixtures.write(
+                root,
+                "web/src/Home.tsx",
+                "import { Form } from './Form';\n"
+                        + "export function Home() { return <Form onSave={() => 1}/>; }\n");
+        String got =
+                FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("used_by Props.onSave"));
+        assertTrue(got.contains("web/src/Home.tsx:2  Home"), got);
+    }
+
     private static String component(String name, String selector, String uses, String template) {
         String imported =
                 uses.isEmpty()

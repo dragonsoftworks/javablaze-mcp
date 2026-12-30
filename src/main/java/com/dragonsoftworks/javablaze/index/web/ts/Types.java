@@ -356,6 +356,11 @@ final class Types {
         return places.pattern(p);
     }
 
+    /** The props a JSX attribute name belongs to, or null. */
+    @Nullable Ty props(Node attributeName) {
+        return places.props(attributeName);
+    }
+
     /** The type the place of an expression asks for, or null. */
     @Nullable Ty expected(Node e) {
         return places.expected(e);
