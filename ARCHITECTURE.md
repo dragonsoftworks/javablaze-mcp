@@ -189,7 +189,8 @@ A field's users include the call sites of its Lombok getter, setter and builder 
   or path cannot be read gives no row. A choice (`a ? b : c`, `??`, `||`, a local assigned again) gives each value the
   code may have there, a few at most (`Fold`), and each is a request; an unknown base beside a known one of this origin
   counts for nothing. String constants in scope or imported fold to their literal; so do
-  enum members, and calls of a function that returns one expression.
+  enum members, calls of a function that returns an expression or a branch of them with destructured
+  properties and defaults, literal `.join`, `.concat`, `.replace`, bracket chains and `new URL`.
 - A class member folds to what gives it its value (`Classes`, `PlaceScope`): its initializer, the one assignment in the
   constructor, a getter with one returned expression, a static, a base class member, or an injected token (`Tokens`:
   its factory, else the one value provided). A member assigned more than once is unknown. A request in a base class
@@ -201,10 +202,11 @@ A field's users include the call sites of its Lombok getter, setter and builder 
   holds what `super(...)`, the code that makes the class, or its default gives it. A base that is not found is left out;
   but an instance whose `baseURL` is a constructor parameter that nothing gives a readable value sends nothing, and so
   does a function parameter typed `AxiosInstance`, whose base is not known.
-- `Interceptors`: where an Angular app registers one interceptor that sends every request on as
-  `req.clone({ url: prefix + req.url })`, the URLs of its `HttpClient` and `httpResource` calls get that prefix. An
-  interceptor that may skip a URL without a host, a prefix that cannot be read or is another host, or a URL that starts
-  with a host or an unknown base changes nothing. With several apps in a project it acts below its own app's folder only.
+- `Interceptors`: where an Angular app registers an interceptor that sends every request on as
+  `req.clone({ url: prefix + req.url })`, also through clones, aliases, destructuring, branches and helpers of its file
+  or class, the URLs of its `HttpClient` and `httpResource` calls get each prefix it may put. An interceptor that may
+  skip a URL without a host, a prefix that cannot be read or is another host, or a URL that starts with a host or an
+  unknown base changes nothing. With several apps in a project it acts below its own app's folder only.
 - A route matches when the verb and segment count agree and no literal segment faces a different literal. The route
   with the most agreeing literal segments wins. Routes of one verb and path that tie are all joined; a tie between
   different paths gives no edge.
