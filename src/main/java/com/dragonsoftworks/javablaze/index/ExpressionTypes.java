@@ -41,6 +41,7 @@ final class ExpressionTypes {
     private final WrittenTypes written;
     private final FieldTypes fields;
     private final TypeArguments arguments;
+    private final CommonTypes common;
     private final LambdaTypes lambdas;
     private final Functional functional;
     private final CallResultTypes results;
@@ -60,6 +61,7 @@ final class ExpressionTypes {
         this.written = Objects.requireNonNull(written);
         this.fields = Objects.requireNonNull(fields);
         this.arguments = Objects.requireNonNull(arguments);
+        this.common = new CommonTypes(arguments);
         this.resolver = Objects.requireNonNull(resolver);
         LibraryResultTypes library = new LibraryResultTypes(this);
         this.functional = new Functional(arguments, written);
@@ -88,6 +90,11 @@ final class ExpressionTypes {
 
     /** Static type of an expression; empty = unknown. */
     List<T> typeOf(TExpr e, Ctx ctx) {
+        return CommonTypes.parts(unsplit(e, ctx));
+    }
+
+    /** As {@link #typeOf}, with {@code A & B} still one type. */
+    private List<T> unsplit(TExpr e, Ctx ctx) {
         Optional<List<T>> special = specialType(e, ctx);
         if (special.isPresent()) {
             return special.orElseThrow();
@@ -128,7 +135,7 @@ final class ExpressionTypes {
         }
         List<List<T>> out = new ArrayList<>();
         for (int i = 0; i < method.params.size(); i++) {
-            out.add(lambdas.handed(wanted, i, ctx));
+            out.add(CommonTypes.parts(lambdas.handed(wanted, i, ctx)));
         }
         return Optional.of(out);
     }
@@ -306,11 +313,11 @@ final class ExpressionTypes {
             return nullVal();
         }
         List<T> types = typeOf(e, ctx);
-        if (types.size() != 1) {
+        if (types.isEmpty()) {
             return null;
         }
         Long value = narrows ? intConstant(e) : null;
-        if (value != null && "int".equals(types.get(0).simple())) {
+        if (value != null && types.size() == 1 && "int".equals(types.get(0).simple())) {
             return new Val(types, false, true, value, value);
         }
         return new Val(types, false, false, 0, 0);
@@ -368,7 +375,7 @@ final class ExpressionTypes {
     }
 
     private Val references(List<T> left, List<T> right) {
-        return new Val(referenceCommon(left, right), false, false, 0, 0);
+        return new Val(common.of(left, right), false, false, 0, 0);
     }
 
     private Val againstNull(Val v) {
@@ -423,28 +430,6 @@ final class ExpressionTypes {
         }
         T box = Primitives.boxed(t);
         return box == null ? t : box;
-    }
-
-    private List<T> referenceCommon(List<T> left, List<T> right) {
-        if (left.size() == 1 && right.size() == 1) {
-            List<T> l = arguments.lineage(left.get(0)).toList();
-            List<T> r = arguments.lineage(right.get(0)).toList();
-            List<T> common = new ArrayList<>();
-            for (T t : l) {
-                if (r.stream().anyMatch(u -> u.simple().equals(t.simple()))) {
-                    common.add(t);
-                }
-            }
-            return common;
-        }
-        List<T> r = right.stream().flatMap(t -> arguments.lineage(t)).toList();
-        List<T> common = new ArrayList<>();
-        for (T t : left) {
-            if (r.stream().anyMatch(u -> u.simple().equals(t.simple()))) {
-                common.add(t);
-            }
-        }
-        return common;
     }
 
     private static Long intConstant(TExpr e) {

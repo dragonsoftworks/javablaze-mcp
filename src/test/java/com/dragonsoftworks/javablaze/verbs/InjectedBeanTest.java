@@ -300,4 +300,62 @@ class InjectedBeanTest {
                                 + "  void go() { store.read(); }\n"
                                 + "}"));
     }
+
+    @Test
+    void theOnlyBeanThatFitsIsTheBeanWhateverItsName(@TempDir Path root) throws Exception {
+        Grammar g =
+                beans(
+                        root,
+                        CACHE,
+                        cache("@Component(\"memory\")", "Memory"),
+                        cache("", "Manual"),
+                        "@Service class Reader {\n"
+                                + "  @Autowired Cache cache;\n"
+                                + "  void go() { cache.read(); }\n"
+                                + "}",
+                        "@Service class Built {\n"
+                                + "  private final Cache other;\n"
+                                + "  Built(Cache other) { this.other = other; }\n"
+                                + "  void go() { other.read(); }\n"
+                                + "}",
+                        "class Plain {\n"
+                                + "  private final Cache given;\n"
+                                + "  Plain(Cache given) { this.given = given; }\n"
+                                + "  void go() { given.read(); }\n"
+                                + "}");
+        assertTrue(reaches(g, "Reader.go", "Memory.read"));
+        assertFalse(reaches(g, "Reader.go", "Manual.read"));
+        assertFalse(reaches(g, "Built.go", "Manual.read"));
+        // whoever makes a class that is no bean gives it any of them
+        assertTrue(reaches(g, "Plain.go", "Manual.read"));
+    }
+
+    @Test
+    void aMemberThatIsLeftOutHasItsDefault(@TempDir Path root) throws Exception {
+        Grammar g =
+                beans(
+                        root,
+                        CACHE,
+                        "enum Kind { HOT, COLD }",
+                        "@Qualifier @interface Tier { Kind kind() default Kind.HOT;"
+                                + " String zone() default \"eu\"; String[] tags() default {}; }",
+                        cache("@Component @Tier(kind = Kind.HOT)", "Memory"),
+                        cache("@Component @Tier(kind = Kind.HOT, zone = \"us\")", "Disk"),
+                        cache("@Component @Tier(kind = Kind.COLD, tags = \"a\")", "Tape"),
+                        "@Service class Reader {\n"
+                            + "  @Autowired @Tier(kind = Kind.HOT, zone = \"eu\") Cache hot;\n"
+                            + "  @Autowired @Tier(zone = \"us\") Cache far;\n"
+                            + "  @Autowired @Tier(kind = Kind.COLD, tags = {\"a\"}) Cache cold;\n"
+                            + "  void hot() { hot.read(); }\n"
+                            + "  void far() { far.read(); }\n"
+                            + "  void cold() { cold.read(); }\n"
+                            + "}");
+        assertTrue(reaches(g, "Reader.hot", "Memory.read"));
+        assertFalse(reaches(g, "Reader.hot", "Disk.read"));
+        assertFalse(reaches(g, "Reader.hot", "Tape.read"));
+        assertTrue(reaches(g, "Reader.far", "Disk.read"));
+        assertFalse(reaches(g, "Reader.far", "Memory.read"));
+        assertTrue(reaches(g, "Reader.cold", "Tape.read"));
+        assertFalse(reaches(g, "Reader.cold", "Memory.read"));
+    }
 }

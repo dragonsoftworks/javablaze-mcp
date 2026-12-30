@@ -55,7 +55,8 @@ public final class BeanNames {
         return out;
     }
 
-    private static List<String> values(Expression e, char[] src, UnaryOperator<String> consts) {
+    /** The values that one written member value holds, each as {@link Marker} holds it. */
+    public static List<String> values(Expression e, char[] src, UnaryOperator<String> consts) {
         if (e instanceof ArrayInitializer ai) {
             return ai.expressions == null
                     ? List.of()

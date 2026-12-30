@@ -19,6 +19,7 @@ import com.dragonsoftworks.javablaze.rules.support.Names;
 import org.eclipse.jdt.internal.compiler.ast.ASTNode;
 import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.Annotation;
+import org.eclipse.jdt.internal.compiler.ast.AnnotationMethodDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.Argument;
 import org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
@@ -425,6 +426,9 @@ final class DeclarationReader {
             m.ret = returnType(mdd);
             m.writtenReturn = Objects.toString(mdd.returnType, null);
             m.retArgs = m.ret == null ? List.of() : Names.typeArgs(mdd.returnType);
+        }
+        if (md instanceof AnnotationMethodDeclaration member && member.defaultValue != null) {
+            m.defaultValue = BeanNames.values(member.defaultValue, cursor.src, cursor.consts::get);
         }
         addParams(m, md);
         if (md instanceof ConstructorDeclaration
