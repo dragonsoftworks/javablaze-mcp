@@ -26,13 +26,18 @@ final class Template {
     record Pipe(String name, int line) {}
 
     private static final Pattern BLOCK =
-            Pattern.compile("@(if|else if|else|for|empty|switch|case|default|defer|placeholder|loading|error)\\b\\s*");
+            Pattern.compile(
+                    "@(if|else"
+                        + " if|else|for|empty|switch|case|default|defer|placeholder|loading|error)\\b\\s*");
     private static final Pattern LET = Pattern.compile("@let\\s+([\\w$]+)\\s*=");
-    private static final Pattern ICU = Pattern.compile("\\{\\s*([^,{}]+),\\s*(plural|select|selectordinal)\\s*,");
+    private static final Pattern ICU =
+            Pattern.compile("\\{\\s*([^,{}]+),\\s*(plural|select|selectordinal)\\s*,");
     private static final Pattern FOR = Pattern.compile("(?s)\\s*([\\w$]+)\\s+of\\s+(.*)");
     private static final Pattern AS = Pattern.compile("(?s)(.*?)\\s*\\bas\\s+([\\w$]+)\\s*");
-    private static final Pattern NAMED = Pattern.compile("(?s)\\s*let\\s+([\\w$]+)(?:\\s*=\\s*[\\w$]+)?\\s*");
-    private static final String VOID = "area base br col embed hr img input link meta param source track wbr";
+    private static final Pattern NAMED =
+            Pattern.compile("(?s)\\s*let\\s+([\\w$]+)(?:\\s*=\\s*[\\w$]+)?\\s*");
+    private static final String VOID =
+            "area base br col embed hr img input link meta param source track wbr";
 
     final List<Element> elements = new ArrayList<>();
     final List<Pipe> pipes = new ArrayList<>();
@@ -125,7 +130,9 @@ final class Template {
             } else if (text.startsWith("<!--", at)) {
                 int end = text.indexOf("-->", at);
                 to(end < 0 ? text.length() : end + 3);
-            } else if (c == '<' && at + 1 < text.length() && (Character.isLetter(text.charAt(at + 1)) || text.charAt(at + 1) == '/')) {
+            } else if (c == '<'
+                    && at + 1 < text.length()
+                    && (Character.isLetter(text.charAt(at + 1)) || text.charAt(at + 1) == '/')) {
                 tag();
             } else if (c == '@' && !block()) {
                 to(at + 1);
@@ -177,7 +184,13 @@ final class Template {
         if (let.lookingAt()) {
             int end = closing(let.end(), ";");
             int from = line;
-            emit("const " + let.group(1) + " = (" + code(text.substring(let.end(), end), from) + ");", from);
+            emit(
+                    "const "
+                            + let.group(1)
+                            + " = ("
+                            + code(text.substring(let.end(), end), from)
+                            + ");",
+                    from);
             to(end + 1);
             return true;
         }
@@ -210,7 +223,14 @@ final class Template {
         if (kind.equals("for")) {
             Matcher f = FOR.matcher(parts.get(0));
             if (f.matches()) {
-                emit("for (const " + f.group(1) + " of (" + code(f.group(2), from) + ")) { const $index = 0, $first = true, $last = true, $even = true, $odd = true, $count = 0;", from);
+                emit(
+                        "for (const "
+                                + f.group(1)
+                                + " of ("
+                                + code(f.group(2), from)
+                                + ")) { const $index = 0, $first = true, $last = true, $even ="
+                                + " true, $odd = true, $count = 0;",
+                        from);
                 for (String p : parts.subList(1, parts.size())) {
                     String s = p.strip();
                     if (s.startsWith("track ")) {
@@ -223,17 +243,29 @@ final class Template {
             }
         }
         emit("{", from);
-        if (kind.equals("if") || kind.equals("else if") || kind.equals("switch") || kind.equals("case")) {
+        if (kind.equals("if")
+                || kind.equals("else if")
+                || kind.equals("switch")
+                || kind.equals("case")) {
             if (!parts.get(0).isBlank()) {
                 expression(parts.get(0), from);
                 for (String p : parts.subList(1, parts.size())) {
                     if (p.strip().startsWith("as ")) {
-                        emit("const " + p.strip().substring(3).strip() + " = (" + code(parts.get(0), from).replace('\n', ' ') + ");", from);
+                        emit(
+                                "const "
+                                        + p.strip().substring(3).strip()
+                                        + " = ("
+                                        + code(parts.get(0), from).replace('\n', ' ')
+                                        + ");",
+                                from);
                     }
                 }
             }
         } else if (kind.equals("defer")) {
-            parts.stream().map(String::strip).filter(p -> p.startsWith("when ")).forEach(p -> expression(p.substring(5), from));
+            parts.stream()
+                    .map(String::strip)
+                    .filter(p -> p.startsWith("when "))
+                    .forEach(p -> expression(p.substring(5), from));
         }
     }
 
@@ -271,7 +303,10 @@ final class Template {
             i++;
         }
         int s = i;
-        while (i < text.length() && !Character.isWhitespace(text.charAt(i)) && text.charAt(i) != '>' && text.charAt(i) != '/') {
+        while (i < text.length()
+                && !Character.isWhitespace(text.charAt(i))
+                && text.charAt(i) != '>'
+                && text.charAt(i) != '/') {
             i++;
         }
         String name = text.substring(s, i);
@@ -295,7 +330,9 @@ final class Template {
             }
         }
         to(at + 1);
-        opened(new Element(name, attributes, from), self || (" " + VOID + " ").contains(" " + name + " "));
+        opened(
+                new Element(name, attributes, from),
+                self || (" " + VOID + " ").contains(" " + name + " "));
         if (!self && (name.equals("script") || name.equals("style"))) {
             int end = text.indexOf("</" + name, at);
             to(end < 0 ? text.length() : end);
@@ -306,7 +343,9 @@ final class Template {
         int s = at;
         int from = line;
         int i = at;
-        while (i < text.length() && " \t\r\n=>".indexOf(text.charAt(i)) < 0 && !text.startsWith("/>", i)) {
+        while (i < text.length()
+                && " \t\r\n=>".indexOf(text.charAt(i)) < 0
+                && !text.startsWith("/>", i)) {
             i++;
         }
         i = Math.max(i, s + 1);
@@ -330,7 +369,9 @@ final class Template {
             end = text.indexOf(quote, j);
         } else {
             end = j;
-            while (end < text.length() && !Character.isWhitespace(text.charAt(end)) && text.charAt(end) != '>') {
+            while (end < text.length()
+                    && !Character.isWhitespace(text.charAt(end))
+                    && text.charAt(end) != '>') {
                 end++;
             }
         }
@@ -350,7 +391,9 @@ final class Template {
                 break;
             }
         }
-        boolean scope = e.attributes().stream().anyMatch(a -> a.name().startsWith("let-") || a.name().startsWith("*"));
+        boolean scope =
+                e.attributes().stream()
+                        .anyMatch(a -> a.name().startsWith("let-") || a.name().startsWith("*"));
         if (scope) {
             scopes.push(new Open(e.name()));
             emit("{", e.line());
@@ -392,7 +435,10 @@ final class Template {
         }
     }
 
-    /** {@code *ngFor="let x of xs; let i = index"}, {@code *ngIf="a; else b"}, {@code *own="x as y"}. */
+    /**
+     * {@code *ngFor="let x of xs; let i = index"}, {@code *ngIf="a; else b"}, {@code *own="x as
+     * y"}.
+     */
     private void structural(Attribute a) {
         for (String part : split(a.value(), ';')) {
             Matcher named = NAMED.matcher(part);
@@ -400,12 +446,20 @@ final class Template {
             Matcher as = AS.matcher(part);
             String s = part.strip();
             if (each.matches()) {
-                emit("for (const " + each.group(1) + " of (" + code(each.group(2), a.line()) + ")) {", a.line());
+                emit(
+                        "for (const "
+                                + each.group(1)
+                                + " of ("
+                                + code(each.group(2), a.line())
+                                + ")) {",
+                        a.line());
                 scopes.peek().braces++;
             } else if (named.matches()) {
                 emit("let " + named.group(1) + ";", a.line());
             } else if (as.matches()) {
-                emit("const " + as.group(2) + " = (" + code(as.group(1), a.line()) + ");", a.line());
+                emit(
+                        "const " + as.group(2) + " = (" + code(as.group(1), a.line()) + ");",
+                        a.line());
             } else if (!s.isEmpty()) {
                 expression(s.replaceFirst("^(else|then|trackBy)\\b:?\\s*", ""), a.line());
             }
@@ -483,7 +537,15 @@ final class Template {
                     i++;
                 }
                 String name = e.substring(s, i);
-                pipes.add(new Pipe(name, from + (int) e.substring(0, s).chars().filter(x -> x == '\n').count()));
+                pipes.add(
+                        new Pipe(
+                                name,
+                                from
+                                        + (int)
+                                                e.substring(0, s)
+                                                        .chars()
+                                                        .filter(x -> x == '\n')
+                                                        .count()));
                 b.append(PIPE).append(name);
                 i--;
                 continue;

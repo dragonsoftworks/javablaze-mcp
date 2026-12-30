@@ -112,9 +112,7 @@ class RequestsTest {
                 }
                 """);
         assertEquals(
-                List.of(
-                        "GET /api/injected src/use.ts:5 load",
-                        "GET /api/stated src/use.ts:9 load"),
+                List.of("GET /api/injected src/use.ts:5 load", "GET /api/stated src/use.ts:9 load"),
                 rows("src/api.ts", "src/use.ts"));
     }
 
@@ -157,7 +155,8 @@ class RequestsTest {
                 "import axios from 'axios';\n"
                         + "const api = axios.create({ baseURL: 'http://localhost:4200/v1' });\n"
                         + "export function a() { axios.post('/x', {}); }\n"
-                        + "export function b(id: string) { return axios({ url: `/y/${id}`, method: 'put' }); }\n"
+                        + "export function b(id: string) { return axios({ url: `/y/${id}`, method:"
+                        + " 'put' }); }\n"
                         + "export const c = () => api.delete('/z');\n"
                         + "export const d = () => axios.request({ url: '/r' });\n");
         assertEquals(
@@ -187,7 +186,8 @@ class RequestsTest {
     void anImportedInstanceAndAnUnknownBaseAreFollowed() throws Exception {
         write(
                 "lib/http.ts",
-                "import axios from 'axios';\nexport const http = axios.create({ baseURL: '/api' });\n");
+                "import axios from 'axios';\n"
+                        + "export const http = axios.create({ baseURL: '/api' });\n");
         write("lib/cfg.ts", "export const HOST = window.location.origin;\n");
         write(
                 "c.ts",
@@ -223,14 +223,15 @@ class RequestsTest {
         write(
                 "w/api.ts",
                 "import { apiFetch } from './http';\n"
-                        + "const paths = { one: (id: string) => `/api/one/${id}`, all: '/api/all' };\n"
-                        + "export function del(path: string) { return apiFetch(path, { method: 'DELETE' }); }\n"
-                        + "export const list = () => apiFetch('/api/items');\n"
-                        + "export const save = () => apiFetch('/api/items', { method: 'POST' });\n"
-                        + "export const rm = () => del('/api/items/1');\n"
-                        + "export const one = (id: string) => apiFetch(paths.one(id));\n"
-                        + "export const all = () => apiFetch(paths.all);\n"
-                        + "export const dyn = (p: string) => apiFetch(p);\n");
+                    + "const paths = { one: (id: string) => `/api/one/${id}`, all: '/api/all' };\n"
+                    + "export function del(path: string) { return apiFetch(path, { method: 'DELETE'"
+                    + " }); }\n"
+                    + "export const list = () => apiFetch('/api/items');\n"
+                    + "export const save = () => apiFetch('/api/items', { method: 'POST' });\n"
+                    + "export const rm = () => del('/api/items/1');\n"
+                    + "export const one = (id: string) => apiFetch(paths.one(id));\n"
+                    + "export const all = () => apiFetch(paths.all);\n"
+                    + "export const dyn = (p: string) => apiFetch(p);\n");
         assertEquals(
                 List.of(
                         "GET /api/items w/api.ts:4 list",
@@ -277,16 +278,17 @@ class RequestsTest {
         write(
                 "h/http.ts",
                 "function request(path: string, init?: RequestInit) { return fetch(path, init); }\n"
-                        + "function jsonRequest(method: string, data: unknown) { return { method, body: data }; }\n"
-                        + "export function post(path: string, data: unknown) {\n"
-                        + "  return request(path, jsonRequest('POST', data));\n"
-                        + "}\n"
-                        + "export function pass(path: string, init: RequestInit) {\n"
-                        + "  return request(path, defaults(path, init));\n"
-                        + "}\n"
-                        + "export function odd(path: string, data: unknown) {\n"
-                        + "  return request(path, build(data));\n"
-                        + "}\n");
+                    + "function jsonRequest(method: string, data: unknown) { return { method, body:"
+                    + " data }; }\n"
+                    + "export function post(path: string, data: unknown) {\n"
+                    + "  return request(path, jsonRequest('POST', data));\n"
+                    + "}\n"
+                    + "export function pass(path: string, init: RequestInit) {\n"
+                    + "  return request(path, defaults(path, init));\n"
+                    + "}\n"
+                    + "export function odd(path: string, data: unknown) {\n"
+                    + "  return request(path, build(data));\n"
+                    + "}\n");
         write(
                 "h/api.ts",
                 "import { post, odd, pass } from './http';\n"
@@ -351,7 +353,8 @@ class RequestsTest {
                 "{ \"files\": [], \"references\": [{ \"path\": \"./tsconfig.app.json\" }] }");
         write(
                 "tsconfig.app.json",
-                "{ \"compilerOptions\": { \"baseUrl\": \".\", \"paths\": { \"@/*\": [\"src/*\"] } } }");
+                "{ \"compilerOptions\": { \"baseUrl\": \".\", \"paths\": { \"@/*\": [\"src/*\"] } }"
+                        + " }");
         write("src/core/get.ts", "export function get(path: string) { return fetch(path); }\n");
         write(
                 "src/feature.ts",
@@ -408,9 +411,7 @@ class RequestsTest {
                     public listCustomers() { return 1; }
                 }
                 """);
-        write(
-                "api/index.ts",
-                "export * from './order-api';\nexport * from './customer-api';\n");
+        write("api/index.ts", "export * from './order-api';\nexport * from './customer-api';\n");
         write(
                 "entry/client.ts",
                 """
@@ -503,11 +504,10 @@ class RequestsTest {
     private List<String> angularWrap(String file, int from, int to) throws Exception {
         return angularWrap().stream()
                 .filter(r -> r.contains(file))
-                .filter(
-                        r -> {
-                            int line = Integer.parseInt(r.split(" ")[2].split(":")[1]);
-                            return from <= line && line <= to;
-                        })
+                .filter(r -> {
+                    int line = Integer.parseInt(r.split(" ")[2].split(":")[1]);
+                    return from <= line && line <= to;
+                })
                 .toList();
     }
 
@@ -602,7 +602,8 @@ class RequestsTest {
                 List.of(
                         "GET /api/pages/write/site src/features/pages.facade.ts:6 site",
                         "PUT /api/pages/write/site src/features/pages.facade.ts:9 save",
-                        "POST /api/pages/write/pages/{}/publish src/features/pages.facade.ts:12 publish"),
+                        "POST /api/pages/write/pages/{}/publish src/features/pages.facade.ts:12"
+                                + " publish"),
                 rows("src/gen/PagesService.ts", "src/features/pages.facade.ts"));
     }
 
@@ -618,7 +619,8 @@ class RequestsTest {
                         + "export class AclsApi extends BaseAPI {\n"
                         + "  async listAclsRaw(p: any): Promise<any> {\n"
                         + "    const r = await this.request({\n"
-                        + "      path: `/api/clusters/{clusterName}/acls`.replace(`{${\"clusterName\"}}`,"
+                        + "      path:"
+                        + " `/api/clusters/{clusterName}/acls`.replace(`{${\"clusterName\"}}`,"
                         + " encodeURIComponent(String(p.clusterName))),\n"
                         + "      method: 'GET',\n"
                         + "    });\n"
@@ -652,8 +654,12 @@ class RequestsTest {
                 List.of(
                         "GET /api/clusters/{clusterName}/acls src/hooks/acl.ts:2 useAcls",
                         "DELETE /api/acls/drop src/hooks/acl.ts:3 drop"),
-                rows("src/gen/runtime.ts", "src/gen/AclsApi.ts", "src/gen/index.ts",
-                        "src/lib/api.ts", "src/hooks/acl.ts"));
+                rows(
+                        "src/gen/runtime.ts",
+                        "src/gen/AclsApi.ts",
+                        "src/gen/index.ts",
+                        "src/lib/api.ts",
+                        "src/hooks/acl.ts"));
     }
 
     @Test
@@ -665,8 +671,12 @@ class RequestsTest {
                         + "export const aclApiClient = makeClient(AclsApi);\n");
         assertEquals(
                 List.of(),
-                rows("src/gen/runtime.ts", "src/gen/AclsApi.ts", "src/gen/index.ts",
-                        "src/lib/api.ts", "src/hooks/acl.ts"));
+                rows(
+                        "src/gen/runtime.ts",
+                        "src/gen/AclsApi.ts",
+                        "src/gen/index.ts",
+                        "src/lib/api.ts",
+                        "src/hooks/acl.ts"));
     }
 
     @Test
@@ -674,11 +684,12 @@ class RequestsTest {
         write(
                 "src/gen/C.ts",
                 "export class C {\n"
-                        + "  async a(): Promise<any> { return this.request({ path: '/x', method: 'GET' }); }\n"
-                        + "  async b(): Promise<any> { return this.c(); }\n"
-                        + "  async c(): Promise<any> { return this.b(); }\n"
-                        + "  async d(): Promise<any> { await this.a(); return this.b(); }\n"
-                        + "}\n");
+                    + "  async a(): Promise<any> { return this.request({ path: '/x', method: 'GET'"
+                    + " }); }\n"
+                    + "  async b(): Promise<any> { return this.c(); }\n"
+                    + "  async c(): Promise<any> { return this.b(); }\n"
+                    + "  async d(): Promise<any> { await this.a(); return this.b(); }\n"
+                    + "}\n");
         assertEquals(List.of(), rows("src/gen/C.ts"));
     }
 }

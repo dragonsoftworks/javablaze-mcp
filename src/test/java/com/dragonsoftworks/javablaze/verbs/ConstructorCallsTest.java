@@ -56,13 +56,13 @@ class ConstructorCallsTest {
                 root,
                 "p/Fail.java",
                 "package p; public class Fail {\n"
-                        + "  Fail(String a, java.time.Duration d) {}\n"
-                        + "  Fail(String a, Throwable t) {}\n"
-                        + "  void report(String a) {}\n"
-                        + "  void report(Fail a) { report(\"a\" + 1); }\n"
-                        + "  Object make() { try { return null; } catch (IllegalStateException e) {\n"
-                        + "    return new Fail(\"x\", e); } }\n"
-                        + "}");
+                    + "  Fail(String a, java.time.Duration d) {}\n"
+                    + "  Fail(String a, Throwable t) {}\n"
+                    + "  void report(String a) {}\n"
+                    + "  void report(Fail a) { report(\"a\" + 1); }\n"
+                    + "  Object make() { try { return null; } catch (IllegalStateException e) {\n"
+                    + "    return new Fail(\"x\", e); } }\n"
+                    + "}");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
         assertTrue(g.answer("used_by Fail(String,Throwable)").contains("Fail.make"));
         assertFalse(g.answer("used_by Fail(String,Duration)").contains("Fail.make"));

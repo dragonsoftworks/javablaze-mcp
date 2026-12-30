@@ -13,8 +13,8 @@ import java.util.function.Function;
 import java.util.stream.Stream;
 
 /**
- * What a constant expression of a project is worth: strings, arrays, objects and the functions that build them. A value
- * that cannot be told is null; a choice that cannot be told gives both sides.
+ * What a constant expression of a project is worth: strings, arrays, objects and the functions that
+ * build them. A value that cannot be told is null; a choice that cannot be told gives both sides.
  */
 final class Values {
 
@@ -77,18 +77,30 @@ final class Values {
             case "array" -> new Arr(items(e, env));
             case "object" -> object(e, env);
             case "identifier", "shorthand_property_identifier" -> name(e, env);
-            case "arrow_function", "function_expression", "function_declaration", "method_definition" -> new Fun(e, env);
+            case "arrow_function",
+                    "function_expression",
+                    "function_declaration",
+                    "method_definition" ->
+                    new Fun(e, env);
             case "class", "class_declaration", "abstract_class_declaration" -> cls(e);
-            case "as_expression", "satisfies_expression", "parenthesized_expression", "non_null_expression",
-                    "await_expression" -> of(e.first(), env);
+            case "as_expression",
+                    "satisfies_expression",
+                    "parenthesized_expression",
+                    "non_null_expression",
+                    "await_expression" ->
+                    of(e.first(), env);
             case "ternary_expression" -> choice(e, env);
             case "unary_expression" ->
-                    e.of("!") != null && of(e.get("argument"), env) instanceof Bool b ? new Bool(!b.is()) : null;
+                    e.of("!") != null && of(e.get("argument"), env) instanceof Bool b
+                            ? new Bool(!b.is())
+                            : null;
             case "binary_expression" -> binary(e, env);
             case "member_expression" -> member(of(e.get("object"), env), e.get("property").text);
             case "new_expression" -> {
                 List<Node> args = Types.arguments(e);
-                yield "Set".equals(e.get("constructor").text) && !args.isEmpty() ? of(args.get(0), env) : null;
+                yield "Set".equals(e.get("constructor").text) && !args.isEmpty()
+                        ? of(args.get(0), env)
+                        : null;
             }
             case "call_expression" -> call(e, env);
             default -> null;
@@ -272,8 +284,12 @@ final class Values {
         if (on instanceof Str s) {
             boolean two = args.size() == 2 && first instanceof Str && args.get(1) instanceof Str;
             return name.equals("replace") && two
-                    ? new Str(s.text().replaceFirst(java.util.regex.Pattern.quote(((Str) first).text()),
-                            java.util.regex.Matcher.quoteReplacement(((Str) args.get(1)).text())))
+                    ? new Str(
+                            s.text()
+                                    .replaceFirst(
+                                            java.util.regex.Pattern.quote(((Str) first).text()),
+                                            java.util.regex.Matcher.quoteReplacement(
+                                                    ((Str) args.get(1)).text())))
                     : null;
         }
         if (!(on instanceof Arr) && !(on instanceof Any)) {
@@ -285,7 +301,8 @@ final class Values {
             case "map" -> arr(all.stream().map(run));
             case "flatMap" -> arr(all.stream().map(run).flatMap(Values::flat));
             case "flat" -> arr(all.stream().flatMap(Values::flat));
-            case "filter" -> arr(all.stream().filter(v -> !(run.apply(v) instanceof Bool b) || b.is()));
+            case "filter" ->
+                    arr(all.stream().filter(v -> !(run.apply(v) instanceof Bool b) || b.is()));
             case "concat" -> arr(Stream.concat(all.stream(), args.stream().flatMap(Values::flat)));
             case "has", "includes" ->
                     first instanceof Str && all.stream().allMatch(Str.class::isInstance)
@@ -297,7 +314,9 @@ final class Values {
     }
 
     private static Stream<Value> flat(@Nullable Value v) {
-        return v instanceof Arr || v instanceof Any ? each(v) : Stream.of(v).filter(Objects::nonNull);
+        return v instanceof Arr || v instanceof Any
+                ? each(v)
+                : Stream.of(v).filter(Objects::nonNull);
     }
 
     private static Value arr(Stream<@Nullable Value> items) {

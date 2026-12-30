@@ -34,14 +34,14 @@ class ColdVerbsTest {
         Fixtures.write(
                 root,
                 "p/OrderApi.java",
-                "package p; import org.springframework.web.bind.annotation.*;"
-                        + " @RestController class OrderApi { Order order;"
-                        + " @GetMapping(\"/orders/{id}\") String get() { order.place(); return \"\"; } }");
+                "package p; import org.springframework.web.bind.annotation.*; @RestController class"
+                        + " OrderApi { Order order; @GetMapping(\"/orders/{id}\") String get() {"
+                        + " order.place(); return \"\"; } }");
         Fixtures.write(
                 root,
                 "p/Props.java",
-                "package p; @lombok.Data @ConfigurationProperties(prefix = \"kafka\") public class Props {"
-                        + " private long updateMetricsRateMillis; }");
+                "package p; @lombok.Data @ConfigurationProperties(prefix = \"kafka\") public class"
+                        + " Props { private long updateMetricsRateMillis; }");
         Fixtures.write(
                 root,
                 "src/main/resources/application.yaml",

@@ -45,12 +45,15 @@ record Search(Lookup lookup) {
         List<FType> found = Stream.concat(named.stream(), near.stream()).toList();
         List<String> types = declarations(found, named);
         types.addAll(webDecls(glob, exact, needle));
-        webNames(glob, exact, needle).stream().filter(row -> !types.contains(row)).forEach(types::add);
+        webNames(glob, exact, needle).stream()
+                .filter(row -> !types.contains(row))
+                .forEach(types::add);
         List<String> members = members(exact, pattern.contains("."));
         members.addAll(webMembers(exact, pattern.contains(".")));
         List<String> routes = routes(glob, exact, needle);
         List<String> config = glob ? configRows(exact) : List.of();
-        boolean nothing = types.isEmpty() && members.isEmpty() && routes.isEmpty() && config.isEmpty();
+        boolean nothing =
+                types.isEmpty() && members.isEmpty() && routes.isEmpty() && config.isEmpty();
         StringBuilder out = new StringBuilder();
         if (nothing && !glob && lookup.config.known(pattern)) {
             Reply.section(out, "config", lookup.configRows(pattern), page);
@@ -96,7 +99,9 @@ record Search(Lookup lookup) {
         return new ArrayList<>(new LinkedHashSet<>(rows));
     }
 
-    /** Web types and schema consts whose name matches: named ones first, then those that contain it. */
+    /**
+     * Web types and schema consts whose name matches: named ones first, then those that contain it.
+     */
     private List<String> webDecls(boolean glob, Pattern exact, String needle) {
         List<String> named = new ArrayList<>();
         List<String> near = new ArrayList<>();
@@ -137,7 +142,9 @@ record Search(Lookup lookup) {
         return lookup.index.symbols().test(d) ? d.kind() + "; test" : d.kind();
     }
 
-    /** Members of web classes and interfaces: {@code Type.member} only when the pattern has a dot. */
+    /**
+     * Members of web classes and interfaces: {@code Type.member} only when the pattern has a dot.
+     */
     private List<String> webMembers(Pattern exact, boolean dotted) {
         List<String> rows = new ArrayList<>();
         for (WebSymbol d : lookup.index.symbols().declared()) {
@@ -215,8 +222,7 @@ record Search(Lookup lookup) {
                     if (m.implicit) {
                         continue;
                     }
-                    boolean hit =
-                            matches(exact, m.name) || matches(exact, t.simple + "." + m.name);
+                    boolean hit = matches(exact, m.name) || matches(exact, t.simple + "." + m.name);
                     if (hit) {
                         members.add(Lookup.row(f.path, m.line, m.display()));
                     }

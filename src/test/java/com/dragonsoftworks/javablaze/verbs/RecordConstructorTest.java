@@ -18,9 +18,7 @@ class RecordConstructorTest {
         Fixtures.write(
                 root,
                 "p/Pair.java",
-                "package p; record Pair(String a, String b) {\n"
-                        + "  Pair { }\n"
-                        + "}");
+                "package p; record Pair(String a, String b) {\n" + "  Pair { }\n" + "}");
         Fixtures.write(
                 root,
                 "p/Use.java",
@@ -74,7 +72,8 @@ class RecordConstructorTest {
     }
 
     @Test
-    void explicitCanonicalRecordAndSecondConstructorDoNotDuplicate(@TempDir Path root) throws Exception {
+    void explicitCanonicalRecordAndSecondConstructorDoNotDuplicate(@TempDir Path root)
+            throws Exception {
         Fixtures.write(
                 root,
                 "p/Point.java",

@@ -17,7 +17,10 @@ class RouteCallersTest {
         Fixtures.write(
                 root,
                 "p/OrderController.java",
-                "package p;\nimport org.springframework.web.bind.annotation.*;\n@RestController\npublic class OrderController {\n"
+                "package p;\n"
+                        + "import org.springframework.web.bind.annotation.*;\n"
+                        + "@RestController\n"
+                        + "public class OrderController {\n"
                         + "  @GetMapping(\"/orders/{id}\")\n"
                         + "  public String show(String id) { return id; }\n"
                         + "  RouterFunction<ServerResponse> r() {\n"

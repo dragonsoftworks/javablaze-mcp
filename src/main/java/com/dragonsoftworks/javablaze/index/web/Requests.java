@@ -90,8 +90,8 @@ final class Requests {
     }
 
     /**
-     * A generated client method defines its path and verb but sends nothing there: the class
-     * method of the same name is the wrapper, and its calls are the requests.
+     * A generated client method defines its path and verb but sends nothing there: the class method
+     * of the same name is the wrapper, and its calls are the requests.
      */
     private void generated(String file, FileInfo info, FileInfo.Generated g) {
         String folded = Fold.foldOpen(g.path(), new UrlScope(file));
@@ -162,8 +162,7 @@ final class Requests {
             wrapper(
                     file,
                     around,
-                    new Wrappers.Sink(
-                            recv.base(), rel, verb, afterUrl(params, lead, verb), false));
+                    new Wrappers.Sink(recv.base(), rel, verb, afterUrl(params, lead, verb), false));
             return null;
         }
         String url = verb == null ? null : full(recv.base(), Slots.open(rel));
@@ -267,7 +266,9 @@ final class Requests {
         return new Receiver(base);
     }
 
-    /** The URL of a request config: its {@code url}, or its {@code path} when it states a method. */
+    /**
+     * The URL of a request config: its {@code url}, or its {@code path} when it states a method.
+     */
     private static @Nullable WebNode configUrl(WebNode config) {
         WebNode url = pair(config, "url");
         return url == null && pair(config, "method") != null ? pair(config, "path") : url;
@@ -306,11 +307,10 @@ final class Requests {
             // a spread or a shorthand {method} takes the verb from elsewhere (a caller's options)
             boolean elsewhere =
                     options.children().stream()
-                            .anyMatch(
-                                    c ->
-                                            "spread_element".equals(c.kind())
-                                                    || "shorthand_property_identifier".equals(c.kind())
-                                                            && "method".equals(c.text()));
+                            .anyMatch(c ->
+                                    "spread_element".equals(c.kind())
+                                            || "shorthand_property_identifier".equals(c.kind())
+                                                    && "method".equals(c.text()));
             return elsewhere ? null : "GET";
         }
         return method(Fold.fold(method, Fold.Scope.NONE));
@@ -398,11 +398,7 @@ final class Requests {
      * (kept only when its later assignments add a query), and the fields of its class.
      */
     private record BodyScope(
-            FileInfo info,
-            FileInfo.Fn around,
-            Fold.Scope names,
-            Set<String> active,
-            Runnable body)
+            FileInfo info, FileInfo.Fn around, Fold.Scope names, Set<String> active, Runnable body)
             implements Fold.Scope {
 
         @Override

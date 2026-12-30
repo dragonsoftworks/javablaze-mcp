@@ -66,22 +66,23 @@ public final class Syntax {
     private final ThreadLocal<Map<Lang, TSParser>> parsers =
             ThreadLocal.withInitial(() -> new EnumMap<>(Lang.class));
 
-    /** The last few trees a thread parsed: queries over one text, near each other, parse it once. */
+    /**
+     * The last few trees a thread parsed: queries over one text, near each other, parse it once.
+     */
     private static final int KEEP = 3;
 
     private final ThreadLocal<Map<Key, TSTree>> last =
-            ThreadLocal.withInitial(
-                    () ->
-                            new LinkedHashMap<>(8, 0.75f, true) {
-                                @Override
-                                protected boolean removeEldestEntry(Map.Entry<Key, TSTree> eldest) {
-                                    if (size() <= KEEP) {
-                                        return false;
-                                    }
-                                    eldest.getValue().close();
-                                    return true;
-                                }
-                            });
+            ThreadLocal.withInitial(() ->
+                    new LinkedHashMap<>(8, 0.75f, true) {
+                        @Override
+                        protected boolean removeEldestEntry(Map.Entry<Key, TSTree> eldest) {
+                            if (size() <= KEEP) {
+                                return false;
+                            }
+                            eldest.getValue().close();
+                            return true;
+                        }
+                    });
     private final Map<Key, TSQuery> queries = new ConcurrentHashMap<>();
     private final AtomicReference<@Nullable String> off = new AtomicReference<>();
 
@@ -178,7 +179,13 @@ public final class Syntax {
     public interface Visitor {
         /** Offsets are UTF-8 bytes; {@code text} is null but for a named leaf. */
         void open(
-                String kind, String field, boolean named, int start, int end, int line, @Nullable String text);
+                String kind,
+                String field,
+                boolean named,
+                int start,
+                int end,
+                int line,
+                @Nullable String text);
 
         void close();
     }
@@ -202,8 +209,12 @@ public final class Syntax {
             byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
             try (TSTree tree = parser.parseString(null, text);
                     TSTreeCursor cursor = new TSTreeCursor(tree.getRootNode())) {
-                walk(cursor, kinds.computeIfAbsent(lang, l -> new ConcurrentHashMap<>()), bytes,
-                        lineStarts(bytes), visitor);
+                walk(
+                        cursor,
+                        kinds.computeIfAbsent(lang, l -> new ConcurrentHashMap<>()),
+                        bytes,
+                        lineStarts(bytes),
+                        visitor);
             }
             return true;
         } catch (LinkageError | RuntimeException e) {
@@ -216,7 +227,11 @@ public final class Syntax {
     private final Map<Lang, Map<Integer, Kind>> kinds = new ConcurrentHashMap<>();
 
     private static void walk(
-            TSTreeCursor cursor, Map<Integer, Kind> kinds, byte[] bytes, int[] lines, Visitor visitor) {
+            TSTreeCursor cursor,
+            Map<Integer, Kind> kinds,
+            byte[] bytes,
+            int[] lines,
+            Visitor visitor) {
         TSNode n = cursor.currentNode();
         Kind kind = kinds.computeIfAbsent(n.getSymbol(), s -> new Kind(n.getType(), n.isNamed()));
         String field = cursor.currentFieldName();
@@ -226,7 +241,12 @@ public final class Syntax {
         String text =
                 inner || !kind.named() ? null : new String(bytes, s, e - s, StandardCharsets.UTF_8);
         visitor.open(
-                kind.name(), field == null ? "" : field, kind.named(), s, e, kind.named() ? lineOf(lines, s) : 0,
+                kind.name(),
+                field == null ? "" : field,
+                kind.named(),
+                s,
+                e,
+                kind.named() ? lineOf(lines, s) : 0,
                 text);
         if (inner) {
             do {

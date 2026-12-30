@@ -7,12 +7,10 @@
 package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.index.web.Decls;
-import com.dragonsoftworks.javablaze.index.web.Syntax;
 import com.dragonsoftworks.javablaze.index.web.PathRefs;
+import com.dragonsoftworks.javablaze.index.web.Syntax;
 import com.dragonsoftworks.javablaze.index.web.WebIndex;
 import com.dragonsoftworks.javablaze.index.web.ts.Symbols;
-import com.dragonsoftworks.javablaze.model.web.PathRef;
-import com.dragonsoftworks.javablaze.model.web.WebDecl;
 import com.dragonsoftworks.javablaze.model.Corpus;
 import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FFile;
@@ -23,13 +21,13 @@ import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TExpr.Applied;
-import com.dragonsoftworks.javablaze.model.TExpr.CallOf;
-import com.dragonsoftworks.javablaze.model.TExpr.FieldOf;
-import com.dragonsoftworks.javablaze.model.TExpr.Implicit;
 import com.dragonsoftworks.javablaze.model.TExpr.Array;
+import com.dragonsoftworks.javablaze.model.TExpr.CallOf;
 import com.dragonsoftworks.javablaze.model.TExpr.Either;
 import com.dragonsoftworks.javablaze.model.TExpr.Element;
+import com.dragonsoftworks.javablaze.model.TExpr.FieldOf;
 import com.dragonsoftworks.javablaze.model.TExpr.Function;
+import com.dragonsoftworks.javablaze.model.TExpr.Implicit;
 import com.dragonsoftworks.javablaze.model.TExpr.LambdaParam;
 import com.dragonsoftworks.javablaze.model.TExpr.Name;
 import com.dragonsoftworks.javablaze.model.TExpr.Named;
@@ -38,6 +36,8 @@ import com.dragonsoftworks.javablaze.model.TExpr.Super;
 import com.dragonsoftworks.javablaze.model.TExpr.This;
 import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
 import com.dragonsoftworks.javablaze.model.TypeUse;
+import com.dragonsoftworks.javablaze.model.web.PathRef;
+import com.dragonsoftworks.javablaze.model.web.WebDecl;
 import com.dragonsoftworks.javablaze.model.web.WebNode;
 import com.dragonsoftworks.javablaze.rules.Endpoint;
 import com.dragonsoftworks.javablaze.rules.Lombok;
@@ -57,19 +57,19 @@ import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.AllocationExpression;
 import org.eclipse.jdt.internal.compiler.ast.Annotation;
 import org.eclipse.jdt.internal.compiler.ast.Argument;
-import org.eclipse.jdt.internal.compiler.ast.ArrayReference;
 import org.eclipse.jdt.internal.compiler.ast.ArrayQualifiedTypeReference;
+import org.eclipse.jdt.internal.compiler.ast.ArrayReference;
 import org.eclipse.jdt.internal.compiler.ast.ArrayTypeReference;
 import org.eclipse.jdt.internal.compiler.ast.BinaryExpression;
 import org.eclipse.jdt.internal.compiler.ast.Block;
+import org.eclipse.jdt.internal.compiler.ast.CaseStatement;
 import org.eclipse.jdt.internal.compiler.ast.CastExpression;
 import org.eclipse.jdt.internal.compiler.ast.ClassLiteralAccess;
 import org.eclipse.jdt.internal.compiler.ast.CompilationUnitDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.ConditionalExpression;
 import org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.CaseStatement;
-import org.eclipse.jdt.internal.compiler.ast.Expression;
 import org.eclipse.jdt.internal.compiler.ast.ExplicitConstructorCall;
+import org.eclipse.jdt.internal.compiler.ast.Expression;
 import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.FieldReference;
 import org.eclipse.jdt.internal.compiler.ast.ForStatement;
@@ -78,9 +78,9 @@ import org.eclipse.jdt.internal.compiler.ast.ImportReference;
 import org.eclipse.jdt.internal.compiler.ast.LambdaExpression;
 import org.eclipse.jdt.internal.compiler.ast.LocalDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.MessageSend;
-import org.eclipse.jdt.internal.compiler.ast.OperatorIds;
 import org.eclipse.jdt.internal.compiler.ast.MethodDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.NullLiteral;
+import org.eclipse.jdt.internal.compiler.ast.OperatorIds;
 import org.eclipse.jdt.internal.compiler.ast.ParameterizedQualifiedTypeReference;
 import org.eclipse.jdt.internal.compiler.ast.ParameterizedSingleTypeReference;
 import org.eclipse.jdt.internal.compiler.ast.QualifiedNameReference;
@@ -118,7 +118,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -154,6 +153,7 @@ public final class SourceIndex implements Corpus {
 
     /** Web files listed: parsed on ask by {@link #web}, never held. */
     private final List<String> webFiles = new ArrayList<>();
+
     private final List<String> webTests = new ArrayList<>();
 
     private WebIndex web;
@@ -287,7 +287,8 @@ public final class SourceIndex implements Corpus {
 
     /**
      * The declarations linked to a name declared once: the schema an alias {@code type X =
-     * z.infer<typeof S>} names, and the aliases of a schema. A linked name declared twice is left out.
+     * z.infer<typeof S>} names, and the aliases of a schema. A linked name declared twice is left
+     * out.
      */
     public List<WebDecl> webLinks(String name) {
         List<WebDecl> all = webDecls();
@@ -704,7 +705,8 @@ public final class SourceIndex implements Corpus {
                 List<String> canonical = recordParams(td.recordComponents, null);
                 boolean present =
                         t.methods.stream()
-                                .anyMatch(m -> m.name.equals("<init>") && m.params.equals(canonical));
+                                .anyMatch(
+                                        m -> m.name.equals("<init>") && m.params.equals(canonical));
                 if (!present) {
                     addImplicitConstructor(t, canonical, recordArgs(td.recordComponents));
                 }
@@ -716,7 +718,8 @@ public final class SourceIndex implements Corpus {
             }
         }
 
-        private static List<String> recordParams(RecordComponent[] components, List<List<String>> args) {
+        private static List<String> recordParams(
+                RecordComponent[] components, List<List<String>> args) {
             List<String> out = new ArrayList<>();
             if (components != null) {
                 for (RecordComponent rc : components) {
@@ -872,11 +875,7 @@ public final class SourceIndex implements Corpus {
             Ctx c = m != null ? m.ctx : new Ctx(file, typeStack.get(typeStack.size() - 1), null);
             if (md.arguments != null) {
                 for (Argument a : md.arguments) {
-                    c.declare(
-                            new String(a.name),
-                            declaredOrArray(a.type),
-                            0,
-                            Integer.MAX_VALUE);
+                    c.declare(new String(a.name), declaredOrArray(a.type), 0, Integer.MAX_VALUE);
                 }
             }
             ctxStack.add(c);
@@ -1134,13 +1133,17 @@ public final class SourceIndex implements Corpus {
 
         private final Map<ReferenceExpression, Site> refSite = new IdentityHashMap<>();
 
-        /** What a lambda gives back: its expression, or that of the one return that ends its block. */
+        /**
+         * What a lambda gives back: its expression, or that of the one return that ends its block.
+         */
         private static Expression result(LambdaExpression l) {
             if (l.body instanceof Expression e) {
                 return e;
             }
             Statement[] in = l.body instanceof Block b ? b.statements : null;
-            return in != null && in.length > 0 && in[in.length - 1] instanceof ReturnStatement r ? r.expression : null;
+            return in != null && in.length > 0 && in[in.length - 1] instanceof ReturnStatement r
+                    ? r.expression
+                    : null;
         }
 
         /** A this, super or name; null when {@code e} is none of them. */

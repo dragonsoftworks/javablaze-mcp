@@ -10,7 +10,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 
-/** A receiver's type as written, qualifier and type arguments included, decides what a call reaches. */
+/**
+ * A receiver's type as written, qualifier and type arguments included, decides what a call reaches.
+ */
 class TypedReceiverTest {
 
     private static Grammar project(Path root) throws Exception {
@@ -19,34 +21,49 @@ class TypedReceiverTest {
                     root,
                     "src/main/java/shop/" + life + "Life.java",
                     "package shop;\n"
-                            + "public class " + life + "Life {\n"
+                            + "public class "
+                            + life
+                            + "Life {\n"
                             + "  public interface Answer {}\n"
                             + "  public record Next(String state) implements Answer {}\n"
                             + "}\n");
         }
-        Fixtures.write(root, "src/main/java/shop/Size.java", "package shop;\npublic enum Size { SMALL }\n");
-        Fixtures.write(root, "src/main/java/shop/Tag.java", "package shop;\npublic record Tag(String name, Size size) {}\n");
-        Fixtures.write(root, "src/main/java/shop/Item.java", "package shop;\npublic record Item(Tag tag, int price) {}\n");
+        Fixtures.write(
+                root,
+                "src/main/java/shop/Size.java",
+                "package shop;\npublic enum Size { SMALL }\n");
+        Fixtures.write(
+                root,
+                "src/main/java/shop/Tag.java",
+                "package shop;\npublic record Tag(String name, Size size) {}\n");
+        Fixtures.write(
+                root,
+                "src/main/java/shop/Item.java",
+                "package shop;\npublic record Item(Tag tag, int price) {}\n");
         Fixtures.write(
                 root,
                 "src/main/java/shop/Link.java",
-                "package shop;\nimport java.net.URI;\n"
-                        + "public class Link {\n"
-                        + "  public String getScheme() { return \"\"; }\n"
-                        + "  static String of(String s) { URI u = URI.create(s); return u.getScheme(); }\n"
-                        + "}\n");
+                "package shop;\n"
+                    + "import java.net.URI;\n"
+                    + "public class Link {\n"
+                    + "  public String getScheme() { return \"\"; }\n"
+                    + "  static String of(String s) { URI u = URI.create(s); return u.getScheme();"
+                    + " }\n"
+                    + "}\n");
         Fixtures.write(
                 root,
                 "src/main/java/shop/Basket.java",
-                "package shop;\nimport java.util.*;\n"
-                        + "public record Basket(List<Item> items, Map<String, List<Item>> byShelf) {\n"
-                        + "  int total() { return items.stream().mapToInt(i -> i.price()).sum(); }\n"
-                        + "  void each() { for (var i : items) { i.tag(); } }\n"
-                        + "  void shelves() { for (var e : byShelf.entrySet()) { for (var i : e.getValue()) { i.price(); } } }\n"
-                        + "  void tags() { items.stream().map(Item::tag).forEach(t -> t.size()); }\n"
-                        + "  String state(TrapdoorLife.Next next) { return next.state(); }\n"
-                        + "  String size() { return Size.SMALL.name(); }\n"
-                        + "}\n");
+                "package shop;\n"
+                    + "import java.util.*;\n"
+                    + "public record Basket(List<Item> items, Map<String, List<Item>> byShelf) {\n"
+                    + "  int total() { return items.stream().mapToInt(i -> i.price()).sum(); }\n"
+                    + "  void each() { for (var i : items) { i.tag(); } }\n"
+                    + "  void shelves() { for (var e : byShelf.entrySet()) { for (var i :"
+                    + " e.getValue()) { i.price(); } } }\n"
+                    + "  void tags() { items.stream().map(Item::tag).forEach(t -> t.size()); }\n"
+                    + "  String state(TrapdoorLife.Next next) { return next.state(); }\n"
+                    + "  String size() { return Size.SMALL.name(); }\n"
+                    + "}\n");
         return new Grammar(SourceIndex.build(root, 2));
     }
 
@@ -97,12 +114,19 @@ class TypedReceiverTest {
         Fixtures.write(
                 root,
                 "src/main/java/shop/Notes.java",
-                "package shop;\npublic class Notes {\n  private final int drafts = 1;\n"
-                        + "  int drafts(int n) { return drafts; }\n  int both() { return drafts(2); }\n}\n");
+                "package shop;\n"
+                        + "public class Notes {\n"
+                        + "  private final int drafts = 1;\n"
+                        + "  int drafts(int n) { return drafts; }\n"
+                        + "  int both() { return drafts(2); }\n"
+                        + "}\n");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
         String all = g.answer("used_by Notes.drafts");
         assertTrue(all.contains("Notes.java:4  Notes.drafts(int)"), all);
         assertTrue(all.contains("Notes.java:5  Notes.both()"), all);
-        assertFalse(g.answer("used_by Notes.drafts(int)").contains("Notes.java:4  Notes.drafts(int)\n  "), all);
+        assertFalse(
+                g.answer("used_by Notes.drafts(int)")
+                        .contains("Notes.java:4  Notes.drafts(int)\n  "),
+                all);
     }
 }

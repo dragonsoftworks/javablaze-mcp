@@ -55,7 +55,11 @@ final class Components {
         if (all == null) {
             List<String> files =
                     project.texts.entrySet().stream()
-                            .filter(e -> Project.code(e.getKey()) && KINDS.stream().anyMatch(k -> e.getValue().contains("@" + k + "(")))
+                            .filter(e ->
+                                    Project.code(e.getKey())
+                                            && KINDS.stream()
+                                                    .anyMatch(k ->
+                                                            e.getValue().contains("@" + k + "(")))
                             .map(Map.Entry::getKey)
                             .toList();
             project.warm(files);
@@ -220,7 +224,11 @@ final class Components {
         }
         if (e.is("array")) {
             e.parts().forEach(p -> open(p, out, depth + 1));
-        } else if (e.is("spread_element", "as_expression", "parenthesized_expression", "satisfies_expression")) {
+        } else if (e.is(
+                "spread_element",
+                "as_expression",
+                "parenthesized_expression",
+                "satisfies_expression")) {
             open(e.first(), out, depth + 1);
         } else if (e.is("call_expression")) {
             // forwardRef(() => X)
@@ -238,5 +246,4 @@ final class Components {
             }
         }
     }
-
 }

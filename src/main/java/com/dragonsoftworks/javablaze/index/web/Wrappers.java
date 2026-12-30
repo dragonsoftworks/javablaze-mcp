@@ -285,7 +285,9 @@ final class Wrappers {
             WebNode method = call.get("mn");
             Resolve.Binding t = holder(call, method);
             Resolve.Binding wrapper =
-                    t == null ? null : new Resolve.Binding(t.file(), t.name() + "." + method.text());
+                    t == null
+                            ? null
+                            : new Resolve.Binding(t.file(), t.name() + "." + method.text());
             if (call.containsKey("mt")) {
                 FileInfo.Fn around = FileInfo.enclosing(fns, method.start());
                 wrapper =
@@ -298,7 +300,9 @@ final class Wrappers {
             }
         }
 
-        /** The class whose method a member call names: by property chain, declared type or instance. */
+        /**
+         * The class whose method a member call names: by property chain, declared type or instance.
+         */
         private Resolve.@Nullable Binding holder(Map<String, WebNode> call, WebNode method) {
             if (call.containsKey("mc")) {
                 List<String> chain = chain(call.get("mc"));
@@ -336,7 +340,10 @@ final class Wrappers {
                 String read = requests.text(at.file());
                 // regex: the base class in the head of a class
                 Matcher head =
-                        Pattern.compile("\\bclass\\s+" + Pattern.quote(at.name()) + "\\b[^{]*?\\bextends\\s+(\\w+)")
+                        Pattern.compile(
+                                        "\\bclass\\s+"
+                                                + Pattern.quote(at.name())
+                                                + "\\b[^{]*?\\bextends\\s+(\\w+)")
                                 .matcher(read == null ? "" : read);
                 at = head.find() ? resolve.bind(at.file(), head.group(1)) : null;
                 if (at == null) {
@@ -355,7 +362,8 @@ final class Wrappers {
             if (read == null || !read.contains(field)) {
                 return null;
             }
-            List<Map<String, WebNode>> all = new ArrayList<>(syntax.query(cls.file(), read, HttpRules.wrapperContext()));
+            List<Map<String, WebNode>> all =
+                    new ArrayList<>(syntax.query(cls.file(), read, HttpRules.wrapperContext()));
             all.addAll(syntax.query(cls.file(), read, HttpRules.wrapperTypes()));
             WebNode in = null;
             for (Map<String, WebNode> row : all) {
@@ -365,7 +373,11 @@ final class Wrappers {
             }
             for (Map<String, WebNode> row : all) {
                 WebNode name = row.get("pn");
-                if (in != null && name != null && name.text().equals(field) && in.start() <= name.start() && name.start() < in.end()) {
+                if (in != null
+                        && name != null
+                        && name.text().equals(field)
+                        && in.start() <= name.start()
+                        && name.start() < in.end()) {
                     return row.get("pt").text();
                 }
             }
@@ -426,8 +438,7 @@ final class Wrappers {
             }
         }
 
-        private void site(
-                WebNode name, Resolve.Binding wrapper, WebNode argList, boolean self) {
+        private void site(WebNode name, Resolve.Binding wrapper, WebNode argList, boolean self) {
             List<WebNode> args = named(argList);
             FileInfo.Fn around = FileInfo.enclosing(fns, name.start());
             Names scope = new Names(around, Map.of(), new HashSet<>());

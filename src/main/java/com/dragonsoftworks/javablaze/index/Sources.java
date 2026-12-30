@@ -30,7 +30,8 @@ import java.util.stream.Stream;
 public final class Sources {
 
     /** The files one listing names. */
-    public record Listing(List<String> sources, List<String> configs, List<String> web, List<String> webTests) {}
+    public record Listing(
+            List<String> sources, List<String> configs, List<String> web, List<String> webTests) {}
 
     private static final Set<String> OUTPUT_FOLDERS = Set.of("target", "build");
 
@@ -68,13 +69,13 @@ public final class Sources {
                         .filter(r -> isGenerated(r) || !inOutputFolder(r))
                         .toList();
         Map<Boolean, List<String>> web =
-                sources.webSources().stream().collect(Collectors.partitioningBy(Sources::isWebTest));
+                sources.webSources().stream()
+                        .collect(Collectors.partitioningBy(Sources::isWebTest));
         return new Listing(java, configs, web.get(false), web.get(true));
     }
 
     /** Folders no web walk enters (dependency and output folders come from the shared rules). */
-    private static final Set<String> WEB_SKIPPED =
-            Set.of("dist", "build", "target", "coverage");
+    private static final Set<String> WEB_SKIPPED = Set.of("dist", "build", "target", "coverage");
 
     private static boolean isWebFile(String rel) {
         String n = lastName(rel).toLowerCase(Locale.ROOT);
@@ -352,8 +353,9 @@ public final class Sources {
                                         || cut.test(d)
                                         || prune.test(rel)
                                         || (!forced
-                                        && ignored.contains(base + rel + "/")
-                                        && !(keepGenerated && GeneratedFolders.isName(lastName(rel))));
+                                                && ignored.contains(base + rel + "/")
+                                                && !(keepGenerated
+                                                        && GeneratedFolders.isName(lastName(rel))));
                         return skip ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
                     }
 

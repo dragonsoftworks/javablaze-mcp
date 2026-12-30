@@ -80,8 +80,7 @@ class SyntaxTest {
     @Test
     void onlyCapturesAreConvertedWithFileLinesAndLeafText() {
         List<Map<String, WebNode>> rows =
-                Syntax.standard()
-                        .query("a.ts", "const a = 1;\nconst é = 'ü';\n", "(string) @n");
+                Syntax.standard().query("a.ts", "const a = 1;\nconst é = 'ü';\n", "(string) @n");
         assertEquals(1, rows.size());
         WebNode str = rows.get(0).get("n");
         assertEquals(2, str.line());

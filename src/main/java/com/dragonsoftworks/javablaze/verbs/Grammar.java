@@ -8,7 +8,10 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
-/** The call grammar: {@code <tool> <target> [depth N] [page N]}, and the dispatch of a call to its verb. */
+/**
+ * The call grammar: {@code <tool> <target> [depth N] [page N]}, and the dispatch of a call to its
+ * verb.
+ */
 public final class Grammar {
 
     private static final String PAGE = " page ";
@@ -108,9 +111,7 @@ public final class Grammar {
             case CALLS -> calls.of(target, call.depth(), call.page());
             case SEARCH -> search.of(target, call.page());
             case SOURCE ->
-                    source.of(
-                            target,
-                            budget == null ? new int[] {Source.CODE_LINES} : budget);
+                    source.of(target, budget == null ? new int[] {Source.CODE_LINES} : budget);
             case ENTRY_POINTS -> entries.of(target, call.page());
         };
     }

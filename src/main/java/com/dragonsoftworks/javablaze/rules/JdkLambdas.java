@@ -149,22 +149,49 @@ public final class JdkLambdas {
                     Map.entry(
                             "collection",
                             merged(
-                                    holding(null, 0, "get", "getFirst", "getLast", "removeFirst", "removeLast",
-                                            "first", "last", "poll", "pollFirst", "pollLast", "peek", "peekFirst",
-                                            "peekLast", "pop", "element"),
+                                    holding(
+                                            null,
+                                            0,
+                                            "get",
+                                            "getFirst",
+                                            "getLast",
+                                            "removeFirst",
+                                            "removeLast",
+                                            "first",
+                                            "last",
+                                            "poll",
+                                            "pollFirst",
+                                            "pollLast",
+                                            "peek",
+                                            "peekFirst",
+                                            "peekLast",
+                                            "pop",
+                                            "element"),
                                     holding("Stream", 0, "stream", "parallelStream"),
                                     holding("Iterator", 0, "iterator"),
                                     holding("List", 0, "subList", "reversed"))),
                     Map.entry("Iterator", holding(null, 0, "next")),
-                    Map.entry("Entry", merged(holding(null, 0, "getKey"), holding(null, 1, "getValue"))),
+                    Map.entry(
+                            "Entry",
+                            merged(holding(null, 0, "getKey"), holding(null, 1, "getValue"))),
                     Map.entry("Page", holding("List", 0, "getContent")),
                     Map.entry("Slice", holding("List", 0, "getContent")),
                     Map.entry("Future", holding(null, 0, "get", "resultNow", "join")),
                     Map.entry(
                             "map",
                             merged(
-                                    holding(null, 1, "get", "remove", "getOrDefault", "computeIfAbsent",
-                                            "computeIfPresent", "compute", "merge", "put", "putIfAbsent"),
+                                    holding(
+                                            null,
+                                            1,
+                                            "get",
+                                            "remove",
+                                            "getOrDefault",
+                                            "computeIfAbsent",
+                                            "computeIfPresent",
+                                            "compute",
+                                            "merge",
+                                            "put",
+                                            "putIfAbsent"),
                                     holding("Collection", 1, "values"),
                                     holding("Set", 0, "keySet"))),
                     Map.entry(
@@ -176,19 +203,34 @@ public final class JdkLambdas {
                     Map.entry(
                             "Stream",
                             merged(
-                                    holding("Stream", 0, "filter", "peek", "limit", "skip", "distinct", "sorted",
-                                            "takeWhile", "dropWhile"),
+                                    holding(
+                                            "Stream",
+                                            0,
+                                            "filter",
+                                            "peek",
+                                            "limit",
+                                            "skip",
+                                            "distinct",
+                                            "sorted",
+                                            "takeWhile",
+                                            "dropWhile"),
                                     holding("Optional", 0, "findFirst", "findAny", "max", "min"),
                                     holding("List", 0, "toList"))),
                     Map.entry("Supplier", holding(null, 0, "get")),
                     Map.entry("Callable", holding(null, 0, "call")),
-                    Map.entry("AtomicReference", holding(null, 0, "get", "getAndSet", "updateAndGet", "getAndUpdate")),
+                    Map.entry(
+                            "AtomicReference",
+                            holding(null, 0, "get", "getAndSet", "updateAndGet", "getAndUpdate")),
                     Map.entry("ThreadLocal", holding(null, 0, "get")),
                     Map.entry("ResponseEntity", holding(null, 0, "getBody")),
-                    Map.entry("ObjectProvider", holding(null, 0, "getObject", "getIfAvailable", "getIfUnique")),
+                    Map.entry(
+                            "ObjectProvider",
+                            holding(null, 0, "getObject", "getIfAvailable", "getIfUnique")),
                     Map.entry(
                             "ArgumentCaptor",
-                            merged(holding(null, 0, "getValue", "capture"), holding("List", 0, "getAllValues"))));
+                            merged(
+                                    holding(null, 0, "getValue", "capture"),
+                                    holding("List", 0, "getAllValues"))));
 
     /** The methods that give back the type argument {@code from}, in {@code wrap} when named. */
     private static Map<String, Result> holding(String wrap, int from, String... methods) {
@@ -221,8 +263,19 @@ public final class JdkLambdas {
                     "Stream", Map.of("of", new Result("Stream", new int[] {0})));
 
     private static final Set<String> ELEMENT_LAMBDAS =
-            Set.of("map", "filter", "forEach", "anyMatch", "allMatch", "noneMatch", "flatMap", "mapToInt",
-                    "mapToLong", "peek", "ifPresent", "removeIf");
+            Set.of(
+                    "map",
+                    "filter",
+                    "forEach",
+                    "anyMatch",
+                    "allMatch",
+                    "noneMatch",
+                    "flatMap",
+                    "mapToInt",
+                    "mapToLong",
+                    "peek",
+                    "ifPresent",
+                    "removeIf");
 
     /** Whether a method of a stream, a collection or an optional hands its lambda what it holds. */
     public static boolean handsElements(String method) {
@@ -234,8 +287,20 @@ public final class JdkLambdas {
         return COLLECTIONS.contains(type)
                 || MAPS.contains(type)
                 || FUTURES.contains(type)
-                || Set.of("Object", "Optional", "Stream", "Page", "Slice", "Supplier", "Class", "Entry", "Iterator",
-                                "ResponseEntity", "AtomicReference", "ThreadLocal", "ObjectProvider")
+                || Set.of(
+                                "Object",
+                                "Optional",
+                                "Stream",
+                                "Page",
+                                "Slice",
+                                "Supplier",
+                                "Class",
+                                "Entry",
+                                "Iterator",
+                                "ResponseEntity",
+                                "AtomicReference",
+                                "ThreadLocal",
+                                "ObjectProvider")
                         .contains(type);
     }
 
@@ -249,7 +314,9 @@ public final class JdkLambdas {
         return STATIC_RESULTS.getOrDefault(owner, Map.of()).get(method);
     }
 
-    /** What a for-each over a value of a JDK type hands out: the index of the type argument, or -1. */
+    /**
+     * What a for-each over a value of a JDK type hands out: the index of the type argument, or -1.
+     */
     public static int element(String type) {
         return COLLECTIONS.contains(type) || type.equals("Page") || type.equals("Slice") ? 0 : -1;
     }

@@ -11,7 +11,6 @@ import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.MemberUse;
 import com.dragonsoftworks.javablaze.model.Site;
-import com.dragonsoftworks.javablaze.model.TypeUse;
 import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TExpr.Applied;
 import com.dragonsoftworks.javablaze.model.TExpr.Array;
@@ -28,6 +27,7 @@ import com.dragonsoftworks.javablaze.model.TExpr.QName;
 import com.dragonsoftworks.javablaze.model.TExpr.Super;
 import com.dragonsoftworks.javablaze.model.TExpr.This;
 import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
+import com.dragonsoftworks.javablaze.model.TypeUse;
 import com.dragonsoftworks.javablaze.rules.JdkLambdas;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
@@ -94,9 +94,7 @@ public final class ReceiverTyping {
         }
         String single = file.single.get(simple);
         if (single != null) {
-            return Optional.ofNullable(index.type(single, file))
-                    .map(List::of)
-                    .orElseGet(List::of);
+            return Optional.ofNullable(index.type(single, file)).map(List::of).orElseGet(List::of);
         }
         return samePackageOrDemand(all, file);
     }
@@ -374,7 +372,10 @@ public final class ReceiverTyping {
             return List.of();
         }
         T t = of.get(0);
-        T held = ARRAY.equals(t.simple()) ? typeArg(t, 0) : typeArg(t, JdkLambdas.element(t.simple()));
+        T held =
+                ARRAY.equals(t.simple())
+                        ? typeArg(t, 0)
+                        : typeArg(t, JdkLambdas.element(t.simple()));
         return held == null ? List.of() : List.of(held);
     }
 
@@ -437,9 +438,7 @@ public final class ReceiverTyping {
             for (FMethod m : resolve(call).candidates()) {
                 taken.add(takenType(m, p));
             }
-            return taken.size() == 1 && !taken.contains(null)
-                    ? new ArrayList<>(taken)
-                    : List.of();
+            return taken.size() == 1 && !taken.contains(null) ? new ArrayList<>(taken) : List.of();
         }
         if (hit.size() != 1 || hit.contains(null)) {
             return List.of();
@@ -474,7 +473,8 @@ public final class ReceiverTyping {
         if (abstracts.size() != 1 || p.param() >= abstracts.get(0).params.size()) {
             return null;
         }
-        return onlyType(abstracts.get(0).params.get(p.param()), abstracts.get(0), iface.file, iface);
+        return onlyType(
+                abstracts.get(0).params.get(p.param()), abstracts.get(0), iface.file, iface);
     }
 
     /** The one type a written name stands for there; a type variable stands for none. */
@@ -566,9 +566,10 @@ public final class ReceiverTyping {
                 types = givesBack(written, at, m) ? typeOf(f.result(), site.ctx) : types;
             } else if (at >= 0) {
                 List<T> held = typeOf(arg, site.ctx);
-                T part = held.size() == 1 && held.get(0).args().size() == args.size()
-                        ? typeArg(held.get(0), at)
-                        : null;
+                T part =
+                        held.size() == 1 && held.get(0).args().size() == args.size()
+                                ? typeArg(held.get(0), at)
+                                : null;
                 types = part == null ? types : List.of(part);
             }
             if (types.size() == 1 && !allTypeVariables(types, site.ctx.file)) {
@@ -589,7 +590,8 @@ public final class ReceiverTyping {
         }
         List<FMethod> abstracts = own.get(0).methods.stream().filter(x -> !x.isStatic).toList();
         return abstracts.size() == 1
-                && new ArrayList<>(own.get(0).typeParams.keySet()).indexOf(abstracts.get(0).ret) == at;
+                && new ArrayList<>(own.get(0).typeParams.keySet()).indexOf(abstracts.get(0).ret)
+                        == at;
     }
 
     private static final Set<String> STUBBERS =
@@ -690,7 +692,9 @@ public final class ReceiverTyping {
         }
         boolean holder = "Stream".equals(r.simple()) || "Optional".equals(r.simple());
         boolean flat = "flatMap".equals(site.name);
-        if (!holder || !(flat || "map".equals(site.name)) || site.args.isEmpty()
+        if (!holder
+                || !(flat || "map".equals(site.name))
+                || site.args.isEmpty()
                 || !(site.args.get(0) instanceof Function f)) {
             return List.of();
         }
@@ -917,18 +921,22 @@ public final class ReceiverTyping {
     }
 
     private boolean libraryValue(TExpr e, Ctx ctx, int depth) {
-        if (e instanceof Implicit || e instanceof This || e instanceof Super || e instanceof Unknown) {
+        if (e instanceof Implicit
+                || e instanceof This
+                || e instanceof Super
+                || e instanceof Unknown) {
             return false;
         }
         List<T> types = typeOf(e, ctx);
         return types.isEmpty()
                 ? fromLibrary(e, ctx, depth)
                 : types.stream()
-                        .allMatch(t -> t.decl() == null
-                                && t.args().isEmpty()
-                                && t.simple() != null
-                                && t.simple().length() > 2
-                                && !JdkLambdas.holds(t.simple()));
+                        .allMatch(t ->
+                                t.decl() == null
+                                        && t.args().isEmpty()
+                                        && t.simple() != null
+                                        && t.simple().length() > 2
+                                        && !JdkLambdas.holds(t.simple()));
     }
 
     /**
@@ -1184,14 +1192,15 @@ public final class ReceiverTyping {
 
     private static final Set<String> JAVA_STD_METHODS =
             Names.words(
-                    "equals hashCode toString getClass compareTo get put add remove contains "
-                            + "containsKey containsValue size isEmpty clear iterator hasNext next stream "
-                            + "forEach keySet values entrySet addAll removeAll putAll putIfAbsent getOrDefault "
-                            + "computeIfAbsent indexOf toArray subList length charAt substring trim split "
-                            + "startsWith endsWith equalsIgnoreCase toLowerCase toUpperCase replace format "
-                            + "valueOf map filter orElse orElseGet orElseThrow ifPresent isPresent collect "
-                            + "findFirst anyMatch allMatch postDelayed removeCallbacks obtainMessage "
-                            + "getResources getSystemService findViewById setVisibility startActivity");
+                    "equals hashCode toString getClass compareTo get put add remove contains"
+                        + " containsKey containsValue size isEmpty clear iterator hasNext next"
+                        + " stream forEach keySet values entrySet addAll removeAll putAll"
+                        + " putIfAbsent getOrDefault computeIfAbsent indexOf toArray subList length"
+                        + " charAt substring trim split startsWith endsWith equalsIgnoreCase"
+                        + " toLowerCase toUpperCase replace format valueOf map filter orElse"
+                        + " orElseGet orElseThrow ifPresent isPresent collect findFirst anyMatch"
+                        + " allMatch postDelayed removeCallbacks obtainMessage getResources"
+                        + " getSystemService findViewById setVisibility startActivity");
 
     private static String recvText(TExpr e) {
         if (e instanceof Name n) {
@@ -1403,8 +1412,8 @@ public final class ReceiverTyping {
             // the types do not pick one: only a question about all of them is answered
             boolean all =
                     kept.stream()
-                            .allMatch(m ->
-                                    targets.stream().anyMatch(t -> t.params.equals(m.params)));
+                            .allMatch(
+                                    m -> targets.stream().anyMatch(t -> t.params.equals(m.params)));
             return new Bound(!self && (kept.isEmpty() || (fitting && all)), null);
         }
         boolean same = kept.get(0).params.equals(target.params);

@@ -78,7 +78,9 @@ public final class SpringRules {
         final Set<String> staticTypes = new HashSet<>();
     }
 
-    /** What a type hands to its subtypes: its string constants, prefix and inherited method routes. */
+    /**
+     * What a type hands to its subtypes: its string constants, prefix and inherited method routes.
+     */
     public record TypeFacts(
             Map<String, String> consts,
             List<String> prefix,
@@ -105,8 +107,7 @@ public final class SpringRules {
 
     /** Whether a first read needs a second one with the project context. */
     public static boolean needsReread(Result r, Map<String, TypeFacts> ctx) {
-        if (r.inheritCandidate
-                || (r.qualifiedRef || r.constRef) && !ctx.isEmpty()) {
+        if (r.inheritCandidate || (r.qualifiedRef || r.constRef) && !ctx.isEmpty()) {
             return true;
         }
         for (String type : r.staticTypes) {
@@ -154,10 +155,10 @@ public final class SpringRules {
 
     /** Listener annotations that run on their own, by simple name. */
     public static final Set<String> LISTENERS =
-                Names.words(
-                        "EventListener TransactionalEventListener ApplicationModuleListener "
-                        + "KafkaListener RabbitListener "
-                        + "JmsListener SqsListener Observes ObservesAsync");
+            Names.words(
+                    "EventListener TransactionalEventListener ApplicationModuleListener "
+                            + "KafkaListener RabbitListener "
+                            + "JmsListener SqsListener Observes ObservesAsync");
 
     /** CDI observer annotations: they sit on the event parameter. */
     public static final Set<String> OBSERVES = Set.of("Observes", "ObservesAsync");
@@ -165,7 +166,8 @@ public final class SpringRules {
     /**
      * Annotations that run a method on their own without an event: schedules and bean lifecycle.
      */
-    public static final Set<String> BACKGROUND = Set.of("Scheduled", "Schedule", "PostConstruct", "PreDestroy");
+    public static final Set<String> BACKGROUND =
+            Set.of("Scheduled", "Schedule", "PostConstruct", "PreDestroy");
 
     /** The background annotation that has a timing; entry_points groups it apart. */
     public static final Set<String> SCHEDULED = Set.of("Scheduled", "Schedule");
@@ -199,9 +201,9 @@ public final class SpringRules {
 
     /** Annotations that name a bean on its class. */
     public static final Set<String> BEAN_NAMERS =
-                Names.words(
-                        "Component Service Repository Controller RestController Configuration Named "
-                        + "ManagedBean");
+            Names.words(
+                    "Component Service Repository Controller RestController Configuration Named "
+                            + "ManagedBean");
 
     /** Annotations that pick a bean by name on an injected field. */
     public static final Set<String> WIRE_NAMERS = Set.of("Resource", "Qualifier", "Named");
@@ -333,8 +335,7 @@ public final class SpringRules {
         return out;
     }
 
-    private static final Pattern QUALIFIED =
-            Pattern.compile("\\b[A-Z]\\w*\\.[A-Z][A-Z0-9_]*\\b");
+    private static final Pattern QUALIFIED = Pattern.compile("\\b[A-Z]\\w*\\.[A-Z][A-Z0-9_]*\\b");
 
     private static String text(char[] src, Annotation a) {
         int end = Math.min(src.length, a.declarationSourceEnd + 1);
@@ -450,7 +451,8 @@ public final class SpringRules {
 
     /** Every project type's constants, keyed {@code Type.NAME}; one owner for cross-class reads. */
     private static void projectConsts(Map<String, TypeFacts> ctx, Map<String, String> consts) {
-        ctx.forEach((type, f) -> f.consts().forEach((k, v) -> consts.putIfAbsent(type + "." + k, v)));
+        ctx.forEach(
+                (type, f) -> f.consts().forEach((k, v) -> consts.putIfAbsent(type + "." + k, v)));
     }
 
     /** A bare constant imported statically resolves under its own name. */

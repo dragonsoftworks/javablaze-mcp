@@ -40,7 +40,12 @@ record UsedBy(Lookup lookup) {
 
     /** One row: where it is, who, how deep, and the tag that says how far it is trusted. */
     private record Reach(
-            String file, int line, String who, int depth, String how, boolean fold,
+            String file,
+            int line,
+            String who,
+            int depth,
+            String how,
+            boolean fold,
             List<Integer> also) {
 
         Reach(String file, int line, String who, int depth, String how) {
@@ -114,9 +119,7 @@ record UsedBy(Lookup lookup) {
                 key);
     }
 
-    /**
-     * Members a target names. A name without parameters stands for a field and a method alike.
-     */
+    /** Members a target names. A name without parameters stands for a field and a method alike. */
     private List<Lookup.Member> memberTargets(
             String target, List<Route> routes, List<FMethod> methods, List<FType> types) {
         boolean free = routes.isEmpty() && types.isEmpty();
@@ -159,7 +162,8 @@ record UsedBy(Lookup lookup) {
         r.inherited().forEach(h -> seed(w, h.site(), Lookup.LIBRARY_SUPERTYPE));
         r.types().forEach(t -> typeSeeds(t, w));
         r.types().forEach(t -> listenerRows(t, w));
-        // what goes on from a field beside a method of its name would drown the method's own callers
+        // what goes on from a field beside a method of its name would drown the method's own
+        // callers
         boolean onward = r.key() || r.methods().stream().allMatch(m -> m.recordAccessor);
         for (MemberUse u : lookup.memberUses(r.members(), false)) {
             w.rows.add(Reach.at(u, null));
@@ -177,7 +181,13 @@ record UsedBy(Lookup lookup) {
         webUses(web, webTypes, max, w);
         if (r.key()) {
             for (ConfigKeys.Bound b : lookup.config.boundTo(target)) {
-                w.rows.add(new Reach(Lookup.rel(b.owner().file.path), b.bind().line(), Lookup.boundName(b), 1, null));
+                w.rows.add(
+                        new Reach(
+                                Lookup.rel(b.owner().file.path),
+                                b.bind().line(),
+                                Lookup.boundName(b),
+                                1,
+                                null));
             }
             lookup.config
                     .linesOf(target)
@@ -250,7 +260,12 @@ record UsedBy(Lookup lookup) {
                 List<Integer> also = ls.subList(1, ls.size());
                 out.add(
                         new Reach(
-                                r.file(), ls.get(0), who, r.depth(), r.how(), true,
+                                r.file(),
+                                ls.get(0),
+                                who,
+                                r.depth(),
+                                r.how(),
+                                true,
                                 List.copyOf(also)));
             }
         }
@@ -304,7 +319,9 @@ record UsedBy(Lookup lookup) {
             return all;
         }
         boolean field = !r.members().isEmpty();
-        return field ? all.stream().filter(d -> lookup.index.symbols().generated(d)).toList() : List.of();
+        return field
+                ? all.stream().filter(d -> lookup.index.symbols().generated(d)).toList()
+                : List.of();
     }
 
     /** The uses of web declarations, then of what uses them, level by level. */
@@ -315,7 +332,9 @@ record UsedBy(Lookup lookup) {
         Symbols symbols = lookup.index.symbols();
         List<WebSymbol> level = new ArrayList<>(targets);
         if (types.size() == 1) {
-            lookup.index.webLinks(types.get(0).name()).forEach(l -> level.addAll(symbols.find(l.name())));
+            lookup.index
+                    .webLinks(types.get(0).name())
+                    .forEach(l -> level.addAll(symbols.find(l.name())));
         }
         Set<WebSymbol> seen = new HashSet<>(level);
         Map<Integer, List<WebSymbol>> byDepth = new HashMap<>();
@@ -331,9 +350,11 @@ record UsedBy(Lookup lookup) {
         }
         for (int depth = 1; depth <= max && w.rows.size() <= ROW_BUDGET; depth++) {
             for (WebSymbol t : byDepth.getOrDefault(depth, List.of())) {
-                String of = targets.size() > 1 && depth == 1 ? "of " + t.file() + ":" + t.line() : null;
+                String of =
+                        targets.size() > 1 && depth == 1 ? "of " + t.file() + ":" + t.line() : null;
                 for (WebUse u : symbols.uses(t)) {
-                    String how = join(of, u.template() ? "template" : null, u.test() ? "test" : null);
+                    String how =
+                            join(of, u.template() ? "template" : null, u.test() ? "test" : null);
                     Reach row = new Reach(u.file(), u.line(), u.who(), depth, how, true);
                     if (u.test()) {
                         if (depth == 1) {

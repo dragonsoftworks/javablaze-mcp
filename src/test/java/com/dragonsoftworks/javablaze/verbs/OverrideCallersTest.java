@@ -15,11 +15,13 @@ class OverrideCallersTest {
 
     @Test
     void siblingReceiverOfTheInheritedBaseMethodIsNoCaller(@TempDir Path root) throws Exception {
-        Fixtures.write(root, "p/Base.java", "package p; public class Base { int id() { return 1; } }");
+        Fixtures.write(
+                root, "p/Base.java", "package p; public class Base { int id() { return 1; } }");
         Fixtures.write(
                 root,
                 "p/A.java",
-                "package p; public class A extends Base { @Override int id() { return super.id(); } }");
+                "package p; public class A extends Base { @Override int id() { return super.id(); }"
+                        + " }");
         Fixtures.write(root, "p/B.java", "package p; public class B extends Base {}");
         Fixtures.write(
                 root,
@@ -37,7 +39,8 @@ class OverrideCallersTest {
 
     @Test
     void superCallInASiblingOverrideIsNoCaller(@TempDir Path root) throws Exception {
-        Fixtures.write(root, "p/Base.java", "package p; public class Base { int id() { return 1; } }");
+        Fixtures.write(
+                root, "p/Base.java", "package p; public class Base { int id() { return 1; } }");
         Fixtures.write(
                 root,
                 "p/A.java",
@@ -54,7 +57,8 @@ class OverrideCallersTest {
 
     @Test
     void receiverOfUnknownTypeDoesNotReachTheOverride(@TempDir Path root) throws Exception {
-        Fixtures.write(root, "p/Base.java", "package p; public class Base { int id() { return 1; } }");
+        Fixtures.write(
+                root, "p/Base.java", "package p; public class Base { int id() { return 1; } }");
         Fixtures.write(
                 root,
                 "p/A.java",

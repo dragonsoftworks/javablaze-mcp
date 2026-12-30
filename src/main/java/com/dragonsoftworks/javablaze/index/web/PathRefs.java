@@ -29,20 +29,43 @@ public final class PathRefs {
 
     /** Where a value may be a URL; an attribute of an element is a link, not a request. */
     private static final String PATTERN =
-            "(arguments " + TEXT + ")"
-                    + " (array " + TEXT + ")"
-                    + " (variable_declarator value: " + TEXT + ")"
-                    + " (pair key: (_) @k value: " + TEXT + ")"
-                    + " (ternary_expression consequence: " + TEXT + ")"
-                    + " (ternary_expression alternative: " + TEXT + ")"
-                    + " (return_statement " + TEXT + ")"
-                    + " (arrow_function body: " + TEXT + ")"
-                    + " (parenthesized_expression " + TEXT + ")"
-                    + " (assignment_pattern right: " + TEXT + ")"
-                    + " (object_assignment_pattern right: " + TEXT + ")";
+            "(arguments "
+                    + TEXT
+                    + ")"
+                    + " (array "
+                    + TEXT
+                    + ")"
+                    + " (variable_declarator value: "
+                    + TEXT
+                    + ")"
+                    + " (pair key: (_) @k value: "
+                    + TEXT
+                    + ")"
+                    + " (ternary_expression consequence: "
+                    + TEXT
+                    + ")"
+                    + " (ternary_expression alternative: "
+                    + TEXT
+                    + ")"
+                    + " (return_statement "
+                    + TEXT
+                    + ")"
+                    + " (arrow_function body: "
+                    + TEXT
+                    + ")"
+                    + " (parenthesized_expression "
+                    + TEXT
+                    + ")"
+                    + " (assignment_pattern right: "
+                    + TEXT
+                    + ")"
+                    + " (object_assignment_pattern right: "
+                    + TEXT
+                    + ")";
 
     /** Keys whose value is a screen's address. */
-    private static final Set<String> SCREEN_KEYS = Set.of("path", "to", "href", "pathname", "redirectTo");
+    private static final Set<String> SCREEN_KEYS =
+            Set.of("path", "to", "href", "pathname", "redirectTo");
 
     /** How far under the line of its call a request's URL may stand. */
     private static final int NEAR = 6;
@@ -78,12 +101,12 @@ public final class PathRefs {
                     .add(new Sent(q.line(), path(q.url())));
         }
         return files.parallelStream()
-                        .flatMap(f -> of(syntax, root, f, byPath, sent.getOrDefault(f, List.of())).stream())
-                        .sorted(
-                                Comparator.comparing(PathRef::file)
-                                        .thenComparingInt(PathRef::line)
-                                        .thenComparing(PathRef::path))
-                        .toList();
+                .flatMap(f -> of(syntax, root, f, byPath, sent.getOrDefault(f, List.of())).stream())
+                .sorted(
+                        Comparator.comparing(PathRef::file)
+                                .thenComparingInt(PathRef::line)
+                                .thenComparing(PathRef::path))
+                .toList();
     }
 
     private static List<PathRef> of(
@@ -123,7 +146,9 @@ public final class PathRefs {
             String folded = screen ? null : Fold.foldOpen(f, Fold.Scope.NONE);
             String key = folded == null ? null : path(folded);
             List<Route> hit = key == null ? null : byPath.get(key);
-            if (hit == null || ambiguous(hit) || sent.stream().anyMatch(s -> covers(s, key, f.line()))) {
+            if (hit == null
+                    || ambiguous(hit)
+                    || sent.stream().anyMatch(s -> covers(s, key, f.line()))) {
                 continue;
             }
             for (Route r : hit) {

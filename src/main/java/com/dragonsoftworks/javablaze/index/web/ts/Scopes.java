@@ -20,7 +20,11 @@ final class Scopes {
         "method_definition"
     };
     private static final String[] SIGNATURES = {
-        "function_type", "method_signature", "abstract_method_signature", "function_signature", "construct_signature",
+        "function_type",
+        "method_signature",
+        "abstract_method_signature",
+        "function_signature",
+        "construct_signature",
         "call_signature"
     };
 
@@ -40,7 +44,7 @@ final class Scopes {
             case "object_assignment_pattern", "assignment_pattern" -> bound(p.get("left"), out);
             case "object_pattern", "array_pattern", "rest_pattern" ->
                     p.parts().forEach(c -> bound(c, out));
-            default -> { }
+            default -> {}
         }
     }
 
@@ -108,7 +112,8 @@ final class Scopes {
             return List.of();
         }
         List<Node> out = many.parts();
-        out.removeIf(p -> p.is("decorator") || (p.get("pattern") != null && p.get("pattern").is("this")));
+        out.removeIf(p ->
+                p.is("decorator") || (p.get("pattern") != null && p.get("pattern").is("this")));
         return out;
     }
 

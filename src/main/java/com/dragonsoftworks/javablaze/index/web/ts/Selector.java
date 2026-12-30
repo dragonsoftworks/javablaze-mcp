@@ -10,10 +10,12 @@ import java.util.regex.Pattern;
 /** The selector of a component or directive, and whether an element answers it. */
 record Selector(List<One> any) {
 
-    private record One(String tag, Map<String, String> attributes, List<String> classes, List<One> not) {}
+    private record One(
+            String tag, Map<String, String> attributes, List<String> classes, List<One> not) {}
 
     private static final Pattern PART =
-            Pattern.compile(":not\\(([^)]*)\\)|\\[([^\\]=]+)(?:=[\"']?([^\\]\"']*)[\"']?)?\\]|\\.([\\w-]+)|([\\w-]+)");
+            Pattern.compile(
+                    ":not\\(([^)]*)\\)|\\[([^\\]=]+)(?:=[\"']?([^\\]\"']*)[\"']?)?\\]|\\.([\\w-]+)|([\\w-]+)");
 
     static Selector of(String text) {
         List<One> out = new ArrayList<>();
@@ -65,10 +67,13 @@ record Selector(List<One> any) {
             }
         }
         List<String> classes = List.of(has.getOrDefault("class", "").split("\\s+"));
-        return classes.containsAll(o.classes()) && o.not().stream().noneMatch(n -> matches(n, tag, has));
+        return classes.containsAll(o.classes())
+                && o.not().stream().noneMatch(n -> matches(n, tag, has));
     }
 
-    /** An attribute name without its binding marks: {@code [(a)]}, {@code *a} and {@code (a)} are a. */
+    /**
+     * An attribute name without its binding marks: {@code [(a)]}, {@code *a} and {@code (a)} are a.
+     */
     static String plain(String name) {
         return name.replaceAll("[\\[\\]()*]", "");
     }

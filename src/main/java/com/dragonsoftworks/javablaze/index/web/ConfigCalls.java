@@ -28,7 +28,8 @@ final class ConfigCalls {
     // regex: text tests before the parse
     private static final Pattern HINT = Pattern.compile("\\burl\\s*:");
     // regex: a default for a destructured or declared method, then a method a request states
-    private static final Pattern DEFAULT = Pattern.compile("\\bmethod\\s*(?::[^=;,)}]{0,80})?=\\s*['\"](\\w+)['\"]");
+    private static final Pattern DEFAULT =
+            Pattern.compile("\\bmethod\\s*(?::[^=;,)}]{0,80})?=\\s*['\"](\\w+)['\"]");
     private static final Pattern STATED = Pattern.compile("\\bmethod\\s*:\\s*['\"](\\w+)['\"]");
 
     private final Syntax syntax;
@@ -62,7 +63,13 @@ final class ConfigCalls {
                     String folded = Fold.foldOpen(one, requests.urlScope(file));
                     String path = folded == null ? null : Requests.full("", folded);
                     if (path != null) {
-                        out.add(new Request(verb, path, file, one.line(), requests.functionAt(file, fn.start())));
+                        out.add(
+                                new Request(
+                                        verb,
+                                        path,
+                                        file,
+                                        one.line(),
+                                        requests.functionAt(file, fn.start())));
                     }
                 }
             }
@@ -74,7 +81,9 @@ final class ConfigCalls {
         boolean stated = Requests.pair(config, "method") != null;
         String verb = Requests.verbOf(config);
         // verbOf reads no method as GET; here the function that takes the config decides
-        return stated || verb == null ? verb : verbs.computeIfAbsent(callee, this::own).orElse(null);
+        return stated || verb == null
+                ? verb
+                : verbs.computeIfAbsent(callee, this::own).orElse(null);
     }
 
     /** The method a function defaults to, or the only one it states. */
@@ -121,9 +130,9 @@ final class ConfigCalls {
                 }
             }
             case "parenthesized_expression" ->
-                node.children().stream()
-                        .filter(WebNode::named)
-                        .forEach(c -> out.addAll(branches(c)));
+                    node.children().stream()
+                            .filter(WebNode::named)
+                            .forEach(c -> out.addAll(branches(c)));
             default -> out.add(node);
         }
         return out;

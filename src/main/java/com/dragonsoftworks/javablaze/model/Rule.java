@@ -60,7 +60,8 @@ public record Rule(
 
     /** A type annotation whose path starts every route of the type. */
     public static Rule base(List<String> fqns, List<String> pathArgs) {
-        return new Rule(ENDPOINT_BASE, fqns, Set.of(On.TYPE), null, null, pathArgs, List.of(), false);
+        return new Rule(
+                ENDPOINT_BASE, fqns, Set.of(On.TYPE), null, null, pathArgs, List.of(), false);
     }
 
     /** A method annotation that adds a path to the verb annotation next to it. */

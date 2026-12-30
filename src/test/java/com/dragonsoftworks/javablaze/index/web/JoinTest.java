@@ -29,15 +29,18 @@ class JoinTest {
     @Test
     void literal() {
         Route r = route("GET", "/orders/7");
-        assertEquals(List.of(new Edge(req("GET", "/orders/7"), r)), join(req("GET", "/orders/7"), r));
+        assertEquals(
+                List.of(new Edge(req("GET", "/orders/7"), r)), join(req("GET", "/orders/7"), r));
     }
 
     @Test
     void wildcard() {
         Route r = route("GET", "/orders/{id}");
-        assertEquals(List.of(new Edge(req("GET", "/orders/7"), r)), join(req("GET", "/orders/7"), r));
         assertEquals(
-                List.of(new Edge(req("GET", "/orders/:id"), r)), join(req("GET", "/orders/:id"), r));
+                List.of(new Edge(req("GET", "/orders/7"), r)), join(req("GET", "/orders/7"), r));
+        assertEquals(
+                List.of(new Edge(req("GET", "/orders/:id"), r)),
+                join(req("GET", "/orders/:id"), r));
     }
 
     @Test
@@ -98,15 +101,15 @@ class JoinTest {
         Route components = route("GET", "/api/components/{componentType}");
         Route groups = route("GET", "/api/entityGroupInfos/{groupType}");
         Route alarms = route("GET", "/api/alarms");
-        assertTrue(
-                join(req("GET", "/api/tenant/edgeInfos{}&type={}"), tenant).isEmpty());
+        assertTrue(join(req("GET", "/api/tenant/edgeInfos{}&type={}"), tenant).isEmpty());
         assertEquals(
                 List.of(new Edge(req("GET", "/api/tenant/edgeInfos{}&type={}"), edgeInfos)),
                 join(req("GET", "/api/tenant/edgeInfos{}&type={}"), tenant, edgeInfos));
-        assertTrue(
-                join(req("GET", "/api/components/{}&ruleChainType={}"), components).isEmpty());
+        assertTrue(join(req("GET", "/api/components/{}&ruleChainType={}"), components).isEmpty());
         assertEquals(
-                List.of(new Edge(req("GET", "/api/entityGroupInfos/{}{}&includeShared={}"), groups)),
+                List.of(
+                        new Edge(
+                                req("GET", "/api/entityGroupInfos/{}{}&includeShared={}"), groups)),
                 join(req("GET", "/api/entityGroupInfos/{}{}&includeShared={}"), groups));
         assertEquals(
                 List.of(new Edge(req("GET", "/api/alarms{}&type={}"), alarms)),
@@ -118,10 +121,10 @@ class JoinTest {
 
     @Test
     void routeHiddenFromBothSidesIsNoEdge() {
-        assertTrue(join(req("GET", "/api/rpc/persistent/{}"), route("GET", "/api/{type}/{id}/fields")).isEmpty());
-        assertEquals(
-                1,
-                join(req("GET", "/api/rpc/{}/x"), route("GET", "/api/rpc/{id}/x")).size());
+        assertTrue(
+                join(req("GET", "/api/rpc/persistent/{}"), route("GET", "/api/{type}/{id}/fields"))
+                        .isEmpty());
+        assertEquals(1, join(req("GET", "/api/rpc/{}/x"), route("GET", "/api/rpc/{id}/x")).size());
     }
 
     @Test
@@ -135,17 +138,21 @@ class JoinTest {
     void tieOfOneVerbAndPathJoins() {
         Route a = new Route("GET", "/orders/{id}", "A.java", 20, "orders", "Odd");
         Route b = new Route("GET", "/orders/{id}", "B.java", 20, "customers", "Odd");
-        assertEquals(List.of(new Edge(req("GET", "/orders/7"), a)), join(req("GET", "/orders/7"), b, a));
+        assertEquals(
+                List.of(new Edge(req("GET", "/orders/7"), a)), join(req("GET", "/orders/7"), b, a));
     }
 
     @Test
     void trailingSlashAndRepeatedSlashDrop() {
         Route r = route("GET", "/orders/7");
-        assertEquals(List.of(new Edge(req("GET", "/orders/7/"), r)), join(req("GET", "/orders/7/"), r));
+        assertEquals(
+                List.of(new Edge(req("GET", "/orders/7/"), r)), join(req("GET", "/orders/7/"), r));
         assertEquals(
                 List.of(new Edge(req("GET", "/orders//7"), r)), join(req("GET", "/orders//7"), r));
         Route slash = route("GET", "/orders/7/");
-        assertEquals(List.of(new Edge(req("GET", "/orders/7"), slash)), join(req("GET", "/orders/7"), slash));
+        assertEquals(
+                List.of(new Edge(req("GET", "/orders/7"), slash)),
+                join(req("GET", "/orders/7"), slash));
     }
 
     @Test

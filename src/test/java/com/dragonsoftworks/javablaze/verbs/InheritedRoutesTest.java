@@ -13,30 +13,38 @@ import java.nio.file.Path;
 /** Routes an abstract controller hands to the controllers that extend it. */
 class InheritedRoutesTest {
 
-    private static final String WEB = "package p; import org.springframework.web.bind.annotation.*; ";
+    private static final String WEB =
+            "package p; import org.springframework.web.bind.annotation.*; ";
 
     @Test
-    void eachConcreteControllerServesTheRoutesItDoesNotOverride(@TempDir Path root) throws Exception {
+    void eachConcreteControllerServesTheRoutesItDoesNotOverride(@TempDir Path root)
+            throws Exception {
         Fixtures.write(
                 root,
                 "p/Base.java",
                 WEB
-                        + "public abstract class Base { @GetMapping public String all() { return x(); }"
-                        + " @PutMapping(\"/items/{id}\") public void put() {} String x() { return null; } }");
+                        + "public abstract class Base { @GetMapping public String all() { return"
+                        + " x(); } @PutMapping(\"/items/{id}\") public void put() {} String x() {"
+                        + " return null; } }");
         Fixtures.write(
                 root,
                 "p/Logos.java",
-                WEB + "@RestController @RequestMapping(\"/api/logos\") class Logos extends Base {}");
+                WEB
+                        + "@RestController @RequestMapping(\"/api/logos\") class Logos extends Base"
+                        + " {}");
         Fixtures.write(
                 root,
                 "p/Teams.java",
                 WEB
-                        + "@RestController @RequestMapping(\"/api/teams\") class Teams extends Base {"
-                        + " @Override @GetMapping(\"/every\") public String all() { return null; } }");
+                        + "@RestController @RequestMapping(\"/api/teams\") class Teams extends Base"
+                        + " { @Override @GetMapping(\"/every\") public String all() { return null;"
+                        + " } }");
         Fixtures.write(
                 root,
                 "p/Lone.java",
-                WEB + "@RequestMapping(\"/lone\") abstract class Lone { @GetMapping void one() {} }");
+                WEB
+                        + "@RequestMapping(\"/lone\") abstract class Lone { @GetMapping void one()"
+                        + " {} }");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
         String out = g.answer("entry_points routes");
         assertTrue(out.contains("routes (5)"), out);

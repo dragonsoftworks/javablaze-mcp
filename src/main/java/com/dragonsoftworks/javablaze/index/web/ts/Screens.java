@@ -1,7 +1,7 @@
 package com.dragonsoftworks.javablaze.index.web.ts;
 
-import com.dragonsoftworks.javablaze.index.web.ts.Values.Arr;
 import com.dragonsoftworks.javablaze.index.web.ts.Values.Any;
+import com.dragonsoftworks.javablaze.index.web.ts.Values.Arr;
 import com.dragonsoftworks.javablaze.index.web.ts.Values.Cls;
 import com.dragonsoftworks.javablaze.index.web.ts.Values.Field;
 import com.dragonsoftworks.javablaze.index.web.ts.Values.Fun;
@@ -20,9 +20,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The screens of an Angular router: the tables given to {@code provideRouter} and {@code RouterModule.forRoot}, with
- * what they load. In code without such a call every table typed {@code Routes} is a root. A route whose path cannot be
- * told gives no row.
+ * The screens of an Angular router: the tables given to {@code provideRouter} and {@code
+ * RouterModule.forRoot}, with what they load. In code without such a call every table typed {@code
+ * Routes} is a root. A route whose path cannot be told gives no row.
  */
 final class Screens {
 
@@ -54,16 +54,18 @@ final class Screens {
 
     private List<Source> holding(String... words) {
         List<String> files = new ArrayList<>();
-        project.texts.forEach(
-                (file, text) -> {
-                    boolean has = false;
-                    for (String w : words) {
-                        has |= text.contains(w);
-                    }
-                    if (has && Project.code(file) && !project.test(file) && text.contains("@angular/router")) {
-                        files.add(file);
-                    }
-                });
+        project.texts.forEach((file, text) -> {
+            boolean has = false;
+            for (String w : words) {
+                has |= text.contains(w);
+            }
+            if (has
+                    && Project.code(file)
+                    && !project.test(file)
+                    && text.contains("@angular/router")) {
+                files.add(file);
+            }
+        });
         project.warm(files);
         return files.stream().map(project::source).filter(java.util.Objects::nonNull).toList();
     }
@@ -91,7 +93,8 @@ final class Screens {
             for (Node n : s.leaves("Routes")) {
                 if (n.parent.is("satisfies_expression")) {
                     found.add(n.parent.first());
-                } else if (n.parent.is("type_annotation") && n.parent.parent.is("variable_declarator")) {
+                } else if (n.parent.is("type_annotation")
+                        && n.parent.parent.is("variable_declarator")) {
                     found.add(n.parent.parent.get("value"));
                 }
             }
@@ -145,7 +148,9 @@ final class Screens {
                 at = at.parent;
             }
             String file = c.decl() == null ? null : c.decl().source.path;
-            out.add(new UiRoute(full.isEmpty() ? "/" : full, c.name(), file, at.source.path, at.line));
+            out.add(
+                    new UiRoute(
+                            full.isEmpty() ? "/" : full, c.name(), file, at.source.path, at.line));
         }
     }
 
@@ -156,7 +161,10 @@ final class Screens {
             return;
         }
         Node holder = d.parent.is("export_statement") ? d.parent : d;
-        for (Node deco : java.util.stream.Stream.concat(holder.children.stream(), d.children.stream()).distinct().toList()) {
+        for (Node deco :
+                java.util.stream.Stream.concat(holder.children.stream(), d.children.stream())
+                        .distinct()
+                        .toList()) {
             Node call = deco.is("decorator") ? deco.first() : null;
             if (call == null || !call.is("call_expression") || Types.arguments(call).isEmpty()) {
                 continue;
@@ -164,7 +172,10 @@ final class Screens {
             Node imports = Components.value(Types.arguments(call).get(0), "imports");
             for (Node i : imports == null ? List.<Node>of() : imports.parts()) {
                 Node f = i.is("call_expression") ? i.get("function") : null;
-                boolean child = f != null && f.is("member_expression") && f.get("property").text.equals("forChild");
+                boolean child =
+                        f != null
+                                && f.is("member_expression")
+                                && f.get("property").text.equals("forChild");
                 if (child && !Types.arguments(i).isEmpty()) {
                     routes(values.of(Types.arguments(i).get(0), Map.of()), base, depth + 1);
                 } else if (i.is("identifier") && values.of(i, Map.of()) instanceof Cls next) {

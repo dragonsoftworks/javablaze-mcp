@@ -69,28 +69,46 @@ class EndpointRulesTest {
                 "sp/SpRequest.java",
                 "package sp;\nimport "
                         + SPRING_PKG
-                        + "*;\n@RestController\n@RequestMapping(\"/base\")\npublic class SpRequest {\n"
-                        + "  @RequestMapping(value = \"/one\", method = RequestMethod.PUT) String one() { return \"\"; }\n"
+                        + "*;\n"
+                        + "@RestController\n"
+                        + "@RequestMapping(\"/base\")\n"
+                        + "public class SpRequest {\n"
+                        + "  @RequestMapping(value = \"/one\", method = RequestMethod.PUT) String"
+                        + " one() { return \"\"; }\n"
                         + "  @RequestMapping(\"/any\") String any() { return \"\"; }\n"
-                        + "  @RequestMapping(path = {\"/a\", \"/b\"}, method = {RequestMethod.DELETE}) String many() { return \"\"; }\n"
+                        + "  @RequestMapping(path = {\"/a\", \"/b\"}, method ="
+                        + " {RequestMethod.DELETE}) String many() { return \"\"; }\n"
                         + "  @Deprecated String notARoute() { return \"\"; }\n"
-                        + "  String unannotated() { return \"\"; }\n}\n");
+                        + "  String unannotated() { return \"\"; }\n"
+                        + "}\n");
         source(
                 "sp/SpQualified.java",
-                "package sp;\n@org.springframework.web.bind.annotation.RestController\n"
+                "package sp;\n"
+                        + "@org.springframework.web.bind.annotation.RestController\n"
                         + "public class SpQualified {\n"
-                        + "  @org.springframework.web.bind.annotation.PostMapping(\"/qualified\") String m() { return \"\"; }\n}\n");
+                        + "  @org.springframework.web.bind.annotation.PostMapping(\"/qualified\")"
+                        + " String m() { return \"\"; }\n"
+                        + "}\n");
         source(
                 "sp/SpWrongImport.java",
-                "package sp;\nimport com.acme.web.GetMapping;\nimport com.acme.web.RequestMapping;\n"
-                        + "import org.springframework.web.bind.annotation.RestController;\n@RestController\n"
-                        + "@RequestMapping(\"/wrongbase\")\npublic class SpWrongImport {\n"
+                "package sp;\n"
+                        + "import com.acme.web.GetMapping;\n"
+                        + "import com.acme.web.RequestMapping;\n"
+                        + "import org.springframework.web.bind.annotation.RestController;\n"
+                        + "@RestController\n"
+                        + "@RequestMapping(\"/wrongbase\")\n"
+                        + "public class SpWrongImport {\n"
                         + "  @GetMapping(\"/wrong-spring\") String m() { return \"\"; }\n"
-                        + "  @RequestMapping(\"/wrong-request\") String r() { return \"\"; }\n}\n");
+                        + "  @RequestMapping(\"/wrong-request\") String r() { return \"\"; }\n"
+                        + "}\n");
         source(
                 "sp/SpNoImport.java",
-                "package sp;\nimport org.springframework.web.bind.annotation.RestController;\n@RestController\n"
-                        + "public class SpNoImport {\n  @GetMapping(\"/no-import\") String m() { return \"\"; }\n}\n");
+                "package sp;\n"
+                        + "import org.springframework.web.bind.annotation.RestController;\n"
+                        + "@RestController\n"
+                        + "public class SpNoImport {\n"
+                        + "  @GetMapping(\"/no-import\") String m() { return \"\"; }\n"
+                        + "}\n");
         source(
                 "sp/SpFeign.java",
                 "package sp;\nimport org.springframework.cloud.openfeign.FeignClient;\n"
@@ -124,8 +142,13 @@ class EndpointRulesTest {
                         + "  @GET public String m() { return \"\"; }\n}\n");
         source(
                 "rs/RsWrongImport.java",
-                "package rs;\nimport com.acme.rs.GET;\nimport com.acme.rs.Path;\n@Path(\"/acme\")\n"
-                        + "public class RsWrongImport {\n  @GET public String m() { return \"\"; }\n}\n");
+                "package rs;\n"
+                        + "import com.acme.rs.GET;\n"
+                        + "import com.acme.rs.Path;\n"
+                        + "@Path(\"/acme\")\n"
+                        + "public class RsWrongImport {\n"
+                        + "  @GET public String m() { return \"\"; }\n"
+                        + "}\n");
         source(
                 "rs/RsClient.java",
                 "package rs;\nimport jakarta.ws.rs.GET;\nimport jakarta.ws.rs.Path;\n"
@@ -134,8 +157,12 @@ class EndpointRulesTest {
                         + "  @GET @Path(\"/c\") String m();\n}\n");
         source(
                 "rs/RsOnDemand.java",
-                "package rs;\nimport jakarta.ws.rs.*;\n@Path(\"/demand\")\npublic class RsOnDemand {\n"
-                        + "  @GET public String m() { return \"\"; }\n}\n");
+                "package rs;\n"
+                        + "import jakarta.ws.rs.*;\n"
+                        + "@Path(\"/demand\")\n"
+                        + "public class RsOnDemand {\n"
+                        + "  @GET public String m() { return \"\"; }\n"
+                        + "}\n");
         routes =
                 new Grammar(SourceIndex.build(root, 2))
                                 .answer("entry_points")

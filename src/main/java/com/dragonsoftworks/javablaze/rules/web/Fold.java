@@ -129,7 +129,10 @@ public final class Fold {
     private static @Nullable String call(WebNode node, Scope scope, boolean open) {
         WebNode callee = node.child("function");
         WebNode arguments = node.child("arguments");
-        WebNode kept = callee == null || arguments == null ? null : keepsPlaceholder(callee, arguments, scope);
+        WebNode kept =
+                callee == null || arguments == null
+                        ? null
+                        : keepsPlaceholder(callee, arguments, scope);
         if (kept != null) {
             return fold(kept, scope, open);
         }

@@ -19,19 +19,21 @@ class CallsRequestTest {
                 root,
                 "src/main/java/shop/A.java",
                 "package shop;\n"
-                        + "import org.springframework.web.bind.annotation.*;\n"
-                        + "@RestController @RequestMapping(\"/api/a\") public class A {\n"
-                        + "  @GetMapping(\"/{id}\") public String get(@PathVariable Long id) { return \"\"; }\n"
-                        + "  @GetMapping(\"/one\") public String one() { return \"\"; }\n"
-                        + "}\n");
+                    + "import org.springframework.web.bind.annotation.*;\n"
+                    + "@RestController @RequestMapping(\"/api/a\") public class A {\n"
+                    + "  @GetMapping(\"/{id}\") public String get(@PathVariable Long id) { return"
+                    + " \"\"; }\n"
+                    + "  @GetMapping(\"/one\") public String one() { return \"\"; }\n"
+                    + "}\n");
         Fixtures.write(
                 root,
                 "src/main/java/shop/B.java",
                 "package shop;\n"
-                        + "import org.springframework.web.bind.annotation.*;\n"
-                        + "@RestController @RequestMapping(\"/api/a\") public class B {\n"
-                        + "  @GetMapping(\"/{name}\") public String get(@PathVariable String name) { return \"\"; }\n"
-                        + "}\n");
+                    + "import org.springframework.web.bind.annotation.*;\n"
+                    + "@RestController @RequestMapping(\"/api/a\") public class B {\n"
+                    + "  @GetMapping(\"/{name}\") public String get(@PathVariable String name) {"
+                    + " return \"\"; }\n"
+                    + "}\n");
         Fixtures.write(
                 root,
                 "web/package.json",
@@ -49,8 +51,7 @@ class CallsRequestTest {
 
     @Test
     void aRequestThatMatchesNothingIsNotFound(@TempDir Path root) throws Exception {
-        assertEquals(
-                "Not found: GET /api/nothing", project(root).answer("calls GET /api/nothing"));
+        assertEquals("Not found: GET /api/nothing", project(root).answer("calls GET /api/nothing"));
     }
 
     @Test

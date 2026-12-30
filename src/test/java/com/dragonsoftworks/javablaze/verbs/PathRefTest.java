@@ -18,12 +18,13 @@ class PathRefTest {
                 root,
                 "src/main/java/shop/A.java",
                 "package shop;\n"
-                        + "import org.springframework.web.bind.annotation.*;\n"
-                        + "@RestController @RequestMapping(\"/api/a\") public class A {\n"
-                        + "  @GetMapping(\"/{id}\") public String get(@PathVariable Long id) { return \"\"; }\n"
-                        + "  @GetMapping(\"/settings\") public String settings() { return \"\"; }\n"
-                        + "  @PutMapping(\"/settings\") public void save() { }\n"
-                        + "}\n");
+                    + "import org.springframework.web.bind.annotation.*;\n"
+                    + "@RestController @RequestMapping(\"/api/a\") public class A {\n"
+                    + "  @GetMapping(\"/{id}\") public String get(@PathVariable Long id) { return"
+                    + " \"\"; }\n"
+                    + "  @GetMapping(\"/settings\") public String settings() { return \"\"; }\n"
+                    + "  @PutMapping(\"/settings\") public void save() { }\n"
+                    + "}\n");
         Fixtures.write(
                 root,
                 "src/main/java/shop/B.java",
@@ -52,7 +53,8 @@ class PathRefTest {
     }
 
     @Test
-    void anExactLiteralIsATaggedReferenceForEveryVerbOfThePath(@TempDir Path root) throws Exception {
+    void anExactLiteralIsATaggedReferenceForEveryVerbOfThePath(@TempDir Path root)
+            throws Exception {
         Grammar g = project(root);
         String got = g.answer("used_by GET /api/a/settings");
         assertTrue(got.contains("web/src/reg.ts:1  /api/a/settings  [path reference]"), got);

@@ -18,15 +18,16 @@ class FrameworksTest {
                 root,
                 "w/OrderController.java",
                 "package w;\n"
-                        + "import org.springframework.web.bind.annotation.*;\n"
-                        + "@RestController\n"
-                        + "@RequestMapping(\"/orders\")\n"
-                        + "class OrderController {\n"
-                        + "  static final String BY_ID = \"/{id}\";\n"
-                        + "  @GetMapping(BY_ID) Order get() { return null; }\n"
-                        + "  @RequestMapping(value = \"/x\", method = RequestMethod.POST) void post() {}\n"
-                        + "  @Value(\"${order.limit:5}\") private long limit;\n"
-                        + "}\n");
+                    + "import org.springframework.web.bind.annotation.*;\n"
+                    + "@RestController\n"
+                    + "@RequestMapping(\"/orders\")\n"
+                    + "class OrderController {\n"
+                    + "  static final String BY_ID = \"/{id}\";\n"
+                    + "  @GetMapping(BY_ID) Order get() { return null; }\n"
+                    + "  @RequestMapping(value = \"/x\", method = RequestMethod.POST) void post()"
+                    + " {}\n"
+                    + "  @Value(\"${order.limit:5}\") private long limit;\n"
+                    + "}\n");
         SourceIndex index = SourceIndex.build(root, 2);
         String out = new Grammar(index).answer("entry_points");
         assertTrue(out.contains("GET /orders/{id} -> OrderController.get"), out);

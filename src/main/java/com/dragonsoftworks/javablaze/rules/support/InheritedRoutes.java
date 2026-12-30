@@ -54,7 +54,9 @@ public final class InheritedRoutes {
             }
             for (String own : written) {
                 String base = Endpoint.joinPath(own, "");
-                boolean under = r.path().equals(base) || r.path().startsWith(base.equals("/") ? "/" : base + "/");
+                boolean under =
+                        r.path().equals(base)
+                                || r.path().startsWith(base.equals("/") ? "/" : base + "/");
                 if (!under) {
                     continue;
                 }

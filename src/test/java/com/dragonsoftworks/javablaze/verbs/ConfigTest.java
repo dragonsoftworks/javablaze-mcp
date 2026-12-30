@@ -15,8 +15,8 @@ class ConfigTest {
         Fixtures.write(
                 root,
                 "p/Props.java",
-                "package p; @lombok.Data @ConfigurationProperties(prefix = \"halo\") public class Props {"
-                        + " private String workDir; }");
+                "package p; @lombok.Data @ConfigurationProperties(prefix = \"halo\") public class"
+                        + " Props { private String workDir; }");
         Fixtures.write(
                 root,
                 "p/Use.java",
@@ -24,11 +24,15 @@ class ConfigTest {
         Fixtures.write(
                 root,
                 "p/Plain.java",
-                "package p; class Plain { @Value(\"${halo.cache:x}\") String c; String getC() { return c; } }");
+                "package p; class Plain { @Value(\"${halo.cache:x}\") String c; String getC() {"
+                        + " return c; } }");
         Fixtures.write(
                 root,
                 "src/main/resources/application.yaml",
-                "spring:\n  url: file:///${halo.work-dir}/db\nhalo:\n  work-dir: ${user.home}/.halo\n");
+                "spring:\n"
+                        + "  url: file:///${halo.work-dir}/db\n"
+                        + "halo:\n"
+                        + "  work-dir: ${user.home}/.halo\n");
         Fixtures.write(
                 root, "src/main/resources/application-dev.properties", "halo.work-dir=/tmp/dev\n");
         Fixtures.write(root, "src/test/resources/application.yaml", "halo:\n  work-dir: test\n");
@@ -46,7 +50,9 @@ class ConfigTest {
         String out = project(root).answer("search halo.work-dir");
         assertTrue(out.startsWith("config ("), out);
         assertTrue(out.contains("Props.workDir"), out);
-        assertTrue(out.contains("src/main/resources/application-dev.properties:1  halo.work-dir"), out);
+        assertTrue(
+                out.contains("src/main/resources/application-dev.properties:1  halo.work-dir"),
+                out);
         assertTrue(out.contains("src/main/resources/application.yaml:2"), out);
         assertTrue(out.contains("src/main/resources/application.yaml:4"), out);
         assertTrue(!out.contains("src/test"), out);
@@ -69,7 +75,8 @@ class ConfigTest {
         Fixtures.write(
                 root,
                 "p/Plain.java",
-                "package p; class Plain { @Value(\"${app.name}\") String n; String getN() { return n; } }");
+                "package p; class Plain { @Value(\"${app.name}\") String n; String getN() { return"
+                        + " n; } }");
         Fixtures.write(
                 root,
                 "src/main/resources/application.yml",
@@ -82,16 +89,28 @@ class ConfigTest {
         Fixtures.write(
                 root,
                 "p/Mail.java",
-                "package p;\n@ConfigurationProperties(value = \"app.mail\", ignoreUnknownFields = false)\n"
-                        + "record Mail(\n  String provider,\n  Bulk bulk,\n  java.util.List<Bulk> more) {\n"
-                        + "  static final int MAX = 3;\n  record Bulk(int batchSize) {}\n}\n");
+                "package p;\n"
+                        + "@ConfigurationProperties(value = \"app.mail\", ignoreUnknownFields ="
+                        + " false)\n"
+                        + "record Mail(\n"
+                        + "  String provider,\n"
+                        + "  Bulk bulk,\n"
+                        + "  java.util.List<Bulk> more) {\n"
+                        + "  static final int MAX = 3;\n"
+                        + "  record Bulk(int batchSize) {}\n"
+                        + "}\n");
         Fixtures.write(
                 root,
                 "p/Smtp.java",
-                "package p;\n@ConditionalOnProperty(name = \"app.mail.provider\", havingValue = \"smtp\")\n"
-                        + "class Smtp {\n  int size(Mail m) { return m.bulk().batchSize(); }\n"
-                        + "  Smtp(@Value(\"${app.mail.host}\") String host) {}\n}\n");
-        Fixtures.write(root, "src/main/resources/application.yaml", "app:\n  mail:\n    provider: smtp\n");
+                "package p;\n"
+                        + "@ConditionalOnProperty(name = \"app.mail.provider\", havingValue ="
+                        + " \"smtp\")\n"
+                        + "class Smtp {\n"
+                        + "  int size(Mail m) { return m.bulk().batchSize(); }\n"
+                        + "  Smtp(@Value(\"${app.mail.host}\") String host) {}\n"
+                        + "}\n");
+        Fixtures.write(
+                root, "src/main/resources/application.yaml", "app:\n  mail:\n    provider: smtp\n");
         return new Grammar(SourceIndex.build(root, 2));
     }
 
@@ -116,6 +135,9 @@ class ConfigTest {
         assertTrue(found.contains("app.mail.provider -> Mail.provider"), found);
         assertTrue(found.contains("application.yaml:3  app.mail.provider"), found);
         String near = g.answer("used_by app.mail.providers");
-        assertTrue(near.contains("did you mean  src/main/resources/application.yaml:3  app.mail.provider"), near);
+        assertTrue(
+                near.contains(
+                        "did you mean  src/main/resources/application.yaml:3  app.mail.provider"),
+                near);
     }
 }

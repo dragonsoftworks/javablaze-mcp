@@ -17,9 +17,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Matcher;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
 
 /**
  * Imports by path and name, no types: relative paths, tsconfig/jsconfig {@code paths}, {@code
@@ -44,8 +44,7 @@ public final class Resolve {
     /** A name declared in a file, or with {@code name} "*" the namespace of a whole file. */
     public record Binding(String file, String name) {}
 
-    private static final java.util.regex.Pattern WORD =
-            java.util.regex.Pattern.compile("[\\w$]+");
+    private static final java.util.regex.Pattern WORD = java.util.regex.Pattern.compile("[\\w$]+");
     private static final java.util.regex.Pattern STAR_EXPORT =
             java.util.regex.Pattern.compile("export\\s*\\*");
 
@@ -85,7 +84,9 @@ public final class Resolve {
         this.syntax = Objects.requireNonNull(syntax);
         this.root = Objects.requireNonNull(root);
         for (String f : files) {
-            byName.computeIfAbsent(stem(f.substring(f.lastIndexOf('/') + 1)), k -> new ArrayList<>()).add(f);
+            byName.computeIfAbsent(
+                            stem(f.substring(f.lastIndexOf('/') + 1)), k -> new ArrayList<>())
+                    .add(f);
         }
     }
 
@@ -99,8 +100,8 @@ public final class Resolve {
     }
 
     /**
-     * The one file that shares the longest tail, of two parts or more, with a path that is no file; of
-     * several the one nearest to the importing file.
+     * The one file that shares the longest tail, of two parts or more, with a path that is no file;
+     * of several the one nearest to the importing file.
      */
     private @Nullable String byTail(String from, @Nullable String path) {
         if (path == null) {
@@ -143,7 +144,8 @@ public final class Resolve {
     /** The file an import specifier names from a file, or null (external, missing, ambiguous). */
     public @Nullable String module(String from, String spec) {
         // a barrel asks the same specifiers once per name: the file system is probed once
-        return modules.computeIfAbsent(from + "\0" + spec, k -> Optional.ofNullable(resolveModule(from, spec)))
+        return modules.computeIfAbsent(
+                        from + "\0" + spec, k -> Optional.ofNullable(resolveModule(from, spec)))
                 .orElse(null);
     }
 
@@ -256,7 +258,8 @@ public final class Resolve {
     private @Nullable String packageOf(String path) {
         String d = dir(path);
         while (true) {
-            if (Files.isRegularFile(root.resolve(d.isEmpty() ? "package.json" : d + "/package.json"))) {
+            if (Files.isRegularFile(
+                    root.resolve(d.isEmpty() ? "package.json" : d + "/package.json"))) {
                 return d;
             }
             if (d.isEmpty()) {
@@ -521,7 +524,10 @@ public final class Resolve {
     private static @Nullable WebNode descend(@Nullable WebNode start, List<String> props) {
         WebNode value = start;
         for (String p : props) {
-            value = value == null || !"object".equals(value.kind()) ? null : Requests.pair(value, p);
+            value =
+                    value == null || !"object".equals(value.kind())
+                            ? null
+                            : Requests.pair(value, p);
         }
         return value;
     }
@@ -570,7 +576,9 @@ public final class Resolve {
         return found.size() == 1 ? found.iterator().next() : null;
     }
 
-    /** False when a file's text proves it exports no {@code name}: no mention and no star re-export. */
+    /**
+     * False when a file's text proves it exports no {@code name}: no mention and no star re-export.
+     */
     private boolean mayExport(String file, String name) {
         // the words are kept per file: a barrel is asked once per name; null means a star re-export
         Optional<Set<String>> words =
@@ -703,13 +711,12 @@ public final class Resolve {
     private static String lightPatterns() {
         return "(program (import_statement) @i)"
                 // what is exported without a declaration or a value (those carry bodies)
-                + " (program (export_statement !declaration !value) @e)"
-                + " (program (export_statement declaration: (lexical_declaration"
-                + " (variable_declarator name: (identifier) @xn))))"
-                + " (program (export_statement declaration: [(function_declaration name: (_) @xn)"
-                + " (class_declaration name: (_) @xn)]))"
-                + " (program (lexical_declaration (variable_declarator name: (identifier) @n)))"
-                + " (program [(function_declaration name: (_) @n) (class_declaration name: (_) @n)])";
+                + " (program (export_statement !declaration !value) @e) (program (export_statement"
+                + " declaration: (lexical_declaration (variable_declarator name: (identifier)"
+                + " @xn)))) (program (export_statement declaration: [(function_declaration name:"
+                + " (_) @xn) (class_declaration name: (_) @xn)])) (program (lexical_declaration"
+                + " (variable_declarator name: (identifier) @n))) (program [(function_declaration"
+                + " name: (_) @n) (class_declaration name: (_) @n)])";
     }
 
     /** The values and bodies of a file, read only for a file whose values are asked. */
@@ -750,7 +757,8 @@ public final class Resolve {
         if (lang == null || lang == Syntax.Lang.HTML) {
             return new Facts(imports, exports, stars, decls, consts, calls, functions);
         }
-        for (Map<String, WebNode> row : syntax.query(file, text, heavy ? heavyPatterns() : lightPatterns())) {
+        for (Map<String, WebNode> row :
+                syntax.query(file, text, heavy ? heavyPatterns() : lightPatterns())) {
             if (row.containsKey("i")) {
                 readImport(row.get("i"), imports);
             } else if (row.containsKey("e")) {

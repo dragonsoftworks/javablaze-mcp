@@ -70,7 +70,14 @@ record Oracle(
         each(run.resolve("graph/edges.ndjson"), r -> consumer(r, listeners));
         routes.sort(Comparator.comparing(List::toString));
         listeners.sort(Comparator.comparing(List::toString));
-        return new Oracle(routes, listeners, cap(callers), cap(calls), tests, new TreeSet<>(), new TreeSet<>());
+        return new Oracle(
+                routes,
+                listeners,
+                cap(callers),
+                cap(calls),
+                tests,
+                new TreeSet<>(),
+                new TreeSet<>());
     }
 
     private static Map<String, Set<String>> cap(Map<String, Set<String>> all) {

@@ -36,8 +36,7 @@ record Calls(Lookup lookup) {
 
         String text() {
             int count = lines.size();
-            List<Integer> also =
-                    lines.stream().filter(l -> l != first.site().line).toList();
+            List<Integer> also = lines.stream().filter(l -> l != first.site().line).toList();
             return Lookup.row(
                     first.site(),
                     first.what() + (count > 1 ? " x" + count : ""),
@@ -54,7 +53,8 @@ record Calls(Lookup lookup) {
         }
         String java = javaCalls(target, max, page);
         // a name both sides have: the web code has a section of its own when it calls anything
-        List<WebSymbol> written = web.stream().filter(d -> !lookup.index.symbols().generated(d)).toList();
+        List<WebSymbol> written =
+                web.stream().filter(d -> !lookup.index.symbols().generated(d)).toList();
         String more = written.isEmpty() ? "" : webCalls("web calls", written, max, page);
         return more.contains("web calls (0)") ? java : java + more;
     }
@@ -150,9 +150,7 @@ record Calls(Lookup lookup) {
                 // a called outside the sources has nothing to say
                 if (!c.res().candidates().isEmpty()) {
                     rows.merge(
-                            c.what(),
-                            new Row(c, depth, List.of(c.site().line)),
-                            Calls::mergeRows);
+                            c.what(), new Row(c, depth, List.of(c.site().line)), Calls::mergeRows);
                     walkOn(c, seen, next);
                 }
             }
@@ -169,17 +167,29 @@ record Calls(Lookup lookup) {
         }
         List<WebCall> found = new ArrayList<>();
         Set<String> sent = new HashSet<>();
-        symbols.entered(targets, max).forEach((span, depth) -> {
-            for (Join.Edge e : lookup.webEdges()) {
-                Request q = e.request();
-                if (q.file().equals(span.file()) && span.first() <= q.line() && q.line() <= span.last()) {
-                    Route r = e.route();
-                    String to = r.verb() + " " + r.path() + (r.handler() == null ? "" : " -> " + Names.simple(r.owner()) + "." + r.handler());
-                    found.add(new WebCall(q.file(), q.line(), to, depth, false));
-                    sent.add(q.file() + ":" + q.line());
-                }
-            }
-        });
+        symbols.entered(targets, max)
+                .forEach((span, depth) -> {
+                    for (Join.Edge e : lookup.webEdges()) {
+                        Request q = e.request();
+                        if (q.file().equals(span.file())
+                                && span.first() <= q.line()
+                                && q.line() <= span.last()) {
+                            Route r = e.route();
+                            String to =
+                                    r.verb()
+                                            + " "
+                                            + r.path()
+                                            + (r.handler() == null
+                                                    ? ""
+                                                    : " -> "
+                                                            + Names.simple(r.owner())
+                                                            + "."
+                                                            + r.handler());
+                            found.add(new WebCall(q.file(), q.line(), to, depth, false));
+                            sent.add(q.file() + ":" + q.line());
+                        }
+                    }
+                });
         // the route stands for the call of the generated client that sends it
         symbols.calls(targets, max).stream()
                 .filter(c -> !(c.generated() && sent.contains(c.file() + ":" + c.line())))

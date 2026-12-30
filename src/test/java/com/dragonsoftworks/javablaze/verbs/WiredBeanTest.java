@@ -20,11 +20,13 @@ class WiredBeanTest {
         Fixtures.write(
                 root,
                 "p/CartProcessor.java",
-                "package p; @Component(\"cartBean\") public class CartProcessor implements Processor { public void process(String r) {} }");
+                "package p; @Component(\"cartBean\") public class CartProcessor implements"
+                        + " Processor { public void process(String r) {} }");
         Fixtures.write(
                 root,
                 "p/CustomerProcessor.java",
-                "package p; @Component(\"customerBean\") public class CustomerProcessor implements Processor { public void process(String r) {} }");
+                "package p; @Component(\"customerBean\") public class CustomerProcessor implements"
+                        + " Processor { public void process(String r) {} }");
         Fixtures.write(
                 root,
                 "p/Login.java",

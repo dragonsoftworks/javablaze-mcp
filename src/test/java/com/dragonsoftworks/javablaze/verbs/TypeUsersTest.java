@@ -25,22 +25,25 @@ class TypeUsersTest {
                 root,
                 "p/AddressListener.java",
                 "package p; class AddressListener {\n"
-                        + "  void changed(Object e) {\n"
-                        + "    Sync.register(new Sync() { public void afterCommit() { Bus.publish(new CustomerEvent(e)); } });\n"
-                        + "  }\n"
-                        + "}");
+                    + "  void changed(Object e) {\n"
+                    + "    Sync.register(new Sync() { public void afterCommit() { Bus.publish(new"
+                    + " CustomerEvent(e)); } });\n"
+                    + "  }\n"
+                    + "}");
         Fixtures.write(
                 root,
                 "p/PhoneListener.java",
                 "package p; class PhoneListener {\n"
-                        + "  void changed(Object e) {\n"
-                        + "    Sync.register(new Sync() { public void afterCommit() { Bus.publish(new CustomerEvent(e)); } });\n"
-                        + "  }\n"
-                        + "}");
+                    + "  void changed(Object e) {\n"
+                    + "    Sync.register(new Sync() { public void afterCommit() { Bus.publish(new"
+                    + " CustomerEvent(e)); } });\n"
+                    + "  }\n"
+                    + "}");
         Fixtures.write(
                 root,
                 "p/OrderListener.java",
-                "package p; class OrderListener { void changed(Object e) { Bus.publish(new OrderEvent(e)); } }");
+                "package p; class OrderListener { void changed(Object e) { Bus.publish(new"
+                        + " OrderEvent(e)); } }");
         return new Grammar(SourceIndex.build(root, 2));
     }
 

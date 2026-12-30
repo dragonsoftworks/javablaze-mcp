@@ -14,9 +14,10 @@ import java.util.Optional;
 
 /**
  * {@code mvn verify -Pcorpus}: scores the pinned apps. {@code -Dcorpus.apps=a,b} picks apps, {@code
- * -Dcorpus.source=DIR} uses checkouts there, {@code -Dcorpus.update=true} rewrites the baseline, {@code -Dcorpus.local=DIR} scores the local apps of DIR/apps.json (sources are folders; truth/ and baseline.json in DIR),
- * {@code -Dcorpus.engine=JAR} re-exports the truth files from the engine (needs the checkouts; the
- * engine is never needed to score).
+ * -Dcorpus.source=DIR} uses checkouts there, {@code -Dcorpus.update=true} rewrites the baseline,
+ * {@code -Dcorpus.local=DIR} scores the local apps of DIR/apps.json (sources are folders; truth/
+ * and baseline.json in DIR), {@code -Dcorpus.engine=JAR} re-exports the truth files from the engine
+ * (needs the checkouts; the engine is never needed to score).
  */
 @Tag("corpus")
 class CorpusTest {
@@ -56,7 +57,8 @@ class CorpusTest {
         String dir = System.getProperty("corpus.local", "");
         return dir.isBlank()
                 ? Optional.empty()
-                : Optional.of(Score.Config.local(Paths.get(dir), Boolean.getBoolean("corpus.update")));
+                : Optional.of(
+                        Score.Config.local(Paths.get(dir), Boolean.getBoolean("corpus.update")));
     }
 
     private static List<String> localApps(Score.Config cfg) throws Exception {

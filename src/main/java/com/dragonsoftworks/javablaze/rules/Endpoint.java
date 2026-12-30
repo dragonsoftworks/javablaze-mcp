@@ -126,8 +126,7 @@ public final class Endpoint {
         if (rule == null || base instanceof MarkerAnnotation) {
             return Optional.empty();
         }
-        boolean limited =
-                referenceLimits.test(rule) && !classLike(td);
+        boolean limited = referenceLimits.test(rule) && !classLike(td);
         return limited
                 ? Optional.empty()
                 : Optional.of(new Prefix(base.sourceStart, paths(base, rule.pathArgs(), s)));

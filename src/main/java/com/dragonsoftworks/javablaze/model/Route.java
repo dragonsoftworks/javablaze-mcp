@@ -1,6 +1,9 @@
 package com.dragonsoftworks.javablaze.model;
 
-/** One route: verb, full path ("" when not a literal), the handler method name (null when none) and its owner. */
+/**
+ * One route: verb, full path ("" when not a literal), the handler method name (null when none) and
+ * its owner.
+ */
 public record Route(
         String verb,
         String path,

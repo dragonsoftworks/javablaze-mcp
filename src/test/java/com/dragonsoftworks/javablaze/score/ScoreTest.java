@@ -84,8 +84,10 @@ class ScoreTest {
                         + row("T.java", 7, "java", caller, target));
         Files.writeString(
                 graph.resolve("nodes.ndjson"),
-                "{\"kind\":\"entry\",\"sub\":\"http\",\"name\":\"GET /x\",\"cites\":[\"A.java:3\"],\"confidence\":\"resolved\"}\n"
-                        + "{\"kind\":\"entry\",\"sub\":\"http\",\"name\":\"GET /y\",\"cites\":[\"A.java:4\"],\"confidence\":\"unknown\"}\n");
+                "{\"kind\":\"entry\",\"sub\":\"http\",\"name\":\"GET"
+                        + " /x\",\"cites\":[\"A.java:3\"],\"confidence\":\"resolved\"}\n"
+                        + "{\"kind\":\"entry\",\"sub\":\"http\",\"name\":\"GET"
+                        + " /y\",\"cites\":[\"A.java:4\"],\"confidence\":\"unknown\"}\n");
         Files.writeString(
                 graph.resolve("edges.ndjson"),
                 "{\"kind\":\"consumes\",\"from\":\"a/topic:event:E\",\"sites\":[{\"cites\":[\"A.java:8\"]}]}\n");

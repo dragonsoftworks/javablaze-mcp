@@ -89,7 +89,8 @@ record EntryPoints(Lookup lookup) {
             return List.of();
         }
         return Stream.concat(
-                        lookup.index.web().uiRoutes().stream(), lookup.index.symbols().screens().stream())
+                        lookup.index.web().uiRoutes().stream(),
+                        lookup.index.symbols().screens().stream())
                 .sorted(Comparator.comparing(UiRoute::file).thenComparingInt(UiRoute::line))
                 .map(u -> Lookup.row(u.file(), u.line(), u.path() + " -> " + u.component()))
                 .filter(row -> row.contains(substring))

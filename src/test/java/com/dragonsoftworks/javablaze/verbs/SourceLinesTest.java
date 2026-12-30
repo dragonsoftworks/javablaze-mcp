@@ -14,11 +14,20 @@ import java.nio.file.Path;
 class SourceLinesTest {
 
     private static Grammar project(Path root) throws Exception {
-        Fixtures.write(root, "src/main/java/shop/Item.java", "package shop;\npublic record Item(\n    String name,\n    int price) {}\n");
+        Fixtures.write(
+                root,
+                "src/main/java/shop/Item.java",
+                "package shop;\npublic record Item(\n    String name,\n    int price) {}\n");
         Fixtures.write(
                 root,
                 "src/main/java/shop/Shelf.java",
-                "package shop;\npublic class Shelf {\n  int a;\n\n  // -- Reading --\n\n  // Counts all.\n  int count() { return 1; }\n}\n");
+                "package shop;\n"
+                        + "public class Shelf {\n"
+                        + "  int a;\n\n"
+                        + "  // -- Reading --\n\n"
+                        + "  // Counts all.\n"
+                        + "  int count() { return 1; }\n"
+                        + "}\n");
         return new Grammar(SourceIndex.build(root, 2));
     }
 

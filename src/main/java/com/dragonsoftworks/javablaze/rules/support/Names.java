@@ -68,8 +68,8 @@ public final class Names {
     }
 
     /**
-     * A type reference's type arguments as written, one per argument, their own arguments
-     * included; null for an unbounded wildcard. Empty when it has none or a diamond.
+     * A type reference's type arguments as written, one per argument, their own arguments included;
+     * null for an unbounded wildcard. Empty when it has none or a diamond.
      */
     public static List<String> typeArgs(TypeReference tr) {
         TypeReference[] args = null;
@@ -84,7 +84,15 @@ public final class Names {
                 TypeReference t = a instanceof Wildcard w ? w.bound : a;
                 List<String> inner = typeArgs(t);
                 String head = t == null ? null : written(t);
-                out.add(head == null || inner.isEmpty() ? head : head + "<" + inner.stream().map(i -> i == null ? "?" : i).collect(Collectors.joining(",")) + ">");
+                out.add(
+                        head == null || inner.isEmpty()
+                                ? head
+                                : head
+                                        + "<"
+                                        + inner.stream()
+                                                .map(i -> i == null ? "?" : i)
+                                                .collect(Collectors.joining(","))
+                                        + ">");
             }
         }
         return out;

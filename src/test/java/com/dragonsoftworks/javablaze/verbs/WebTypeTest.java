@@ -19,12 +19,13 @@ class WebTypeTest {
                 root,
                 "src/main/java/shop/OrderApi.java",
                 "package shop;\n"
-                        + "import org.springframework.web.bind.annotation.*;\n"
-                        + "@RestController @RequestMapping(\"/api/orders\") public class OrderApi {\n"
-                        + "  @GetMapping(\"/{id}\") public String get(@PathVariable Long id) { return \"\"; }\n"
-                        + "  @GetMapping(\"/mine\") public String mine() { return \"\"; }\n"
-                        + "  @PostMapping public void save() { }\n"
-                        + "}\n");
+                    + "import org.springframework.web.bind.annotation.*;\n"
+                    + "@RestController @RequestMapping(\"/api/orders\") public class OrderApi {\n"
+                    + "  @GetMapping(\"/{id}\") public String get(@PathVariable Long id) { return"
+                    + " \"\"; }\n"
+                    + "  @GetMapping(\"/mine\") public String mine() { return \"\"; }\n"
+                    + "  @PostMapping public void save() { }\n"
+                    + "}\n");
         Fixtures.write(
                 root,
                 "web/package.json",
@@ -64,7 +65,8 @@ class WebTypeTest {
         assertTrue(got.contains("web/src/types.ts:2  Order  [type]"), got);
         assertTrue(got.contains("web/src/types.ts:4  OrderSchema  [type]"), got);
         assertTrue(project(root).answer("search Plain").contains("types.ts:5  Plain  [const]"));
-        assertTrue(project(root).answer("search Customer").contains("types.ts:3  Customer  [type]"));
+        assertTrue(
+                project(root).answer("search Customer").contains("types.ts:3  Customer  [type]"));
     }
 
     @Test
@@ -78,8 +80,11 @@ class WebTypeTest {
     @Test
     void aTypedResultAndAnInferredSchemaNameTheirType(@TempDir Path root) throws Exception {
         Grammar g = project(root);
-        assertTrue(g.answer("used_by Customer").contains("api.ts:7  GET /api/orders/mine  [type Customer]"));
-        assertTrue(g.answer("used_by OrderSchema").contains("POST /api/orders  [type OrderSchema]"));
+        assertTrue(
+                g.answer("used_by Customer")
+                        .contains("api.ts:7  GET /api/orders/mine  [type Customer]"));
+        assertTrue(
+                g.answer("used_by OrderSchema").contains("POST /api/orders  [type OrderSchema]"));
         String route = g.answer("used_by GET /api/orders/{id}");
         assertTrue(route.contains("GET /api/orders/1  [type Order]"), route);
     }
@@ -112,10 +117,16 @@ class WebTypeTest {
 
     @Test
     void globalsRenamedExportsAndCallsOnInjectAreFound(@TempDir Path root) throws Exception {
-        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\", \"dependencies\": { \"@angular/core\": \"20.0.0\" } }");
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"@angular/core\": \"20.0.0\" } }");
         Fixtures.write(root, "web/src/version.d.ts", "declare const BUILD_VERSION: string;\n");
         Fixtures.write(root, "web/src/media.ts", "export interface MediaProps { id: number }\n");
-        Fixtures.write(root, "web/src/index.ts", "export type { MediaProps as HeroProps } from './media';\n");
+        Fixtures.write(
+                root,
+                "web/src/index.ts",
+                "export type { MediaProps as HeroProps } from './media';\n");
         Fixtures.write(
                 root,
                 "web/src/use.ts",
@@ -134,15 +145,24 @@ class WebTypeTest {
                 root,
                 "web/src/guard.ts",
                 "import { Settings } from './settings';\n"
-                        + "export const guard = () => inject(Settings).load('/api/settings/status');\n");
+                        + "export const guard = () =>"
+                        + " inject(Settings).load('/api/settings/status');\n");
         Fixtures.write(
                 root,
                 "src/main/java/a/SettingsController.java",
-                "package a;\nimport org.springframework.web.bind.annotation.*;\n@RestController class SettingsController {\n"
-                        + "  @GetMapping(\"/api/settings/status\") public String status() { return \"\"; }\n}\n");
+                "package a;\n"
+                        + "import org.springframework.web.bind.annotation.*;\n"
+                        + "@RestController class SettingsController {\n"
+                        + "  @GetMapping(\"/api/settings/status\") public String status() { return"
+                        + " \"\"; }\n"
+                        + "}\n");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
-        assertTrue(g.answer("used_by BUILD_VERSION").contains("use.ts:2  shown"), g.answer("used_by BUILD_VERSION"));
-        assertTrue(g.answer("used_by MediaProps").contains("use.ts:3  hero"), g.answer("used_by MediaProps"));
+        assertTrue(
+                g.answer("used_by BUILD_VERSION").contains("use.ts:2  shown"),
+                g.answer("used_by BUILD_VERSION"));
+        assertTrue(
+                g.answer("used_by MediaProps").contains("use.ts:3  hero"),
+                g.answer("used_by MediaProps"));
         String route = g.answer("used_by GET /api/settings/status");
         assertTrue(route.contains("guard.ts:2"), route);
     }
@@ -166,7 +186,8 @@ class WebTypeTest {
                         + "import { zodResolver } from '@hookform/resolvers/zod';\n"
                         + "import { Customer, customerSchema } from './customer';\n"
                         + "export function show(c: Customer) { return c; }\n"
-                        + "export function form() { return useForm({ resolver: zodResolver(customerSchema) }); }\n");
+                        + "export function form() { return useForm({ resolver:"
+                        + " zodResolver(customerSchema) }); }\n");
         return new Grammar(SourceIndex.build(root, 2));
     }
 
@@ -196,10 +217,11 @@ class WebTypeTest {
                 root,
                 "src/main/java/shop/CustomerApi.java",
                 "package shop;\n"
-                        + "import org.springframework.web.bind.annotation.*;\n"
-                        + "@RestController @RequestMapping(\"/api/customers\") public class CustomerApi {\n"
-                        + "  @GetMapping public String all() { return \"\"; }\n"
-                        + "}\n");
+                    + "import org.springframework.web.bind.annotation.*;\n"
+                    + "@RestController @RequestMapping(\"/api/customers\") public class CustomerApi"
+                    + " {\n"
+                    + "  @GetMapping public String all() { return \"\"; }\n"
+                    + "}\n");
         Fixtures.write(
                 root,
                 "web/package.json",
@@ -210,13 +232,16 @@ class WebTypeTest {
                 "import axios from 'axios';\n"
                         + "import { customerSchema } from './customer';\n"
                         + "export function all() {\n"
-                        + "  return axios.request({ url: '/api/customers', method: 'GET', schema: customerSchema });\n"
+                        + "  return axios.request({ url: '/api/customers', method: 'GET', schema:"
+                        + " customerSchema });\n"
                         + "}\n");
         Fixtures.write(
                 root,
                 "web/src/customer.ts",
                 "import { z } from 'zod';\nexport const customerSchema = z.object({});\n");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
-        assertTrue(g.answer("used_by customerSchema").contains("GET /api/customers  [type customerSchema]"));
+        assertTrue(
+                g.answer("used_by customerSchema")
+                        .contains("GET /api/customers  [type customerSchema]"));
     }
 }

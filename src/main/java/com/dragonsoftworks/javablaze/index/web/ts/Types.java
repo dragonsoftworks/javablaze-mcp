@@ -82,7 +82,10 @@ final class Types {
             case "assignment_expression" -> of(e.get("right"));
             case "object" -> new Ty.Obj(e, NO_ENV);
             case "array" -> array(e);
-            case "arrow_function", "function_expression", "function_declaration", "generator_function_declaration" ->
+            case "arrow_function",
+                    "function_expression",
+                    "function_declaration",
+                    "generator_function_declaration" ->
                     new Ty.Fn(e, NO_ENV);
             case "class", "class_declaration", "abstract_class_declaration" -> new Ty.Stat(e);
             case "string", "template_string" -> ext("string");
@@ -112,7 +115,10 @@ final class Types {
             // a template pipe, as Template writes it
             if (n.is("identifier") && n.text.startsWith(Template.PIPE)) {
                 String pipe = n.text.substring(Template.PIPE.length());
-                t = pipe.equals("async") ? unwrap(unwrap(t, "Observable"), "Promise") : pipe.equals("slice") ? t : null;
+                t =
+                        pipe.equals("async")
+                                ? unwrap(unwrap(t, "Observable"), "Promise")
+                                : pipe.equals("slice") ? t : null;
             }
         }
         return t;
@@ -188,7 +194,8 @@ final class Types {
             Node test = null;
             if (n.is("binary_expression") && n.of("&&") != null && below == n.get("right")) {
                 test = n.get("left");
-            } else if (n.is("if_statement", "ternary_expression") && below == n.get("consequence")) {
+            } else if (n.is("if_statement", "ternary_expression")
+                    && below == n.get("consequence")) {
                 test = n.get("condition");
             }
             Node c = test == null ? null : proved(test, name);
@@ -201,8 +208,14 @@ final class Types {
                     if (s == below) {
                         break;
                     }
-                    Node not = s.is("if_statement") && leaves(s.get("consequence")) ? s.get("condition").first() : null;
-                    c = not != null && not.is("unary_expression") && not.of("!") != null ? proved(not.get("argument"), name) : null;
+                    Node not =
+                            s.is("if_statement") && leaves(s.get("consequence"))
+                                    ? s.get("condition").first()
+                                    : null;
+                    c =
+                            not != null && not.is("unary_expression") && not.of("!") != null
+                                    ? proved(not.get("argument"), name)
+                                    : null;
                     if (c != null) {
                         return c;
                     }
@@ -213,8 +226,12 @@ final class Types {
     }
 
     private static boolean leaves(Node s) {
-        Node last = s.is("statement_block") && !s.parts().isEmpty() ? s.parts().get(s.parts().size() - 1) : s;
-        return last.is("return_statement", "throw_statement", "continue_statement", "break_statement");
+        Node last =
+                s.is("statement_block") && !s.parts().isEmpty()
+                        ? s.parts().get(s.parts().size() - 1)
+                        : s;
+        return last.is(
+                "return_statement", "throw_statement", "continue_statement", "break_statement");
     }
 
     /** The class {@code name instanceof X} names in a test, alone or in a chain of {@code &&}. */
@@ -229,7 +246,9 @@ final class Types {
             Node left = proved(test.get("left"), name);
             return left != null ? left : proved(test.get("right"), name);
         }
-        return test.of("instanceof") != null && test.get("left").text.equals(name) ? test.get("right") : null;
+        return test.of("instanceof") != null && test.get("left").text.equals(name)
+                ? test.get("right")
+                : null;
     }
 
     private @Nullable Ty value(@Nullable Symbol s) {
@@ -256,7 +275,10 @@ final class Types {
             case "identifier", "shorthand_property_identifier_pattern" -> pattern(d);
             case "enum_declaration" -> new Ty.Stat(d);
             case "function_signature" -> new Ty.Fn(d, env);
-            default -> d.is(Scopes.CLASSES) ? new Ty.Stat(d) : d.is(Scopes.FUNCTIONS) ? new Ty.Fn(d, env) : of(d);
+            default ->
+                    d.is(Scopes.CLASSES)
+                            ? new Ty.Stat(d)
+                            : d.is(Scopes.FUNCTIONS) ? new Ty.Fn(d, env) : of(d);
         };
     }
 
@@ -291,7 +313,9 @@ final class Types {
                     return pattern(up);
                 }
                 Node name = p.is("object_assignment_pattern") ? p.get("left") : p;
-                return name.is("shorthand_property_identifier_pattern") ? member(pattern(up), name.text) : null;
+                return name.is("shorthand_property_identifier_pattern")
+                        ? member(pattern(up), name.text)
+                        : null;
             case "pair_pattern":
                 return member(pattern(up.parent), Scopes.nameText(up.get("key")));
             case "object_assignment_pattern", "assignment_pattern":
@@ -362,15 +386,22 @@ final class Types {
             case "arguments":
                 return argument(up.parent, up.parts().indexOf(e));
             case "pair":
-                return "value".equals(e.field) ? member(expected(up.parent), Scopes.nameText(up.get("key"))) : null;
+                return "value".equals(e.field)
+                        ? member(expected(up.parent), Scopes.nameText(up.get("key")))
+                        : null;
             case "array":
                 return element(expected(up), null);
-            case "variable_declarator", "public_field_definition", "required_parameter", "optional_parameter":
+            case "variable_declarator",
+            "public_field_definition",
+            "required_parameter",
+            "optional_parameter":
                 return up.get("type") == null ? null : type(up.get("type"), NO_ENV);
             case "parenthesized_expression", "non_null_expression", "ternary_expression":
                 return "condition".equals(e.field) ? null : expected(up);
             case "binary_expression":
-                return "right".equals(e.field) || up.get("operator").is("??", "||") ? expected(up) : null;
+                return "right".equals(e.field) || up.get("operator").is("??", "||")
+                        ? expected(up)
+                        : null;
             case "as_expression", "satisfies_expression":
                 List<Node> p = up.parts();
                 return p.size() < 2 ? null : type(p.get(1), NO_ENV);
@@ -394,7 +425,8 @@ final class Types {
         Ty out;
         if (f.get("return_type") != null) {
             out = type(f.get("return_type"), NO_ENV);
-        } else if (f.is("arrow_function", "function_expression") && expected(f) instanceof Ty.Fn g
+        } else if (f.is("arrow_function", "function_expression")
+                && expected(f) instanceof Ty.Fn g
                 && g.node().get("return_type") != null) {
             out = type(g.node().get("return_type"), g.env());
         } else {
@@ -415,7 +447,9 @@ final class Types {
         if (call.is("new_expression")) {
             if (of(fn) instanceof Ty.Stat s) {
                 List<Node> ctor = Scopes.members(s.decl(), "constructor");
-                return ctor.isEmpty() ? null : parameterOf(new Ty.Fn(ctor.get(ctor.size() - 1), NO_ENV), at);
+                return ctor.isEmpty()
+                        ? null
+                        : parameterOf(new Ty.Fn(ctor.get(ctor.size() - 1), NO_ENV), at);
             }
             return null;
         }
@@ -465,9 +499,10 @@ final class Types {
         for (int i = 0; i < until; i++) {
             Node op = operators.get(i);
             Node f = op.is("call_expression") ? op.get("function") : null;
-            now = f == null || !f.is("identifier")
-                    ? ext("Observable", (Ty) null)
-                    : Library.operator(this, now, f.text, arguments(op));
+            now =
+                    f == null || !f.is("identifier")
+                            ? ext("Observable", (Ty) null)
+                            : Library.operator(this, now, f.text, arguments(op));
         }
         return now;
     }
@@ -489,7 +524,10 @@ final class Types {
         if (c == null) {
             return null;
         }
-        String name = c.is("identifier") ? c.text : c.is("member_expression") ? c.get("property").text : "";
+        String name =
+                c.is("identifier")
+                        ? c.text
+                        : c.is("member_expression") ? c.get("property").text : "";
         return name.isEmpty() ? null : Library.created(this, name, args, arguments(e));
     }
 
@@ -560,8 +598,13 @@ final class Types {
         Node owner = f.parent.is("export_statement") ? f.parent.parent : f.parent;
         for (Node s : owner.children) {
             Node c = s.is("export_statement") ? s.get("declaration") : s;
-            if (c == null || c.get("name") == null || !c.get("name").text.equals(f.get("name").text) || !c.is(
-                    "method_signature", "function_signature", "abstract_method_signature")) {
+            if (c == null
+                    || c.get("name") == null
+                    || !c.get("name").text.equals(f.get("name").text)
+                    || !c.is(
+                            "method_signature",
+                            "function_signature",
+                            "abstract_method_signature")) {
                 continue;
             }
             if (Scopes.parameters(c).size() >= count) {
@@ -616,7 +659,8 @@ final class Types {
 
     // ---- type parameters
 
-    private Map<String, Ty> bind(Node f, Map<String, Ty> env, Node call, List<Node> args, @Nullable Node skip) {
+    private Map<String, Ty> bind(
+            Node f, Map<String, Ty> env, Node call, List<Node> args, @Nullable Node skip) {
         Node params = f.get("type_parameters");
         if (params == null) {
             return env;
@@ -642,12 +686,14 @@ final class Types {
         return out;
     }
 
-    private void unify(@Nullable Node t, @Nullable Ty a, Set<String> open, Map<String, Ty> env, int depth) {
+    private void unify(
+            @Nullable Node t, @Nullable Ty a, Set<String> open, Map<String, Ty> env, int depth) {
         if (t == null || a == null || depth > DEPTH) {
             return;
         }
         switch (t.kind) {
-            case "type_annotation", "parenthesized_type", "readonly_type" -> unify(t.first(), a, open, env, depth + 1);
+            case "type_annotation", "parenthesized_type", "readonly_type" ->
+                    unify(t.first(), a, open, env, depth + 1);
             case "type_identifier" -> {
                 if (open.contains(t.text)) {
                     env.putIfAbsent(t.text, a);
@@ -662,7 +708,10 @@ final class Types {
             case "generic_type" -> {
                 String name = Library.family(t.get("name").text);
                 List<Node> given = t.get("type_arguments").parts();
-                List<Ty> have = a instanceof Ty.Ext e && e.name().equals(name) ? e.args() : a instanceof Ty.Inst i ? i.args() : List.of();
+                List<Ty> have =
+                        a instanceof Ty.Ext e && e.name().equals(name)
+                                ? e.args()
+                                : a instanceof Ty.Inst i ? i.args() : List.of();
                 for (int i = 0; i < given.size() && i < have.size(); i++) {
                     unify(given.get(i), have.get(i), open, env, depth + 1);
                 }
@@ -674,7 +723,7 @@ final class Types {
                     unify(t.get("return_type"), e.arg(0), open, env, depth + 1);
                 }
             }
-            default -> { }
+            default -> {}
         }
     }
 
@@ -697,7 +746,9 @@ final class Types {
             }
             case "literal_type" -> {
                 Node in = t.first();
-                yield in == null || in.is("null", "undefined") ? null : ext(in.is("string") ? "string" : in.kind);
+                yield in == null || in.is("null", "undefined")
+                        ? null
+                        : ext(in.is("string") ? "string" : in.kind);
             }
             case "type_identifier" -> named(t, t.text, List.of(), env, depth);
             case "nested_type_identifier" -> nested(t, List.of(), env, depth);
@@ -714,7 +765,9 @@ final class Types {
                         yield args.get(0) instanceof Ty.Fn f ? returned(f) : null;
                     }
                 }
-                yield name.is("type_identifier") ? named(t, name.text, args, env, depth) : nested(name, args, env, depth);
+                yield name.is("type_identifier")
+                        ? named(t, name.text, args, env, depth)
+                        : nested(name, args, env, depth);
             }
             case "array_type" -> new Ty.Ext("Array", listOf(type(t.first(), env, depth + 1)));
             case "tuple_type" -> {
@@ -760,16 +813,21 @@ final class Types {
             return symbol(project.export(m.file(), name.text), args, depth);
         }
         // Enum.MEMBER as a type
-        return value(m) instanceof Ty.Stat s && s.decl().is("enum_declaration") ? new Ty.Inst(s.decl(), List.of()) : null;
+        return value(m) instanceof Ty.Stat s && s.decl().is("enum_declaration")
+                ? new Ty.Inst(s.decl(), List.of())
+                : null;
     }
 
-    private @Nullable Ty named(Node at, String name, List<Ty> args, Map<String, Ty> env, int depth) {
+    private @Nullable Ty named(
+            Node at, String name, List<Ty> args, Map<String, Ty> env, int depth) {
         if (env.containsKey(name)) {
             return env.get(name);
         }
         Node local = Scopes.local(at, name);
         if (local != null) {
-            return local.is("type_parameter") ? type(constraint(local), env, depth + 1) : declaredType(local, args, depth);
+            return local.is("type_parameter")
+                    ? type(constraint(local), env, depth + 1)
+                    : declaredType(local, args, depth);
         }
         Symbol s = project.top(at.source, name);
         return s == null || s.library()
@@ -799,7 +857,9 @@ final class Types {
         if (d.is(Scopes.CLASSES) || d.is("interface_declaration", "enum_declaration")) {
             return new Ty.Inst(d, args);
         }
-        return d.is("type_alias_declaration") ? type(d.get("value"), environment(d, args), depth + 1) : null;
+        return d.is("type_alias_declaration")
+                ? type(d.get("value"), environment(d, args), depth + 1)
+                : null;
     }
 
     private static Map<String, Ty> environment(Node d, List<Ty> args) {
@@ -871,7 +931,8 @@ final class Types {
         }
         switch (t) {
             case Ty.Union u -> u.of().forEach(x -> members(x, name, out, depth + 1));
-            case Ty.Inst i -> inherited(i.decl(), environment(i.decl(), i.args()), name, out, depth);
+            case Ty.Inst i ->
+                    inherited(i.decl(), environment(i.decl(), i.args()), name, out, depth);
             case Ty.Stat s -> inherited(s.decl(), NO_ENV, name, out, depth);
             case Ty.Obj o -> {
                 List<Node> own = Scopes.members(o.node(), name);
@@ -885,7 +946,7 @@ final class Types {
                     }
                 }
             }
-            default -> { }
+            default -> {}
         }
     }
 
@@ -946,7 +1007,10 @@ final class Types {
                 return name(d, d.text);
             case "enum_assignment", "property_identifier":
                 return new Ty.Inst(m.owner(), List.of());
-            case "public_field_definition", "property_signature", "required_parameter", "optional_parameter":
+            case "public_field_definition",
+            "property_signature",
+            "required_parameter",
+            "optional_parameter":
                 return d.get("type") != null ? type(d.get("type"), m.env()) : of(d.get("value"));
             default:
                 return null;
@@ -1006,7 +1070,11 @@ final class Types {
             return new Ty.Inst(s.decl(), List.of());
         }
         return t instanceof Ty.Ext e
-                ? e.name().equals("InjectionToken") ? e.arg(0) : e.name().startsWith("library:") ? Library.named(e.name().substring(8), List.of()) : null
+                ? e.name().equals("InjectionToken")
+                        ? e.arg(0)
+                        : e.name().startsWith("library:")
+                                ? Library.named(e.name().substring(8), List.of())
+                                : null
                 : null;
     }
 }

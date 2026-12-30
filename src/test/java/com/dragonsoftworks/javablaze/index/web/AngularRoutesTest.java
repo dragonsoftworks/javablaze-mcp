@@ -14,7 +14,8 @@ class AngularRoutesTest {
 
     @Test
     void fixtureRows() throws Exception {
-        Path root = Path.of(AngularRoutesTest.class.getResource("/fixtures/angular-routes").toURI());
+        Path root =
+                Path.of(AngularRoutesTest.class.getResource("/fixtures/angular-routes").toURI());
         List<String> files =
                 List.of(
                         "src/app/app.routes.ts",
@@ -31,10 +32,20 @@ class AngularRoutesTest {
                         "src/app/users/detail.component.ts",
                         "src/app/notroute.ts");
         List<String> rows =
-                new Symbols(Syntax.standard(), root, files, List.of()).screens().stream()
-                        .map(r -> r.path() + " " + r.component() + "@" + r.componentFile() + " " + r.file() + ":" + r.line())
-                        .sorted()
-                        .toList();
+                new Symbols(Syntax.standard(), root, files, List.of())
+                        .screens().stream()
+                                .map(r ->
+                                        r.path()
+                                                + " "
+                                                + r.component()
+                                                + "@"
+                                                + r.componentFile()
+                                                + " "
+                                                + r.file()
+                                                + ":"
+                                                + r.line())
+                                .sorted()
+                                .toList();
         assertEquals(
                 List.of(
                         "/ HomeComponent@src/app/home.component.ts src/app/app.routes.ts:7",

@@ -18,8 +18,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Top-level TypeScript {@code type} and {@code interface} declarations and schema consts
- * ({@code const X = z.object(...)}). Names only: no type is resolved.
+ * Top-level TypeScript {@code type} and {@code interface} declarations and schema consts ({@code
+ * const X = z.object(...)}). Names only: no type is resolved.
  */
 public final class Decls {
 
@@ -141,7 +141,9 @@ public final class Decls {
         }
     }
 
-    /** The identifier a call chain starts from ({@code z} in {@code z.object({}).strict}), or "". */
+    /**
+     * The identifier a call chain starts from ({@code z} in {@code z.object({}).strict}), or "".
+     */
     private static String root(WebNode n) {
         WebNode at = n;
         boolean member = false;

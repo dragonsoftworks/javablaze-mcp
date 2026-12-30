@@ -19,8 +19,10 @@ class FunctionalTest {
                 "package run.halo.app.core.extension.endpoint;\n"
                         + "public interface CustomEndpoint {\n"
                         + "  default GroupVersion groupVersion() {\n"
-                        + "    return GroupVersion.parseAPIVersion(\"api.console.halo.run/v1alpha1\");\n"
-                        + "  }\n}");
+                        + "    return"
+                        + " GroupVersion.parseAPIVersion(\"api.console.halo.run/v1alpha1\");\n"
+                        + "  }\n"
+                        + "}");
         Fixtures.write(
                 root,
                 "p/UserService.java",
@@ -28,16 +30,20 @@ class FunctionalTest {
         Fixtures.write(
                 root,
                 "p/UserEndpoint.java",
-                "package p;\n@Component\npublic class UserEndpoint implements CustomEndpoint {\n"
-                        + "  UserService users;\n"
-                        + "  RouterFunction<ServerResponse> endpoint() {\n"
-                        + "    return SpringdocRouteBuilder.route()\n"
-                        + "        .PUT(\"/users/-/password\", this::change, b -> b.x())\n"
-                        + "        .POST(\"/users/{name}/reset\", request -> { users.update(); return null; })\n"
-                        + "        .build();\n"
-                        + "  }\n"
-                        + "  Mono<ServerResponse> change(ServerRequest r) { users.update(); return null; }\n"
-                        + "}");
+                "package p;\n"
+                    + "@Component\n"
+                    + "public class UserEndpoint implements CustomEndpoint {\n"
+                    + "  UserService users;\n"
+                    + "  RouterFunction<ServerResponse> endpoint() {\n"
+                    + "    return SpringdocRouteBuilder.route()\n"
+                    + "        .PUT(\"/users/-/password\", this::change, b -> b.x())\n"
+                    + "        .POST(\"/users/{name}/reset\", request -> { users.update(); return"
+                    + " null; })\n"
+                    + "        .build();\n"
+                    + "  }\n"
+                    + "  Mono<ServerResponse> change(ServerRequest r) { users.update(); return"
+                    + " null; }\n"
+                    + "}");
         Fixtures.write(
                 root,
                 "p/Reset.java",
@@ -73,26 +79,36 @@ class FunctionalTest {
                 "package run.halo.app.core.extension.endpoint;\n"
                         + "public interface CustomEndpoint {\n"
                         + "  default GroupVersion groupVersion() {\n"
-                        + "    return GroupVersion.parseAPIVersion(\"api.console.halo.run/v1alpha1\");\n"
-                        + "  }\n}");
+                        + "    return"
+                        + " GroupVersion.parseAPIVersion(\"api.console.halo.run/v1alpha1\");\n"
+                        + "  }\n"
+                        + "}");
         Fixtures.write(
                 root,
                 "p/Own.java",
-                "package p;\n@Component\npublic class Own implements CustomEndpoint {\n"
-                        + "  GroupVersion groupVersion() { return new GroupVersion(\"api.halo.run\", \"v2\"); }\n"
-                        + "  RouterFunction<ServerResponse> endpoint() {\n"
-                        + "    return SpringdocRouteBuilder.route().POST(\"/own\", this::go).build();\n"
-                        + "  }\n"
-                        + "  Mono<ServerResponse> go(ServerRequest r) { return null; }\n}");
+                "package p;\n"
+                    + "@Component\n"
+                    + "public class Own implements CustomEndpoint {\n"
+                    + "  GroupVersion groupVersion() { return new GroupVersion(\"api.halo.run\","
+                    + " \"v2\"); }\n"
+                    + "  RouterFunction<ServerResponse> endpoint() {\n"
+                    + "    return SpringdocRouteBuilder.route().POST(\"/own\", this::go).build();\n"
+                    + "  }\n"
+                    + "  Mono<ServerResponse> go(ServerRequest r) { return null; }\n"
+                    + "}");
         Fixtures.write(
                 root,
                 "p/Computed.java",
-                "package p;\n@Component\npublic class Computed implements CustomEndpoint {\n"
+                "package p;\n"
+                        + "@Component\n"
+                        + "public class Computed implements CustomEndpoint {\n"
                         + "  GroupVersion groupVersion() { return Utils.of(new Thing()); }\n"
                         + "  RouterFunction<ServerResponse> endpoint() {\n"
-                        + "    return SpringdocRouteBuilder.route().POST(\"/computed\", this::go).build();\n"
+                        + "    return SpringdocRouteBuilder.route().POST(\"/computed\","
+                        + " this::go).build();\n"
                         + "  }\n"
-                        + "  Mono<ServerResponse> go(ServerRequest r) { return null; }\n}");
+                        + "  Mono<ServerResponse> go(ServerRequest r) { return null; }\n"
+                        + "}");
         String out = new Grammar(SourceIndex.build(root, 2)).answer("entry_points");
         assertTrue(out.contains("POST /apis/api.halo.run/v2/own"), out);
         assertTrue(!out.contains("api.console.halo.run/v1alpha1/computed"), out);
@@ -112,12 +128,15 @@ class FunctionalTest {
         Fixtures.write(
                 root,
                 "p/Orders.java",
-                "package p;\n@Component\npublic class Orders {\n"
+                "package p;\n"
+                        + "@Component\n"
+                        + "public class Orders {\n"
                         + "  static final String BASE = \"/orders\";\n"
                         + "  RouterFunction<ServerResponse> r(String dyn) {\n"
                         + "    return route()\n"
                         + "        .nest(\"/customers/{name}\", b -> b.GET(\"/x\", this::x))\n"
-                        + "        .nest(path(\"/inv\"), () -> route().POST(this::create).GET(\"/{id}\", this::x).build())\n"
+                        + "        .nest(path(\"/inv\"), () ->"
+                        + " route().POST(this::create).GET(\"/{id}\", this::x).build())\n"
                         + "        .nest(path(dyn), () -> route().GET(\"/y\", this::x).build())\n"
                         + "        .build();\n"
                         + "  }\n"

@@ -30,8 +30,7 @@ import java.util.stream.Stream;
 /** The TypeScript declarations of a project by name, and the places that use one. */
 public final class Symbols {
 
-    private static final String TOP =
-            "(program %s) (program (export_statement declaration: %s))";
+    private static final String TOP = "(program %s) (program (export_statement declaration: %s))";
     private static final String QUERY =
             query("(class_declaration name: (_) @class)")
                     + query("(abstract_class_declaration name: (_) @class)")
@@ -41,7 +40,9 @@ public final class Symbols {
                     + query("(function_declaration name: (_) @function)")
                     + query("(generator_function_declaration name: (_) @function)")
                     + query("(lexical_declaration (variable_declarator name: (identifier) @const))")
-                    + query("(ambient_declaration (lexical_declaration (variable_declarator name: (identifier) @const)))")
+                    + query(
+                            "(ambient_declaration (lexical_declaration (variable_declarator name:"
+                                    + " (identifier) @const)))")
                     + owned("class_declaration", "class_body", "public_field_definition")
                     + owned("class_declaration", "class_body", "method_definition")
                     + owned("class_declaration", "class_body", "abstract_method_signature")
@@ -56,7 +57,8 @@ public final class Symbols {
     }
 
     private static String owned(String owner, String body, String member) {
-        return "(%s name: (_) @owner body: (%s (%s name: (_) @member))) ".formatted(owner, body, member);
+        return "(%s name: (_) @owner body: (%s (%s name: (_) @member))) "
+                .formatted(owner, body, member);
     }
 
     private final Syntax syntax;
@@ -68,7 +70,16 @@ public final class Symbols {
 
     public Symbols(Syntax syntax, Path root, List<String> files, List<String> tests) {
         this.syntax = syntax;
-        this.project = new Project(syntax, new Resolve(syntax, root, Stream.concat(files.stream(), tests.stream()).toList()), root, files, tests);
+        this.project =
+                new Project(
+                        syntax,
+                        new Resolve(
+                                syntax,
+                                root,
+                                Stream.concat(files.stream(), tests.stream()).toList()),
+                        root,
+                        files,
+                        tests);
         this.types = new Types(project);
         this.components = new Components(project, types);
     }
@@ -97,7 +108,12 @@ public final class Symbols {
             if (member != null) {
                 String name = member.text();
                 if (name != null && !name.equals("constructor")) {
-                    out.add(new WebSymbol(row.get("owner").text() + "." + name, file, member.line(), "member"));
+                    out.add(
+                            new WebSymbol(
+                                    row.get("owner").text() + "." + name,
+                                    file,
+                                    member.line(),
+                                    "member"));
                 }
                 continue;
             }
@@ -120,9 +136,14 @@ public final class Symbols {
         return project.generated(d.file());
     }
 
-    /** The declaration around a line of a web file: the member of a class, else the top-level name. */
+    /**
+     * The declaration around a line of a web file: the member of a class, else the top-level name.
+     */
     public synchronized @Nullable WebSymbol around(String file, int line) {
-        Source s = project.texts.containsKey(file) && Project.code(file) && !project.generated(file) ? project.source(file) : null;
+        Source s =
+                project.texts.containsKey(file) && Project.code(file) && !project.generated(file)
+                        ? project.source(file)
+                        : null;
         if (s == null) {
             return null;
         }
@@ -154,12 +175,18 @@ public final class Symbols {
     /** The declaration around a use; a template belongs to its component. */
     public synchronized @Nullable WebSymbol around(WebUse use) {
         return use.template()
-                ? declared().stream().filter(d -> d.kind().equals("class") && d.name().equals(use.who())).findFirst().orElse(null)
+                ? declared().stream()
+                        .filter(d -> d.kind().equals("class") && d.name().equals(use.who()))
+                        .findFirst()
+                        .orElse(null)
                 : named(use.file(), use.who());
     }
 
     private @Nullable WebSymbol named(String file, String name) {
-        return declared().stream().filter(d -> d.file().equals(file) && d.name().equals(name)).findFirst().orElse(null);
+        return declared().stream()
+                .filter(d -> d.file().equals(file) && d.name().equals(name))
+                .findFirst()
+                .orElse(null);
     }
 
     /** The screens of an Angular router, sorted by place. */
@@ -205,7 +232,9 @@ public final class Symbols {
             Ty t =
                     d.is(Scopes.CLASSES) || d.is("interface_declaration", "enum_declaration")
                             ? new Ty.Inst(d, List.of())
-                            : d.is("type_alias_declaration") ? types.type(d.get("value"), Map.of()) : types.pattern(d);
+                            : d.is("type_alias_declaration")
+                                    ? types.type(d.get("value"), Map.of())
+                                    : types.pattern(d);
             out.addAll(types.members(t, member));
         }
         return out;
@@ -219,7 +248,10 @@ public final class Symbols {
     /** The lines of the declarations a walk of calls enters, by depth. */
     public synchronized Map<WebSpan, Integer> entered(List<WebSymbol> targets, int max) {
         Map<WebSpan, Integer> out = new LinkedHashMap<>();
-        new Callees(project, types).walk(nodes(targets), max).reached().forEach(r -> out.putIfAbsent(r.span(), r.depth()));
+        new Callees(project, types)
+                .walk(nodes(targets), max)
+                .reached()
+                .forEach(r -> out.putIfAbsent(r.span(), r.depth()));
         return out;
     }
 
@@ -234,14 +266,18 @@ public final class Symbols {
         for (WebSymbol t : targets) {
             int dot = t.name().indexOf('.');
             if (dot < 0) {
-                project.decls(new Symbol(t.file(), t.name(), false)).stream().map(Callees::declaration).forEach(out::add);
+                project.decls(new Symbol(t.file(), t.name(), false)).stream()
+                        .map(Callees::declaration)
+                        .forEach(out::add);
                 continue;
             }
             String member = t.name().substring(dot + 1);
             for (WebSymbol o : declared()) {
                 if (o.name().equals(t.name().substring(0, dot))) {
                     for (Types.Member m : membersOf(o, member)) {
-                        m.decls().stream().filter(d -> d.source.path.equals(t.file()) && !out.contains(d)).forEach(out::add);
+                        m.decls().stream()
+                                .filter(d -> d.source.path.equals(t.file()) && !out.contains(d))
+                                .forEach(out::add);
                     }
                 }
             }
@@ -258,7 +294,8 @@ public final class Symbols {
         if (dot < 0) {
             nameUses(target, out);
         } else {
-            memberUses(target, target.name().substring(0, dot), target.name().substring(dot + 1), out);
+            memberUses(
+                    target, target.name().substring(0, dot), target.name().substring(dot + 1), out);
         }
         List<WebUse> sorted = new ArrayList<>(out);
         sorted.sort(
@@ -272,7 +309,10 @@ public final class Symbols {
     private List<Source> holding(String word) {
         List<String> files =
                 project.texts.entrySet().stream()
-                        .filter(e -> Project.code(e.getKey()) && e.getValue().contains(word) && !project.generated(e.getKey()))
+                        .filter(e ->
+                                Project.code(e.getKey())
+                                        && e.getValue().contains(word)
+                                        && !project.generated(e.getKey()))
                         .map(Map.Entry::getKey)
                         .toList();
         project.warm(files);
@@ -291,12 +331,15 @@ public final class Symbols {
         Set<String> out = new TreeSet<>(Set.of(name));
         // regex: a text test; every name found is resolved after
         Pattern as = Pattern.compile("\\b" + Pattern.quote(name) + "\\s+as\\s+(\\w+)");
-        project.texts.forEach(
-                (file, text) -> {
-                    if (Project.code(file) && text.contains(name)) {
-                        as.matcher(text).results().map(m -> m.group(1)).filter(n -> !n.equals("const")).forEach(out::add);
-                    }
-                });
+        project.texts.forEach((file, text) -> {
+            if (Project.code(file) && text.contains(name)) {
+                as.matcher(text)
+                        .results()
+                        .map(m -> m.group(1))
+                        .filter(n -> !n.equals("const"))
+                        .forEach(out::add);
+            }
+        });
         return out;
     }
 
@@ -307,20 +350,20 @@ public final class Symbols {
         names.forEach(n -> files.addAll(holding(n)));
         for (Source s : files) {
             Set<String> locals = new HashSet<>();
-            if (!s.declared.containsKey(target.name()) && !s.imports.containsKey(target.name())
+            if (!s.declared.containsKey(target.name())
+                    && !s.imports.containsKey(target.name())
                     && wanted.equals(project.top(s, target.name()))) {
                 locals.add(target.name());
             }
             if (s.declared.containsKey(target.name()) && s.path.equals(target.file())) {
                 locals.add(target.name());
             }
-            s.imports.forEach(
-                    (local, i) -> {
-                        boolean may = names.contains(i.name()) || i.name().equals("default");
-                        if (may && wanted.equals(project.top(s, local))) {
-                            locals.add(local);
-                        }
-                    });
+            s.imports.forEach((local, i) -> {
+                boolean may = names.contains(i.name()) || i.name().equals("default");
+                if (may && wanted.equals(project.top(s, local))) {
+                    locals.add(local);
+                }
+            });
             for (String local : locals) {
                 for (Node n : s.leaves(local)) {
                     if (standsFor(n)) {
@@ -350,7 +393,11 @@ public final class Symbols {
         Node p = n.parent;
         boolean declares =
                 "name".equals(n.field)
-                        && (p.kind.endsWith("_declaration") || p.is("variable_declarator", "function_signature", "type_parameter"));
+                        && (p.kind.endsWith("_declaration")
+                                || p.is(
+                                        "variable_declarator",
+                                        "function_signature",
+                                        "type_parameter"));
         if (declares || Scopes.around(n, "import_statement", "export_clause") != null) {
             return false;
         }
@@ -368,7 +415,9 @@ public final class Symbols {
         }
         if (p.is("nested_type_identifier") && "name".equals(n.field) && p.get("module") != null) {
             Symbol m = project.top(n.source, p.get("module").text);
-            return m != null && !m.library() && "*".equals(m.name()) ? project.export(m.file(), n.text) : null;
+            return m != null && !m.library() && "*".equals(m.name())
+                    ? project.export(m.file(), n.text)
+                    : null;
         }
         Ty on = null;
         if (p.is("member_expression") && "property".equals(n.field)) {
@@ -472,13 +521,17 @@ public final class Symbols {
             on = types.pattern(p.is("object_pattern") ? p : p.parent);
         } else if (p.is("pair_pattern") && "key".equals(n.field)) {
             on = types.pattern(p.parent);
-        } else if (p.is("pair", "method_definition") && p.parent.is("object") || n.is("shorthand_property_identifier")) {
+        } else if (p.is("pair", "method_definition") && p.parent.is("object")
+                || n.is("shorthand_property_identifier")) {
             on = types.expected(n.is("shorthand_property_identifier") ? p : p.parent);
         } else if (n.is("identifier") && !isBinding(n)) {
             Node local = Scopes.local(n, name);
             if (local != null) {
                 // a parameter that is a property too
-                return decls.stream().anyMatch(d -> d.is("required_parameter", "optional_parameter") && local.parent == d);
+                return decls.stream()
+                        .anyMatch(d ->
+                                d.is("required_parameter", "optional_parameter")
+                                        && local.parent == d);
             }
             if (n.source.component != null) {
                 on = new Ty.Inst(n.source.component, List.of());
@@ -493,10 +546,13 @@ public final class Symbols {
     }
 
     private static boolean isBinding(Node n) {
-        return "name".equals(n.field) && n.parent.is("variable_declarator") || "pattern".equals(n.field);
+        return "name".equals(n.field) && n.parent.is("variable_declarator")
+                || "pattern".equals(n.field);
     }
 
-    /** Whether one of the owners stands above or below another type that declares the same member. */
+    /**
+     * Whether one of the owners stands above or below another type that declares the same member.
+     */
     private boolean related(Node found, String name, Set<Node> owners) {
         for (Node o : owners) {
             if (above(found, o, 0) || above(o, found, 0)) {
@@ -518,7 +574,10 @@ public final class Symbols {
         return false;
     }
 
-    /** The attribute names that bind a member: its alias or its name, and the change event of a model. */
+    /**
+     * The attribute names that bind a member: its alias or its name, and the change event of a
+     * model.
+     */
     private static Set<String> boundAs(String name, Set<Node> decls) {
         Set<String> out = new HashSet<>();
         for (Node d : decls) {
@@ -535,7 +594,9 @@ public final class Symbols {
             }
             for (Node deco : d.children) {
                 Node in = deco.is("decorator") ? deco.first() : null;
-                if (in != null && in.is("call_expression") && in.get("function").text.matches("Input|Output")) {
+                if (in != null
+                        && in.is("call_expression")
+                        && in.get("function").text.matches("Input|Output")) {
                     maker = "input";
                     List<Node> args = Types.arguments(in);
                     as = args.isEmpty() ? as : args.get(0).string();
@@ -562,7 +623,13 @@ public final class Symbols {
                 for (Template.Attribute a : e.attributes()) {
                     String plain = Selector.plain(a.name());
                     if (bound.contains(plain) && target.selector.matches(e)) {
-                        out.add(new WebUse(c.file, a.line(), c.name, project.test(c.decl.source.path), true));
+                        out.add(
+                                new WebUse(
+                                        c.file,
+                                        a.line(),
+                                        c.name,
+                                        project.test(c.decl.source.path),
+                                        true));
                     }
                 }
             }
@@ -591,7 +658,10 @@ public final class Symbols {
             boolean inClass = p.parent != null && p.parent.is("class_body", "interface_body");
             if (inClass && name != null) {
                 member = Scopes.nameText(name);
-            } else if (p.is("variable_declarator") && name != null && name.is("identifier") && topLevel(p.parent)) {
+            } else if (p.is("variable_declarator")
+                    && name != null
+                    && name.is("identifier")
+                    && topLevel(p.parent)) {
                 top = name.text;
             } else if (name != null && topLevel(p) && !p.is("variable_declarator")) {
                 top = name.text;
@@ -606,6 +676,7 @@ public final class Symbols {
 
     private static boolean topLevel(Node n) {
         Node p = n.parent;
-        return p != null && (p.parent == null || (p.is("export_statement") && p.parent.parent == null));
+        return p != null
+                && (p.parent == null || (p.is("export_statement") && p.parent.parent == null));
     }
 }

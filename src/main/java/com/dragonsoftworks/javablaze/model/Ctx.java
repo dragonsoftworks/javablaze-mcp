@@ -29,7 +29,9 @@ public final class Ctx {
         return locals.containsKey(name);
     }
 
-    /** The type of the declaration covering {@code pos}; null when none; Unknown when two differ. */
+    /**
+     * The type of the declaration covering {@code pos}; null when none; Unknown when two differ.
+     */
     public TExpr localAt(String name, int pos) {
         TExpr found = null;
         for (Decl d : locals.getOrDefault(name, List.of())) {

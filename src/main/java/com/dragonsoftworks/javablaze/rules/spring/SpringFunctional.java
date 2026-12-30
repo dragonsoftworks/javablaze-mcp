@@ -295,17 +295,7 @@ public final class SpringFunctional {
                 int end = line.applyAsInt(handler.sourceEnd);
                 out.add(new Route(verb, path, file, l, null, owner, null, end, enclosing));
             } else {
-                out.add(
-                        new Route(
-                                verb,
-                                path,
-                                file,
-                                l,
-                                null,
-                                owner,
-                                null,
-                                0,
-                                enclosing));
+                out.add(new Route(verb, path, file, l, null, owner, null, 0, enclosing));
             }
         }
 

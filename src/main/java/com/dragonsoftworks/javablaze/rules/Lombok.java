@@ -38,8 +38,15 @@ public record Lombok(FFile file, IntUnaryOperator line) {
     /** The annotations that add a {@code log} field. */
     private static final Set<String> LOGGED =
             Set.of(
-                    "Slf4j", "XSlf4j", "Log", "Log4j", "Log4j2", "CommonsLog", "JBossLog",
-                    "Flogger", "CustomLog");
+                    "Slf4j",
+                    "XSlf4j",
+                    "Log",
+                    "Log4j",
+                    "Log4j2",
+                    "CommonsLog",
+                    "JBossLog",
+                    "Flogger",
+                    "CustomLog");
 
     public static void synthesize(TypeDeclaration td, FType t, FFile file, IntUnaryOperator line) {
         new Lombok(file, line).run(td, t);
@@ -83,24 +90,32 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         if (t.annotations.contains("NoArgsConstructor")) {
             constructor(t, List.of());
         }
-        if (t.annotations.contains("RequiredArgsConstructor") || (byDefault && !t.annotations.contains("Value"))) {
+        if (t.annotations.contains("RequiredArgsConstructor")
+                || (byDefault && !t.annotations.contains("Value"))) {
             constructor(t, fields(td, t, true));
         }
-        if (t.annotations.contains("AllArgsConstructor") || (byDefault && t.annotations.contains("Value"))) {
+        if (t.annotations.contains("AllArgsConstructor")
+                || (byDefault && t.annotations.contains("Value"))) {
             constructor(t, fields(td, t, false));
         }
     }
 
-    /** The fields a constructor takes: those without a value, and for a required one only the final or non-null. */
+    /**
+     * The fields a constructor takes: those without a value, and for a required one only the final
+     * or non-null.
+     */
     private static List<FieldDeclaration> fields(TypeDeclaration td, FType t, boolean required) {
         List<FieldDeclaration> out = new ArrayList<>();
         for (FieldDeclaration f : td.fields == null ? new FieldDeclaration[0] : td.fields) {
             if (f.type == null || f.name == null || f.isStatic()) {
                 continue;
             }
-            boolean fin = (f.modifiers & ClassFileConstants.AccFinal) != 0 || t.annotations.contains("Value");
+            boolean fin =
+                    (f.modifiers & ClassFileConstants.AccFinal) != 0
+                            || t.annotations.contains("Value");
             boolean open = f.initialization == null;
-            boolean must = open && (fin || Names.annotationNames(f.annotations).contains("NonNull"));
+            boolean must =
+                    open && (fin || Names.annotationNames(f.annotations).contains("NonNull"));
             if (required ? must : open || !fin) {
                 out.add(f);
             }
@@ -151,11 +166,13 @@ public record Lombok(FFile file, IntUnaryOperator line) {
         }
         for (RecordComponent rc : td.recordComponents) {
             String name = new String(rc.name);
-            String ty =
-                    Names.written(rc.type);
+            String ty = Names.written(rc.type);
             int at = line.applyAsInt(rc.sourceStart);
             t.addMember(
-                    name, ty, at, Names.typeArgs(rc.type),
+                    name,
+                    ty,
+                    at,
+                    Names.typeArgs(rc.type),
                     line.applyAsInt(rc.declarationSourceStart),
                     line.applyAsInt(rc.declarationSourceEnd));
             FMethod acc = synth(t, name, List.of(), ty, line.applyAsInt(rc.sourceStart), taken);

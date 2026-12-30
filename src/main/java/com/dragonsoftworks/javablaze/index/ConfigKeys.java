@@ -97,7 +97,9 @@ public final class ConfigKeys {
             }
         }
 
-        /** Keys a method's annotations (schedules) and parameters read, bound to the method's name. */
+        /**
+         * Keys a method's annotations (schedules) and parameters read, bound to the method's name.
+         */
         public void methodKeys(FType t, AbstractMethodDeclaration md, String name) {
             if (md.arguments != null) {
                 for (Argument p : md.arguments) {
@@ -167,7 +169,10 @@ public final class ConfigKeys {
 
     /** Key spelling as Spring binds it: case, dashes and underscores do not count. */
     public static String norm(String key) {
-        return key.toLowerCase(Locale.ROOT).replace("-", "").replace("_", "").replaceAll("\\[\\d*]", "");
+        return key.toLowerCase(Locale.ROOT)
+                .replace("-", "")
+                .replace("_", "")
+                .replaceAll("\\[\\d*]", "");
     }
 
     private static boolean accessor(FMethod m, String field) {
@@ -207,7 +212,8 @@ public final class ConfigKeys {
     /** A type's fields under a prefix, and those of the project types they have. */
     private void nested(FType t, String prefix, List<FType> path, List<Bound> out) {
         for (FMember m : t.members) {
-            if (t.statics.contains(m.name()) || t.binds.stream().anyMatch(b -> b.field().equals(m.name()))) {
+            if (t.statics.contains(m.name())
+                    || t.binds.stream().anyMatch(b -> b.field().equals(m.name()))) {
                 continue;
             }
             String key = prefix + "." + Binder.kebab(m.name());
@@ -217,7 +223,10 @@ public final class ConfigKeys {
                 type = m.args().get(0);
             }
             List<FType> of = type == null ? List.of() : typing.named(type, t.file, t);
-            if (of.size() != 1 || of.get(0).isEnum || of.get(0).isInterface || path.contains(of.get(0))) {
+            if (of.size() != 1
+                    || of.get(0).isEnum
+                    || of.get(0).isInterface
+                    || path.contains(of.get(0))) {
                 continue;
             }
             FType inner = of.get(0);

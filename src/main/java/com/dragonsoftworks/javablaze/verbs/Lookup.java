@@ -10,9 +10,9 @@ import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.MemberUse;
 import com.dragonsoftworks.javablaze.model.Route;
-import com.dragonsoftworks.javablaze.model.web.WebSymbol;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TypeUse;
+import com.dragonsoftworks.javablaze.model.web.WebSymbol;
 import com.dragonsoftworks.javablaze.rules.spring.SpringListeners;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
@@ -81,7 +81,9 @@ final class Lookup {
 
     /** Whether a name stands for a method, a type or a member of the Java code. */
     boolean inJava(String name) {
-        return !findMethods(name).isEmpty() || !findTypes(name).isEmpty() || !findMembers(name).isEmpty();
+        return !findMethods(name).isEmpty()
+                || !findTypes(name).isEmpty()
+                || !findMembers(name).isEmpty();
     }
 
     /** A call site that reaches a target; the tag says which overload it binds to. */
@@ -135,7 +137,9 @@ final class Lookup {
         return new Target(head.substring(0, dot), head.substring(dot + 1), cleaned);
     }
 
-    /** A signature without spaces or type arguments; {@code Collection<String>} reads Collection. */
+    /**
+     * A signature without spaces or type arguments; {@code Collection<String>} reads Collection.
+     */
     private static String normalizeSig(String sig) {
         StringBuilder out = new StringBuilder();
         int depth = 0;
@@ -264,14 +268,16 @@ final class Lookup {
 
     private static void addNamed(List<FMethod> out, FType type, Target t) {
         for (FMethod m : type.methods) {
-            if (m.name.equals(t.member())
-                    && (t.sig() == null || written(m, t.sig()))) {
+            if (m.name.equals(t.member()) && (t.sig() == null || written(m, t.sig()))) {
                 out.add(m);
             }
         }
     }
 
-    /** Whether the signature is the method's; its varargs type may be written {@code T[]} or {@code T...}. */
+    /**
+     * Whether the signature is the method's; its varargs type may be written {@code T[]} or {@code
+     * T...}.
+     */
     private static boolean written(FMethod m, String sig) {
         String params = String.join(",", m.params);
         return params.equals(sig)
@@ -381,8 +387,14 @@ final class Lookup {
 
     /** One real name from the index that a misspelling could mean. */
     private record Suggestion(
-            String name, String file, int line, boolean type, String simple,
-            String member, String owner, String ownerFqn) {}
+            String name,
+            String file,
+            int line,
+            boolean type,
+            String simple,
+            String member,
+            String owner,
+            String ownerFqn) {}
 
     private record Pick(Suggestion s, int tier, int rank, int distance, int shared) {}
 
@@ -410,7 +422,10 @@ final class Lookup {
         return out.toString();
     }
 
-    /** The keys that share the most leading parts with a dotted lower-case name; none for other names. */
+    /**
+     * The keys that share the most leading parts with a dotted lower-case name; none for other
+     * names.
+     */
     private List<Pick> nearKeys(String asked) {
         // regex: tells a config key from a Java name
         if (!asked.matches("[a-z][a-z0-9-]*(\\.[A-Za-z0-9_\\[\\]-]+)+")) {
@@ -440,7 +455,13 @@ final class Lookup {
                 line = lines.get(0).line();
             }
             Suggestion s = new Suggestion(key, file, line, false, "", null, null, null);
-            picks.add(new Pick(s, want.length + is.length - 2 * shared, 0, distance(asked, key), shared));
+            picks.add(
+                    new Pick(
+                            s,
+                            want.length + is.length - 2 * shared,
+                            0,
+                            distance(asked, key),
+                            shared));
         }
         picks.sort(
                 Comparator.comparingInt(Pick::tier)
@@ -469,8 +490,7 @@ final class Lookup {
         String bare = dot < 0 && !head.isEmpty() && !asked.endsWith("::new") ? head : null;
         boolean constructor = paren > 0 && dot < 0 && Character.isUpperCase(head.charAt(0));
         String askedOwnerRaw = dot > 0 ? head.substring(0, dot) : (constructor ? head : null);
-        String askedMember =
-                constructor ? "<init>" : (dot > 0 ? head.substring(dot + 1) : null);
+        String askedMember = constructor ? "<init>" : (dot > 0 ? head.substring(dot + 1) : null);
         String headSimple = Names.simple(head);
         String askedOwnerSimple = askedOwnerRaw == null ? null : Names.simple(askedOwnerRaw);
         String askedType = askedOwnerRaw != null ? askedOwnerSimple : headSimple;
@@ -481,16 +501,13 @@ final class Lookup {
         String askedTypeLow = askedType.toLowerCase(Locale.ROOT);
         String askedOwnerLow =
                 askedOwnerSimple == null ? null : askedOwnerSimple.toLowerCase(Locale.ROOT);
-        String askedMemberLow =
-                askedMember == null ? null : askedMember.toLowerCase(Locale.ROOT);
+        String askedMemberLow = askedMember == null ? null : askedMember.toLowerCase(Locale.ROOT);
         List<Suggestion> all = new ArrayList<>();
         for (FType t : index.allTypes()) {
             if (t.simple.startsWith("<anon")) {
                 continue;
             }
-            all.add(
-                    new Suggestion(
-                            t.fqn, t.file.path, t.line, true, t.simple, null, null, null));
+            all.add(new Suggestion(t.fqn, t.file.path, t.line, true, t.simple, null, null, null));
             for (FMethod m : t.methods) {
                 all.add(
                         new Suggestion(
@@ -524,13 +541,21 @@ final class Lookup {
             int at = d.name().lastIndexOf('.');
             if (at < 0) {
                 webTypes.add(d.name());
-                all.add(new Suggestion(d.name(), d.file(), d.line(), true, d.name(), null, null, null));
+                all.add(
+                        new Suggestion(
+                                d.name(), d.file(), d.line(), true, d.name(), null, null, null));
             } else {
                 String owner = d.name().substring(0, at);
                 all.add(
                         new Suggestion(
-                                d.name(), d.file(), d.line(), false, owner,
-                                d.name().substring(at + 1), owner, owner));
+                                d.name(),
+                                d.file(),
+                                d.line(),
+                                false,
+                                owner,
+                                d.name().substring(at + 1),
+                                owner,
+                                owner));
             }
         }
         if (askedOwnerRaw != null && webTypes.contains(askedOwnerRaw)) {
@@ -549,8 +574,7 @@ final class Lookup {
             if (!s.type() && !ownerSame && !related) {
                 continue;
             }
-            boolean typeItself =
-                    s.type() && askedTypeExists && askedTypeFqns.contains(s.name());
+            boolean typeItself = s.type() && askedTypeExists && askedTypeFqns.contains(s.name());
             if (typeItself) {
                 continue;
             }
@@ -643,14 +667,18 @@ final class Lookup {
         return out;
     }
 
-    /** The routes closest to a path that is none: the same path first, then those that share its first segments. */
+    /**
+     * The routes closest to a path that is none: the same path first, then those that share its
+     * first segments.
+     */
     private List<Pick> nearRoutes(String verb, String path) {
         String[] asked = segments(path);
         List<Pick> picks = new ArrayList<>();
         for (Route r : index.routes()) {
             String[] is = segments(r.path());
             int shared = 0;
-            while (shared < Math.min(asked.length, is.length) && sameSegment(asked[shared], is[shared])) {
+            while (shared < Math.min(asked.length, is.length)
+                    && sameSegment(asked[shared], is[shared])) {
                 shared++;
             }
             if (shared < Math.min(2, asked.length)) {
@@ -659,8 +687,21 @@ final class Lookup {
             int apart = asked.length + is.length - 2 * shared;
             Suggestion s =
                     new Suggestion(
-                            r.verb() + " " + r.path(), r.file(), r.line(), false, "", null, null, null);
-            picks.add(new Pick(s, apart, r.verb().equals(verb) ? 0 : 1, distance(path, r.path()), shared));
+                            r.verb() + " " + r.path(),
+                            r.file(),
+                            r.line(),
+                            false,
+                            "",
+                            null,
+                            null,
+                            null);
+            picks.add(
+                    new Pick(
+                            s,
+                            apart,
+                            r.verb().equals(verb) ? 0 : 1,
+                            distance(path, r.path()),
+                            shared));
         }
         picks.sort(
                 Comparator.comparingInt(Pick::tier)
@@ -678,7 +719,9 @@ final class Lookup {
     }
 
     private static boolean sameSegment(String asked, String is) {
-        return is.startsWith("{") || asked.startsWith("{") || smallDistance(asked.toLowerCase(Locale.ROOT), is);
+        return is.startsWith("{")
+                || asked.startsWith("{")
+                || smallDistance(asked.toLowerCase(Locale.ROOT), is);
     }
 
     private static boolean ownerMatches(Suggestion s, String owner) {
@@ -903,7 +946,8 @@ final class Lookup {
         List<TypeUse> rows =
                 (test ? index.testTypeUses(simple) : index.typeUses(simple))
                         .stream()
-                                .filter(u -> typing.typesNamed(u).stream().anyMatch(types::contains))
+                                .filter(u ->
+                                        typing.typesNamed(u).stream().anyMatch(types::contains))
                                 .toList();
         return byPosition(rows, u -> u.ctx().file.path, TypeUse::line);
     }

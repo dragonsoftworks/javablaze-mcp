@@ -27,7 +27,8 @@ class MemberExtractTest {
                 root.resolve("src/Rec.java"), "package p; record Rec(int hour, String[] tags) {}");
         Files.writeString(
                 root.resolve("src/Use.java"),
-                "package p; class Use { Object a(Mode m) { int x = 1; return Mode.FAST == m ? m.label : x; } }");
+                "package p; class Use { Object a(Mode m) { int x = 1; return Mode.FAST == m ?"
+                        + " m.label : x; } }");
         Files.writeString(
                 root.resolve("src/test/UseTest.java"),
                 "package p; class UseTest { Object b() { return Mode.SLOW; } }");

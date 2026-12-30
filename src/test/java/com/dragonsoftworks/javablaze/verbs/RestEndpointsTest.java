@@ -102,11 +102,12 @@ class RestEndpointsTest {
                         root,
                         "p/CustomerClient.java",
                         "package p;\n"
-                                + "import jakarta.ws.rs.GET;\n"
-                                + "import jakarta.ws.rs.Path;\n"
-                                + "import org.eclipse.microprofile.rest.client.inject.RegisterRestClient;\n"
-                                + "@RegisterRestClient @Path(\"/customers\")\n"
-                                + "public interface CustomerClient { @GET Customer find(); }\n");
+                            + "import jakarta.ws.rs.GET;\n"
+                            + "import jakarta.ws.rs.Path;\n"
+                            + "import"
+                            + " org.eclipse.microprofile.rest.client.inject.RegisterRestClient;\n"
+                            + "@RegisterRestClient @Path(\"/customers\")\n"
+                            + "public interface CustomerClient { @GET Customer find(); }\n");
         assertFalse(out.contains("CustomerClient"), out);
     }
 
@@ -120,7 +121,8 @@ class RestEndpointsTest {
                                 + "import org.springframework.cloud.openfeign.FeignClient;\n"
                                 + "import org.springframework.web.bind.annotation.GetMapping;\n"
                                 + "@FeignClient(name = \"customers\")\n"
-                                + "public interface CustomerClient { @GetMapping(\"/c\") Customer find(); }\n");
+                                + "public interface CustomerClient { @GetMapping(\"/c\") Customer"
+                                + " find(); }\n");
         assertFalse(out.contains("CustomerClient"), out);
     }
 }

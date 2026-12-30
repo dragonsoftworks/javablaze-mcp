@@ -56,7 +56,8 @@ class ReceiverTypingTest {
         for (Site s : index.sites(name)) {
             boolean near =
                     typing.resolve(s).candidates().stream()
-                            .anyMatch(c -> typing.reaches(c, target) || typing.overloadOf(c, target));
+                            .anyMatch(
+                                    c -> typing.reaches(c, target) || typing.overloadOf(c, target));
             if (near && typing.bindOverload(s, target, List.of(target)).binds()) {
                 out.add(s.line);
             }
@@ -117,7 +118,9 @@ class ReceiverTypingTest {
                 targets(
                         "key",
                         "class Msg { String key() { return \"\"; } }",
-                        "class Bag { void each(java.util.function.Consumer<java.util.Map.Entry<String, String>> c) {} }",
+                        "class Bag { void"
+                                + " each(java.util.function.Consumer<java.util.Map.Entry<String,"
+                                + " String>> c) {} }",
                         "class Use { void f(Bag b) { b.each(e -> e.key()); } }");
         assertEquals(List.of("-"), got);
     }
@@ -140,7 +143,10 @@ class ReceiverTypingTest {
                         "id",
                         "interface HasId { int id(); }",
                         "class Other { int id() { return 1; } }",
-                        "class Svc<E extends HasId> {\n E held;\n void f(E e) { e.id(); held.id(); }\n}");
+                        "class Svc<E extends HasId> {\n"
+                                + " E held;\n"
+                                + " void f(E e) { e.id(); held.id(); }\n"
+                                + "}");
         assertEquals(List.of("HasId.id()", "HasId.id()"), got);
     }
 
@@ -161,7 +167,12 @@ class ReceiverTypingTest {
                         "key",
                         "class Msg { String key() { return \"\"; } }",
                         "class Other { String key() { return \"\"; } }",
-                        "class Use {\n void f(Msg[] a, Msg[][] b) {\n a[0].key();\n b[0][1].key();\n }\n}");
+                        "class Use {\n"
+                                + " void f(Msg[] a, Msg[][] b) {\n"
+                                + " a[0].key();\n"
+                                + " b[0][1].key();\n"
+                                + " }\n"
+                                + "}");
         assertEquals(List.of("Msg.key()", "Msg.key()"), got);
     }
 
@@ -182,12 +193,15 @@ class ReceiverTypingTest {
                         "ship",
                         "class Order { void ship() {} }",
                         "class Source { Order get() { return null; } }",
-                        "class Use {\n void f(java.util.Map<String, Order> m, java.util.Optional<Order> o, Source s) {\n"
-                                + "  m.get(\"x\").ship();\n"
-                                + "  o.orElseThrow().ship();\n"
-                                + "  var order = Objects.requireNonNull(s.get());\n"
-                                + "  order.ship();\n"
-                                + " }\n}");
+                        "class Use {\n"
+                            + " void f(java.util.Map<String, Order> m, java.util.Optional<Order> o,"
+                            + " Source s) {\n"
+                            + "  m.get(\"x\").ship();\n"
+                            + "  o.orElseThrow().ship();\n"
+                            + "  var order = Objects.requireNonNull(s.get());\n"
+                            + "  order.ship();\n"
+                            + " }\n"
+                            + "}");
         assertEquals(List.of("Order.ship()", "Order.ship()", "Order.ship()"), got);
     }
 
@@ -212,9 +226,11 @@ class ReceiverTypingTest {
                         "ship",
                         "class Order { void ship() {} }",
                         "@lombok.Data class Customer { java.util.List<Order> orders; }",
-                        "class Use {\n void f(Customer c) {\n"
-                                + "  c.getOrders().stream().filter(o -> { o.ship(); return true; });\n"
-                                + " }\n}");
+                        "class Use {\n"
+                            + " void f(Customer c) {\n"
+                            + "  c.getOrders().stream().filter(o -> { o.ship(); return true; });\n"
+                            + " }\n"
+                            + "}");
         assertEquals(List.of("Order.ship()"), got);
     }
 
@@ -228,16 +244,18 @@ class ReceiverTypingTest {
                         "interface Work<R> { R run() throws Exception; }",
                         "class Source { Order get() { return null; } }",
                         "class Use {\n"
-                                + " <T> T in(int site, java.util.function.Supplier<T> work) { return work.get(); }\n"
-                                + " <T> T as(Work<T> work) { return null; }\n"
-                                + " <T> java.util.List<T> all(Class<T> type) { return null; }\n"
-                                + " void f(Source s) {\n"
-                                + "  in(1, () -> s.get()).ship();\n"
-                                + "  in(1, s::get).ship();\n"
-                                + "  as(() -> { return s.get(); }).ship();\n"
-                                + "  all(Order.class).getFirst().ship();\n"
-                                + "  ArgumentCaptor.forClass(Order.class).getValue().ship();\n"
-                                + " }\n}");
+                            + " <T> T in(int site, java.util.function.Supplier<T> work) { return"
+                            + " work.get(); }\n"
+                            + " <T> T as(Work<T> work) { return null; }\n"
+                            + " <T> java.util.List<T> all(Class<T> type) { return null; }\n"
+                            + " void f(Source s) {\n"
+                            + "  in(1, () -> s.get()).ship();\n"
+                            + "  in(1, s::get).ship();\n"
+                            + "  as(() -> { return s.get(); }).ship();\n"
+                            + "  all(Order.class).getFirst().ship();\n"
+                            + "  ArgumentCaptor.forClass(Order.class).getValue().ship();\n"
+                            + " }\n"
+                            + "}");
         assertEquals(java.util.Collections.nCopies(5, "Order.ship()"), got);
     }
 
@@ -259,7 +277,8 @@ class ReceiverTypingTest {
                 targets(
                         "ship",
                         "class Order { void ship(int a, int b) {} }",
-                        "class Use { java.util.function.Consumer<?> f() { return box -> box.ship(1); } }");
+                        "class Use { java.util.function.Consumer<?> f() { return box ->"
+                                + " box.ship(1); } }");
         assertEquals(List.of("-"), got);
     }
 }

@@ -50,7 +50,9 @@ class WebCallsTest {
     void callsFollowsWebCodeIntoTheRouteItRequests(@TempDir Path root) throws Exception {
         String reply = project(root).answer("calls show");
         assertTrue(reply.contains("web/src/cart.ts:13  load\n"), reply);
-        assertTrue(reply.contains("web/src/cart.ts:5  GET /api/orders -> Orders.all  [depth 2]"), reply);
+        assertTrue(
+                reply.contains("web/src/cart.ts:5  GET /api/orders -> Orders.all  [depth 2]"),
+                reply);
         assertTrue(reply.contains("web/src/cart.ts:6  round  [depth 2]"), reply);
     }
 

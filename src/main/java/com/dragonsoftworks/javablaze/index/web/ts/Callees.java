@@ -32,7 +32,10 @@ final class Callees {
 
     private record Target(Node decl, String name) {}
 
-    /** The calls in the declarations, then in what they call, level by level; nothing is entered twice. */
+    /**
+     * The calls in the declarations, then in what they call, level by level; nothing is entered
+     * twice.
+     */
     Walk walk(List<Node> from, int max) {
         Walk out = new Walk(new ArrayList<>(), new ArrayList<>());
         Set<Node> seen = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -43,17 +46,26 @@ final class Callees {
             for (Node d : level) {
                 out.reached().add(new Reached(span("", d), depth));
                 int at = depth;
-                d.walk(
-                        n -> {
-                            List<Target> to = targets(n);
-                            for (Target t : to) {
-                                boolean generated = project.generated(t.decl().source.path);
-                                out.calls().add(new WebCall(d.source.path, nameLine(n), t.name(), at, generated));
-                                if (to.size() == 1 && !generated && !t.name().startsWith("new ") && seen.add(t.decl())) {
-                                    next.add(t.decl());
-                                }
-                            }
-                        });
+                d.walk(n -> {
+                    List<Target> to = targets(n);
+                    for (Target t : to) {
+                        boolean generated = project.generated(t.decl().source.path);
+                        out.calls()
+                                .add(
+                                        new WebCall(
+                                                d.source.path,
+                                                nameLine(n),
+                                                t.name(),
+                                                at,
+                                                generated));
+                        if (to.size() == 1
+                                && !generated
+                                && !t.name().startsWith("new ")
+                                && seen.add(t.decl())) {
+                            next.add(t.decl());
+                        }
+                    }
+                });
             }
             level = next;
         }
@@ -75,7 +87,11 @@ final class Callees {
                     case "jsx_opening_element", "jsx_self_closing_element" -> n.get("name");
                     default -> null;
                 };
-        while (f != null && f.is("parenthesized_expression", "non_null_expression", "instantiation_expression")) {
+        while (f != null
+                && f.is(
+                        "parenthesized_expression",
+                        "non_null_expression",
+                        "instantiation_expression")) {
             f = f.first();
         }
         return f;
@@ -88,7 +104,8 @@ final class Callees {
         }
         if (f.is("identifier")) {
             boolean element = n.kind.startsWith("jsx");
-            if (Scopes.local(f, f.text) != null || (element && !Character.isUpperCase(f.text.charAt(0)))) {
+            if (Scopes.local(f, f.text) != null
+                    || (element && !Character.isUpperCase(f.text.charAt(0)))) {
                 return List.of();
             }
             return top(project.top(n.source, f.text), n.is("new_expression"));
@@ -105,7 +122,9 @@ final class Callees {
         for (Types.Member m : types.members(on, name)) {
             Node d = m.decls().get(m.decls().size() - 1);
             Node owner = m.owner().get("name");
-            Target t = new Target(d, (owner == null ? Symbols.who(m.owner()) : owner.text) + "." + name);
+            Target t =
+                    new Target(
+                            d, (owner == null ? Symbols.who(m.owner()) : owner.text) + "." + name);
             if (!out.contains(t)) {
                 out.add(t);
             }
@@ -115,7 +134,9 @@ final class Callees {
 
     /** The declaration a declared name or value stands in: {@code x = ...} for a constant. */
     static Node declaration(Node d) {
-        for (Node n = d; n != null && !n.is("statement_block", "class_body", "program"); n = n.parent) {
+        for (Node n = d;
+                n != null && !n.is("statement_block", "class_body", "program");
+                n = n.parent) {
             if (n.is("variable_declarator")) {
                 return n;
             }
@@ -139,7 +160,11 @@ final class Callees {
     WebSpan span(String name, Node decl) {
         Node whole = decl;
         while (whole.parent != null
-                && whole.parent.is("lexical_declaration", "variable_declaration", "ambient_declaration", "export_statement")) {
+                && whole.parent.is(
+                        "lexical_declaration",
+                        "variable_declaration",
+                        "ambient_declaration",
+                        "export_statement")) {
             whole = whole.parent;
         }
         String text = project.texts.getOrDefault(decl.source.path, "");
@@ -156,8 +181,10 @@ final class Callees {
                 continue;
             }
             // a comment after code on its line belongs to that code
-            boolean own = before.is("decorator") || (before.is("comment") && leads(bytes, before.start));
-            // a doc comment belongs to what follows, also past a blank line, and nothing over it does
+            boolean own =
+                    before.is("decorator") || (before.is("comment") && leads(bytes, before.start));
+            // a doc comment belongs to what follows, also past a blank line, and nothing over it
+            // does
             boolean doc = own && before.is("comment") && before.text.startsWith("/**");
             if (!own || (!doc && lastLine(before, bytes) < first - 1)) {
                 break;

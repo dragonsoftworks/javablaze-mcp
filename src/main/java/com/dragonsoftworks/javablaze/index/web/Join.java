@@ -149,7 +149,8 @@ public final class Join {
     /** How many unknown parts stand before {@code end} in a segment. */
     private static int unknowns(String segment, int end) {
         int count = 0;
-        for (int at = segment.indexOf("{}"); at >= 0 && at < end;
+        for (int at = segment.indexOf("{}");
+                at >= 0 && at < end;
                 at = segment.indexOf("{}", at + 2)) {
             count++;
         }
@@ -191,7 +192,9 @@ public final class Join {
         return !(unknownFacesLiteral && literalFacesWildcard);
     }
 
-    /** The path with every wildcard segment as {@code {}}, or null when it has no literal segment. */
+    /**
+     * The path with every wildcard segment as {@code {}}, or null when it has no literal segment.
+     */
     static @Nullable String normal(String path) {
         if (!path.startsWith("/") || path.contains("?") || path.contains("#")) {
             return null;

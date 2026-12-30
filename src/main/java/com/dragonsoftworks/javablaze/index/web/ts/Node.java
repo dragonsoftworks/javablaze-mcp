@@ -8,8 +8,8 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 /**
- * One node of a parsed TypeScript file with the way up. A punctuation token keeps its kind only: its
- * offsets are 0.
+ * One node of a parsed TypeScript file with the way up. A punctuation token keeps its kind only:
+ * its offsets are 0.
  */
 public final class Node {
 

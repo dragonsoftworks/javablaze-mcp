@@ -70,10 +70,7 @@ class LinesTagTest {
                 root,
                 "p/A.java",
                 "package p; class A {\n  void a(Target t) {\n    t.hit();\n    t.hit();\n  }\n}");
-        Fixtures.write(
-                root,
-                "p/B.java",
-                "package p; class B { A a; void b() { a.a(null); } }");
+        Fixtures.write(root, "p/B.java", "package p; class B { A a; void b() { a.a(null); } }");
         String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by Target.hit depth 2");
         assertTrue(out.contains("A.java:3  A.a(Target) x2  [also :4]"), out);
         assertTrue(out.contains("B.java:1  B.b()  [depth 2]"), out);

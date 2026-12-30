@@ -29,7 +29,16 @@ class RoutesTest {
                                         "src/admin/dyn.tsx"))
                         .uiRoutes()
                         .stream()
-                        .map(r -> r.path() + " " + r.component() + "@" + r.componentFile() + " " + r.file() + ":" + r.line())
+                        .map(r ->
+                                r.path()
+                                        + " "
+                                        + r.component()
+                                        + "@"
+                                        + r.componentFile()
+                                        + " "
+                                        + r.file()
+                                        + ":"
+                                        + r.line())
                         .toList();
         assertEquals(
                 List.of(

@@ -69,11 +69,13 @@ class CallsTargetsTest {
         Fixtures.write(
                 root,
                 "src/main/java/p/Circle.java",
-                "package p; class Circle implements Shape { public void area() {} public void name() {} }");
+                "package p; class Circle implements Shape { public void area() {} public void"
+                        + " name() {} }");
         Fixtures.write(
                 root,
                 "src/main/java/p/Square.java",
-                "package p; class Square implements Shape { public void area() {} public void name() {} }");
+                "package p; class Square implements Shape { public void area() {} public void"
+                        + " name() {} }");
         Fixtures.write(
                 root,
                 "src/main/java/p/User.java",
@@ -86,7 +88,8 @@ class CallsTargetsTest {
         Fixtures.write(
                 root,
                 "src/main/java/p/Ov.java",
-                "package p; class Ov { Pa2 q; void f(int i) { q.one(); } void f(String s) { q.two(); } }");
+                "package p; class Ov { Pa2 q; void f(int i) { q.one(); } void f(String s) {"
+                        + " q.two(); } }");
         Fixtures.write(
                 root,
                 "src/main/java/p/Pa2.java",

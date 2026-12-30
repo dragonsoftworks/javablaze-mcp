@@ -8,9 +8,9 @@ public enum Tool {
     SEARCH(
             "search",
             "pattern",
-            "A name pattern, case-blind: `*` is any run of characters, `?` one character. "
-                    + "Give up to 10 patterns separated by commas; each gets its own answer. "
-                    + "Examples: `Order*Service`, `Order.*`, `POST /orders`. Send it as the argument `pattern`.",
+            "A name pattern, case-blind: `*` is any run of characters, `?` one character. Give up"
+                + " to 10 patterns separated by commas; each gets its own answer. Examples:"
+                + " `Order*Service`, `Order.*`, `POST /orders`. Send it as the argument `pattern`.",
             null,
             "Where is it: find a type, member, route or config key by name when you do "
                     + "not know the exact name. `Type.*` lists the members of a type, "
@@ -24,110 +24,109 @@ public enum Tool {
     USED_BY(
             "used_by",
             "target",
-            "What to find the users of: a type, `Type.field`, `Type.CONSTANT`, a method, a "
-                    + "constructor such as `Month(LocalDate)`, `Month()` or `Month::new`, a route "
-                    + "such as `GET /api/items`, or a config key. Give up to 10 targets separated by "
-                    + "commas (commas inside (), <> or {} do not split); each gets its own answer. "
-                    + "Names are case-sensitive; add parameter types to pick one overload: "
-                    + "`Order.place(Order)`. Type arguments on a parameter match as if left out.",
+            "What to find the users of: a type, `Type.field`, `Type.CONSTANT`, a method, a"
+                + " constructor such as `Month(LocalDate)`, `Month()` or `Month::new`, a route such"
+                + " as `GET /api/items`, or a config key. Give up to 10 targets separated by commas"
+                + " (commas inside (), <> or {} do not split); each gets its own answer. Names are"
+                + " case-sensitive; add parameter types to pick one overload: `Order.place(Order)`."
+                + " Type arguments on a parameter match as if left out.",
             "How many levels of users to follow, 1 to 5; default 1 (direct users only). "
                     + "A larger number is cut to 5.",
-            "Who uses it. Ask this before grep, and before you change a DTO, entity, "
-                    + "method or field. A type's users include the code that must carry a new "
-                    + "field (mappers, export, import). A route such as `GET /api/x` lists the "
-                    + "frontend code that calls it. Each row is one user, a method or a type, with the "
-                    + "first line of its use; an `xN` row names its other lines as `also :a, :b`. "
-                    + "Tags: `[test]` the user is test code; `[depth N]` the user is "
-                    + "N levels from the target (direct users have no depth tag); `[library supertype]` the call goes to "
-                    + "a method inherited from a library class, matched by name and receiver type; "
-                    + "`[type]` a declaration of the type in web code; `[type T]` a web call that names type T; `[path reference]` a string "
-                    + "in web code equal to the route path, verb unknown. `depth N` follows "
-                    + "users of users up to routes and listeners. Arguments: `target` (required), `depth`, `root`, `page`. "
-                    + "Examples: `used_by` with `target`=`Item`; `target`=`Item.title`; "
-                    + "`target`=`GET /api/items`; `target`=`Item.title` with `depth`=3."),
+            "Who uses it. Ask this before grep, and before you change a DTO, entity, method or"
+                + " field. A type's users include the code that must carry a new field (mappers,"
+                + " export, import). A route such as `GET /api/x` lists the frontend code that"
+                + " calls it. Each row is one user, a method or a type, with the first line of its"
+                + " use; an `xN` row names its other lines as `also :a, :b`. Tags: `[test]` the"
+                + " user is test code; `[depth N]` the user is N levels from the target (direct"
+                + " users have no depth tag); `[library supertype]` the call goes to a method"
+                + " inherited from a library class, matched by name and receiver type; `[type]` a"
+                + " declaration of the type in web code; `[type T]` a web call that names type T;"
+                + " `[path reference]` a string in web code equal to the route path, verb unknown."
+                + " `depth N` follows users of users up to routes and listeners. Arguments:"
+                + " `target` (required), `depth`, `root`, `page`. Examples: `used_by` with"
+                + " `target`=`Item`; `target`=`Item.title`; `target`=`GET /api/items`;"
+                + " `target`=`Item.title` with `depth`=3."),
     CALLS(
             "calls",
             "target",
-            "A method, constructor such as `Month(LocalDate)`, `Month()` or `Month::new`, type or "
-                    + "a route such as `POST /orders`. Give up to 10 targets separated by commas (commas inside "
-                    + "(), <> or {} do not split); each gets its own answer. Names are "
-                    + "case-sensitive; add parameter types to pick one overload: "
-                    + "`Order.place(Order)`. Type arguments on a parameter match as if left out.",
+            "A method, constructor such as `Month(LocalDate)`, `Month()` or `Month::new`, type or a"
+                + " route such as `POST /orders`. Give up to 10 targets separated by commas (commas"
+                + " inside (), <> or {} do not split); each gets its own answer. Names are"
+                + " case-sensitive; add parameter types to pick one overload: `Order.place(Order)`."
+                + " Type arguments on a parameter match as if left out.",
             "How many levels of calls to follow, 1 to 3; default 3. A larger number is cut to 3.",
-            "What it reaches: what a method or route handler calls in the source, then what "
-                    + "those call, 3 levels by default. A route starts at its handler; an interface method lists "
-                    + "its implementations. A web name such as `CartPage.save` starts in TypeScript, up "
-                    + "to the routes its requests reach; a name both sides have adds a "
-                    + "`web calls` section. Each row is a call with its first line; calls to "
-                    + "library code are not listed. A row more than one level down is tagged "
-                    + "`[depth N]`; an `xN` row names its other lines as `also :a, :b`. "
-                    + "Arguments: `target` (required), `depth`, `root`, `page`. "
-                    + "Examples: `calls` with `target`=`Order.place()`; `target`=`POST /orders`; "
-                    + "`target`=`Order.place()` with `depth`=1."),
+            "What it reaches: what a method or route handler calls in the source, then what those"
+                + " call, 3 levels by default. A route starts at its handler; an interface method"
+                + " lists its implementations. A web name such as `CartPage.save` starts in"
+                + " TypeScript, up to the routes its requests reach; a name both sides have adds a"
+                + " `web calls` section. Each row is a call with its first line; calls to library"
+                + " code are not listed. A row more than one level down is tagged `[depth N]`; an"
+                + " `xN` row names its other lines as `also :a, :b`. Arguments: `target`"
+                + " (required), `depth`, `root`, `page`. Examples: `calls` with"
+                + " `target`=`Order.place()`; `target`=`POST /orders`; `target`=`Order.place()`"
+                + " with `depth`=1."),
     SOURCE(
             "source",
             "target",
-            "What to read: a method, constructor such as `Month(LocalDate)`, field or type, "
-                    + "such as `Order.place(Order)`, `Order`, `Order.status`. Give up to 10 targets "
-                    + "separated by commas (commas inside (), <> or {} do not split).",
+            "What to read: a method, constructor such as `Month(LocalDate)`, field or type, such as"
+                + " `Order.place(Order)`, `Order`, `Order.status`. Give up to 10 targets separated"
+                + " by commas (commas inside (), <> or {} do not split).",
             null,
-            "Returns code and its place: a method or constructor gives its declaration lines, "
-                    + "annotations and Javadoc, then `uses` rows for the fields of its own type it "
-                    + "reads or writes; an overloaded name without parameters gives every overload; "
-                    + "a generated Lombok or record member gives its field row; an interface method "
-                    + "adds its implementation rows; a type gives its declaration line then one row "
-                    + "per field and method; a field gives its declaration lines. TypeScript functions, "
-                    + "constants, classes and class members work the same. At most 400 code "
-                    + "lines per reply. Arguments: `target` (required), `root`. Examples: `source` "
-                    + "with `target`=`Order.place(Order)`; `target`=`Order`; `target`=`Order.status`."),
+            "Returns code and its place: a method or constructor gives its declaration lines,"
+                + " annotations and Javadoc, then `uses` rows for the fields of its own type it"
+                + " reads or writes; an overloaded name without parameters gives every overload; a"
+                + " generated Lombok or record member gives its field row; an interface method adds"
+                + " its implementation rows; a type gives its declaration line then one row per"
+                + " field and method; a field gives its declaration lines. TypeScript functions,"
+                + " constants, classes and class members work the same. At most 400 code lines per"
+                + " reply. Arguments: `target` (required), `root`. Examples: `source` with"
+                + " `target`=`Order.place(Order)`; `target`=`Order`; `target`=`Order.status`."),
     ENTRY_POINTS(
             "entry_points",
             "filter",
-            "Optional. A group name (`routes`, `listeners`, `scheduled`, `ui routes`) shows "
-                    + "that whole group; any other text is case-sensitive and keeps the routes whose "
-                    + "URL path contains it, the listeners whose kind or class contains it, and "
-                    + "the UI routes whose row contains it. Empty shows every group.",
+            "Optional. A group name (`routes`, `listeners`, `scheduled`, `ui routes`) shows that"
+                + " whole group; any other text is case-sensitive and keeps the routes whose URL"
+                + " path contains it, the listeners whose kind or class contains it, and the UI"
+                + " routes whose row contains it. Empty shows every group.",
             null,
-            "What runs on its own: routes, listeners, scheduled jobs, UI routes. Start here "
-                    + "in an unfamiliar repo. Each row is `file:line  name`: read those lines. "
-                    + "Arguments: `filter` (optional), `root`, `page`. Examples: `entry_points` with no "
-                    + "arguments; `filter`=`scheduled`; `filter`=`orders` (routes with `orders` in the path).");
+            "What runs on its own: routes, listeners, scheduled jobs, UI routes. Start here in an"
+                + " unfamiliar repo. Each row is `file:line  name`: read those lines. Arguments:"
+                + " `filter` (optional), `root`, `page`. Examples: `entry_points` with no"
+                + " arguments; `filter`=`scheduled`; `filter`=`orders` (routes with `orders` in the"
+                + " path).");
 
     /** The server instructions: how the answers are read and how to ask. */
     public static final String INSTRUCTIONS =
-            "Facts about this Java codebase and the web code that calls it, read from source "
-                    + "without a build. Name a thing by its name: `Order`, `Order.total`, "
-                    + "`Order.place()`, `GET /orders/{id}`. Arguments: `search(pattern)`, "
-                    + "`used_by(target)`, `calls(target)`, `source(target)`, `entry_points(filter)`, "
-                    + "each with optional `root`; all but `source` take `page`. Rows are "
-                    + "`file:line  name  [tag]`: read only those lines. `source` returns code lines "
-                    + "and place for a method, constructor, field or type, at most 400 code lines "
-                    + "per reply. A row with no tag is a plain match. A first `target` row, or "
-                    + "several, names the methods a route or an overloaded name resolved to. "
-                    + "`x3` means the row stands for 3 lines, and its bracket names the other lines "
-                    + "as `also :a, :b`, at most five then `+N`. "
-                    + "`Not found: name` means no such name: rows below it starting `did you mean` "
-                    + "are real names from the index to try, never answers for the name asked; "
-                    + "check the spelling or try `search` with `*`. "
-                    + "`used_by`, `calls`, `search` and `source` take up to 10 comma-separated "
-                    + "targets, each answered under `== name`; a constructor is written "
-                    + "`Type(A,B)`, `Type()` or `Type::new`. "
-                    + "`label (0)` means the name exists and nothing was found for it: for `used_by` the "
-                    + "definition has no users in the source, so grep for string literals before "
-                    + "concluding it is unused. Several "
-                    + "tags share one bracket, separated by `; `. Each section of a reply holds "
-                    + "100 rows; when more are left it ends `+N more (page K)`: ask again with "
-                    + "`page K`. A missing row means not found by name, not proof there is none; "
-                    + "use grep for string literals, other source text and non-Java files. Ask before "
-                    + "grep for who-uses and where-is questions, and use `source` for a known "
-                    + "declaration. Always pass `root` (the absolute path "
-                    + "of the repository, or of the git worktree you edit) when it is not the "
-                    + "repository this server was started in; without it you read the wrong code.";
+            "Facts about this Java codebase and the web code that calls it, read from source"
+                + " without a build. Name a thing by its name: `Order`, `Order.total`,"
+                + " `Order.place()`, `GET /orders/{id}`. Arguments: `search(pattern)`,"
+                + " `used_by(target)`, `calls(target)`, `source(target)`, `entry_points(filter)`,"
+                + " each with optional `root`; all but `source` take `page`. Rows are `file:line "
+                + " name  [tag]`: read only those lines. `source` returns code lines and place for"
+                + " a method, constructor, field or type, at most 400 code lines per reply. A row"
+                + " with no tag is a plain match. A first `target` row, or several, names the"
+                + " methods a route or an overloaded name resolved to. `x3` means the row stands"
+                + " for 3 lines, and its bracket names the other lines as `also :a, :b`, at most"
+                + " five then `+N`. `Not found: name` means no such name: rows below it starting"
+                + " `did you mean` are real names from the index to try, never answers for the name"
+                + " asked; check the spelling or try `search` with `*`. `used_by`, `calls`,"
+                + " `search` and `source` take up to 10 comma-separated targets, each answered"
+                + " under `== name`; a constructor is written `Type(A,B)`, `Type()` or `Type::new`."
+                + " `label (0)` means the name exists and nothing was found for it: for `used_by`"
+                + " the definition has no users in the source, so grep for string literals before"
+                + " concluding it is unused. Several tags share one bracket, separated by `; `."
+                + " Each section of a reply holds 100 rows; when more are left it ends `+N more"
+                + " (page K)`: ask again with `page K`. A missing row means not found by name, not"
+                + " proof there is none; use grep for string literals, other source text and"
+                + " non-Java files. Ask before grep for who-uses and where-is questions, and use"
+                + " `source` for a known declaration. Always pass `root` (the absolute path of the"
+                + " repository, or of the git worktree you edit) when it is not the repository this"
+                + " server was started in; without it you read the wrong code.";
 
     /** What the page argument of every tool means. */
     public static final String PAGE_HELP =
-            "Page number, from 1; a page holds 100 rows of each section. A section that has more rows ends "
-                    + "`+N more (page K)`: ask again with that page.";
+            "Page number, from 1; a page holds 100 rows of each section. A section that has more"
+                    + " rows ends `+N more (page K)`: ask again with that page.";
 
     private final String word;
     private final String argument;

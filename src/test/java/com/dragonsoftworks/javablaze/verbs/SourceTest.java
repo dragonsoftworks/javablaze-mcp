@@ -53,9 +53,7 @@ class SourceTest {
                         + "  public int area() { return 1; }\n"
                         + "}");
         Fixtures.write(
-                root,
-                "p/Rec.java",
-                "package p; public record Rec(int hour, String name) {}");
+                root, "p/Rec.java", "package p; public record Rec(int hour, String name) {}");
         Fixtures.write(
                 root,
                 "p/Customer.java",
@@ -69,10 +67,7 @@ class SourceTest {
                         + "    total = n;\n"
                         + "  }\n"
                         + "}");
-        Fixtures.write(
-                root,
-                "p/Plain.java",
-                "package p; class Plain { int n; }");
+        Fixtures.write(root, "p/Plain.java", "package p; class Plain { int n; }");
         Fixtures.write(
                 root,
                 "src/test/java/p/OrderTest.java",
@@ -81,7 +76,8 @@ class SourceTest {
     }
 
     @Test
-    void methodShowsJavadocAnnotationsLinesAndOwnFieldsUsedOnce(@TempDir Path root) throws Exception {
+    void methodShowsJavadocAnnotationsLinesAndOwnFieldsUsedOnce(@TempDir Path root)
+            throws Exception {
         String out = project(root).answer("source Order.place(Order)");
         assertTrue(out.startsWith("p/Order.java:"), out);
         assertTrue(out.contains("-18  Order.place(Order)\n"), out);
@@ -137,7 +133,8 @@ class SourceTest {
     }
 
     @Test
-    void generatedRecordAccessorAndLombokGetterShowTheFieldLines(@TempDir Path root) throws Exception {
+    void generatedRecordAccessorAndLombokGetterShowTheFieldLines(@TempDir Path root)
+            throws Exception {
         Grammar g = project(root);
         String record = g.answer("source Rec.hour");
         assertTrue(record.contains("p/Rec.java:1-1  Rec.hour"), record);
@@ -150,7 +147,8 @@ class SourceTest {
     }
 
     @Test
-    void interfaceMethodShowsDeclarationThenImplementationRows(@TempDir Path root) throws Exception {
+    void interfaceMethodShowsDeclarationThenImplementationRows(@TempDir Path root)
+            throws Exception {
         String out = project(root).answer("source Shape.area");
         assertTrue(out.contains("Shape.area()"), out);
         assertTrue(out.contains("int area();"), out);
@@ -160,18 +158,25 @@ class SourceTest {
     }
 
     @Test
-    void replyShowsAtMostFourHundredCodeLinesAndNamesSkippedMethod(@TempDir Path root) throws Exception {
+    void replyShowsAtMostFourHundredCodeLinesAndNamesSkippedMethod(@TempDir Path root)
+            throws Exception {
         Fixtures.write(
                 root,
                 "p/A.java",
-                "package p; class A {\n  int a() {\n" + "    int x = 0;\n".repeat(250) + "    return x;\n  }\n}");
+                "package p; class A {\n  int a() {\n"
+                        + "    int x = 0;\n".repeat(250)
+                        + "    return x;\n  }\n}");
         Fixtures.write(
                 root,
                 "p/B.java",
-                "package p; class B {\n  int b() {\n" + "    int y = 0;\n".repeat(200) + "    return y;\n  }\n}");
+                "package p; class B {\n  int b() {\n"
+                        + "    int y = 0;\n".repeat(200)
+                        + "    return y;\n  }\n}");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
         String one = g.answer("source A.a");
-        assertTrue(one.contains("A.a()") && !one.contains("not shown"), one.lines().findFirst().orElse(one));
+        assertTrue(
+                one.contains("A.a()") && !one.contains("not shown"),
+                one.lines().findFirst().orElse(one));
         String two = g.answer("source A.a, B.b");
         assertTrue(two.contains("A.a()"), two);
         assertTrue(two.contains("B.b()") && two.contains("[not shown: 203 lines]"), two);

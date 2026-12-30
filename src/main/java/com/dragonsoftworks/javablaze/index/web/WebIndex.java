@@ -16,11 +16,11 @@ public record WebIndex(List<Request> requests, List<UiRoute> uiRoutes) {
     public static WebIndex build(Syntax syntax, Path root, List<String> files) {
         Resolve resolve = new Resolve(syntax, root, files);
         Routes routes = new Routes(syntax, resolve, root);
-        CompletableFuture<Void> warm = CompletableFuture.runAsync(
-                        () -> {
-                            resolve.warm(files);
-                            routes.warm(files);
-                        });
+        CompletableFuture<Void> warm =
+                CompletableFuture.runAsync(() -> {
+                    resolve.warm(files);
+                    routes.warm(files);
+                });
         Requests reader = new Requests(syntax, resolve, root);
         reader.prepare(files);
         ConfigCalls configs = new ConfigCalls(syntax, resolve, reader);
@@ -29,7 +29,9 @@ public record WebIndex(List<Request> requests, List<UiRoute> uiRoutes) {
                 Stream.of(
                                 literal,
                                 reader.wrappers().rows(files),
-                                files.parallelStream().flatMap(f -> configs.of(f).stream()).toList())
+                                files.parallelStream()
+                                        .flatMap(f -> configs.of(f).stream())
+                                        .toList())
                         .flatMap(List::stream)
                         .distinct()
                         .sorted(

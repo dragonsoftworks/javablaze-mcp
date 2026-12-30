@@ -25,8 +25,7 @@ import java.util.stream.Stream;
 /**
  * The React Router routes of a web file: {@code <Route>} elements and route objects, nested paths
  * joined to their parent's, and the {@code <Routes>} of a page shown under {@code /x/*} joined to
- * {@code /x}. A route whose path does not fold, or that shows no component, gives no
- * row.
+ * {@code /x}. A route whose path does not fold, or that shows no component, gives no row.
  */
 final class Routes {
 
@@ -88,17 +87,16 @@ final class Routes {
             }
         }
         sample.values().parallelStream()
-                .forEach(
-                        f -> {
-                            syntax.warm(f, ReactRouter.objects());
-                            syntax.warm(f, ReactRouter.decls());
-                            syntax.warm(f, ReactRouter.calls());
-                            syntax.warm(f, HttpRules.wrapperContext());
-                            syntax.warm(f, HttpRules.wrapperTypes());
-                            if (Syntax.langOf(f) != Syntax.Lang.TS) {
-                                syntax.warm(f, ReactRouter.jsx());
-                            }
-                        });
+                .forEach(f -> {
+                    syntax.warm(f, ReactRouter.objects());
+                    syntax.warm(f, ReactRouter.decls());
+                    syntax.warm(f, ReactRouter.calls());
+                    syntax.warm(f, HttpRules.wrapperContext());
+                    syntax.warm(f, HttpRules.wrapperTypes());
+                    if (Syntax.langOf(f) != Syntax.Lang.TS) {
+                        syntax.warm(f, ReactRouter.jsx());
+                    }
+                });
     }
 
     /** The routes of the listed files; a file's routes join the parent that links to them. */
@@ -173,11 +171,10 @@ final class Routes {
         passed.forEach(n -> addDecl(p, n));
         Stream.concat(p.objects.stream(), p.elements.stream())
                 .filter(it -> it.linkName != null && lazies.get(it.linkName) != null)
-                .forEach(
-                        it -> {
-                            it.linkFile = lazies.get(it.linkName);
-                            it.componentFile = it.linkFile;
-                        });
+                .forEach(it -> {
+                    it.linkFile = lazies.get(it.linkName);
+                    it.componentFile = it.linkFile;
+                });
     }
 
     private static void addDecl(Parsed p, String name) {
@@ -253,7 +250,11 @@ final class Routes {
     }
 
     private void link(
-            Parsed p, Item it, Map<String, Parsed> parsed, @Nullable String name, boolean byChildren) {
+            Parsed p,
+            Item it,
+            Map<String, Parsed> parsed,
+            @Nullable String name,
+            boolean byChildren) {
         Resolve.Binding b = name == null ? null : resolve.bind(p.file, name);
         String file = it.linkFile != null ? it.linkFile : b == null ? null : b.file();
         Parsed t = file == null ? null : parsed.get(file);
@@ -369,12 +370,11 @@ final class Routes {
             property(file, it, m.get("k").text(), m.get("v"));
         }
         List<Item> out = new ArrayList<>(byObject.values());
-        out.removeIf(
-                i ->
-                        i.component == null
-                                && i.children == null
-                                && i.childrenNames.isEmpty()
-                                && i.linkFile == null);
+        out.removeIf(i ->
+                i.component == null
+                        && i.children == null
+                        && i.childrenNames.isEmpty()
+                        && i.linkFile == null);
         return out;
     }
 
@@ -395,13 +395,14 @@ final class Routes {
             }
             case ReactRouter.INDEX -> it.index = "true".equals(v.text());
             case ReactRouter.ELEMENT -> shows(file, it, elementName(v));
-            case ReactRouter.COMPONENT -> shows(file, it, "identifier".equals(v.kind()) ? v.text() : null);
+            case ReactRouter.COMPONENT ->
+                    shows(file, it, "identifier".equals(v.kind()) ? v.text() : null);
             case ReactRouter.LAZY -> {
                 it.component = lazyName(file, v);
                 it.linkFile = lazyFile(file, v);
                 it.componentFile = it.linkFile;
             }
-            default -> { }
+            default -> {}
         }
     }
 
@@ -465,8 +466,8 @@ final class Routes {
     // ---- components
 
     /**
-     * The component an {@code element} value shows. An element around exactly one other is a guard or
-     * a layout and is looked through.
+     * The component an {@code element} value shows. An element around exactly one other is a guard
+     * or a layout and is looked through.
      */
     private static @Nullable String elementName(WebNode value) {
         if ("jsx_self_closing_element".equals(value.kind())) {
@@ -539,7 +540,10 @@ final class Routes {
             WebNode first =
                     args == null
                             ? null
-                            : args.children().stream().filter(WebNode::named).findFirst().orElse(null);
+                            : args.children().stream()
+                                    .filter(WebNode::named)
+                                    .findFirst()
+                                    .orElse(null);
             return first == null ? null : Fold.fold(first, Fold.Scope.NONE);
         }
         for (WebNode c : n.children()) {

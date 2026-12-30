@@ -11,8 +11,9 @@ import java.util.Map;
 
 /**
  * The type a call literally names: a generic argument ({@code get<Order>(...)}), the annotated
- * variable it is assigned to, a {@code schema} option, or an inferred schema ({@code z.infer<typeof S>} names S). Keyed by
- * the offset where the called function starts. Never a guess from field names or shapes.
+ * variable it is assigned to, a {@code schema} option, or an inferred schema ({@code z.infer<typeof
+ * S>} names S). Keyed by the offset where the called function starts. Never a guess from field
+ * names or shapes.
  */
 final class CallTypes {
 
@@ -23,7 +24,9 @@ final class CallTypes {
                     + " (variable_declarator type: (type_annotation) @t"
                     + " value: (await_expression (call_expression function: (_) @span_fn)))";
 
-    /** A schema passed as the {@code schema} option of the call: {@code useQuery({url, schema: S})}. */
+    /**
+     * A schema passed as the {@code schema} option of the call: {@code useQuery({url, schema: S})}.
+     */
     private static final String SCHEMA =
             "(call_expression function: (_) @span_fn arguments: (arguments . (object (pair key:"
                     + " (property_identifier) @k (#eq? @k \"schema\") value: (identifier) @t))))";
@@ -61,7 +64,8 @@ final class CallTypes {
                         .orElse(null);
             case "generic_type":
                 WebNode head = n.child("name");
-                if (head != null && "type_identifier".equals(head.kind())
+                if (head != null
+                        && "type_identifier".equals(head.kind())
                         && !Schemas.WRAPPERS.contains(head.text())) {
                     return head.text();
                 }

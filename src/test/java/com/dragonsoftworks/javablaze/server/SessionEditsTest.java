@@ -43,21 +43,35 @@ class SessionEditsTest {
         Path controller = root.resolve("src/main/java/shop/OrderController.java");
         Path app = root.resolve("web/src/App.tsx");
 
-        assertFalse(s.ask(root, "used_by OrderService.find(Long)").text().contains("OrderController.remove"));
-        replace(controller, "public void remove(@PathVariable Long id) { }",
+        assertFalse(
+                s.ask(root, "used_by OrderService.find(Long)")
+                        .text()
+                        .contains("OrderController.remove"));
+        replace(
+                controller,
+                "public void remove(@PathVariable Long id) { }",
                 "public void remove(@PathVariable Long id) { service.find(id); }");
-        assertTrue(s.ask(root, "used_by OrderService.find(Long)").text().contains("OrderController.remove"));
+        assertTrue(
+                s.ask(root, "used_by OrderService.find(Long)")
+                        .text()
+                        .contains("OrderController.remove"));
 
-        Files.writeString(root.resolve("src/main/java/shop/Extra.java"), "package shop; class Extra {}");
+        Files.writeString(
+                root.resolve("src/main/java/shop/Extra.java"), "package shop; class Extra {}");
         assertTrue(s.ask(root, "search Extra").text().contains("Extra"));
         Files.delete(root.resolve("src/main/java/shop/Extra.java"));
         assertFalse(s.ask(root, "search Extra").text().contains("Extra.java"));
 
-        replace(controller, "@PostMapping", "@PutMapping(\"/x\") public void x() {}\n  @PostMapping");
+        replace(
+                controller,
+                "@PostMapping",
+                "@PutMapping(\"/x\") public void x() {}\n  @PostMapping");
         assertTrue(s.ask(root, "entry_points routes").text().contains("PUT /api/orders/x"));
 
         assertFalse(s.ask(root, "used_by GET /invoices").text().contains("App.tsx:1"));
-        replace(app, "await fetch('/api/orders', { method: 'POST' });",
+        replace(
+                app,
+                "await fetch('/api/orders', { method: 'POST' });",
                 "await fetch('/api/orders/x', { method: 'PUT' });");
         assertTrue(s.ask(root, "used_by PUT /api/orders/x").text().contains("App.tsx"));
 

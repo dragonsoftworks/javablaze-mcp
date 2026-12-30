@@ -22,11 +22,12 @@ class PrivateVisibilityTest {
                 root,
                 "p/OrderService.java",
                 "package p; class OrderService {\n"
-                        + "  OrderRepository orderRepository;\n"
-                        + "  Order a(Order o) { return save(o); }\n"
-                        + "  private Order save(Order o) { return orderRepository.save(o); }\n"
-                        + "  static class Inner { Order b(OrderService s, Order o) { return s.save(o); } }\n"
-                        + "}");
+                    + "  OrderRepository orderRepository;\n"
+                    + "  Order a(Order o) { return save(o); }\n"
+                    + "  private Order save(Order o) { return orderRepository.save(o); }\n"
+                    + "  static class Inner { Order b(OrderService s, Order o) { return s.save(o);"
+                    + " } }\n"
+                    + "}");
         Fixtures.write(
                 root,
                 "p/Other.java",

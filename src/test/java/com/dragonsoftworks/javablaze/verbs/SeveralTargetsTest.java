@@ -16,10 +16,7 @@ import java.util.List;
 class SeveralTargetsTest {
 
     private static Grammar project(Path root) throws Exception {
-        Fixtures.write(
-                root,
-                "p/A.java",
-                "package p; class A { void one() {} void two() {} }");
+        Fixtures.write(root, "p/A.java", "package p; class A { void one() {} void two() {} }");
         Fixtures.write(
                 root,
                 "p/Use.java",
@@ -34,7 +31,8 @@ class SeveralTargetsTest {
     void commasInsideParenthesesAnglesOrBracesDoNotSplit() {
         assertEquals(
                 List.of("A.m(int, String)", "B.m(Map<String, List<X>>)", "GET /orders/{a,b}"),
-                Grammar.splitTargets("A.m(int, String), B.m(Map<String, List<X>>), GET /orders/{a,b}"));
+                Grammar.splitTargets(
+                        "A.m(int, String), B.m(Map<String, List<X>>), GET /orders/{a,b}"));
         assertEquals(List.of("A.m()"), Grammar.splitTargets("A.m()"));
     }
 
@@ -51,7 +49,8 @@ class SeveralTargetsTest {
     void severalNamesGetTheirOwnHeaderInOrderOnce(@TempDir Path root) throws Exception {
         String out = project(root).answer("used_by A.two, A.one, A.two");
         assertTrue(
-                out.startsWith("== A.two\nused_by (1)\n") && out.contains("\n== A.one\nused_by (1)\n"),
+                out.startsWith("== A.two\nused_by (1)\n")
+                        && out.contains("\n== A.one\nused_by (1)\n"),
                 out);
         assertEquals(1, out.split("== A.two", -1).length - 1, out);
         assertEquals(1, out.split("== A.one", -1).length - 1, out);

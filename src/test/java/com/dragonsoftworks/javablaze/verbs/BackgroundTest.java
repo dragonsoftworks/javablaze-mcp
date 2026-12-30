@@ -17,22 +17,23 @@ class BackgroundTest {
                 root,
                 "p/Billing.java",
                 "package p;\n"
-                        + "import org.springframework.scheduling.annotation.Scheduled;\n"
-                        + "import jakarta.annotation.PostConstruct;\n"
-                        + "import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;\n"
-                        + "import org.springframework.beans.factory.annotation.Value;\n"
-                        + "@ConditionalOnProperty(prefix = \"shop\", name = \"invoice-on\")\n"
-                        + "class Billing {\n"
-                        + "  static final String PREFIX = \"shop.\";\n"
-                        + "  static final String DYN = compute();\n"
-                        + "  @Value(\"${\" + PREFIX + \"customer-limit:5}\") int limit;\n"
-                        + "  @Value(\"${\" + DYN + \"order-limit:5}\") int other;\n"
-                        + "  @Scheduled(fixedRateString = \"${shop.invoice-rate:1000}\")\n"
-                        + "  void sendInvoices() {}\n"
-                        + "  @PostConstruct\n"
-                        + "  void init() {}\n"
-                        + "  static String compute() { return \"x\"; }\n"
-                        + "}");
+                    + "import org.springframework.scheduling.annotation.Scheduled;\n"
+                    + "import jakarta.annotation.PostConstruct;\n"
+                    + "import"
+                    + " org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;\n"
+                    + "import org.springframework.beans.factory.annotation.Value;\n"
+                    + "@ConditionalOnProperty(prefix = \"shop\", name = \"invoice-on\")\n"
+                    + "class Billing {\n"
+                    + "  static final String PREFIX = \"shop.\";\n"
+                    + "  static final String DYN = compute();\n"
+                    + "  @Value(\"${\" + PREFIX + \"customer-limit:5}\") int limit;\n"
+                    + "  @Value(\"${\" + DYN + \"order-limit:5}\") int other;\n"
+                    + "  @Scheduled(fixedRateString = \"${shop.invoice-rate:1000}\")\n"
+                    + "  void sendInvoices() {}\n"
+                    + "  @PostConstruct\n"
+                    + "  void init() {}\n"
+                    + "  static String compute() { return \"x\"; }\n"
+                    + "}");
         Fixtures.write(
                 root,
                 "p/Fake.java",

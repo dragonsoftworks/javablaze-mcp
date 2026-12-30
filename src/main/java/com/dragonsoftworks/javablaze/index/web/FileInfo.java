@@ -21,8 +21,7 @@ final class FileInfo {
      * A named function, the range it covers and its parameter names ("" for a pattern). A class
      * member also names its class.
      */
-    record Fn(
-            String name, int start, int end, List<String> params, boolean member, String owner) {
+    record Fn(String name, int start, int end, List<String> params, boolean member, String owner) {
 
         /** What callers bind to: the name, with the class in front for a member. */
         String key() {
@@ -44,7 +43,8 @@ final class FileInfo {
         }
     }
 
-    private static final Set<String> MEMBERS = Set.of("method_definition", "public_field_definition");
+    private static final Set<String> MEMBERS =
+            Set.of("method_definition", "public_field_definition");
 
     /** A class and the range it covers. */
     record Cls(String name, int start, int end) {}
@@ -62,7 +62,9 @@ final class FileInfo {
             Cls inner = null;
             for (Cls c : classes) {
                 boolean in = c.start() <= f.start() && f.end() <= c.end();
-                if (f.member() && in && (inner == null || c.end() - c.start() < inner.end() - inner.start())) {
+                if (f.member()
+                        && in
+                        && (inner == null || c.end() - c.start() < inner.end() - inner.start())) {
                     inner = c;
                 }
             }
@@ -181,7 +183,9 @@ final class FileInfo {
         for (WebNode path : generatedPaths) {
             Fn around = enclosing(operations, path.start());
             generatedVerbs.stream()
-                    .filter(v -> around != null && Objects.equals(enclosing(operations, v.start()), around))
+                    .filter(v ->
+                            around != null
+                                    && Objects.equals(enclosing(operations, v.start()), around))
                     .findFirst()
                     .ifPresent(v -> out.add(new Generated(around.name(), path, v)));
         }
@@ -221,7 +225,8 @@ final class FileInfo {
 
     /** The text of the one top-level function of a name, or null when none or several have it. */
     @Nullable String textOf(String name, String text) {
-        List<Fn> named = fns.stream().filter(f -> f.owner().isEmpty() && f.name().equals(name)).toList();
+        List<Fn> named =
+                fns.stream().filter(f -> f.owner().isEmpty() && f.name().equals(name)).toList();
         if (named.size() != 1) {
             return null;
         }

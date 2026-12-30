@@ -45,7 +45,8 @@ class OverloadTest {
     @Test
     void callsPicksTheOverloadTheKnownArgumentTypesFit(@TempDir Path root) throws Exception {
         Fixtures.write(root, "p/Money.java", "package p; public class Money {}");
-        Fixtures.write(root, "p/Box.java", "package p; @lombok.Data public class Box { Money amount; }");
+        Fixtures.write(
+                root, "p/Box.java", "package p; @lombok.Data public class Box { Money amount; }");
         Fixtures.write(
                 root,
                 "p/Calc.java",
@@ -62,7 +63,8 @@ class OverloadTest {
                         + "    chk(b.getAmount());\n"
                         + "  }\n"
                         + "}");
-        String out = new Grammar(SourceIndex.build(root, 2)).answer("calls Calc.run(Box, Money, Calc)");
+        String out =
+                new Grammar(SourceIndex.build(root, 2)).answer("calls Calc.run(Box, Money, Calc)");
         assertTrue(out.contains("Calc.r(Money,Integer)"), out);
         assertFalse(out.contains("Calc.r(double"), out);
         assertTrue(out.contains("Calc.plus(Money)"), out);

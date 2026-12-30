@@ -65,7 +65,9 @@ public final class SpringListeners {
         return out;
     }
 
-    /** Whether the type is, extends or implements {@code ApplicationListener} through project types. */
+    /**
+     * Whether the type is, extends or implements {@code ApplicationListener} through project types.
+     */
     private boolean reachesApplicationListener(FType type, Set<FType> seen) {
         if (!seen.add(type)) {
             return false;

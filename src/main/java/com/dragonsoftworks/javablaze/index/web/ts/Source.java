@@ -45,12 +45,11 @@ final class Source {
     List<Node> leaves(String text) {
         if (leaves == null) {
             Map<String, List<Node>> all = new HashMap<>();
-            root.walk(
-                    n -> {
-                        if (n.named && n.children.isEmpty() && !n.text.isEmpty()) {
-                            all.computeIfAbsent(n.text, k -> new ArrayList<>()).add(n);
-                        }
-                    });
+            root.walk(n -> {
+                if (n.named && n.children.isEmpty() && !n.text.isEmpty()) {
+                    all.computeIfAbsent(n.text, k -> new ArrayList<>()).add(n);
+                }
+            });
             leaves = all;
         }
         return leaves.getOrDefault(text, List.of());
@@ -125,7 +124,8 @@ final class Source {
                     Node name = i.get("name");
                     Node alias = i.get("alias");
                     if (name != null) {
-                        imports.put((alias == null ? name : alias).text, new Import(spec, name.text));
+                        imports.put(
+                                (alias == null ? name : alias).text, new Import(spec, name.text));
                     }
                 }
             }

@@ -26,9 +26,7 @@ record Source(Lookup lookup) {
         String asked = target.strip();
         List<FMethod> methods = distinctMethods(lookup.findMethods(asked));
         List<FType> types =
-                methods.isEmpty()
-                        ? distinctTypes(lookup.findTypes(asked))
-                        : new ArrayList<>();
+                methods.isEmpty() ? distinctTypes(lookup.findTypes(asked)) : new ArrayList<>();
         List<Lookup.Member> members =
                 methods.isEmpty() && types.isEmpty()
                         ? new ArrayList<>(lookup.findMembers(asked))
@@ -74,12 +72,19 @@ record Source(Lookup lookup) {
             out.append(Lookup.row(d.file(), d.line(), d.name())).append('\n');
             lookup.index.symbols().declared().stream()
                     .filter(m -> m.file().equals(d.file()) && m.name().startsWith(d.name() + "."))
-                    .forEach(m -> out.append(Lookup.row(m.file(), m.line(), m.name())).append('\n'));
+                    .forEach(
+                            m -> out.append(Lookup.row(m.file(), m.line(), m.name())).append('\n'));
             return;
         }
         for (WebSpan s : lookup.index.symbols().spans(d)) {
             int count = s.last() - s.first() + 1;
-            out.append(s.file()).append(':').append(s.first()).append('-').append(s.last()).append("  ").append(d.name());
+            out.append(s.file())
+                    .append(':')
+                    .append(s.first())
+                    .append('-')
+                    .append(s.last())
+                    .append("  ")
+                    .append(d.name());
             if (count > budget[0]) {
                 out.append("  [not shown: ").append(count).append(" lines]\n");
                 continue;
@@ -112,7 +117,9 @@ record Source(Lookup lookup) {
         return out;
     }
 
-    /** A method or constructor: header, lines, uses, and implementations for an interface method. */
+    /**
+     * A method or constructor: header, lines, uses, and implementations for an interface method.
+     */
     private void appendMethod(StringBuilder out, FMethod m, int[] budget) {
         if (m.implicit) {
             out.append(Lookup.row(m.owner.file.path, m.line, m.display())).append('\n');
@@ -147,13 +154,7 @@ record Source(Lookup lookup) {
     }
 
     private static String methodHeader(FMethod m, int first) {
-        return Lookup.rel(m.owner.file.path)
-                + ":"
-                + first
-                + "-"
-                + m.lastLine
-                + "  "
-                + m.display();
+        return Lookup.rel(m.owner.file.path) + ":" + first + "-" + m.lastLine + "  " + m.display();
     }
 
     private Lookup.Member fieldOf(FMethod m, String name) {
@@ -171,9 +172,7 @@ record Source(Lookup lookup) {
         List<String> rows = new ArrayList<>();
         m.owner.members.stream()
                 .filter(f -> referenced(m, f))
-                .sorted(
-                        Comparator.comparingInt(FMember::line)
-                                .thenComparing(FMember::name))
+                .sorted(Comparator.comparingInt(FMember::line).thenComparing(FMember::name))
                 .forEach(f -> {
                     String subject = m.owner.display() + "." + f.name();
                     if (f.type() != null && !f.type().isEmpty()) {
@@ -186,8 +185,7 @@ record Source(Lookup lookup) {
 
     private boolean referenced(FMethod m, FMember f) {
         for (MemberUse u : lookup.index.memberUses(f.name())) {
-            if (u.ctx().method == m
-                    && lookup.typing.memberOwners(u).contains(m.owner)) {
+            if (u.ctx().method == m && lookup.typing.memberOwners(u).contains(m.owner)) {
                 return true;
             }
         }
@@ -225,9 +223,7 @@ record Source(Lookup lookup) {
         for (FMethod m : t.methods) {
             rows.add(new MemberRow(m.line, m.display()));
         }
-        rows.sort(
-                Comparator.comparingInt(MemberRow::line)
-                        .thenComparing(MemberRow::subject));
+        rows.sort(Comparator.comparingInt(MemberRow::line).thenComparing(MemberRow::subject));
         for (MemberRow r : rows) {
             out.append(Lookup.row(t.file.path, r.line(), r.subject())).append('\n');
         }

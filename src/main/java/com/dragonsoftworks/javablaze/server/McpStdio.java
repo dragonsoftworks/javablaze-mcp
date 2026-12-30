@@ -33,7 +33,10 @@ public final class McpStdio {
     private static final long FALLBACK_WAIT_MS = 5000;
 
     private static final String ROOT_PROPERTY =
-            ",\"root\":{\"type\":\"string\",\"description\":\"Absolute path of the repository to query. Always pass it when the repository is not the one the server was started in (another project, a git worktree); without it the server's own repository is read.\"}";
+            ",\"root\":{\"type\":\"string\",\"description\":\"Absolute path of the repository to"
+                + " query. Always pass it when the repository is not the one the server was started"
+                + " in (another project, a git worktree); without it the server's own repository is"
+                + " read.\"}";
 
     /** The SDK's own validator needs a library the jar does not carry; the handler checks. */
     private static final JsonSchemaValidator INPUT_IS_CHECKED_BY_THE_HANDLER =
@@ -117,8 +120,7 @@ public final class McpStdio {
         String arg = tool.argument();
         String depth =
                 tool.takesDepth() ? "," + property("depth", "integer", tool.depthHelp()) : "";
-        String page =
-                tool.takesPage() ? "," + property("page", "integer", Tool.PAGE_HELP) : "";
+        String page = tool.takesPage() ? "," + property("page", "integer", Tool.PAGE_HELP) : "";
         String required = tool.required() ? ",\"required\":[\"" + arg + "\"]" : "";
         return "{\"type\":\"object\",\"properties\":{"
                 + property(arg, "string", tool.argumentHelp())

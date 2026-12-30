@@ -14,10 +14,7 @@ import java.nio.file.Path;
 class ConstructorTargetTest {
 
     private static Grammar project(Path root) throws Exception {
-        Fixtures.write(
-                root,
-                "p/LocalDate.java",
-                "package p; public class LocalDate {}");
+        Fixtures.write(root, "p/LocalDate.java", "package p; public class LocalDate {}");
         Fixtures.write(
                 root,
                 "p/TranslationMonth.java",
@@ -60,10 +57,7 @@ class ConstructorTargetTest {
 
     @Test
     void emptyParenthesesNameTheNoArgConstructor(@TempDir Path root) throws Exception {
-        Fixtures.write(
-                root,
-                "p/Empty.java",
-                "package p; public class Empty { public Empty() {} }");
+        Fixtures.write(root, "p/Empty.java", "package p; public class Empty { public Empty() {} }");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
         String out = g.answer("used_by Empty()");
         assertFalse(out.contains("Not found"), out);

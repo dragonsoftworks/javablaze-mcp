@@ -36,6 +36,7 @@ public final class FMethod {
 
     /** The first and last source line of the declaration; 0 for a generated member. */
     public int firstLine;
+
     public int lastLine;
 
     /** True for an implicit default or record canonical constructor. */

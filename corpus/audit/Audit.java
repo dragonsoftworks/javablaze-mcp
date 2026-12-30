@@ -16,12 +16,15 @@ import javax.lang.model.util.*;
 import javax.tools.*;
 
 /**
- * Scores javablaze on one checkout against javac, which resolves every name with the full class path.
+ * Scores javablaze on one checkout against javac, which resolves every name with the full class
+ * path.
  *
- * <p>java -cp javablaze-mcp.jar corpus/audit/Audit.java ROOT CLASSPATH_FILE [misses per group] [group]
+ * <p>java -cp javablaze-mcp.jar corpus/audit/Audit.java ROOT CLASSPATH_FILE [misses per group]
+ * [group]
  *
- * <p>A use counts by the declaration around it, so several uses in one method are one row. Only files git tracks are
- * scored. Precision: rows javac confirms. Recall: uses javac knows that have a row.
+ * <p>A use counts by the declaration around it, so several uses in one method are one row. Only
+ * files git tracks are scored. Precision: rows javac confirms. Recall: uses javac knows that have a
+ * row.
  */
 public final class Audit {
     record Decl(String file, int line, int end, String name, Element element) {}
@@ -33,8 +36,10 @@ public final class Audit {
     static final Map<Element, Set<Use>> uses = new HashMap<>();
     static final Map<Element, Set<Element>> callees = new HashMap<>();
     static final Map<Element, Integer> typeStart = new HashMap<>();
+
     /** The first and last line of a declaration, its Javadoc and annotations included. */
     static final Map<Element, String> wholes = new HashMap<>();
+
     static Types types;
     static Elements elements;
     static Path root;
@@ -43,7 +48,9 @@ public final class Audit {
     static String only;
     static final List<String> summary = new ArrayList<>();
 
-    /** Hits, wrong rows and missed uses of one group, and how many questions had a perfect answer. */
+    /**
+     * Hits, wrong rows and missed uses of one group, and how many questions had a perfect answer.
+     */
     static final class Score {
         final String name;
         int hit, wrong, missed, asked, perfect;
@@ -93,7 +100,9 @@ public final class Audit {
         truth(root, files, Files.readString(Path.of(args[1])).strip());
         long t = System.nanoTime();
         grammar = new Grammar(SourceIndex.build(root, 4));
-        System.out.printf("%s: %d files, index %d ms%n", root.getFileName(), files.size(), (System.nanoTime() - t) / 1_000_000);
+        System.out.printf(
+                "%s: %d files, index %d ms%n",
+                root.getFileName(), files.size(), (System.nanoTime() - t) / 1_000_000);
         Set<String> known = new HashSet<>(files);
         methods(known);
         fields(known);
@@ -108,7 +117,12 @@ public final class Audit {
     static List<String> tracked(Path root) throws IOException {
         Process p = new ProcessBuilder("git", "-C", root.toString(), "ls-files", "*.java").start();
         try (var in = p.inputReader()) {
-            return in.lines().filter(f -> !f.endsWith("-info.java") && !f.startsWith("testdata/") && Files.exists(root.resolve(f))).toList();
+            return in.lines()
+                    .filter(f ->
+                            !f.endsWith("-info.java")
+                                    && !f.startsWith("testdata/")
+                                    && Files.exists(root.resolve(f)))
+                    .toList();
         }
     }
 
@@ -119,35 +133,65 @@ public final class Audit {
         StandardJavaFileManager fm = javac.getStandardFileManager(null, null, null);
         boolean lombok = classpath.contains("/lombok/");
         DiagnosticCollector<JavaFileObject> problems = new DiagnosticCollector<>();
-        List<String> options = new ArrayList<>(List.of("-classpath", classpath, "-Xmaxerrs", "100000", "-parameters",
-                "-XDshould-stop.ifError=FLOW", lombok ? "-proc:full" : "-proc:none"));
-        JavacTask task = (JavacTask) javac.getTask(null, fm, problems, options, null,
-                fm.getJavaFileObjectsFromPaths(files.stream().map(root::resolve).toList()));
+        List<String> options =
+                new ArrayList<>(
+                        List.of(
+                                "-classpath",
+                                classpath,
+                                "-Xmaxerrs",
+                                "100000",
+                                "-parameters",
+                                "-XDshould-stop.ifError=FLOW",
+                                lombok ? "-proc:full" : "-proc:none"));
+        JavacTask task =
+                (JavacTask)
+                        javac.getTask(
+                                null,
+                                fm,
+                                problems,
+                                options,
+                                null,
+                                fm.getJavaFileObjectsFromPaths(
+                                        files.stream().map(root::resolve).toList()));
         types = task.getTypes();
         elements = task.getElements();
         List<CompilationUnitTree> units = new ArrayList<>();
         task.parse().forEach(units::add);
         task.analyze();
-        long errors = problems.getDiagnostics().stream().filter(d -> d.getKind() == Diagnostic.Kind.ERROR).count();
+        long errors =
+                problems.getDiagnostics().stream()
+                        .filter(d -> d.getKind() == Diagnostic.Kind.ERROR)
+                        .count();
         System.out.println("javac errors: " + errors);
-        problems.getDiagnostics().stream().filter(d -> d.getKind() == Diagnostic.Kind.ERROR).limit(show > 0 ? 5 : 0)
-                .forEach(d -> System.out.println("  " + d.toString().lines().findFirst().orElse("")));
+        problems.getDiagnostics().stream()
+                .filter(d -> d.getKind() == Diagnostic.Kind.ERROR)
+                .limit(show > 0 ? 5 : 0)
+                .forEach(d ->
+                        System.out.println("  " + d.toString().lines().findFirst().orElse("")));
         Trees trees = Trees.instance(task);
         for (CompilationUnitTree cu : units) {
-            new Declare(trees, cu, root.relativize(Path.of(cu.getSourceFile().toUri())).toString()).scan(cu, null);
+            new Declare(trees, cu, root.relativize(Path.of(cu.getSourceFile().toUri())).toString())
+                    .scan(cu, null);
         }
         for (CompilationUnitTree cu : units) {
-            new Collect(trees, cu, root.relativize(Path.of(cu.getSourceFile().toUri())).toString()).scan(cu, null);
+            new Collect(trees, cu, root.relativize(Path.of(cu.getSourceFile().toUri())).toString())
+                    .scan(cu, null);
         }
     }
 
     static String display(TypeElement t) {
-        return t.getEnclosingElement() instanceof TypeElement o ? display(o) + "." + t.getSimpleName() : t.getSimpleName().toString();
+        return t.getEnclosingElement() instanceof TypeElement o
+                ? display(o) + "." + t.getSimpleName()
+                : t.getSimpleName().toString();
     }
 
     static boolean named(Element e) {
-        for (Element x = e; x != null && x.getKind() != ElementKind.PACKAGE; x = x.getEnclosingElement()) {
-            if (x instanceof TypeElement t && t.getNestingKind() != NestingKind.TOP_LEVEL && t.getNestingKind() != NestingKind.MEMBER) {
+        for (Element x = e;
+                x != null && x.getKind() != ElementKind.PACKAGE;
+                x = x.getEnclosingElement()) {
+            if (x instanceof TypeElement t
+                    && t.getNestingKind() != NestingKind.TOP_LEVEL
+                    && t.getNestingKind() != NestingKind.MEMBER) {
                 return false;
             }
         }
@@ -172,11 +216,15 @@ public final class Audit {
             return (int) cu.getLineMap().getLineNumber(pos);
         }
 
-        /** The line of the declared name: the first time it stands as a word after the modifiers. */
+        /**
+         * The line of the declared name: the first time it stands as a word after the modifiers.
+         */
         int nameLine(Tree tree, ModifiersTree mods, String name) {
             SourcePositions sp = trees.getSourcePositions();
             long from = Math.max(sp.getStartPosition(cu, tree), sp.getEndPosition(cu, mods));
-            Matcher m = Pattern.compile("(?<![\\w$])" + Pattern.quote(name) + "(?![\\w$])").matcher(text);
+            Matcher m =
+                    Pattern.compile("(?<![\\w$])" + Pattern.quote(name) + "(?![\\w$])")
+                            .matcher(text);
             return line(m.find((int) Math.max(0, from)) ? m.start() : from);
         }
 
@@ -189,7 +237,10 @@ public final class Audit {
             }
             Decl d = new Decl(file, nameLine(tree, mods, word), line(end), name, e);
             decls.putIfAbsent(e, d);
-            long first = trees.getDocComment(getCurrentPath()) == null ? start : text.toString().lastIndexOf("/**", (int) start);
+            long first =
+                    trees.getDocComment(getCurrentPath()) == null
+                            ? start
+                            : text.toString().lastIndexOf("/**", (int) start);
             int top = line(first);
             String[] rows = text.toString().split("\n", -1);
             // line comments right above belong to it
@@ -198,13 +249,16 @@ public final class Audit {
             }
             wholes.putIfAbsent(e, top + "-" + line(end));
             if (span) {
-                spans.computeIfAbsent(file, k -> new TreeMap<>()).computeIfAbsent(line(start), k -> new ArrayList<>()).add(d);
+                spans.computeIfAbsent(file, k -> new TreeMap<>())
+                        .computeIfAbsent(line(start), k -> new ArrayList<>())
+                        .add(d);
             }
         }
 
         @Override
         public Void visitClass(ClassTree c, Void v) {
-            if (trees.getElement(getCurrentPath()) instanceof TypeElement t && !c.getSimpleName().isEmpty()) {
+            if (trees.getElement(getCurrentPath()) instanceof TypeElement t
+                    && !c.getSimpleName().isEmpty()) {
                 add(c, c.getModifiers(), c.getSimpleName().toString(), display(t), true);
             }
             return super.visitClass(c, v);
@@ -212,9 +266,13 @@ public final class Audit {
 
         @Override
         public Void visitMethod(MethodTree m, Void v) {
-            if (trees.getElement(getCurrentPath()) instanceof ExecutableElement x && !generated(trees, cu, getCurrentPath(), m)) {
+            if (trees.getElement(getCurrentPath()) instanceof ExecutableElement x
+                    && !generated(trees, cu, getCurrentPath(), m)) {
                 TypeElement o = (TypeElement) x.getEnclosingElement();
-                String word = x.getKind() == ElementKind.CONSTRUCTOR ? o.getSimpleName().toString() : x.getSimpleName().toString();
+                String word =
+                        x.getKind() == ElementKind.CONSTRUCTOR
+                                ? o.getSimpleName().toString()
+                                : x.getSimpleName().toString();
                 add(m, m.getModifiers(), word, display(o) + "." + x.getSimpleName(), true);
             }
             return super.visitMethod(m, v);
@@ -223,14 +281,24 @@ public final class Audit {
         @Override
         public Void visitVariable(VariableTree f, Void v) {
             Element e = trees.getElement(getCurrentPath());
-            if (e != null && (e.getKind().isField()) && e.getEnclosingElement() instanceof TypeElement o) {
-                add(f, f.getModifiers(), f.getName().toString(), display(o) + "." + f.getName(), false);
+            if (e != null
+                    && (e.getKind().isField())
+                    && e.getEnclosingElement() instanceof TypeElement o) {
+                add(
+                        f,
+                        f.getModifiers(),
+                        f.getName().toString(),
+                        display(o) + "." + f.getName(),
+                        false);
             }
             return super.visitVariable(f, v);
         }
     }
 
-    /** A default constructor or record member that javac adds has the position of its class or no end. */
+    /**
+     * A default constructor or record member that javac adds has the position of its class or no
+     * end.
+     */
     static boolean generated(Trees trees, CompilationUnitTree cu, TreePath path, MethodTree m) {
         Element e = trees.getElement(path);
         if (e == null || elements.getOrigin(e) != Elements.Origin.EXPLICIT) {
@@ -243,11 +311,25 @@ public final class Audit {
             return true;
         }
         // Lombok gives its members the place of the annotation or the field
-        String name = m.getName().contentEquals("<init>") ? e.getEnclosingElement().getSimpleName().toString() : m.getName().toString();
+        String name =
+                m.getName().contentEquals("<init>")
+                        ? e.getEnclosingElement().getSimpleName().toString()
+                        : m.getName().toString();
         try {
-            String own = cu.getSourceFile().getCharContent(true).subSequence((int) start, (int) end).toString();
-            return !Pattern.compile("(?<![\\w$])" + Pattern.quote(name) + "\\s*[({]").matcher(own).find()
-                    || Pattern.compile("(?<![\\w$])(class|record|enum|interface)\\s+" + Pattern.quote(name) + "(?![\\w$])").matcher(own).find();
+            String own =
+                    cu.getSourceFile()
+                            .getCharContent(true)
+                            .subSequence((int) start, (int) end)
+                            .toString();
+            return !Pattern.compile("(?<![\\w$])" + Pattern.quote(name) + "\\s*[({]")
+                            .matcher(own)
+                            .find()
+                    || Pattern.compile(
+                                    "(?<![\\w$])(class|record|enum|interface)\\s+"
+                                            + Pattern.quote(name)
+                                            + "(?![\\w$])")
+                            .matcher(own)
+                            .find();
         } catch (IOException x) {
             return true;
         }
@@ -257,9 +339,15 @@ public final class Audit {
     static boolean accessorOf(ExecutableElement m, Element field) {
         String n = m.getSimpleName().toString();
         String f = field.getSimpleName().toString();
-        String bare = f.startsWith("is") && f.length() > 2 && Character.isUpperCase(f.charAt(2)) ? f.substring(2) : f;
+        String bare =
+                f.startsWith("is") && f.length() > 2 && Character.isUpperCase(f.charAt(2))
+                        ? f.substring(2)
+                        : f;
         return !decls.containsKey(m)
-                && (n.equals(f) || Stream.of("get", "is", "set", "with").anyMatch(p -> n.equalsIgnoreCase(p + f) || n.equalsIgnoreCase(p + bare)));
+                && (n.equals(f)
+                        || Stream.of("get", "is", "set", "with")
+                                .anyMatch(p ->
+                                        n.equalsIgnoreCase(p + f) || n.equalsIgnoreCase(p + bare)));
     }
 
     /** Every resolved use. */
@@ -283,8 +371,12 @@ public final class Audit {
                 return;
             }
             // the name closes an identifier or a member select
-            long pos = at instanceof MemberSelectTree || at instanceof MemberReferenceTree ? Math.max(start, end - 1) : start;
-            uses.computeIfAbsent(e, k -> new LinkedHashSet<>()).add(new Use(file, (int) cu.getLineMap().getLineNumber(pos)));
+            long pos =
+                    at instanceof MemberSelectTree || at instanceof MemberReferenceTree
+                            ? Math.max(start, end - 1)
+                            : start;
+            uses.computeIfAbsent(e, k -> new LinkedHashSet<>())
+                    .add(new Use(file, (int) cu.getLineMap().getLineNumber(pos)));
             if (e instanceof ExecutableElement) {
                 for (TreePath p = getCurrentPath(); p != null; p = p.getParentPath()) {
                     if (p.getLeaf() instanceof MethodTree) {
@@ -318,7 +410,8 @@ public final class Audit {
             Element e = trees.getElement(getCurrentPath());
             long start = trees.getSourcePositions().getStartPosition(cu, i);
             // an implicit super() and an inferred type have no text of their own
-            boolean written = start >= 0 && text.toString().startsWith(i.getName().toString(), (int) start);
+            boolean written =
+                    start >= 0 && text.toString().startsWith(i.getName().toString(), (int) start);
             if (written && e != null && relevant(e)) {
                 use(e, i);
             }
@@ -326,7 +419,9 @@ public final class Audit {
         }
 
         static boolean relevant(Element e) {
-            return e instanceof TypeElement || e instanceof ExecutableElement || e.getKind().isField();
+            return e instanceof TypeElement
+                    || e instanceof ExecutableElement
+                    || e.getKind().isField();
         }
 
         @Override
@@ -347,12 +442,18 @@ public final class Audit {
         @Override
         public Void visitNewClass(NewClassTree n, Void v) {
             Element e = trees.getElement(getCurrentPath());
-            if (n.getClassBody() != null && e instanceof ExecutableElement x && !named(x)
-                    && ((TypeElement) x.getEnclosingElement()).getSuperclass() instanceof DeclaredType d) {
+            if (n.getClassBody() != null
+                    && e instanceof ExecutableElement x
+                    && !named(x)
+                    && ((TypeElement) x.getEnclosingElement()).getSuperclass()
+                            instanceof DeclaredType d) {
                 // an anonymous class calls the constructor of its superclass
                 int argc = n.getArguments().size();
-                e = ElementFilter.constructorsIn(d.asElement().getEnclosedElements()).stream()
-                        .filter(c -> c.getParameters().size() == argc).findFirst().orElse(null);
+                e =
+                        ElementFilter.constructorsIn(d.asElement().getEnclosedElements()).stream()
+                                .filter(c -> c.getParameters().size() == argc)
+                                .findFirst()
+                                .orElse(null);
             }
             use(e, n);
             return super.visitNewClass(n, v);
@@ -364,7 +465,11 @@ public final class Audit {
     /** The innermost declaration of a file that spans the line: how a use and a row are matched. */
     static String around(String file, int line) {
         Decl best = null;
-        for (List<Decl> ds : spans.getOrDefault(file, new TreeMap<>()).headMap(line, true).descendingMap().values()) {
+        for (List<Decl> ds :
+                spans.getOrDefault(file, new TreeMap<>())
+                        .headMap(line, true)
+                        .descendingMap()
+                        .values()) {
             for (Decl d : ds) {
                 if (d.end >= line && (best == null || d.end <= best.end)) {
                     best = d;
@@ -378,7 +483,9 @@ public final class Audit {
     }
 
     static Set<String> keys(Collection<Use> list) {
-        return list.stream().map(u -> around(u.file, u.line)).collect(Collectors.toCollection(TreeSet::new));
+        return list.stream()
+                .map(u -> around(u.file, u.line))
+                .collect(Collectors.toCollection(TreeSet::new));
     }
 
     static Set<Use> usesOf(Element e) {
@@ -407,7 +514,9 @@ public final class Audit {
     }
 
     static Set<String> rowKeys(String question, Set<String> known) {
-        return ask(question).stream().filter(r -> known.contains(r.file)).map(r -> around(r.file, r.line))
+        return ask(question).stream()
+                .filter(r -> known.contains(r.file))
+                .map(r -> around(r.file, r.line))
                 .collect(Collectors.toCollection(TreeSet::new));
     }
 
@@ -438,8 +547,10 @@ public final class Audit {
 
     static void link(ExecutableElement m, TypeElement owner, TypeMirror t) {
         for (TypeMirror s : types.directSupertypes(t)) {
-            for (ExecutableElement up : ElementFilter.methodsIn(types.asElement(s).getEnclosedElements())) {
-                if (up.getSimpleName().equals(m.getSimpleName()) && elements.overrides(m, up, owner)) {
+            for (ExecutableElement up :
+                    ElementFilter.methodsIn(types.asElement(s).getEnclosedElements())) {
+                if (up.getSimpleName().equals(m.getSimpleName())
+                        && elements.overrides(m, up, owner)) {
                     related.computeIfAbsent(m, k -> new LinkedHashSet<>()).add(up);
                     related.computeIfAbsent(up, k -> new LinkedHashSet<>()).add(m);
                 }
@@ -449,7 +560,9 @@ public final class Audit {
     }
 
     static String params(ExecutableElement m) {
-        return m.getParameters().stream().map(p -> simple(p.asType())).collect(Collectors.joining(","));
+        return m.getParameters().stream()
+                .map(p -> simple(p.asType()))
+                .collect(Collectors.joining(","));
     }
 
     static String simple(TypeMirror t) {
@@ -494,21 +607,27 @@ public final class Audit {
                 related((ExecutableElement) e).forEach(r -> allowed.addAll(usesOf(r)));
                 // a field of the same name is asked by the same words
                 e.getEnclosingElement().getEnclosedElements().stream()
-                        .filter(f -> f.getKind().isField() && f.getSimpleName().equals(e.getSimpleName()))
+                        .filter(f ->
+                                f.getKind().isField()
+                                        && f.getSimpleName().equals(e.getSimpleName()))
                         .forEach(f -> allowed.addAll(usesOf(f)));
             }
             allowed.addAll(namesakes(name));
             if (isCtor) {
                 // the constructor a record's header writes
-                all.forEach(e -> ElementFilter.constructorsIn(e.getEnclosingElement().getEnclosedElements())
-                        .forEach(c -> allowed.addAll(usesOf(c))));
+                all.forEach(e ->
+                        ElementFilter.constructorsIn(e.getEnclosingElement().getEnclosedElements())
+                                .forEach(c -> allowed.addAll(usesOf(c))));
             }
             String q = "used_by " + name;
             (isCtor ? ctor : plain).add(q, keys(want), keys(allowed), rowKeys(q, known));
             if (all.size() > 1) {
                 for (Element e : all) {
                     ExecutableElement x = (ExecutableElement) e;
-                    if (all.stream().filter(o -> params((ExecutableElement) o).equals(params(x))).count() > 1) {
+                    if (all.stream()
+                                    .filter(o -> params((ExecutableElement) o).equals(params(x)))
+                                    .count()
+                            > 1) {
                         continue;
                     }
                     Set<Use> wide = new LinkedHashSet<>();
@@ -525,7 +644,8 @@ public final class Audit {
         records.forEach((name, all) -> {
             if (all.size() == 1 && sampled(name, records.size(), 1000)) {
                 Set<Use> want = new LinkedHashSet<>();
-                ElementFilter.constructorsIn(all.get(0).getEnclosedElements()).forEach(c -> want.addAll(usesOf(c)));
+                ElementFilter.constructorsIn(all.get(0).getEnclosedElements())
+                        .forEach(c -> want.addAll(usesOf(c)));
                 String q = "used_by " + name + ".<init>";
                 recordCtor.add(q, keys(want), keys(namesakes(name + ".<init>")), rowKeys(q, known));
             }
@@ -536,15 +656,20 @@ public final class Audit {
         recordCtor.print();
     }
 
-    /** The uses of what a longer name ending in this one stands for: the tools answer for each, and say so. */
+    /**
+     * The uses of what a longer name ending in this one stands for: the tools answer for each, and
+     * say so.
+     */
     static Set<Use> namesakes(String name) {
         Set<Use> out = new LinkedHashSet<>();
         decls.forEach((e, d) -> {
             if (d.name.endsWith("." + name)) {
                 out.addAll(usesOf(e));
-            } else if (name.endsWith(".<init>") && e instanceof TypeElement
+            } else if (name.endsWith(".<init>")
+                    && e instanceof TypeElement
                     && ("." + d.name).endsWith("." + name.substring(0, name.length() - 7))) {
-                ElementFilter.constructorsIn(e.getEnclosedElements()).forEach(c -> out.addAll(usesOf(c)));
+                ElementFilter.constructorsIn(e.getEnclosedElements())
+                        .forEach(c -> out.addAll(usesOf(c)));
             }
         });
         return out;
@@ -553,8 +678,11 @@ public final class Audit {
     static List<Element> accessorsField(Element e) {
         if (e.getEnclosingElement().getKind() == ElementKind.RECORD) {
             return e.getEnclosingElement().getEnclosedElements().stream()
-                    .filter(f -> f.getKind() == ElementKind.FIELD && f.getSimpleName().equals(e.getSimpleName()))
-                    .map(f -> (Element) f).toList();
+                    .filter(f ->
+                            f.getKind() == ElementKind.FIELD
+                                    && f.getSimpleName().equals(e.getSimpleName()))
+                    .map(f -> (Element) f)
+                    .toList();
         }
         return List.of();
     }
@@ -570,11 +698,14 @@ public final class Audit {
             }
             Set<Use> want = new LinkedHashSet<>();
             Element first = all.get(0);
-            boolean record = first.getEnclosingElement().getKind() == ElementKind.RECORD && !first.getModifiers().contains(Modifier.STATIC);
+            boolean record =
+                    first.getEnclosingElement().getKind() == ElementKind.RECORD
+                            && !first.getModifiers().contains(Modifier.STATIC);
             Set<Use> allowed = new LinkedHashSet<>();
             for (Element e : all) {
                 want.addAll(usesOf(e));
-                for (ExecutableElement m : ElementFilter.methodsIn(e.getEnclosingElement().getEnclosedElements())) {
+                for (ExecutableElement m :
+                        ElementFilter.methodsIn(e.getEnclosingElement().getEnclosedElements())) {
                     if (!record && accessorOf(m, e)) {
                         want.addAll(usesOf(m));
                         related(m).forEach(r -> allowed.addAll(usesOf(r)));
@@ -586,10 +717,14 @@ public final class Audit {
             }
             // the setter of a Lombok builder: documented as a use of the field
             for (Element e : all) {
-                for (TypeElement b : ElementFilter.typesIn(e.getEnclosingElement().getEnclosedElements())) {
-                    if (b.getSimpleName().contentEquals(e.getEnclosingElement().getSimpleName() + "Builder")) {
+                for (TypeElement b :
+                        ElementFilter.typesIn(e.getEnclosingElement().getEnclosedElements())) {
+                    if (b.getSimpleName()
+                            .contentEquals(e.getEnclosingElement().getSimpleName() + "Builder")) {
                         ElementFilter.methodsIn(b.getEnclosedElements()).stream()
-                                .filter(m -> m.getSimpleName().equals(e.getSimpleName()) && m.getParameters().size() == 1)
+                                .filter(m ->
+                                        m.getSimpleName().equals(e.getSimpleName())
+                                                && m.getParameters().size() == 1)
                                 .forEach(m -> want.addAll(usesOf(m)));
                     }
                 }
@@ -597,14 +732,19 @@ public final class Audit {
             allowed.addAll(namesakes(name));
             Set<String> fine = keys(allowed);
             if (record) {
-                for (Element c : ElementFilter.constructorsIn(first.getEnclosingElement().getEnclosedElements())) {
+                for (Element c :
+                        ElementFilter.constructorsIn(
+                                first.getEnclosingElement().getEnclosedElements())) {
                     if (decls.containsKey(c)) {
                         fine.add(around(decls.get(c).file, decls.get(c).line));
                     }
                 }
             }
             String q = "used_by " + name;
-            Score s = record ? component : first.getModifiers().contains(Modifier.STATIC) ? constant : field;
+            Score s =
+                    record
+                            ? component
+                            : first.getModifiers().contains(Modifier.STATIC) ? constant : field;
             s.add(q, keys(want), fine, rowKeys(q, known));
         });
         component.print();
@@ -638,7 +778,10 @@ public final class Audit {
             Set<String> own = new HashSet<>();
             for (Element e : all) {
                 Decl d = decls.get(e);
-                wanted.stream().filter(k -> k.startsWith(d.file + "#" + d.name + ".") || k.startsWith(d.file + "#" + d.name + ":"))
+                wanted.stream()
+                        .filter(k ->
+                                k.startsWith(d.file + "#" + d.name + ".")
+                                        || k.startsWith(d.file + "#" + d.name + ":"))
                         .forEach(own::add);
             }
             wanted.removeAll(own);
@@ -668,7 +811,10 @@ public final class Audit {
             Set<Element> now = level;
             for (int i = 2; i <= 3; i++) {
                 Set<Element> next = new LinkedHashSet<>();
-                now.forEach(e -> callees.getOrDefault(e, Set.of()).stream().filter(seen::add).forEach(next::add));
+                now.forEach(e ->
+                        callees.getOrDefault(e, Set.of()).stream()
+                                .filter(seen::add)
+                                .forEach(next::add));
                 now = next;
             }
             deep.add("calls " + name, calleeNames(seen), impls, called("calls " + name));
@@ -679,12 +825,18 @@ public final class Audit {
 
     /** Callees whose type stands in the sources. */
     static Set<String> calleeNames(Collection<Element> list) {
-        return list.stream().filter(e -> decls.containsKey(e.getEnclosingElement())).map(Audit::callee)
+        return list.stream()
+                .filter(e -> decls.containsKey(e.getEnclosingElement()))
+                .map(Audit::callee)
                 .collect(Collectors.toCollection(TreeSet::new));
     }
 
     static String callee(Element e) {
-        return display((TypeElement) e.getEnclosingElement()) + "." + e.getSimpleName() + "/" + ((ExecutableElement) e).getParameters().size();
+        return display((TypeElement) e.getEnclosingElement())
+                + "."
+                + e.getSimpleName()
+                + "/"
+                + ((ExecutableElement) e).getParameters().size();
     }
 
     static final Pattern CALLED = Pattern.compile("([\\w$.]+\\.(?:<init>|[\\w$]+))\\(([^()]*)\\)");
@@ -717,7 +869,9 @@ public final class Audit {
     static boolean annotation(String place) {
         try {
             int colon = place.lastIndexOf(':');
-            return text(place.substring(0, colon), Integer.parseInt(place.substring(colon + 1))).strip().startsWith("@");
+            return text(place.substring(0, colon), Integer.parseInt(place.substring(colon + 1)))
+                    .strip()
+                    .startsWith("@");
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -728,29 +882,43 @@ public final class Audit {
         Score all = new Score("source");
         Pattern header = Pattern.compile("^(\\S+\\.java:\\d+-\\d+)  ");
         for (String kind : List.of("method", "constructor", "field")) {
-            byName(e -> !(e instanceof TypeElement) && !testCode(e) && !decls.get(e).name.contains("Builder.") && kind.equals(kindOf(e))).forEach((name, es) -> {
-                Set<String> want = new TreeSet<>();
-                es.forEach(e -> want.add(decls.get(e).file + ":" + wholes.get(e)));
-                Set<String> got = new TreeSet<>();
-                grammar.answer("source " + name).lines().map(header::matcher).filter(Matcher::find).forEach(m -> got.add(m.group(1)));
-                Set<String> fine = new HashSet<>();
-                // a method and a field can share a name, and so can types of two packages
-                decls.forEach((e, d) -> {
-                    if (("." + d.name).endsWith("." + name)) {
-                        fine.add(d.file + ":" + wholes.get(e));
-                    }
-                });
-                all.add("source " + name, want, fine, got);
-            });
+            byName(e ->
+                            !(e instanceof TypeElement)
+                                    && !testCode(e)
+                                    && !decls.get(e).name.contains("Builder.")
+                                    && kind.equals(kindOf(e)))
+                    .forEach((name, es) -> {
+                        Set<String> want = new TreeSet<>();
+                        es.forEach(e -> want.add(decls.get(e).file + ":" + wholes.get(e)));
+                        Set<String> got = new TreeSet<>();
+                        grammar.answer("source " + name)
+                                .lines()
+                                .map(header::matcher)
+                                .filter(Matcher::find)
+                                .forEach(m -> got.add(m.group(1)));
+                        Set<String> fine = new HashSet<>();
+                        // a method and a field can share a name, and so can types of two packages
+                        decls.forEach((e, d) -> {
+                            if (("." + d.name).endsWith("." + name)) {
+                                fine.add(d.file + ":" + wholes.get(e));
+                            }
+                        });
+                        all.add("source " + name, want, fine, got);
+                    });
         }
         all.print();
     }
 
     static String kindOf(Element e) {
-        return e.getKind().isField() ? "field" : e.getKind() == ElementKind.CONSTRUCTOR ? "constructor" : "method";
+        return e.getKind().isField()
+                ? "field"
+                : e.getKind() == ElementKind.CONSTRUCTOR ? "constructor" : "method";
     }
 
-    /** Users of a config key: the fields, conditions and parameters bound to it, and the uses of those fields. */
+    /**
+     * Users of a config key: the fields, conditions and parameters bound to it, and the uses of
+     * those fields.
+     */
     static void config(Set<String> known) {
         Map<String, Set<String>> want = new TreeMap<>();
         Map<String, Set<String>> fine = new TreeMap<>();
@@ -764,43 +932,84 @@ public final class Audit {
                 m.getParameters().forEach(p -> marks.addAll(p.getAnnotationMirrors()));
             }
             for (AnnotationMirror a : marks) {
-                String n = ((TypeElement) a.getAnnotationType().asElement()).getSimpleName().toString();
+                String n =
+                        ((TypeElement) a.getAnnotationType().asElement())
+                                .getSimpleName()
+                                .toString();
                 Map<String, String> at = new HashMap<>();
-                a.getElementValues().forEach((k, v) -> at.put(k.getSimpleName().toString(), v.getValue() instanceof List<?> l && !l.isEmpty()
-                        ? String.valueOf(((AnnotationValue) l.get(0)).getValue()) : String.valueOf(v.getValue())));
+                a.getElementValues()
+                        .forEach((k, v) ->
+                                at.put(
+                                        k.getSimpleName().toString(),
+                                        v.getValue() instanceof List<?> l && !l.isEmpty()
+                                                ? String.valueOf(
+                                                        ((AnnotationValue) l.get(0)).getValue())
+                                                : String.valueOf(v.getValue())));
                 if (n.equals("ConfigurationProperties") && e instanceof TypeElement t) {
-                    bind(t, at.getOrDefault("prefix", at.getOrDefault("value", "")), List.of(t), want, fine);
+                    bind(
+                            t,
+                            at.getOrDefault("prefix", at.getOrDefault("value", "")),
+                            List.of(t),
+                            want,
+                            fine);
                 } else if (n.equals("ConditionalOnProperty")) {
                     String prefix = at.containsKey("prefix") ? at.get("prefix") + "." : "";
-                    want.computeIfAbsent(prefix + at.getOrDefault("name", at.get("value")), k -> new TreeSet<>()).add(around(d.file, d.line));
+                    want.computeIfAbsent(
+                                    prefix + at.getOrDefault("name", at.get("value")),
+                                    k -> new TreeSet<>())
+                            .add(around(d.file, d.line));
                 } else if (n.equals("Value") || n.equals("Scheduled")) {
-                    at.values().forEach(v -> {
-                        Matcher m = holder.matcher(v);
-                        if (m.find()) {
-                            reach(e, m.group(1), want, fine);
-                        }
-                    });
+                    at.values()
+                            .forEach(v -> {
+                                Matcher m = holder.matcher(v);
+                                if (m.find()) {
+                                    reach(e, m.group(1), want, fine);
+                                }
+                            });
                 }
             }
         });
         Score s = new Score("used_by config key");
-        want.forEach((key, w) -> s.add("used_by " + key, w, fine.getOrDefault(key, Set.of()), rowKeys("used_by " + key, known)));
+        want.forEach((key, w) ->
+                s.add(
+                        "used_by " + key,
+                        w,
+                        fine.getOrDefault(key, Set.of()),
+                        rowKeys("used_by " + key, known)));
         s.print();
     }
 
-    static void bind(TypeElement t, String prefix, List<TypeElement> path, Map<String, Set<String>> want, Map<String, Set<String>> fine) {
+    static void bind(
+            TypeElement t,
+            String prefix,
+            List<TypeElement> path,
+            Map<String, Set<String>> want,
+            Map<String, Set<String>> fine) {
         for (Element f : t.getEnclosedElements()) {
-            if (f.getKind() != ElementKind.FIELD || f.getModifiers().contains(Modifier.STATIC) || !decls.containsKey(f)) {
+            if (f.getKind() != ElementKind.FIELD
+                    || f.getModifiers().contains(Modifier.STATIC)
+                    || !decls.containsKey(f)) {
                 continue;
             }
-            String key = prefix + "." + f.getSimpleName().toString().replaceAll("([A-Z])", "-$1").toLowerCase(Locale.ROOT);
+            String key =
+                    prefix
+                            + "."
+                            + f.getSimpleName()
+                                    .toString()
+                                    .replaceAll("([A-Z])", "-$1")
+                                    .toLowerCase(Locale.ROOT);
             reach(f, key, want, fine);
             TypeMirror of = f.asType();
-            if (of instanceof DeclaredType l && l.getTypeArguments().size() == 1 && l.asElement().toString().startsWith("java.util.")) {
+            if (of instanceof DeclaredType l
+                    && l.getTypeArguments().size() == 1
+                    && l.asElement().toString().startsWith("java.util.")) {
                 of = l.getTypeArguments().get(0);
             }
-            if (of instanceof DeclaredType x && x.asElement() instanceof TypeElement inner && decls.containsKey(inner)
-                    && inner.getKind() != ElementKind.ENUM && !path.contains(inner)) {
+            if (of instanceof DeclaredType x
+                    && x.asElement() instanceof TypeElement inner
+                    && decls.containsKey(inner)
+                    && inner.getKind() != ElementKind.ENUM
+                    && !path.contains(inner)) {
                 List<TypeElement> on = new ArrayList<>(path);
                 on.add(inner);
                 bind(inner, key, on, want, fine);
@@ -808,21 +1017,26 @@ public final class Audit {
         }
     }
 
-    static void reach(Element e, String key, Map<String, Set<String>> want, Map<String, Set<String>> fine) {
+    static void reach(
+            Element e, String key, Map<String, Set<String>> want, Map<String, Set<String>> fine) {
         Set<String> w = want.computeIfAbsent(key, k -> new TreeSet<>());
         w.add(around(decls.get(e).file, decls.get(e).line));
         if (!e.getKind().isField()) {
             return;
         }
         w.addAll(keys(usesOf(e)));
-        for (ExecutableElement m : ElementFilter.methodsIn(e.getEnclosingElement().getEnclosedElements())) {
-            if (accessorOf(m, e) || m.getSimpleName().equals(e.getSimpleName()) && m.getParameters().isEmpty()) {
+        for (ExecutableElement m :
+                ElementFilter.methodsIn(e.getEnclosingElement().getEnclosedElements())) {
+            if (accessorOf(m, e)
+                    || m.getSimpleName().equals(e.getSimpleName()) && m.getParameters().isEmpty()) {
                 w.addAll(keys(usesOf(m)));
             }
         }
-        for (Element c : ElementFilter.constructorsIn(e.getEnclosingElement().getEnclosedElements())) {
+        for (Element c :
+                ElementFilter.constructorsIn(e.getEnclosingElement().getEnclosedElements())) {
             if (decls.containsKey(c)) {
-                fine.computeIfAbsent(key, k -> new TreeSet<>()).add(around(decls.get(c).file, decls.get(c).line));
+                fine.computeIfAbsent(key, k -> new TreeSet<>())
+                        .add(around(decls.get(c).file, decls.get(c).line));
             }
         }
     }
@@ -832,12 +1046,15 @@ public final class Audit {
         Score member = new Score("search member");
         var types = byName(e -> e instanceof TypeElement && !testCode(e));
         Map<String, Set<String>> bySimple = new TreeMap<>();
-        types.forEach((n, all) -> all.forEach(e -> bySimple
-                .computeIfAbsent(e.getSimpleName().toString(), k -> new TreeSet<>()).add(place(e))));
+        types.forEach((n, all) ->
+                all.forEach(e ->
+                        bySimple.computeIfAbsent(e.getSimpleName().toString(), k -> new TreeSet<>())
+                                .add(place(e))));
         bySimple.forEach((name, want) -> {
             Set<String> got = new TreeSet<>();
             for (Row r : ask("search " + name)) {
-                if (r.text.matches("(?:[\\w$]+\\.)*" + Pattern.quote(name) + "(?: \\(\\d+ members?\\))?")) {
+                if (r.text.matches(
+                        "(?:[\\w$]+\\.)*" + Pattern.quote(name) + "(?: \\(\\d+ members?\\))?")) {
                     got.add(r.file + ":" + r.line);
                 }
             }
@@ -857,20 +1074,30 @@ public final class Audit {
             Set<String> want = new TreeSet<>();
             for (Element m : all.get(0).getEnclosedElements()) {
                 // javac puts Lombok's log at its first use
-                boolean log = m.getSimpleName().contentEquals("log") && decls.containsKey(m)
-                        && !lineOf(decls.get(m).file, decls.get(m).line).contains("Logger");
+                boolean log =
+                        m.getSimpleName().contentEquals("log")
+                                && decls.containsKey(m)
+                                && !lineOf(decls.get(m).file, decls.get(m).line).contains("Logger");
                 if (!(m instanceof TypeElement) && decls.containsKey(m) && !log) {
                     want.add(place(m));
                 }
             }
             String q = "search " + name + ".*";
-            Set<String> got = ask(q).stream().filter(r -> r.text.startsWith(name + ".")).map(r -> r.file + ":" + r.line)
-                    .collect(Collectors.toCollection(TreeSet::new));
+            Set<String> got =
+                    ask(q).stream()
+                            .filter(r -> r.text.startsWith(name + "."))
+                            .map(r -> r.file + ":" + r.line)
+                            .collect(Collectors.toCollection(TreeSet::new));
             Set<String> fine = new HashSet<>();
             String file = decls.get(all.get(0)).file;
-            decls.values().stream().filter(d -> d.file.equals(file)).forEach(d -> fine.add(d.file + ":" + d.line));
-            // Lombok's own members sit on an annotation line; web code of the same name is scored by the web judge
-            got.stream().filter(r -> !r.contains(".java:") || r.startsWith(file + ":") && annotation(r)).forEach(fine::add);
+            decls.values().stream()
+                    .filter(d -> d.file.equals(file))
+                    .forEach(d -> fine.add(d.file + ":" + d.line));
+            // Lombok's own members sit on an annotation line; web code of the same name is scored
+            // by the web judge
+            got.stream()
+                    .filter(r -> !r.contains(".java:") || r.startsWith(file + ":") && annotation(r))
+                    .forEach(fine::add);
             member.add(q, want, fine, got);
         });
         type.print();
@@ -896,16 +1123,26 @@ public final class Audit {
                 return;
             }
             for (AnnotationMirror a : m.getAnnotationMirrors()) {
-                String n = ((TypeElement) a.getAnnotationType().asElement()).getQualifiedName().toString();
+                String n =
+                        ((TypeElement) a.getAnnotationType().asElement())
+                                .getQualifiedName()
+                                .toString();
                 if (n.startsWith(WEB) && n.endsWith("Mapping") && !n.endsWith("ExchangeMapping")) {
-                    String verb = n.endsWith(".RequestMapping") ? verb(a) : n.substring(WEB.length(), n.length() - 7).toUpperCase(Locale.ROOT);
+                    String verb =
+                            n.endsWith(".RequestMapping")
+                                    ? verb(a)
+                                    : n.substring(WEB.length(), n.length() - 7)
+                                            .toUpperCase(Locale.ROOT);
                     for (String base : served(m)) {
                         for (String p : pathsOf(a)) {
                             wantRoutes.add(verb + " " + join(base, p) + " -> " + d.name);
                         }
                     }
-                } else if (n.endsWith(".Scheduled") || n.endsWith("EventListener") || n.endsWith("ApplicationModuleListener")
-                        || n.endsWith(".PreDestroy") || n.endsWith(".PostConstruct")) {
+                } else if (n.endsWith(".Scheduled")
+                        || n.endsWith("EventListener")
+                        || n.endsWith("ApplicationModuleListener")
+                        || n.endsWith(".PreDestroy")
+                        || n.endsWith(".PostConstruct")) {
                     wantJobs.add(n.substring(n.lastIndexOf('.') + 1) + " -> " + d.name);
                 }
             }
@@ -939,7 +1176,11 @@ public final class Audit {
         Set<String> all = new TreeSet<>(want);
         all.addAll(got);
         for (String one : all) {
-            s.add(question, want.contains(one) ? Set.of(one) : Set.of(), Set.of(), got.contains(one) ? Set.of(one) : Set.of());
+            s.add(
+                    question,
+                    want.contains(one) ? Set.of(one) : Set.of(),
+                    Set.of(),
+                    got.contains(one) ? Set.of(one) : Set.of());
         }
     }
 
@@ -952,22 +1193,37 @@ public final class Audit {
         return "ANY";
     }
 
-    /** The class-level paths a mapped method is served under: of its class, or of each concrete class that inherits it. */
+    /**
+     * The class-level paths a mapped method is served under: of its class, or of each concrete
+     * class that inherits it.
+     */
     static List<String> served(ExecutableElement m) {
         TypeElement owner = (TypeElement) m.getEnclosingElement();
         List<String> out = new ArrayList<>();
-        if (owner.getModifiers().contains(Modifier.ABSTRACT) && owner.getKind() == ElementKind.CLASS) {
-            decls.keySet().forEach(e -> {
-                if (e instanceof TypeElement t && t.getKind() == ElementKind.CLASS && !t.getModifiers().contains(Modifier.ABSTRACT)
-                        && !testCode(t) && types.isSubtype(types.erasure(t.asType()), types.erasure(owner.asType()))
-                        && elements.getAllMembers(t).contains(m)) {
-                    TypeElement c = t;
-                    while (c != null && c.getAnnotationMirrors().stream().noneMatch(a -> a.getAnnotationType().asElement().getSimpleName().contentEquals("RequestMapping"))) {
-                        c = (TypeElement) types.asElement(c.getSuperclass());
-                    }
-                    out.addAll(c == null ? List.of("") : paths(c));
-                }
-            });
+        if (owner.getModifiers().contains(Modifier.ABSTRACT)
+                && owner.getKind() == ElementKind.CLASS) {
+            decls.keySet()
+                    .forEach(e -> {
+                        if (e instanceof TypeElement t
+                                && t.getKind() == ElementKind.CLASS
+                                && !t.getModifiers().contains(Modifier.ABSTRACT)
+                                && !testCode(t)
+                                && types.isSubtype(
+                                        types.erasure(t.asType()), types.erasure(owner.asType()))
+                                && elements.getAllMembers(t).contains(m)) {
+                            TypeElement c = t;
+                            while (c != null
+                                    && c.getAnnotationMirrors().stream()
+                                            .noneMatch(a ->
+                                                    a.getAnnotationType()
+                                                            .asElement()
+                                                            .getSimpleName()
+                                                            .contentEquals("RequestMapping"))) {
+                                c = (TypeElement) types.asElement(c.getSuperclass());
+                            }
+                            out.addAll(c == null ? List.of("") : paths(c));
+                        }
+                    });
         }
         return out.isEmpty() ? paths(owner) : out;
     }
@@ -984,8 +1240,12 @@ public final class Audit {
     static List<String> pathsOf(AnnotationMirror a) {
         for (var v : a.getElementValues().entrySet()) {
             String k = v.getKey().getSimpleName().toString();
-            if ((k.equals("value") || k.equals("path")) && v.getValue().getValue() instanceof List<?> l && !l.isEmpty()) {
-                return l.stream().map(x -> String.valueOf(((AnnotationValue) x).getValue())).toList();
+            if ((k.equals("value") || k.equals("path"))
+                    && v.getValue().getValue() instanceof List<?> l
+                    && !l.isEmpty()) {
+                return l.stream()
+                        .map(x -> String.valueOf(((AnnotationValue) x).getValue()))
+                        .toList();
             }
         }
         return List.of("");
@@ -994,6 +1254,8 @@ public final class Audit {
     static String join(String base, String path) {
         String full = "/" + base + "/" + path;
         full = full.replaceAll("/+", "/");
-        return full.length() > 1 && full.endsWith("/") ? full.substring(0, full.length() - 1) : full;
+        return full.length() > 1 && full.endsWith("/")
+                ? full.substring(0, full.length() - 1)
+                : full;
     }
 }
