@@ -36,6 +36,9 @@ record Search(Lookup lookup) {
                 Comparator.comparingInt((FType t) -> t.simple.length()).thenComparing(t -> t.fqn));
         List<FType> found = Stream.concat(named.stream(), near.stream()).toList();
         List<Reply.Row> types = declarations(found, named);
+        if (!glob) {
+            types.addAll(selected(pattern));
+        }
         types.addAll(webDecls(glob, exact, needle));
         webNames(glob, exact, needle).stream()
                 .filter(row -> !types.contains(row))
@@ -60,6 +63,14 @@ record Search(Lookup lookup) {
         Reply.section(out, "routes", routes, page);
         Reply.section(out, "config", config, page);
         return out.toString();
+    }
+
+    /** The classes a selector or a pipe name stands for; a declaration of the name wins. */
+    private List<Reply.Row> selected(String name) {
+        return lookup.webSymbols(name).stream()
+                .filter(d -> !d.name().equals(name))
+                .map(d -> Lookup.row(d.file(), d.line(), d.name(), kind(d)))
+                .toList();
     }
 
     /** Types the pattern names, and apart from them those whose name only contains the needle. */

@@ -315,4 +315,38 @@ class SourceTest {
         assertTrue(g.answer("source p/Nope.java").startsWith("Not found: p/Nope.java"));
         assertTrue(g.answer("used_by a/p/A.java").startsWith("Not found"));
     }
+
+    @Test
+    void aSelectorOrPipeNameAnswersForItsClass(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{\"name\":\"w\"}");
+        Fixtures.write(
+                root,
+                "web/src/a.ts",
+                """
+                import { Component, Directive, Pipe } from '@angular/core';
+                @Component({ selector: 'app-row', template: '' })
+                export class Row {}
+                @Directive({ selector: 'button[appIcon]' })
+                export class Icon {}
+                @Pipe({ name: 'short' })
+                export class ShortPipe {}
+                @Component({ selector: 'app-page', imports: [Row], template: '<app-row></app-row>' })
+                export class Page {}
+                @Directive({ selector: '[Taken]' })
+                export class Other {}
+                export class Taken {}
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 1));
+        assertTrue(g.answer("source app-row").contains("web/src/a.ts:3  Row  <app-row>"));
+        assertTrue(g.answer("source appIcon").contains("Icon  selector button[appIcon]"));
+        assertTrue(g.answer("source short").contains("ShortPipe  pipe short"));
+        String used = g.answer("used_by app-row");
+        assertTrue(used.startsWith("target  Row  web/src/a.ts:3\n"), used);
+        assertTrue(used.contains("Page"), used);
+        String found = g.answer("search app-row");
+        assertTrue(found.contains("web/src/a.ts:3  Row  [class]"), found);
+        assertTrue(g.answer("source button").startsWith("Not found"));
+        String declared = g.answer("source Taken");
+        assertTrue(declared.contains("Taken") && !declared.contains("Other"), declared);
+    }
 }

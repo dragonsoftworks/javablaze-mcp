@@ -137,6 +137,9 @@ bracket as `also :a, :b`, at most five then `+N`; `xN` counts lines.
 A path (whole, or an ending that names one indexed file) gives `source` the outline of the file's top-level types and
 functions; an `.html` template gives its component's.
 
+`search`, `used_by` and `source` also take an Angular element or attribute selector, or a pipe's name, and answer for
+the class; a declaration of exactly that name wins.
+
 A field's users include the call sites of its Lombok getter, setter and builder method.
 
 ## The web join

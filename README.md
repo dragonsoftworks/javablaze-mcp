@@ -204,6 +204,8 @@ used_by (3)
 | `source` | Read the source of a method, constructor, field or type: declaration lines with annotations and Javadoc, a `uses` section for fields of its own type it reads or writes, interface implementations, or a type's members with their signatures and first doc sentence (an Angular class also its selector or pipe name, template and styles); the same for TypeScript declarations; a file path gives the outline of the file. Up to 10 names may be comma-separated; no `page` or `depth`. | `source("OrderService.place(Order)")` |
 | `entry_points` | What runs on its own: routes, listeners, scheduled jobs, UI routes. Takes an optional filter word. | `entry_points("scheduled")` |
 
+An Angular selector (`app-row`, `appIcon`) or a pipe name stands for its class in `search`, `used_by` and `source`.
+
 All tools take `root` (another repository to query). All except `source` take `page`. A tag prints only where it
 changes how far a row is trusted: `depth N`, `test`, `outside sources`, `library supertype`, `ambiguous`. An `xN`
 row names its other lines in the bracket as `also :a, :b`, at most five then `+N`. Several comma-separated targets

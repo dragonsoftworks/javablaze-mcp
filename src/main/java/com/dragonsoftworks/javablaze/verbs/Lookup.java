@@ -85,9 +85,9 @@ final class Lookup {
                 .toList();
     }
 
-    /** The declarations of web code a name stands for. */
+    /** The declarations of web code a name stands for, or selects when Java has no such name. */
     List<WebSymbol> webSymbols(String name) {
-        return index.webFiles().isEmpty() ? List.of() : index.symbols().find(name);
+        return index.webFiles().isEmpty() ? List.of() : index.symbols().meant(name, this::inJava);
     }
 
     /** Whether a name stands for a method, a type or a member of the Java code. */
