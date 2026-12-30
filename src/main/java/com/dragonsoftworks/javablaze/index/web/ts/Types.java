@@ -290,15 +290,18 @@ final class Types {
             return member(made, "transform");
         }
         if (s.contexts.containsKey(name)) {
-            return context(s.contexts.get(name));
+            return context(at, s.contexts.get(name));
         }
         Source.Event event = s.events.get(name);
         return event == null ? member(new Ty.Inst(s.component, List.of()), name) : event(at, event);
     }
 
-    /** What the first directive that has a context guard says its context is. */
-    private @Nullable Ty context(List<Node> directives) {
-        for (Node d : directives) {
+    /**
+     * What the first directive that has a context guard says its context is, else what the outlets
+     * of the template give it. An outlet inside the template itself passes on what it was given.
+     */
+    private @Nullable Ty context(Node at, Source.Context context) {
+        for (Node d : context.on()) {
             for (Member guard : members(new Ty.Stat(d), "ngTemplateContextGuard")) {
                 Node says = guard.decls().get(0).firstAt("return_type");
                 if (says != null && says.is("type_predicate")) {
@@ -306,7 +309,15 @@ final class Types {
                 }
             }
         }
-        return null;
+        Node own = Scopes.around(at, "statement_block");
+        Ty out = null;
+        for (String name : context.given()) {
+            Node given = at.source.given(name);
+            if (given != null && (own == null || given.start < own.start || given.end > own.end)) {
+                out = union(out, of(given));
+            }
+        }
+        return out;
     }
 
     /** What an event hands over; the inputs beside it say what the class is generic in. */

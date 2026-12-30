@@ -426,6 +426,44 @@ class WebAngularTypesTest {
         assertEquals(Set.of(1, 7, 8), lines(g, "Table.items"));
     }
 
+    @Test
+    void anOutletGivesTheVariablesOfItsTemplateTheirTypes(@TempDir Path root) throws Exception {
+        Grammar g =
+                page(
+                        root,
+                        """
+                        import { Directive, Input } from '@angular/core';
+                        import { Other } from './line';
+                        @Directive({ selector: 'ng-template[appSays]' })
+                        export class Says {
+                          @Input() appSays: any;
+                          static ngTemplateContextGuard(dir: Says, ctx: unknown): ctx is { $implicit: Other } { return true; }
+                        }
+                        """,
+                        "Says",
+                        """
+                        <ng-template #row let-item><b>{{ item.total }}</b></ng-template>
+                        <ng-container *ngTemplateOutlet="row; context: { $implicit: lines[0] }" />
+                        <ng-template #named let-l="line" let-n>{{ l.total }} {{ n.total }}</ng-template>
+                        @for (l of lines; track l.id) {
+                          <ng-container [ngTemplateOutlet]="named" [ngTemplateOutletContext]="{ line: l }"></ng-container>
+                        }
+                        <ng-template #tree let-node>
+                          {{ node.total }}
+                          <ng-container *ngTemplateOutlet="tree, context: { $implicit: node }" />
+                        </ng-template>
+                        <p *ngTemplateOutlet="on ? tree : other; context: { $implicit: lines[1] }"></p>
+                        <ng-template #said appSays let-o>{{ o.total }}</ng-template>
+                        <p *ngTemplateOutlet="said; context: { $implicit: lines[1] }"></p>
+                        <ng-template #alone let-o>{{ o.total }}</ng-template>
+                        <p *ngTemplateOutlet="alone"></p>
+                        <p *ngTemplateOutlet="alone; context: { $implicit: lines[0].total }"></p>
+                        """);
+        assertEquals(Set.of(1, 3, 8, 16), lines(g, "Line.total"));
+        assertEquals(Set.of(12), lines(g, "Other.total"));
+        assertEquals(Set.of(2, 4, 11, 13, 16), lines(g, "Page.lines"));
+    }
+
     /** A project of one file beside the lines. */
     private static Grammar code(Path root, String text) throws Exception {
         Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");

@@ -289,7 +289,8 @@ final class Components {
                         name,
                         new Source.Event(
                                 on(c, e.on()), e.name(), t.inputs.getOrDefault(e.on(), Map.of()))));
-        t.contexts.forEach((name, e) -> s.contexts.put(name, on(c, e)));
+        t.contexts.forEach(
+                (name, e) -> s.contexts.put(name, new Source.Context(on(c, e), t.shown(e))));
         return s;
     }
 

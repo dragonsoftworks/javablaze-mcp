@@ -33,14 +33,20 @@ final class Source {
     /** For a template: what may give an event, by the name it has in the written text. */
     final Map<String, Event> events = new HashMap<>();
 
-    /** For a template: the classes that may give a context, by its name in the written text. */
-    final Map<String, List<Node>> contexts = new HashMap<>();
+    /** For a template: what may give a context, by its name in the written text. */
+    final Map<String, Context> contexts = new HashMap<>();
 
     /**
      * The classes on an element whose event is bound, the name it is bound by, and the names the
      * values of the bound inputs have in the written text.
      */
     record Event(List<Node> on, String name, Map<String, String> inputs) {}
+
+    /**
+     * The classes on a template, and the names the contexts its outlets give have in the written
+     * text.
+     */
+    record Context(List<Node> on, List<String> given) {}
 
     final Map<String, List<Node>> declared = new HashMap<>();
     final Map<String, Import> imports = new HashMap<>();
