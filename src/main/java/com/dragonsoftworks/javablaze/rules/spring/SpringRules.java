@@ -536,7 +536,7 @@ public final class SpringRules {
     }
 
     /** The annotations, each {@code @Schedules} replaced by its members. */
-    private static List<Annotation> unpacked(Annotation[] anns) {
+    public static List<Annotation> unpacked(Annotation[] anns) {
         List<Annotation> out = new ArrayList<>();
         for (Annotation a : anns == null ? new Annotation[0] : anns) {
             if ("Schedules".equals(Names.annotationName(a))) {

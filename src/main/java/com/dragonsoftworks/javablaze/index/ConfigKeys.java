@@ -113,7 +113,7 @@ public final class ConfigKeys {
                     bindKeys(t, a, name);
                 }
             }
-            for (Annotation a : md.annotations == null ? new Annotation[0] : md.annotations) {
+            for (Annotation a : SpringRules.unpacked(md.annotations)) {
                 String simple = Names.typeName(a.type);
                 // a same-named annotation of another framework binds nothing
                 if (!"Scheduled".equals(simple) || SpringRules.backgroundAnnotation(file, simple)) {
