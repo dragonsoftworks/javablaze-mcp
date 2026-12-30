@@ -217,4 +217,49 @@ class ReceiverTypingTest {
                                 + " }\n}");
         assertEquals(List.of("Order.ship()"), got);
     }
+
+    @Test
+    void aTypeVariableIsReadFromTheArgumentsOfTheCall() throws Exception {
+        List<String> got =
+                targets(
+                        "ship",
+                        "class Order { void ship() {} }",
+                        "class Decoy { void ship() {} }",
+                        "interface Work<R> { R run() throws Exception; }",
+                        "class Source { Order get() { return null; } }",
+                        "class Use {\n"
+                                + " <T> T in(int site, java.util.function.Supplier<T> work) { return work.get(); }\n"
+                                + " <T> T as(Work<T> work) { return null; }\n"
+                                + " <T> java.util.List<T> all(Class<T> type) { return null; }\n"
+                                + " void f(Source s) {\n"
+                                + "  in(1, () -> s.get()).ship();\n"
+                                + "  in(1, s::get).ship();\n"
+                                + "  as(() -> { return s.get(); }).ship();\n"
+                                + "  all(Order.class).getFirst().ship();\n"
+                                + "  ArgumentCaptor.forClass(Order.class).getValue().ship();\n"
+                                + " }\n}");
+        assertEquals(java.util.Collections.nCopies(5, "Order.ship()"), got);
+    }
+
+    @Test
+    void anInheritedNestedTypeIsFoundThroughTheInheritingType() throws Exception {
+        List<String> got =
+                targets(
+                        "ship",
+                        "interface Plans { class Target { void ship() {} } }",
+                        "class Service implements Plans {}",
+                        "class Decoy { void ship() {} }",
+                        "class Use { void f(Service.Target t) { t.ship(); } }");
+        assertEquals(List.of("Plans.Target.ship()"), got);
+    }
+
+    @Test
+    void aGuessByNameFitsTheNumberOfArguments() throws Exception {
+        List<String> got =
+                targets(
+                        "ship",
+                        "class Order { void ship(int a, int b) {} }",
+                        "class Use { java.util.function.Consumer<?> f() { return box -> box.ship(1); } }");
+        assertEquals(List.of("-"), got);
+    }
 }

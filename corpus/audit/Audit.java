@@ -427,6 +427,11 @@ public final class Audit {
         for (Element e : decls.keySet()) {
             if (e instanceof ExecutableElement m && m.getKind() == ElementKind.METHOD) {
                 link(m, (TypeElement) m.getEnclosingElement(), m.getEnclosingElement().asType());
+            } else if (e.getKind() == ElementKind.RECORD) {
+                // the accessors nobody wrote
+                ElementFilter.methodsIn(e.getEnclosedElements()).stream()
+                        .filter(m -> !decls.containsKey(m))
+                        .forEach(m -> link(m, (TypeElement) e, e.asType()));
             }
         }
     }
@@ -492,6 +497,12 @@ public final class Audit {
                         .filter(f -> f.getKind().isField() && f.getSimpleName().equals(e.getSimpleName()))
                         .forEach(f -> allowed.addAll(usesOf(f)));
             }
+            allowed.addAll(namesakes(name));
+            if (isCtor) {
+                // the constructor a record's header writes
+                all.forEach(e -> ElementFilter.constructorsIn(e.getEnclosingElement().getEnclosedElements())
+                        .forEach(c -> allowed.addAll(usesOf(c))));
+            }
             String q = "used_by " + name;
             (isCtor ? ctor : plain).add(q, keys(want), keys(allowed), rowKeys(q, known));
             if (all.size() > 1) {
@@ -502,6 +513,7 @@ public final class Audit {
                     }
                     Set<Use> wide = new LinkedHashSet<>();
                     related(x).forEach(r -> wide.addAll(usesOf(r)));
+                    wide.addAll(namesakes(name));
                     String oq = "used_by " + name + "(" + params(x) + ")";
                     overload.add(oq, keys(usesOf(x)), keys(wide), rowKeys(oq, known));
                 }
@@ -515,13 +527,27 @@ public final class Audit {
                 Set<Use> want = new LinkedHashSet<>();
                 ElementFilter.constructorsIn(all.get(0).getEnclosedElements()).forEach(c -> want.addAll(usesOf(c)));
                 String q = "used_by " + name + ".<init>";
-                recordCtor.add(q, keys(want), Set.of(), rowKeys(q, known));
+                recordCtor.add(q, keys(want), keys(namesakes(name + ".<init>")), rowKeys(q, known));
             }
         });
         plain.print();
         overload.print();
         ctor.print();
         recordCtor.print();
+    }
+
+    /** The uses of what a longer name ending in this one stands for: the tools answer for each, and say so. */
+    static Set<Use> namesakes(String name) {
+        Set<Use> out = new LinkedHashSet<>();
+        decls.forEach((e, d) -> {
+            if (d.name.endsWith("." + name)) {
+                out.addAll(usesOf(e));
+            } else if (name.endsWith(".<init>") && e instanceof TypeElement
+                    && ("." + d.name).endsWith("." + name.substring(0, name.length() - 7))) {
+                ElementFilter.constructorsIn(e.getEnclosedElements()).forEach(c -> out.addAll(usesOf(c)));
+            }
+        });
+        return out;
     }
 
     static List<Element> accessorsField(Element e) {
@@ -568,6 +594,7 @@ public final class Audit {
                     }
                 }
             }
+            allowed.addAll(namesakes(name));
             Set<String> fine = keys(allowed);
             if (record) {
                 for (Element c : ElementFilter.constructorsIn(first.getEnclosingElement().getEnclosedElements())) {
@@ -605,6 +632,7 @@ public final class Audit {
                     }
                 }
             }
+            allowed.addAll(namesakes(name));
             // a type's own lines are no users of it
             Set<String> wanted = keys(want);
             Set<String> own = new HashSet<>();

@@ -192,8 +192,14 @@ public final class ReceiverTyping {
         List<FType> cur = typeInScope(ids[0], file, from);
         for (int k = 1; k < ids.length && !cur.isEmpty(); k++) {
             List<FType> next = new ArrayList<>();
+            List<FType> all = index.types(ids[k], file);
             for (FType o : cur) {
-                next.addAll(index.types(ids[k], file).stream().filter(n -> n.outer == o).toList());
+                // the type's own, else one it inherits
+                ancestry(o).stream()
+                        .map(a -> nestedIn(all, a))
+                        .filter(hit -> !hit.isEmpty())
+                        .findFirst()
+                        .ifPresent(next::addAll);
             }
             cur = next;
         }
@@ -508,7 +514,7 @@ public final class ReceiverTyping {
             if (m.ret == null) {
                 continue;
             }
-            for (T t : withArgs(resolveName(m.ret, m.ctx), m.retArgs, m.ctx.file, m.ctx.type)) {
+            for (T t : returned(m, site)) {
                 out.putIfAbsent(t.simple() + "@" + (t.decl() == null ? "" : t.decl().fqn), t);
             }
         }
@@ -522,12 +528,77 @@ public final class ReceiverTyping {
         return handed.isEmpty() ? jdkResultType(site) : handed;
     }
 
+    /** What a method gives back there, its own type variables read from the call's arguments. */
+    private List<T> returned(FMethod m, Site site) {
+        T bound = m.typeParams.containsKey(m.ret) ? variable(m, m.ret, site) : null;
+        if (bound != null) {
+            return List.of(bound);
+        }
+        List<T> types = resolveName(m.ret, m.ctx);
+        if (m.retArgs.stream().noneMatch(a -> a != null && m.typeParams.containsKey(a))) {
+            return withArgs(types, m.retArgs, m.ctx.file, m.ctx.type);
+        }
+        List<T> args = new ArrayList<>();
+        for (String a : m.retArgs) {
+            args.add(
+                    a != null && m.typeParams.containsKey(a)
+                            ? variable(m, a, site)
+                            : argument(a, m, m.ctx.file, m.ctx.type));
+        }
+        return types.stream().map(t -> new T(t.simple(), t.decl(), args)).toList();
+    }
+
+    /**
+     * What a method's type variable stands for in one call: the type of the argument declared as
+     * it, the type argument at its place, or what a lambda passed there gives back. Null when no
+     * argument tells.
+     */
+    private T variable(FMethod m, String name, Site site) {
+        for (int i = 0; i < Math.min(m.params.size(), site.args.size()); i++) {
+            String written = m.params.get(i);
+            List<String> args = m.paramArgs.get(i);
+            int at = args.indexOf(name);
+            TExpr arg = site.args.get(i);
+            List<T> types = List.of();
+            if (name.equals(written)) {
+                types = typeOf(arg, site.ctx);
+            } else if (at >= 0 && arg instanceof Function f) {
+                types = givesBack(written, at, m) ? typeOf(f.result(), site.ctx) : types;
+            } else if (at >= 0) {
+                List<T> held = typeOf(arg, site.ctx);
+                T part = held.size() == 1 && held.get(0).args().size() == args.size()
+                        ? typeArg(held.get(0), at)
+                        : null;
+                types = part == null ? types : List.of(part);
+            }
+            if (types.size() == 1 && !allTypeVariables(types, site.ctx.file)) {
+                return types.get(0);
+            }
+        }
+        return null;
+    }
+
+    /** Whether the one method of a functional interface gives back its type argument {@code at}. */
+    private boolean givesBack(String written, int at, FMethod m) {
+        List<FType> own = typeInScope(written, m.ctx.file, m.owner);
+        if (own.isEmpty()) {
+            return JdkLambdas.givenBack(written) == at;
+        }
+        if (own.size() != 1 || !own.get(0).isInterface) {
+            return false;
+        }
+        List<FMethod> abstracts = own.get(0).methods.stream().filter(x -> !x.isStatic).toList();
+        return abstracts.size() == 1
+                && new ArrayList<>(own.get(0).typeParams.keySet()).indexOf(abstracts.get(0).ret) == at;
+    }
+
     private static final Set<String> STUBBERS =
             Set.of("doReturn", "doThrow", "doNothing", "doAnswer", "doCallRealMethod");
 
     /**
      * A library call that gives back what it was given: Mockito's {@code verify(x)}, {@code
-     * doX().when(x)} and {@code spy(x)}, and {@code mock(C.class)} or {@code getBean(C.class)}.
+     * doX().when(x)} and {@code spy(x)}, and {@code mock(C.class)} or {@code getBean(C.class)}. A
+     * captor made for a class holds it.
      */
     private List<T> handedBack(Site site) {
         if (site.args.isEmpty()) {
@@ -538,6 +609,7 @@ public final class ReceiverTyping {
                     case "verify" -> mockito(site) || receiverIs(site, "InOrder");
                     case "when" -> stubbed(site.recv);
                     case "spy", "mock", "getBean" -> true;
+                    case "forClass" -> site.recv instanceof Name n && CAPTOR.equals(n.id());
                     default -> false;
                 };
         if (!echo) {
@@ -546,11 +618,16 @@ public final class ReceiverTyping {
         List<T> arg = typeOf(site.args.get(0), site.ctx);
         if (arg.size() == 1 && arg.get(0).decl() == null && "Class".equals(arg.get(0).simple())) {
             T named = arg.get(0).args().isEmpty() ? null : arg.get(0).args().get(0);
+            if ("forClass".equals(site.name)) {
+                return List.of(new T(CAPTOR, null, arg.get(0).args()));
+            }
             return named == null ? List.of() : List.of(named);
         }
         boolean instance = "verify".equals(site.name) || "when".equals(site.name);
         return instance || "spy".equals(site.name) ? arg : List.of();
     }
+
+    private static final String CAPTOR = "ArgumentCaptor";
 
     private static boolean mockito(Site s) {
         if (s.recv instanceof Name n) {
@@ -1231,7 +1308,8 @@ public final class ReceiverTyping {
         boolean std = JAVA_STD_METHODS.contains(s.name) && !"this".equals(recv);
         boolean hidden = anon(only.owner) && only.owner.file != s.ctx.file;
         boolean unrelated = std && !namesOwner(link(recv), only);
-        return hidden || unrelated || only == s.ctx.method ? none : one(only, GUESS);
+        boolean fits = only.arityFits(s.argc);
+        return hidden || unrelated || !fits || only == s.ctx.method ? none : one(only, GUESS);
     }
 
     /** A class named like the receiver (its first letter upper-cased) that has the method. */

@@ -41,7 +41,8 @@ A receiver stays a written type expression (`TExpr`). `ReceiverTyping` resolves 
 one target from the receiver's written type: locals in scope, fields, parameters, imports, supertypes. Resolution runs
 at query time and is memoised per site. A lambda parameter is typed from the declared type arguments of the receiver
 it is passed to (the small JDK table `rules/JdkLambdas`), else from the functional interface a project method takes
-there. A site with no single target stays unresolved and gives no row. A name declared in a supertype resolves up the
+there. A method's own type variable is read from the call's arguments: a value, a `Class`, or what a lambda gives back.
+A site with no single target stays unresolved and gives no row. A name declared in a supertype resolves up the
 supertype chain to the nearest declaration.
 
 ### Web files

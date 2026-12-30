@@ -1,8 +1,11 @@
 package com.dragonsoftworks.javablaze.rules;
 
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Which type argument of a JDK generic type each parameter of a lambda gets when the lambda is
@@ -114,6 +117,22 @@ public final class JdkLambdas {
         return FUNCTIONAL.getOrDefault(type, NONE);
     }
 
+    private static final Map<String, Integer> GIVEN_BACK =
+            Map.of(
+                    "Supplier", 0,
+                    "Callable", 0,
+                    "IntFunction", 0,
+                    "LongFunction", 0,
+                    "UnaryOperator", 0,
+                    "BinaryOperator", 0,
+                    "Function", 1,
+                    "BiFunction", 2);
+
+    /** The type argument a JDK functional interface's method gives back, or -1. */
+    public static int givenBack(String type) {
+        return GIVEN_BACK.getOrDefault(type, -1);
+    }
+
     /** The supertypes a library type's own name tells: an exception or a stream class. */
     public static List<String> namedSupertypes(String type) {
         if (type.endsWith("Exception") || type.endsWith("Error")) {
@@ -126,59 +145,63 @@ public final class JdkLambdas {
     public record Result(String wrap, int[] from) {}
 
     private static final Map<String, Map<String, Result>> RESULTS =
-            Map.of(
-                    "collection",
-                            Map.of(
-                                    "stream", new Result("Stream", new int[] {0}),
-                                    "parallelStream", new Result("Stream", new int[] {0}),
-                                    "iterator", new Result("Iterator", new int[] {0}),
-                                    "subList", new Result("List", new int[] {0}),
-                                    "reversed", new Result("List", new int[] {0}),
-                                    "removeFirst", new Result(null, new int[] {0}),
-                                    "removeLast", new Result(null, new int[] {0}),
-                                    "get", new Result(null, new int[] {0}),
-                                    "getFirst", new Result(null, new int[] {0}),
-                                    "getLast", new Result(null, new int[] {0})),
-                    "Iterator", Map.of("next", new Result(null, new int[] {0})),
-                    "Entry",
-                            Map.of(
-                                    "getKey", new Result(null, new int[] {0}),
-                                    "getValue", new Result(null, new int[] {1})),
-                    "Page", Map.of("getContent", new Result("List", new int[] {0})),
-                    "Slice", Map.of("getContent", new Result("List", new int[] {0})),
-                    "Future",
-                            Map.of(
-                                    "get", new Result(null, new int[] {0}),
-                                    "resultNow", new Result(null, new int[] {0}),
-                                    "join", new Result(null, new int[] {0})),
-                    "map",
-                            Map.of(
-                                    "get", new Result(null, new int[] {1}),
-                                    "remove", new Result(null, new int[] {1}),
-                                    "values", new Result("Collection", new int[] {1}),
-                                    "keySet", new Result("Set", new int[] {0}),
-                                    "getOrDefault", new Result(null, new int[] {1})),
-                    "Optional",
-                            Map.ofEntries(
-                                    Map.entry("get", new Result(null, new int[] {0})),
-                                    Map.entry("orElse", new Result(null, new int[] {0})),
-                                    Map.entry("orElseThrow", new Result(null, new int[] {0})),
-                                    Map.entry("orElseGet", new Result(null, new int[] {0}))),
-                    "Stream",
-                            Map.ofEntries(
-                                    Map.entry("filter", new Result("Stream", new int[] {0})),
-                                    Map.entry("peek", new Result("Stream", new int[] {0})),
-                                    Map.entry("limit", new Result("Stream", new int[] {0})),
-                                    Map.entry("skip", new Result("Stream", new int[] {0})),
-                                    Map.entry("distinct", new Result("Stream", new int[] {0})),
-                                    Map.entry("sorted", new Result("Stream", new int[] {0})),
-                                    Map.entry("takeWhile", new Result("Stream", new int[] {0})),
-                                    Map.entry("dropWhile", new Result("Stream", new int[] {0})),
-                                    Map.entry("findFirst", new Result("Optional", new int[] {0})),
-                                    Map.entry("max", new Result("Optional", new int[] {0})),
-                                    Map.entry("min", new Result("Optional", new int[] {0})),
-                                    Map.entry("findAny", new Result("Optional", new int[] {0})),
-                                    Map.entry("toList", new Result("List", new int[] {0}))));
+            Map.ofEntries(
+                    Map.entry(
+                            "collection",
+                            merged(
+                                    holding(null, 0, "get", "getFirst", "getLast", "removeFirst", "removeLast",
+                                            "first", "last", "poll", "pollFirst", "pollLast", "peek", "peekFirst",
+                                            "peekLast", "pop", "element"),
+                                    holding("Stream", 0, "stream", "parallelStream"),
+                                    holding("Iterator", 0, "iterator"),
+                                    holding("List", 0, "subList", "reversed"))),
+                    Map.entry("Iterator", holding(null, 0, "next")),
+                    Map.entry("Entry", merged(holding(null, 0, "getKey"), holding(null, 1, "getValue"))),
+                    Map.entry("Page", holding("List", 0, "getContent")),
+                    Map.entry("Slice", holding("List", 0, "getContent")),
+                    Map.entry("Future", holding(null, 0, "get", "resultNow", "join")),
+                    Map.entry(
+                            "map",
+                            merged(
+                                    holding(null, 1, "get", "remove", "getOrDefault", "computeIfAbsent",
+                                            "computeIfPresent", "compute", "merge", "put", "putIfAbsent"),
+                                    holding("Collection", 1, "values"),
+                                    holding("Set", 0, "keySet"))),
+                    Map.entry(
+                            "Optional",
+                            merged(
+                                    holding(null, 0, "get", "orElse", "orElseThrow", "orElseGet"),
+                                    holding("Optional", 0, "filter", "or"),
+                                    holding("Stream", 0, "stream"))),
+                    Map.entry(
+                            "Stream",
+                            merged(
+                                    holding("Stream", 0, "filter", "peek", "limit", "skip", "distinct", "sorted",
+                                            "takeWhile", "dropWhile"),
+                                    holding("Optional", 0, "findFirst", "findAny", "max", "min"),
+                                    holding("List", 0, "toList"))),
+                    Map.entry("Supplier", holding(null, 0, "get")),
+                    Map.entry("Callable", holding(null, 0, "call")),
+                    Map.entry("AtomicReference", holding(null, 0, "get", "getAndSet", "updateAndGet", "getAndUpdate")),
+                    Map.entry("ThreadLocal", holding(null, 0, "get")),
+                    Map.entry("ResponseEntity", holding(null, 0, "getBody")),
+                    Map.entry("ObjectProvider", holding(null, 0, "getObject", "getIfAvailable", "getIfUnique")),
+                    Map.entry(
+                            "ArgumentCaptor",
+                            merged(holding(null, 0, "getValue", "capture"), holding("List", 0, "getAllValues"))));
+
+    /** The methods that give back the type argument {@code from}, in {@code wrap} when named. */
+    private static Map<String, Result> holding(String wrap, int from, String... methods) {
+        return Arrays.stream(methods)
+                .collect(Collectors.toMap(m -> m, m -> new Result(wrap, new int[] {from})));
+    }
+
+    @SafeVarargs
+    private static Map<String, Result> merged(Map<String, Result>... parts) {
+        Map<String, Result> out = new HashMap<>();
+        Arrays.stream(parts).forEach(out::putAll);
+        return Map.copyOf(out);
+    }
 
     private static final Map<String, Map<String, Result>> STATIC_RESULTS =
             Map.of(
