@@ -7,6 +7,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -21,10 +22,17 @@ import java.util.stream.Collectors;
 final class FileInfo {
 
     /**
-     * A named function, the range it covers and its parameter names ("" for a pattern). A class
-     * member also names its class.
+     * A named function, the range it covers, its parameter names ("" for a pattern) and the
+     * defaults by parameter position. A class member also names its class.
      */
-    record Fn(String name, int start, int end, List<String> params, boolean member, String owner) {
+    record Fn(
+            String name,
+            int start,
+            int end,
+            List<String> params,
+            Map<Integer, WebNode> defaults,
+            boolean member,
+            String owner) {
 
         /** What callers bind to: the name, with the class in front for a member. */
         String key() {
@@ -41,6 +49,7 @@ final class FileInfo {
                     span.start(),
                     span.end(),
                     params == null ? List.of() : paramNames(params),
+                    params == null ? Map.of() : paramDefaults(params),
                     MEMBERS.contains(span.kind()),
                     "");
         }
@@ -80,7 +89,14 @@ final class FileInfo {
             out.add(
                     inner == null
                             ? f
-                            : new Fn(f.name(), f.start(), f.end(), f.params(), true, inner.name()));
+                            : new Fn(
+                                    f.name(),
+                                    f.start(),
+                                    f.end(),
+                                    f.params(),
+                                    f.defaults(),
+                                    true,
+                                    inner.name()));
         }
         return out;
     }
@@ -92,10 +108,27 @@ final class FileInfo {
         }
         List<String> out = new ArrayList<>();
         for (WebNode p : params.children()) {
-            if (p.named() && !"comment".equals(p.kind())) {
+            if (parameter(p)) {
                 WebNode pattern = p.child("pattern");
                 WebNode id = pattern == null ? p : pattern;
                 out.add("identifier".equals(id.kind()) ? id.text() : "");
+            }
+        }
+        return out;
+    }
+
+    private static boolean parameter(WebNode node) {
+        return node.named() && !"comment".equals(node.kind());
+    }
+
+    /** The default value of each parameter of a list that states one. */
+    private static Map<Integer, WebNode> paramDefaults(WebNode params) {
+        List<WebNode> all = params.children().stream().filter(FileInfo::parameter).toList();
+        Map<Integer, WebNode> out = new HashMap<>();
+        for (int i = 0; i < all.size(); i++) {
+            WebNode value = all.get(i).child("value");
+            if (value != null) {
+                out.put(i, value);
             }
         }
         return out;
@@ -142,7 +175,14 @@ final class FileInfo {
                 WebNode op = row.get("gop");
                 WebNode span = row.get("gspan");
                 info.operations.add(
-                        new Fn(op.text(), span.start(), span.end(), List.of(), false, ""));
+                        new Fn(
+                                op.text(),
+                                span.start(),
+                                span.end(),
+                                List.of(),
+                                Map.of(),
+                                false,
+                                ""));
             } else if (row.containsKey("gverb")) {
                 info.generatedVerbs.add(row.get("gverb"));
             } else if (row.containsKey("span_f")) {

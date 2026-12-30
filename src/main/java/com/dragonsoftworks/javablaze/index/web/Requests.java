@@ -100,7 +100,7 @@ final class Requests {
         String upper = verb == null ? null : verb.toUpperCase(Locale.ROOT);
         FileInfo.Fn method = info.classMethod(g.operation());
         if (folded != null && method != null && HttpRules.METHODS.contains(upper)) {
-            wrapper(file, method, new Wrappers.Sink("", tidy(folded), upper, -1, false));
+            wrapper(file, method, new Wrappers.Sink("", tidy(folded), upper, -1, null, false));
         }
     }
 
@@ -146,14 +146,13 @@ final class Requests {
         int lead = Slots.leading(rel);
         if (call.containsKey("self")) {
             // a client method sends only when called: its callers are the requests
-            wrapper(file, around, new Wrappers.Sink(recv.base(), rel, verb, -1, true));
+            wrapper(file, around, new Wrappers.Sink(recv.base(), rel, verb, -1, null, true));
             return null;
         }
         if (lead >= 0) {
-            wrapper(
-                    file,
-                    around,
-                    new Wrappers.Sink(recv.base(), rel, verb, afterUrl(params, lead, verb), false));
+            int opts = afterUrl(params, lead, verb);
+            String omitted = omittedVerb(around, opts);
+            wrapper(file, around, new Wrappers.Sink(recv.base(), rel, verb, opts, omitted, false));
             return null;
         }
         String url = verb == null ? null : full(recv.base(), Slots.open(rel));
@@ -189,6 +188,29 @@ final class Requests {
      */
     static int afterUrl(List<String> params, int url, @Nullable String verb) {
         return verb == null && url + 1 < params.size() ? url + 1 : -1;
+    }
+
+    /**
+     * The verb when a caller leaves out the options parameter at {@code opts}: the one its default
+     * states, GET with no default; null when the default cannot be read or there is no parameter.
+     */
+    private static @Nullable String omittedVerb(FileInfo.@Nullable Fn fn, int opts) {
+        return fn == null || opts < 0 ? null : verbOf(fn.defaults().get(opts));
+    }
+
+    /**
+     * The same for a wrapper around the sink {@code inner}: a parameter with no default, passed
+     * straight on, leaves the inner one out too.
+     */
+    static @Nullable String omittedVerb(
+            Wrappers.Sink inner, List<WebNode> args, FileInfo.Fn around, int opts) {
+        boolean passed =
+                opts >= 0
+                        && !around.defaults().containsKey(opts)
+                        && inner.opts() >= 0
+                        && inner.opts() < args.size()
+                        && around.params().get(opts).equals(args.get(inner.opts()).text());
+        return passed ? inner.omitted() : omittedVerb(around, opts);
     }
 
     /** {@code fetch} and {@code axios} called by name. */

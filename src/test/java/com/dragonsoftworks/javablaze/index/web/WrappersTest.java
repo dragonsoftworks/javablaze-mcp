@@ -229,4 +229,38 @@ class WrappersTest {
                         "GET /v2/b src/api.ts:9 g"),
                 rows("src/api.ts"));
     }
+
+    @Test
+    void anOmittedOptionsArgumentTakesTheVerbOfTheParameterDefault() throws Exception {
+        write(
+                "src/http.ts",
+                """
+                export function post(url: string, opts = { method: 'POST' }) {
+                  return fetch(url, opts);
+                }
+                export function plain(url: string, opts?: RequestInit) { return fetch(url, opts); }
+                export function unread(url: string, opts = defaults) { return fetch(url, opts); }
+                export function through(url: string, o?: RequestInit) { return post(url, o); }
+                export function put(url: string, o = { method: 'PUT' }) { return post(url, o); }
+                """);
+        write(
+                "src/use.ts",
+                """
+                import { post, plain, unread, through, put } from './http';
+                export function a() { return post('/api/post'); }
+                export function b() { return plain('/api/get'); }
+                export function c() { return unread('/api/unread'); }
+                export function d() { return through('/api/through'); }
+                export function e() { return put('/api/put'); }
+                export function f() { return post('/api/stated', { method: 'DELETE' }); }
+                """);
+        assertEquals(
+                List.of(
+                        "DELETE /api/stated src/use.ts:7 f",
+                        "GET /api/get src/use.ts:3 b",
+                        "POST /api/post src/use.ts:2 a",
+                        "POST /api/through src/use.ts:5 d",
+                        "PUT /api/put src/use.ts:6 e"),
+                rows("src/http.ts", "src/use.ts"));
+    }
 }

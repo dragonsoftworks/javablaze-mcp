@@ -45,9 +45,16 @@ final class Wrappers {
     /**
      * A wrapper's request: the URL it sends with its parameters as slots, and where the verb is. A
      * {@code through} sink sends only when called: a method of its class that calls it becomes a
-     * wrapper too and sends nothing itself.
+     * wrapper too and sends nothing itself. {@code omitted} is the verb of a call that leaves the
+     * options parameter out, null when its default cannot be read.
      */
-    record Sink(String base, String template, @Nullable String verb, int opts, boolean through) {}
+    record Sink(
+            String base,
+            String template,
+            @Nullable String verb,
+            int opts,
+            @Nullable String omitted,
+            boolean through) {}
 
     /** A verb read at a call: stated, or taken from the caller's own parameter {@code opts}. */
     private record Verb(@Nullable String fixed, int opts) {}
@@ -481,6 +488,7 @@ final class Wrappers {
                                             rel,
                                             verb.fixed(),
                                             verb.opts(),
+                                            Requests.omittedVerb(sink, args, around, verb.opts()),
                                             sink.through()));
                 }
                 return;
@@ -503,7 +511,7 @@ final class Wrappers {
                 return new Verb(sink.verb(), -1);
             }
             if (sink.opts() >= args.size()) {
-                return new Verb("GET", -1);
+                return new Verb(sink.omitted(), -1);
             }
             WebNode options = args.get(sink.opts());
             String stated = Requests.verbOf(options);
