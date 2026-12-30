@@ -16,6 +16,7 @@ public final class Grammar {
 
     private static final String PAGE = " page ";
     private static final String BRIEF = "brief";
+    private static final String CHANGED = "changed";
     private static final String DEPTH = " depth ";
     private static final Set<String> HTTP_VERBS =
             Set.of("ANY", "GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS");
@@ -74,6 +75,7 @@ public final class Grammar {
     private final Search search;
     private final Source source;
     private final EntryPoints entries;
+    private final Changed changed;
     private final Brief brief;
 
     public Grammar(SourceIndex index) {
@@ -84,14 +86,22 @@ public final class Grammar {
         this.source = new Source(lookup);
         this.brief = new Brief(lookup, source, usedBy);
         this.entries = new EntryPoints(lookup);
+        this.changed = new Changed(lookup, source, usedBy);
     }
 
-    /** A brief; failed when a target could not be told apart and the text says why. */
+    /** The reply to a question of ask alone; failed when the text only says what is wrong. */
     public record Briefed(String text, boolean failed) {}
 
-    /** The brief the text asks for; empty when it is no {@code brief} question. */
+    /** The answer to a {@code brief} or {@code changed} question; empty for any other. */
     public Optional<Briefed> brief(String question) {
         String q = question.strip();
+        if (CHANGED.equals(q) || q.startsWith(CHANGED + " ")) {
+            int at = q.lastIndexOf(PAGE);
+            boolean paged = at > 0 && q.substring(at + PAGE.length()).matches("[1-9]\\d{0,5}");
+            int page = paged ? Integer.parseInt(q.substring(at + PAGE.length())) : 1;
+            String base = q.substring(CHANGED.length(), paged ? at : q.length()).strip();
+            return Optional.of(changed.of(base, page));
+        }
         if (!BRIEF.equals(q) && !q.startsWith(BRIEF + " ")) {
             return Optional.empty();
         }

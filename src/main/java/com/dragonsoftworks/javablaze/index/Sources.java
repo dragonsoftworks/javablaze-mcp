@@ -523,7 +523,7 @@ public final class Sources {
         return names;
     }
 
-    private static String git(Path cwd, String... args) throws IOException {
+    static String git(Path cwd, String... args) throws IOException {
         List<String> command = new ArrayList<>(List.of("git"));
         command.addAll(List.of(args));
         Process git =
@@ -540,7 +540,7 @@ public final class Sources {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             git.destroy();
-            throw new IOException("interrupted while reading the git ignore rules", e);
+            throw new IOException("interrupted while git ran", e);
         }
     }
 
