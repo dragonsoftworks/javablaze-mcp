@@ -518,4 +518,39 @@ class WebCallsTest {
                         + "}\n");
         return new Grammar(SourceIndex.build(root, 2));
     }
+
+    @Test
+    void storeFeatureParametersCarryTheMembersBeforeThem(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"@angular/core\": \"20.0.0\","
+                        + " \"@ngrx/signals\": \"20.0.0\" } }");
+        Fixtures.write(
+                root,
+                "web/src/store.ts",
+                "import { signalStore, withMethods, withState, withProps } from"
+                        + " '@ngrx/signals';\n"
+                        + "import { inject } from '@angular/core';\n"
+                        + "export class Api { send() {} }\n"
+                        + "export const CartStore = signalStore(\n"
+                        + "  withState({ lines: [] as string[], busy: false }),\n"
+                        + "  withProps(() => ({ api: inject(Api) })),\n"
+                        + "  withMethods(({ api, ...store }) => ({\n"
+                        + "    add(x: string) { api.send(); save(x); },\n"
+                        + "    reload() { return store.lines(); }\n"
+                        + "  })),\n"
+                        + "  withMethods((store) => ({ check() { return store.busy(); } }))\n"
+                        + ");\n"
+                        + "export function save(x: string) { return x; }\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String send = FlatRows.of(g.answer("used_by Api.send"));
+        assertTrue(send.contains("web/src/store.ts:8  CartStore.add"), send);
+        String lines = FlatRows.of(g.answer("used_by CartStore.lines"));
+        assertTrue(lines.contains("web/src/store.ts:9  CartStore.reload"), lines);
+        String busy = FlatRows.of(g.answer("used_by CartStore.busy"));
+        assertTrue(busy.contains("web/src/store.ts:11  CartStore.check"), busy);
+        String save = FlatRows.of(g.answer("used_by save"));
+        assertTrue(save.contains("web/src/store.ts:8  CartStore.add"), save);
+    }
 }

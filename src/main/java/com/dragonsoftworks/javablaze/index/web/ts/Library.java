@@ -199,9 +199,11 @@ final class Library {
         if (members.isEmpty()) {
             return null;
         }
-        Node owner =
-                call.parent != null && call.parent.is("variable_declarator") ? call.parent : call;
-        return new Ty.Group(owner, List.copyOf(members));
+        return new Ty.Group(ownerOf(call), List.copyOf(members));
+    }
+
+    private static Node ownerOf(Node call) {
+        return call.parent != null && call.parent.is("variable_declarator") ? call.parent : call;
     }
 
     private static void addFeatures(Types types, List<Node> args, List<Node> out, int depth) {
@@ -393,6 +395,10 @@ final class Library {
     /** What a library function hands to the callback at a place. */
     static @Nullable Ty libraryArgument(
             Types types, String name, Node call, List<Node> args, int at) {
+        if (at == 0
+                && (SignalStore.COMPUTED.contains(name) || SignalStore.METHODS.contains(name))) {
+            return membersBefore(types, call);
+        }
         List<Ty> given = types.typeArguments(call);
         return switch (name) {
             case "signal", "input", "model" -> at == 0 && !given.isEmpty() ? given.get(0) : null;
@@ -402,6 +408,27 @@ final class Library {
             case "of" -> given.isEmpty() ? null : given.get(0);
             default -> null;
         };
+    }
+
+    /** The store members gathered by the feature calls before this call. */
+    private static @Nullable Ty membersBefore(Types types, Node call) {
+        Node arguments = call.parent;
+        if (arguments == null
+                || arguments.parent == null
+                || !arguments.parent.is("call_expression")) {
+            return null;
+        }
+        Node owner = arguments.parent;
+        Node fn = owner.get("function");
+        if (fn == null
+                || !fn.is("identifier")
+                || !SignalStore.STORE.equals(fn.text) && !SignalStore.FEATURE.equals(fn.text)) {
+            return null;
+        }
+        List<Node> args = Types.arguments(owner);
+        List<Node> members = new ArrayList<>();
+        addFeatures(types, args.subList(0, args.indexOf(call)), members, 0);
+        return members.isEmpty() ? null : callback(new Ty.Group(ownerOf(owner), members));
     }
 
     private static Ty linkedOptions(Types types, List<Node> args) {
