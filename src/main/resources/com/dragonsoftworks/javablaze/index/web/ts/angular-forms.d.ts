@@ -1,5 +1,24 @@
 import { Observable } from 'rxjs';
 
+export type FormControlStatus = 'VALID' | 'INVALID' | 'PENDING' | 'DISABLED';
+export declare abstract class ControlEvent<T = any> {
+  readonly source: AbstractControl<T>;
+}
+export declare class ValueChangeEvent<T> extends ControlEvent<T> {
+  readonly value: T;
+}
+export declare class PristineChangeEvent extends ControlEvent<any> {
+  readonly pristine: boolean;
+}
+export declare class TouchedChangeEvent extends ControlEvent<any> {
+  readonly touched: boolean;
+}
+export declare class StatusChangeEvent extends ControlEvent<any> {
+  readonly status: FormControlStatus;
+}
+export declare class FormSubmittedEvent extends ControlEvent<any> {}
+export declare class FormResetEvent extends ControlEvent<any> {}
+
 interface Disabled<D> {
   disabled: D;
 }
@@ -25,6 +44,7 @@ type ControlOf<S> =
 export declare class AbstractControl<T> {
   value: T;
   valueChanges: Observable<T>;
+  events: Observable<ControlEvent<T>>;
   status: string;
   statusChanges: Observable<string>;
   getRawValue(): T;

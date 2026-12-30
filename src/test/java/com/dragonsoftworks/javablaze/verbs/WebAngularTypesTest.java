@@ -183,7 +183,7 @@ class WebAngularTypesTest {
                         root,
                         """
                         import { inject } from '@angular/core';
-                        import { FormArray, FormBuilder, FormControl, FormGroup, NonNullableFormBuilder, Validators } from '@angular/forms';
+                        import { FormArray, FormBuilder, FormControl, FormGroup, NonNullableFormBuilder, Validators, ValueChangeEvent } from '@angular/forms';
                         import { Line, Other } from './line';
                         interface Shape { line: FormControl<Line>; many: FormArray<FormControl<Line>>; }
                         export class Page {
@@ -220,11 +220,13 @@ class WebAngularTypesTest {
                           m19() { this.fb.nonNullable.control({} as Line).value.total; }
                           m20() { this.built.value.other?.total; }
                           m21() { this.form.setValue({ line: { id: 1, total: 2 } }); }
+                          m22() { this.form.controls.line.events.subscribe(e => e.source.value?.total); }
+                          m23() { this.form.controls.line.events.subscribe(e => (e as ValueChangeEvent<Line | null>).value?.total); }
                         }
                         """);
         assertEquals(
                 new TreeSet<>(
-                        IntStream.concat(IntStream.range(18, 37), IntStream.of(38))
+                        IntStream.concat(IntStream.range(18, 37), IntStream.of(38, 39, 40))
                                 .boxed()
                                 .toList()),
                 lines(g, "Line.total", "code.ts"));
