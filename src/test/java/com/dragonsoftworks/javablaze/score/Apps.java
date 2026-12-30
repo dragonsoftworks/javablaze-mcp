@@ -22,12 +22,16 @@ record Apps(Path pins, Path cache) {
     static final int KEEP = 8;
     private static final String DONE = ".done";
 
-    /** An app of the pins file: a remote at a commit, or a local folder as its source. */
+    /**
+     * An app of the pins file: a remote at a commit, or a local folder as its source. Generated
+     * names what only a build of the app makes.
+     */
     private record Pin(
             String name,
             @Nullable String remote,
             @Nullable String commit,
-            @Nullable String source) {}
+            @Nullable String source,
+            @Nullable List<String> generated) {}
 
     private static List<Pin> read(Path pins) throws IOException {
         return List.of(McpJsonDefaults.getMapper().readValue(Files.readString(pins), Pin[].class));
@@ -36,6 +40,15 @@ record Apps(Path pins, Path cache) {
     /** Names of all apps in the pins file. */
     static List<String> names(Path pins) throws IOException {
         return read(pins).stream().map(Pin::name).toList();
+    }
+
+    /** What the app's build makes and its checkout lacks: an app without it is not built. */
+    static List<String> unbuilt(Path pins, String app, Path checkout) throws IOException {
+        return read(pins).stream()
+                .filter(p -> app.equals(p.name()) && p.generated() != null)
+                .flatMap(p -> p.generated().stream())
+                .filter(g -> !Files.exists(checkout.resolve(g)))
+                .toList();
     }
 
     /** The checkout of the app at its pin; empty when the app is not pinned or the fetch fails. */

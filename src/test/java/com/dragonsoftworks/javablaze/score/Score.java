@@ -85,6 +85,11 @@ final class Score {
                 out.println(app + ": no checkout, skipped");
                 continue;
             }
+            List<String> unbuilt = Apps.unbuilt(cfg.apps().pins(), app, source.orElseThrow());
+            if (!unbuilt.isEmpty()) {
+                out.println(app + ": not built, skipped; missing " + String.join(", ", unbuilt));
+                continue;
+            }
             Result r =
                     new Score()
                             .app(
