@@ -182,6 +182,20 @@ class ReceiverTypingTest {
     }
 
     @Test
+    void aVarFromAnUnknownExternalCallIsNoSourceReceiver() throws Exception {
+        List<String> got =
+                targets(
+                        "uniqueMethod",
+                        "class GuessOne { void uniqueMethod() {} }",
+                        "class GuessUse {\n"
+                                + " void viaVar() { var x = Missing.create(); x.uniqueMethod(); }\n"
+                                + " void explicit() { Missing m = null; m.uniqueMethod(); }\n"
+                                + " void chain() { Missing.create().uniqueMethod(); }\n"
+                                + "}");
+        assertEquals(List.of("-", "-", "-"), got);
+    }
+
+    @Test
     void aTypeVariableParameterMatchesTheOverridingType() throws Exception {
         String[] src = {
             "class Foo {}",
