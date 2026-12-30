@@ -402,4 +402,42 @@ class TestRequestsTest {
                         "GET /v2/items by fromTheChain:10"),
                 rows(requests(root)));
     }
+
+    @Test
+    void templatePutDeleteAndPatchReachTheirRoutes() throws Exception {
+        items();
+        write(
+                "src/test/java/shop/TemplateBase.java",
+                """
+                package shop;
+                import org.springframework.boot.test.web.client.TestRestTemplate;
+                class TemplateBase {
+                  TestRestTemplate inherited;
+                }
+                """);
+        write(
+                "src/test/java/shop/TemplateTest.java",
+                """
+                package shop;
+                import org.junit.jupiter.api.Test;
+                import org.springframework.boot.test.web.client.TestRestTemplate;
+                import org.springframework.web.client.RestTemplate;
+                class TemplateTest extends TemplateBase {
+                  TestRestTemplate rest;
+                  java.util.Map<String, String> map;
+                  @Test void put() { rest.put("/items/{id}", "x", 1); }
+                  @Test void del() { inherited.delete("/items/{id}", 1); }
+                  @Test void patch() { rest.patchForObject("/items/{id}", "x", String.class, 1); }
+                  @Test void local(RestTemplate plain) { plain.delete("/items/1"); }
+                  @Test void others() { map.put("/items/1", "x"); map.delete("/items/1"); }
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "PUT /items/{id} by put:8",
+                        "DELETE /items/{id} by del:9",
+                        "PATCH /items/{id} by patch:10",
+                        "DELETE /items/{id} by local:11"),
+                rows(requests(root)));
+    }
 }

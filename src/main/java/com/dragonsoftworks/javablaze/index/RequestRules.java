@@ -48,6 +48,8 @@ record RequestRules(
     private static final Set<String> ASSURED_VERBS =
             Set.of("get", "post", "put", "patch", "delete", "head", "options");
 
+    private static final Set<String> TEMPLATES = Set.of("TestRestTemplate", "RestTemplate");
+
     private static final Written ITSELF = (r, s) -> s;
 
     private static final List<Rule> RULES =
@@ -65,6 +67,11 @@ record RequestRules(
                             Set.of("postForEntity", "postForObject"),
                             ITSELF,
                             (r, s, m) -> new ArgExpr.Lit("POST")),
+                    new Rule(
+                            Set.of("patchForObject"),
+                            ITSELF,
+                            (r, s, m) -> new ArgExpr.Lit("PATCH")),
+                    new Rule(Set.of("put", "delete"), ITSELF, (r, s, m) -> r.templateVerb(s)),
                     new Rule(Set.of("exchange"), ITSELF, RequestRules::exchangeVerb),
                     // RestAssured
                     new Rule(ASSURED_VERBS, ITSELF, (r, s, m) -> r.assuredVerb(s)));
@@ -101,6 +108,11 @@ record RequestRules(
 
     private static ArgExpr named(Site s) {
         return new ArgExpr.Lit(s.name.toUpperCase(Locale.ROOT));
+    }
+
+    /** A map or a cache has these names too: only a receiver typed as a template counts. */
+    private @Nullable ArgExpr templateVerb(Site s) {
+        return typing.receiverTypeNames(s).stream().anyMatch(TEMPLATES::contains) ? named(s) : null;
     }
 
     private @Nullable ArgExpr exchangeVerb(Site s, FMethod method) {
