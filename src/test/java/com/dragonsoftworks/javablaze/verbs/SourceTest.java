@@ -116,7 +116,7 @@ class SourceTest {
 
     @Test
     void typeShowsDeclarationAndMemberRowsWithoutBodies(@TempDir Path root) throws Exception {
-        String out = FlatRows.of(project(root).answer("source Order"));
+        String out = FlatRows.of(project(root).answer("source p/Order.java"));
         assertTrue(out.contains("p/Order.java:4-21  Order"), out);
         assertTrue(out.contains("p/Order.java:6  status: String"), out);
         assertTrue(out.contains("p/Order.java:14-18  place(Order): void"), out);
@@ -186,6 +186,37 @@ class SourceTest {
     }
 
     @Test
+    void aShortTypeGivesItsCodeAndALongOneItsOutline(@TempDir Path root) throws Exception {
+        String fields = "    int a;\n".repeat(57);
+        Fixtures.write(
+                root, "p/Fits.java", "package p;\n/** Fits. */\nclass Fits {\n" + fields + "}");
+        Fixtures.write(
+                root,
+                "p/Long.java",
+                "package p;\n/** Too long. */\nclass Long {\n" + fields + "\n}");
+        Fixtures.write(root, "src/test/java/p/T.java", "package p;\n@Deprecated\nclass T {}\n");
+        Fixtures.write(root, "web/package.json", "{\"name\":\"w\"}");
+        Fixtures.write(
+                root,
+                "web/src/a.ts",
+                "export class Box {\n  n = 1;\n}\nexport interface Item {\n  id: number;\n}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 1));
+        String fits = g.answer("source Fits");
+        assertTrue(
+                fits.startsWith("p/Fits.java:2-61  Fits\n2: /** Fits. */\n3: class Fits {"), fits);
+        assertTrue(fits.contains("\n61: }\n"), fits);
+        String tooLong = g.answer("source Long");
+        assertFalse(tooLong.contains("class Long {"), tooLong);
+        String test = g.answer("source T");
+        assertTrue(
+                test.startsWith("src/test/java/p/T.java:2-3  T  [test]\n2: @Deprecated\n"), test);
+        String box = g.answer("source Box");
+        assertTrue(box.startsWith("web/src/a.ts:1-3  Box\n1: export class Box {\n"), box);
+        String item = g.answer("source Item");
+        assertTrue(item.startsWith("web/src/a.ts:4-6  Item\n4: export interface Item {\n"), item);
+    }
+
+    @Test
     void multipleTargetsShareOneReply(@TempDir Path root) throws Exception {
         String out = FlatRows.of(project(root).answer("source Order.status, Order.place(int)"));
         assertTrue(out.startsWith("== Order.status\n"), out);
@@ -225,10 +256,9 @@ class SourceTest {
         assertTrue(
                 method.contains("src/test/java/p/CartTest.java:4  CartTest.count  int  [test]"),
                 method);
-        String type = FlatRows.of(g.answer("source CartTest"));
+        String type = FlatRows.of(g.answer("source CartTest.java"));
         assertTrue(type.contains(":3-11  CartTest  [test]\n"), type);
         assertTrue(type.contains(":4  count: int  [test]\n"), type);
-        assertTrue(type.equals(FlatRows.of(g.answer("source CartTest.java"))), type);
         assertTrue(g.answer("source CartTest()").contains("CartTest.<init>()  [test]"));
         assertTrue(g.answer("source CartTest.count").contains("CartTest.count  [test]"));
         assertTrue(g.answer("source Order.onlyInTest").contains("[test]"));
@@ -263,7 +293,7 @@ class SourceTest {
                     void longDoc() {}
                 }
                 """);
-        String out = new Grammar(SourceIndex.build(root, 1)).answer("source A");
+        String out = new Grammar(SourceIndex.build(root, 1)).answer("source p/A.java");
         assertTrue(out.contains(":5  store: Store  The store of rows.\n"), out);
         assertTrue(out.contains(":6  static MAX: int\n"), out);
         assertTrue(
@@ -304,7 +334,7 @@ class SourceTest {
                 }
                 """);
         Grammar g = new Grammar(SourceIndex.build(root, 1));
-        String row = g.answer("source Row");
+        String row = g.answer("source web/src/row.ts");
         assertTrue(
                 row.contains("Row  <app-row>  template: web/src/row.html  style: inline\n"), row);
         assertTrue(row.contains(":6  input count = 3  Number of rows.\n"), row);
@@ -314,7 +344,7 @@ class SourceTest {
         assertTrue(row.contains(":10  list = [1, 2]\n"), row);
         assertTrue(row.contains(":11  get size(): number\n"), row);
         assertTrue(row.contains(":12  method save(a: string, b = 2): Promise<X>\n"), row);
-        assertTrue(g.answer("source ShortPipe").contains("ShortPipe  pipe short\n"));
+        assertTrue(g.answer("source web/src/row.ts").contains("ShortPipe  pipe short\n"));
     }
 
     @Test
@@ -379,9 +409,9 @@ class SourceTest {
                 export class Taken {}
                 """);
         Grammar g = new Grammar(SourceIndex.build(root, 1));
-        assertTrue(g.answer("source app-row").contains("web/src/a.ts:3  Row  <app-row>"));
-        assertTrue(g.answer("source appIcon").contains("Icon  selector button[appIcon]"));
-        assertTrue(g.answer("source short").contains("ShortPipe  pipe short"));
+        assertTrue(g.answer("source app-row").startsWith("web/src/a.ts:2-3  Row\n"));
+        assertTrue(g.answer("source appIcon").startsWith("web/src/a.ts:4-5  Icon\n"));
+        assertTrue(g.answer("source short").startsWith("web/src/a.ts:6-7  ShortPipe\n"));
         String used = g.answer("used_by app-row");
         assertTrue(used.startsWith("target  Row  web/src/a.ts:3\n"), used);
         assertTrue(used.contains("Page"), used);

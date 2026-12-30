@@ -31,6 +31,9 @@ record Source(Lookup lookup) {
     /** Code lines one reply may show. */
     static final int CODE_LINES = 400;
 
+    /** A type no longer than this is shown as code, not as an outline. */
+    private static final int SHORT_TYPE = 60;
+
     String of(String target, int[] budget) {
         String asked = target.strip();
         String outline = ofPath(asked);
@@ -69,7 +72,9 @@ record Source(Lookup lookup) {
             appendMethod(out, m, budget);
         }
         for (FType t : types) {
-            Reply.rows(out, typeRows(t));
+            if (types.size() > 1 || !appendTypeCode(out, t, budget)) {
+                Reply.rows(out, typeRows(t));
+            }
         }
         for (Lookup.Member m : members) {
             appendMember(out, m, budget);
@@ -117,37 +122,81 @@ record Source(Lookup lookup) {
 
     /** A web declaration: its code; a class by its members' rows, as a Java type. */
     private void appendWeb(StringBuilder out, WebSymbol d, int[] budget) {
-        if ("class".equals(d.kind())) {
-            Reply.rows(out, webRows(d));
+        List<WebSpan> spans = lookup.index.symbols().spans(d);
+        // an interface and a type alias share a kind; only the interface has members
+        if ("class".equals(d.kind()) || "type".equals(d.kind()) && !webMembers(d).isEmpty()) {
+            if (spans.size() == 1 && isShort(spans.get(0).first(), spans.get(0).last(), budget)) {
+                appendSpan(out, d, spans.get(0), budget);
+            } else {
+                Reply.rows(out, webRows(d));
+            }
             return;
         }
-        for (WebSpan s : lookup.index.symbols().spans(d)) {
-            int count = s.last() - s.first() + 1;
-            out.append(s.file())
-                    .append(':')
-                    .append(s.first())
-                    .append('-')
-                    .append(s.last())
-                    .append("  ")
-                    .append(d.name());
-            if (count > budget[0]) {
-                out.append("  [not shown: ").append(count).append(" lines]\n");
-                continue;
-            }
-            budget[0] -= count;
-            out.append('\n');
-            appendCodeLines(out, s.file(), s.first(), s.last());
+        spans.forEach(s -> appendSpan(out, d, s, budget));
+    }
+
+    private void appendSpan(StringBuilder out, WebSymbol d, WebSpan s, int[] budget) {
+        String header =
+                s.file()
+                        + ":"
+                        + s.first()
+                        + "-"
+                        + s.last()
+                        + "  "
+                        + d.name()
+                        + Lookup.tags(lookup.index.symbols().test(d) ? "test" : "");
+        appendCode(out, header, s.file(), s.first(), s.last(), budget);
+    }
+
+    /** The header and the numbered lines, or that they no longer fit the reply. */
+    private void appendCode(
+            StringBuilder out, String header, String path, int first, int last, int[] budget) {
+        int count = last - first + 1;
+        if (count > budget[0]) {
+            out.append(header).append("  [not shown: ").append(count).append(" lines]\n");
+            return;
         }
+        budget[0] -= count;
+        out.append(header).append('\n');
+        appendCodeLines(out, path, first, last);
+    }
+
+    private static boolean isShort(int first, int last, int[] budget) {
+        return last - first < Math.min(SHORT_TYPE, budget[0]);
+    }
+
+    /** A short type gives its code; false when the outline has to answer. */
+    private boolean appendTypeCode(StringBuilder out, FType t, int[] budget) {
+        if (t.synthetic || t.firstLine <= 0 || t.lastLine < t.firstLine) {
+            return false;
+        }
+        int first = codeStart(t.file.path, t.firstLine, t.lastLine);
+        if (!isShort(first, t.lastLine, budget)) {
+            return false;
+        }
+        String header =
+                Lookup.rel(t.file.path)
+                        + ":"
+                        + first
+                        + "-"
+                        + t.lastLine
+                        + "  "
+                        + t.display()
+                        + tag(t.file);
+        appendCode(out, header, t.file.path, first, t.lastLine, budget);
+        return true;
+    }
+
+    private List<WebSymbol> webMembers(WebSymbol d) {
+        return lookup.index.symbols().declared().stream()
+                .filter(m -> m.file().equals(d.file()) && m.name().startsWith(d.name() + "."))
+                .toList();
     }
 
     /** A web declaration's row, and for a class or interface one row per member. */
     private List<Reply.Row> webRows(WebSymbol d) {
         Symbols symbols = lookup.index.symbols();
-        List<WebSymbol> members =
-                symbols.declared().stream()
-                        .filter(m ->
-                                m.file().equals(d.file()) && m.name().startsWith(d.name() + "."))
-                        .toList();
+        List<WebSymbol> members = webMembers(d);
         List<Reply.Row> rows = new ArrayList<>();
         rows.add(Lookup.row(d.file(), d.line(), heading(d)).until(end(d)));
         Map<String, Signature> signatures = members.isEmpty() ? Map.of() : symbols.signatures(d);
@@ -305,15 +354,11 @@ record Source(Lookup lookup) {
             return;
         }
         int first = codeStart(m.owner.file.path, m.firstLine, m.lastLine);
-        int count = m.lastLine - first + 1;
-        String header = methodHeader(m, first);
-        if (count > budget[0]) {
-            out.append(header).append("  [not shown: ").append(count).append(" lines]\n");
+        boolean fits = m.lastLine - first < budget[0];
+        appendCode(out, methodHeader(m, first), m.owner.file.path, first, m.lastLine, budget);
+        if (!fits) {
             return;
         }
-        budget[0] -= count;
-        out.append(header).append('\n');
-        appendCodeLines(out, m.owner.file.path, first, m.lastLine);
         appendUses(out, m);
         if (m.owner.isInterface) {
             appendImplementations(out, m);
@@ -462,7 +507,6 @@ record Source(Lookup lookup) {
         int first = f.firstLine() > 0 ? f.firstLine() : f.line();
         int last = f.lastLine() >= first ? f.lastLine() : f.line();
         first = codeStart(owner.file.path, first, last);
-        int count = last - first + 1;
         String header =
                 Lookup.rel(owner.file.path)
                         + ":"
@@ -474,13 +518,7 @@ record Source(Lookup lookup) {
                         + "."
                         + f.name()
                         + tag(owner.file);
-        if (count > budget[0]) {
-            out.append(header).append("  [not shown: ").append(count).append(" lines]\n");
-            return;
-        }
-        budget[0] -= count;
-        out.append(header).append('\n');
-        appendCodeLines(out, owner.file.path, first, last);
+        appendCode(out, header, owner.file.path, first, last, budget);
     }
 
     /** The first line without the line comments a blank line sets apart: a section banner. */
