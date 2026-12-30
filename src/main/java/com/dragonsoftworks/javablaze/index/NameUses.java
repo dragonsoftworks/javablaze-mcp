@@ -101,6 +101,7 @@ final class NameUses {
         for (char[] t : q.tokens) {
             ids.add(new String(t));
         }
+        memberUse(ids.get(0), q.sourceStart, null, q.sourceStart);
         for (int i = 1; i < ids.size(); i++) {
             TExpr owner =
                     i == 1
