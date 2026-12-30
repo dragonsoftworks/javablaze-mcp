@@ -140,4 +140,49 @@ class TestsToolTest {
         String gradle = new Grammar(SourceIndex.build(root, 1)).answer("tests A.a");
         assertTrue(gradle.endsWith("run  ./gradlew :core:test --tests '*ATest'\n"), gradle);
     }
+
+    @Test
+    void eachAngularProjectIsNamedAndRunsItsOwnSpecs(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "angular.json",
+                "{\"projects\": {\n"
+                        + "  \"web\": {\"root\": \"projects/web\"},\n"
+                        + "  \"admin\": {\"root\": \"projects/admin\"}\n"
+                        + "}}\n");
+        Fixtures.write(root, "package.json", "{}");
+        Fixtures.write(
+                root,
+                "projects/web/src/app/cart.ts",
+                "export class Cart { total() { return 1; } }");
+        Fixtures.write(
+                root,
+                "projects/web/src/app/cart.service.spec.ts",
+                "import { Cart } from './cart';\n"
+                        + "describe('w', () => { it('x', () => { new Cart().total(); }); });\n");
+        Fixtures.write(
+                root,
+                "projects/web/src/app/other.spec.ts",
+                "import { Cart } from './cart';\n"
+                        + "describe('o', () => { it('y', () => { new Cart().total(); }); });\n");
+        Fixtures.write(
+                root,
+                "projects/admin/src/app/admin.service.spec.ts",
+                "import { Cart } from '../../../web/src/app/cart';\n"
+                        + "describe('a', () => { it('z', () => { new Cart().total(); }); });\n");
+        String r = new Grammar(SourceIndex.build(root, 2)).answer("tests Cart.total");
+        String rows =
+                "tests (3)\n"
+                        + "  projects/admin/src/app/admin.service.spec.ts:2\n"
+                        + "  projects/web/src/app/cart.service.spec.ts:2\n"
+                        + "  projects/web/src/app/other.spec.ts:2\n";
+        assertEquals(
+                rows
+                        + "run  npx ng test admin --watch=false --include="
+                        + "projects/admin/src/app/admin.service.spec.ts\n"
+                        + "run  npx ng test web --watch=false --include="
+                        + "projects/web/src/app/cart.service.spec.ts"
+                        + " --include=projects/web/src/app/other.spec.ts\n",
+                r);
+    }
 }

@@ -13,7 +13,7 @@ import java.util.Objects;
  * Reads the JSON dialect of tsconfig files: comments and trailing commas allowed. Objects become
  * maps, arrays lists, strings strings; numbers, booleans and null become null (never needed).
  */
-final class Jsonc {
+public final class Jsonc {
 
     private final String s;
     private int i;
@@ -23,7 +23,7 @@ final class Jsonc {
     }
 
     /** The value of a document, or null when it is malformed or holds no value of those kinds. */
-    static @Nullable Object parse(String text) {
+    public static @Nullable Object parse(String text) {
         try {
             Jsonc p = new Jsonc(text);
             Object v = p.value();
