@@ -17,7 +17,8 @@ record TargetText(String owner, String member, String sig) {
         }
         String sig = paren < 0 ? null : target.substring(paren + 1, target.lastIndexOf(')'));
         String head = paren < 0 ? target : target.substring(0, paren);
-        int dot = head.lastIndexOf('.');
+        // Type#member is the Javadoc way of writing Type.member
+        int dot = Math.max(head.lastIndexOf('.'), head.lastIndexOf('#'));
         if (dot < 0) {
             return null;
         }

@@ -1,5 +1,6 @@
 package com.dragonsoftworks.javablaze.verbs;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -68,6 +69,18 @@ class LooseNamesTest {
                 String out = answer(g, verb + "UrlTest." + name);
                 assertFalse(out.startsWith("Not found"), verb + name + "\n" + out);
                 assertTrue(out.contains("Truth"), verb + name + "\n" + out);
+            }
+        }
+    }
+
+    @Test
+    void aHashBetweenTypeAndMemberReadsAsADot(@TempDir Path root) throws Exception {
+        Grammar g = project(root);
+        for (String verb : VERBS) {
+            for (String name : new String[] {"same", "same()", "kept", "not", "Truth#not()"}) {
+                String hashed = name.startsWith("Truth") ? "Url." + name : "Url#" + name;
+                String dotted = hashed.replace('#', '.');
+                assertEquals(answer(g, verb + dotted), answer(g, verb + hashed), verb + hashed);
             }
         }
     }
