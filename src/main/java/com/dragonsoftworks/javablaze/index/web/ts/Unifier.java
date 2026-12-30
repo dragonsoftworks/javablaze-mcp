@@ -142,7 +142,12 @@ final class Unifier {
             case "tuple_type" -> tuple(t, a);
             case "generic_type" -> generic(t, a);
             case "function_type" -> function(t, a);
-            case "constructor_type" -> unify(t.get("type"), Types.instance(a));
+            case "constructor_type" ->
+                    unify(
+                            t.get("type"),
+                            a instanceof Ty.Fn f && f.node().is("constructor_type")
+                                    ? types.returned(f)
+                                    : Types.instance(a));
             case "object_type" -> members(t, a);
             default -> false;
         };
@@ -212,16 +217,17 @@ final class Unifier {
     private boolean generic(Node t, Ty a) {
         Node name = t.get("name");
         Node arguments = t.get("type_arguments");
-        if (!name.is("type_identifier") || arguments == null || "NoInfer".equals(name.text)) {
+        if (arguments == null || "NoInfer".equals(name.text)) {
             return false;
         }
         List<Node> given = arguments.parts();
-        if (Library.transparent(name.text)) {
+        String simple = name.is("type_identifier") ? name.text : name.textAt("name");
+        if (Library.transparent(simple)) {
             return unify(given.get(0), a);
         }
-        Node d = types.declaration(t, name.text);
+        Node d = types.declaration(name);
         if (d == null) {
-            return external(Library.family(name.text), given, a);
+            return external(Library.family(simple), given, a);
         }
         if (d.is("type_alias_declaration")) {
             return through(d, given, u -> u.unify(d.get("value"), a));
@@ -267,7 +273,9 @@ final class Unifier {
         Ty wide = Types.widened(a);
         if (ITERABLES.contains(name)) {
             boolean list =
-                    wide instanceof Ty.Ext e && Set.of("Array", "Set", "Map").contains(e.name());
+                    wide instanceof Ty.Ext e
+                            && Set.of("Array", "Set", "Map", "Generator", "IterableIterator")
+                                    .contains(e.name());
             return list && (unify(given.get(0), types.element(wide, null)) || true);
         }
         if ("Record".equals(name) && given.size() > 1 && !(wide instanceof Ty.Ext)) {

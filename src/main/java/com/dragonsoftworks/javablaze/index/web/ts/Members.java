@@ -6,6 +6,7 @@ import com.dragonsoftworks.javablaze.index.web.ts.Types.Member;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -165,12 +166,19 @@ final class Members {
         Ty out = null;
         List<Member> found = members(t, name);
         for (Member m : found) {
-            Ty one = memberType(m);
+            Ty one = memberType(t instanceof Ty.Inst ? readOff(t, m) : m);
             boolean state =
                     t instanceof Ty.Group g && g.state().contains(m.decls().get(0)) && one != null;
             out = Types.union(out, state ? Library.signal(one) : one);
         }
         return found.isEmpty() && t instanceof Ty.Obj ? element(t, null) : out;
+    }
+
+    /** A member whose {@code this} stands for the value it is read off. */
+    private static Member readOff(Ty value, Member m) {
+        Map<String, Ty> env = new HashMap<>(m.env());
+        env.put(Types.THIS, value);
+        return new Member(m.owner(), m.decls(), env);
     }
 
     /** A value as the class or interface it is or extends, with its arguments, or null. */
@@ -207,12 +215,39 @@ final class Members {
             "property_signature",
             "required_parameter",
             "optional_parameter":
-                return d.get("type") != null
-                        ? types.type(d.get("type"), m.env())
-                        : types.inClass(d, m.env(), () -> types.of(d.get("value")));
+                if (d.get("type") != null) {
+                    return types.type(d.get("type"), m.env());
+                }
+                return types.inClass(
+                        d,
+                        m.env(),
+                        () -> d.get("value") == null ? assigned(m) : types.of(d.get("value")));
             default:
                 return null;
         }
+    }
+
+    /** What the constructor puts into a field that has neither a type nor a value. */
+    private @Nullable Ty assigned(Member field) {
+        String name = Scopes.nameText(Scopes.memberName(field.decls().get(0)));
+        Ty out = null;
+        for (Node c : Scopes.members(field.owner(), "constructor")) {
+            for (Node s : c.get("body") == null ? List.<Node>of() : c.get("body").parts()) {
+                Node set = s.is("expression_statement") ? s.first() : null;
+                if (set != null && set.is("assignment_expression") && sets(set, name)) {
+                    out = Types.union(out, types.of(set.get("right")));
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Whether an assignment writes {@code this.name}. */
+    private static boolean sets(Node assignment, String name) {
+        Node to = assignment.get("left");
+        return to.is("member_expression")
+                && to.get("object").is("this")
+                && to.get("property").text.equals(name);
     }
 
     /** What accessors stand for: what the getter gives, else what the setter takes. */
@@ -266,7 +301,8 @@ final class Members {
 
     private static @Nullable Ty libraryElement(Ty.Ext e, @Nullable Node index) {
         return switch (e.name()) {
-            case "Array", "Set" -> e.arg(0);
+            case "Array", "Set", "Generator", "AsyncGenerator", "Iterable", "IterableIterator" ->
+                    e.arg(0);
             case "Record" -> e.arg(1);
             case "Map" -> index == null ? Types.tuple(e.arg(0), e.arg(1)) : null;
             default -> null;

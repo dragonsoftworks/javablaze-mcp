@@ -84,6 +84,29 @@ class WebFlowTypesTest {
             declare const boxes: Box<Line> | Box<Line>[];
             """;
 
+    private static final String WRITTEN_HEAD =
+            """
+            interface Shop { line: Line; noise: Noise; all: Line[]; byId: Record<string, Line>; pair: [Noise, Line] }
+            type Boxed<T> = { [K in keyof T]: { held: T[K] } };
+            type Getters<T> = { [K in keyof T]: () => T[K] };
+            type Mutable<T> = { -readonly [K in keyof T]-?: T[K] };
+            type Flags = { [K in 'a' | 'b']: Line };
+            type Item<T> = T extends (infer U)[] ? U : T;
+            type Result<F> = F extends (...args: any[]) => infer R ? R : never;
+            type Inner<P> = P extends Promise<infer V> ? V : P;
+            declare const shop: Shop;
+            declare const K: { new (): Card };
+            declare function made<T>(type: new (...args: any[]) => T): T;
+            declare const Made: new (id: number) => Card;
+            interface CardType { new (id: number): Card; empty: Noise }
+            declare const Typed: CardType;
+            declare function last<T>(cell: api.Cell<T>): T;
+            declare function over(id: number): Line;
+            declare function over(name: string): Noise;
+            interface Finder { (id: number): Line; (name: string): Noise; again(id: number): Line; again(name: string): Noise }
+            declare const finder: Finder;
+            """;
+
     private static final String GENERIC_CASES =
             """
             id(one).t;
@@ -244,6 +267,150 @@ class WebFlowTypesTest {
     @Test
     void aGenericCallInfersItsTypeArguments(@TempDir Path root) throws Exception {
         assertCases(root, GENERIC_HEAD, GENERIC_CASES);
+    }
+
+    @Test
+    void aWrittenTypeStandsForWhatItIsMadeFrom(@TempDir Path root) throws Exception {
+        String cases =
+                """
+                (null as Shop['line']).t;
+                (null as Shop['all'][number]).t;
+                (null as Shop['byId'][string]).t;
+                (null as Shop['pair'][1]).t;
+                (null as Boxed<Shop>).line.held.t;
+                (null as Boxed<Shop>)['line'].held.t;
+                (null as Getters<Shop>).line().t;
+                (null as Mutable<Shop>).line.t;
+                (null as Flags).a.t;
+                (null as Item<Line[]>).t;
+                (null as Item<Line>).t;
+                (null as Result<typeof api.load>).t;
+                (null as Inner<Promise<Line>>).t;
+                (null as Awaited<Promise<Line>>).t;
+                (null as ReturnType<typeof api.load>).t;
+                (null as InstanceType<typeof Card>).line.t;
+                (null as Parameters<(l: Line, n: Noise) => void>[0]).t;
+                (null as NonNullable<Line | null>).t;
+                (null as Pick<Shop, 'line'>).line.t;
+                (null as Omit<Shop, 'noise'>).line.t;
+                (null as Readonly<Partial<Shop>>).line!.t;
+                (null as Required<Shop>).line.t;
+                (null as readonly Line[])[0].t;
+                (null as Record<'a' | 'b', Line>).a.t;
+                (null as (typeof api.lines)[number]).t;
+                (null as api.Cell<Line>).held.t;
+                new K().line.t;
+                new Made(1).line.t;
+                new Typed(1).line.t;
+                last(new api.Cell(one)).t;
+                over(1).t;
+                finder(1).t;
+                finder.again(1).t;
+                const type: typeof Card = Card; new type().line.t;
+                made(Made).line.t;
+                function make(type: new () => Card) { return new type(); } make(Card).line.t;
+                """;
+        assertCases(root, WRITTEN_HEAD, cases);
+    }
+
+    @Test
+    void aClassGivesItsMembersToThoseThatExtendIt(@TempDir Path root) throws Exception {
+        String head =
+                """
+                abstract class Repo<T> {
+                  protected items: T[] = [];
+                  #kept!: T;
+                  static readonly sample: Line = one;
+                  constructor(protected readonly start?: T) {}
+                  abstract make(): T;
+                  get first(): T { return this.items[0]; }
+                  get guessed() { return this.items[0]; }
+                  set chosen(value: T) { this.#kept = value; }
+                  kept() { return this.#kept; }
+                  self(): this { return this; }
+                  chain() { return this; }
+                  map<R>(f: (x: T) => R): R[] { return this.items.map(f); }
+                  static of() { return new LineRepo(); }
+                }
+                class MidRepo<X, N = Noise> extends Repo<X> { other!: N; make(): X { return this.first; } }
+                class LineRepo extends MidRepo<Line> { line = one; }
+                interface Readable<T> { read(): T; readonly value: T }
+                interface Named<T> extends Readable<T> { name: string }
+                declare const named: Named<Line>;
+                declare const repo: LineRepo;
+                """;
+        String cases =
+                """
+                repo.first.t;
+                repo.guessed.t;
+                repo.kept().t;
+                repo.make().t;
+                repo.self().line.t;
+                repo.self().self().first.t;
+                repo.chain().line.t;
+                repo.map(l => l.t);
+                repo.map(l => l)[0].t;
+                Repo.sample.t;
+                Repo.of().first.t;
+                LineRepo.sample.t;
+                named.read().t;
+                named.value.t;
+                class A extends LineRepo { go() { return this.first.t; } }
+                class A extends LineRepo { go() { return super.make().t; } }
+                class A extends LineRepo { go() { return this.items.map(l => l.t); } }
+                class A extends LineRepo { go() { return this.start?.t; } }
+                class A extends LineRepo { override make() { return super.make(); } } new A().make().t;
+                class A extends Repo<Line> { make() { return one; } go() { return this.make().t; } }
+                class A implements Named<Line> { name = ''; value = one; read() { return one; } } new A().read().t;
+                class A { #line = one; go() { return this.#line.t; } }
+                class A { constructor(private readonly line: Line) {} go() { return this.line.t; } }
+                class A { constructor(readonly line: Line) { line.t; } }
+                class A { static line = one; static go() { return this.line.t; } }
+                class A { line = one; static of() { return new this(); } } A.of().line.t;
+                class A extends LineRepo { go() { return this.chain().self().line.t; } }
+                class A { line = one; go = () => this.line.t; }
+                class A { line; constructor() { this.line = one; } go() { return this.line.t; } }
+                class A { go() { const self = this; return self.line.t; } line = one; }
+                """;
+        assertCases(root, head, cases);
+    }
+
+    @Test
+    void aPlainFunctionGivesWhatItsOwnReturnsGive(@TempDir Path root) throws Exception {
+        String head =
+                """
+                import * as rx from 'rxjs';
+                export interface Shade { t: Line }
+                export const Shade = { make(): Line { return one; } };
+                declare const none: Line | undefined;
+                """;
+        String cases =
+                """
+                function f() { if (!on) { return; } return one; } f()!.t;
+                function f() { const g = () => { return noise; }; g(); return one; } f().t;
+                function f() { class G { h() { return noise; } } return one; } f().t;
+                function f() { try { return one; } finally { on; } } f().t;
+                (none || one).t;
+                (none ?? one).t;
+                [one, ...ls][0].t;
+                [...ls, null][0]!.t;
+                Shade.make().t;
+                rx.of(one).subscribe(l => l.t);
+                try { on; } catch (e) { if (e instanceof Card) { e.line.t; } }
+                const f = (c: Card | string) => c instanceof Card ? c.line.t : 0;
+                const f = (c: Card | string) => { if (typeof c === 'string') { return 0; } return c.line.t; };
+                (() => one)().t;
+                (function () { return one; })().t;
+                (async () => one)().then(l => l.t);
+                function* g() { yield one; } for (const l of g()) l.t;
+                function* g() { yield* ls; const h = function* () { yield noise; }; } for (const l of g()) l.t;
+                class G { *[Symbol.iterator]() { yield noise; } *all() { yield one; } } for (const l of new G().all()) l.t;
+                async function* g() { yield one; } for await (const l of g()) l.t;
+                function f(g: Generator<Line>) { for (const l of g) l.t; }
+                function f(g: IterableIterator<Line>) { for (const l of g) l.t; }
+                function f(source: rx.Observable<Line>) { source.subscribe(l => l.t); }
+                """;
+        assertCases(root, head, cases);
     }
 
     private static void assertCases(Path root, String cases) throws Exception {
