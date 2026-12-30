@@ -227,6 +227,7 @@ final class Interceptors {
         private final String next;
         private final Map<String, Alias> requests = new HashMap<>();
         private final Map<String, WebNode> urls = new HashMap<>();
+        private final Map<String, WebNode> patterns = new HashMap<>();
         private final Set<Integer> expanding = new HashSet<>();
 
         Body(String file, String request, String next) {
@@ -333,6 +334,10 @@ final class Interceptors {
                 return;
             }
             if ("identifier".equals(name.kind()) && name.text() != null) {
+                WebNode at = Fold.unwrap(value);
+                if ("regex".equals(at.kind()) || "identifier".equals(at.kind())) {
+                    patterns.put(name.text(), at);
+                }
                 urlAlias(name.text(), value);
             }
         }
@@ -510,29 +515,9 @@ final class Interceptors {
             return alias.url() == null ? Result.leave() : Result.rewrite(alias.url());
         }
 
-        /** Whether a test is {@code req.url.startsWith('http...')} or an {@code ||} of them. */
+        /** Whether a test passes only URLs that already state a host. */
         private boolean hostCheck(WebNode test) {
-            if ("binary_expression".equals(test.kind())) {
-                WebNode op = test.child("operator");
-                WebNode left = test.child("left");
-                WebNode right = test.child("right");
-                return op != null
-                        && "||".equals(op.kind())
-                        && left != null
-                        && right != null
-                        && hostCheck(Fold.unwrap(left))
-                        && hostCheck(Fold.unwrap(right));
-            }
-            WebNode callee = test.child("function");
-            WebNode args = test.child("arguments");
-            if (callee == null || args == null || FileInfo.named(args).size() != 1) {
-                return false;
-            }
-            String start = Fold.fold(FileInfo.named(args).get(0), Fold.Scope.NONE);
-            return isRequestUrl(callee.child("object"))
-                    && isName(callee.child("property"), "startsWith")
-                    && start != null
-                    && start.startsWith("http");
+            return new HostCheck(file, resolve, patterns, this::isRequestUrl).test(test);
         }
 
         private boolean isRequestUrl(@Nullable WebNode node) {

@@ -240,6 +240,17 @@ final class WrittenTypes {
                 : null;
     }
 
+    /** A type a library declares for a module and name, else its plain library type. */
+    @Nullable Ty library(String module, String name, List<Ty> args) {
+        for (Node d : project.known(new Symbol(module, name, true))) {
+            Ty t = declaredType(d, args, 0);
+            if (t != null) {
+                return t;
+            }
+        }
+        return Library.named(name, args);
+    }
+
     /** The class, interface or alias a type name stands for where it is written, or null. */
     @Nullable Node declaration(Node name) {
         Node local = Scopes.local(name, name.text);

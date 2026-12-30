@@ -353,4 +353,135 @@ class WebLibraryTypesTest {
                 .forEach(i -> out.append(lines.get(i)).append('\n'));
         return out.toString();
     }
+
+    @Test
+    void anIndexSignatureOnAnInterfaceOrItsBaseGivesTheElementType(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(
+                root,
+                "web/src/api.ts",
+                """
+                export interface Order { total: number }
+                export interface Price { amount: number }
+                export interface PriceMap { [sku: string]: Price }
+                export interface MorePrices extends PriceMap { extra: string }
+                export class Shelf { [id: string]: Price }
+                """);
+        Fixtures.write(
+                root,
+                "web/src/code.ts",
+                """
+                import { createEntityAdapter, EntityState } from '@ngrx/entity';
+                import { createFeatureSelector, createSelector } from '@ngrx/store';
+                import { MorePrices, Order, PriceMap, Shelf } from './api';
+                export interface OrderState extends EntityState<Order> { selected: number }
+                export const adapter = createEntityAdapter<Order>({ selectId: o => o.total });
+                export const { selectEntities } = adapter.getSelectors(createFeatureSelector<OrderState>('orders'));
+                export const pickTotal = createSelector(selectEntities, entities => entities['a']?.total);
+                export function price(map: PriceMap) { return map['sku'].amount; }
+                export function more(map: MorePrices) { return map['sku'].amount; }
+                export function shelf(s: Shelf) { return s['sku'].amount; }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertTrue(FlatRows.of(g.answer("used_by Order.total")).contains("code.ts:7"));
+        String amounts = FlatRows.of(g.answer("used_by Price.amount"));
+        for (int at : List.of(8, 9, 10)) {
+            assertTrue(amounts.contains("code.ts:" + at), at + "\n" + amounts);
+        }
+    }
+
+    @Test
+    void aQueryListGivesAngularsMembersAndArrayMethods(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(
+                root,
+                "web/src/code.ts",
+                """
+                import { Component, ContentChildren, QueryList, ViewChildren } from '@angular/core';
+                export interface Line { id: number; total: number }
+                export interface Other { total: number }
+                @Component({ selector: 'app-row', template: '' })
+                export class RowComponent { entry!: Line; }
+                @Component({ selector: 'app-page', template: `
+                  @for (row of rows; track row) { {{ row.entry.total }} }
+                  <p *ngFor="let row of content">{{ row.entry.total }}</p>
+                ` })
+                export class Page {
+                  @ViewChildren(RowComponent) rows!: QueryList<RowComponent>;
+                  @ContentChildren(RowComponent) content!: QueryList<RowComponent>;
+                  @ViewChildren(RowComponent) others!: QueryList<Other>;
+                  a() { this.rows.first?.entry.total; }
+                  b() { this.rows.toArray().map(r => r.entry.total); }
+                  c() { this.rows.changes.subscribe(l => l.first?.entry.total); }
+                  d() { this.rows.get(0)?.entry.total; }
+                  e() { this.rows.map(r => r.entry.total).filter(Boolean); }
+                  f() { return this.rows.length; }
+                  g() { this.content.last?.entry.total; }
+                  h() { this.rows[0]?.entry.total; }
+                  bad() { this.others.first?.total; }
+                }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String line = FlatRows.of(g.answer("used_by Line.total"));
+        for (int at : List.of(7, 14, 15, 16, 17, 18, 20, 21)) {
+            assertTrue(line.contains("code.ts:" + at), at + "\n" + line);
+        }
+        assertTrue(line.contains("[template; also :8]"), line);
+        assertTrue(!line.contains("code.ts:22"), line);
+        assertTrue(FlatRows.of(g.answer("used_by Other.total")).contains("code.ts:22"));
+    }
+
+    @Test
+    void aSignalStoreResolvesFeatureArgumentsInEveryForm(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(
+                root,
+                "web/src/items.ts",
+                """
+                export interface InventoryItem { id: number; qty: number }
+                export interface Order { id: number; total: number }
+                """);
+        Fixtures.write(
+                root,
+                "web/src/feature.ts",
+                """
+                import { signalStoreFeature, withState } from '@ngrx/signals';
+                import { Order } from './items';
+                export const withOrders = signalStoreFeature(
+                  withState<{ orders: Order[] }>({ orders: [] }),
+                );
+                """);
+        Fixtures.write(
+                root,
+                "web/src/code.ts",
+                """
+                import { Component, inject } from '@angular/core';
+                import { signalStore, signalStoreFeature, withMethods, withState } from '@ngrx/signals';
+                import { InventoryItem } from './items';
+                import { withOrders } from './feature';
+                const withInventory = signalStoreFeature(
+                  withState<{ inventory: InventoryItem[] }>({ inventory: [] }),
+                  withMethods(() => ({ clear() {} })),
+                );
+                export const LocalStore = signalStore(withInventory);
+                export const InlineStore = signalStore(signalStoreFeature(withState<{ inventory: InventoryItem[] }>({ inventory: [] })));
+                export const RemoteStore = signalStore(withOrders);
+                @Component({ selector: 'x', template: `
+                  {{ local.inventory()[0]?.qty }}
+                  {{ inline.inventory()[0]?.qty }}
+                  {{ remote.orders()[0]?.total }}
+                ` })
+                export class Page {
+                  local = inject(LocalStore); inline = inject(InlineStore); remote = inject(RemoteStore);
+                }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String qty = FlatRows.of(g.answer("used_by InventoryItem.qty"));
+        assertTrue(qty.contains("code.ts:13"), qty);
+        assertTrue(qty.contains("also :14"), qty);
+        assertTrue(
+                FlatRows.of(g.answer("used_by Order.total")).contains("code.ts:15"),
+                FlatRows.of(g.answer("used_by Order.total")));
+    }
 }

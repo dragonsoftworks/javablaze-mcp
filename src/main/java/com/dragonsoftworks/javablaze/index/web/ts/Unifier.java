@@ -274,7 +274,13 @@ final class Unifier {
         if (ITERABLES.contains(name)) {
             boolean list =
                     wide instanceof Ty.Ext e
-                            && Set.of("Array", "Set", "Map", "Generator", "IterableIterator")
+                            && Set.of(
+                                            "Array",
+                                            "QueryList",
+                                            "Set",
+                                            "Map",
+                                            "Generator",
+                                            "IterableIterator")
                                     .contains(e.name());
             return list && (unify(given.get(0), types.element(wide, null)) || true);
         }

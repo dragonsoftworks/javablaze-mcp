@@ -103,13 +103,30 @@ final class Requests {
                     .forEach(calls::add);
         }
         Map<Integer, String> typed = calls.isEmpty() ? Map.of() : CallTypes.of(syntax, file, text);
+        List<FileInfo.Generated> generated = scan.info().generated();
         for (Map<String, WebNode> call : calls) {
-            out.addAll(request(file, scan.info(), call, typed));
+            if (!insideGenerated(generated, call)) {
+                out.addAll(request(file, scan.info(), call, typed));
+            }
         }
-        for (FileInfo.Generated g : scan.info().generated()) {
+        for (FileInfo.Generated g : generated) {
             generated(file, scan.info(), g);
         }
         return out;
+    }
+
+    /** Whether a call stands in the body of a generated client method, a wrapper and no sender. */
+    private static boolean insideGenerated(
+            List<FileInfo.Generated> generated, Map<String, WebNode> call) {
+        for (WebNode node : call.values()) {
+            int at = node.start();
+            for (FileInfo.Generated g : generated) {
+                if (g.start() <= at && at < g.end()) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**

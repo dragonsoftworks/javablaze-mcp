@@ -277,11 +277,8 @@ final class Types {
         Node local = Scopes.local(at, name);
         if (local != null) {
             Ty known = declared(local, NO_ENV);
-            Node narrowed =
-                    known == null || known instanceof Ty.Union
-                            ? Narrowing.narrowed(at, name)
-                            : null;
-            return narrowed == null ? known : instance(of(narrowed));
+            Node narrowed = Narrowing.narrowed(at, name);
+            return narrowed == null ? known : memberTable.narrowed(known, narrowed);
         }
         Source s = at.source;
         if (s.component != null) {
@@ -644,6 +641,16 @@ final class Types {
     /** The class, interface or alias a type name stands for where it is written, or null. */
     @Nullable Node declaration(Node name) {
         return written.declaration(name);
+    }
+
+    /** The declarations a value name reaches: a local one, else each top-level one. */
+    List<Node> valueDeclarations(Node identifier) {
+        return memberTable.valueDeclarations(identifier);
+    }
+
+    /** A type a library declares, by the module and name it is imported from. */
+    @Nullable Ty library(String module, String name, List<Ty> args) {
+        return written.library(module, name, args);
     }
 
     /** A value as the class or interface it is or extends, with its arguments, or null. */

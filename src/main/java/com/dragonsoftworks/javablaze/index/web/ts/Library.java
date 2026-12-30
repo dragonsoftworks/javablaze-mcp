@@ -25,7 +25,6 @@ final class Library {
                     Map.entry("InputSignalWithTransform", "Signal"),
                     Map.entry("ModelSignal", "Signal"),
                     Map.entry("ReadonlyArray", "Array"),
-                    Map.entry("QueryList", "Array"),
                     Map.entry("ReadonlyMap", "Map"),
                     Map.entry("WeakMap", "Map"),
                     Map.entry("ReadonlySet", "Set"),
@@ -160,22 +159,55 @@ final class Library {
             return;
         }
         for (Node arg : args) {
-            Node fn = arg.is("call_expression") ? arg.get("function") : null;
-            if (fn == null || !fn.is("identifier")) {
-                continue;
+            addFeature(types, unwrap(arg), out, depth);
+        }
+    }
+
+    /** One feature argument: a feature call, an inline composition, or a name holding one. */
+    private static void addFeature(Types types, @Nullable Node arg, Ty.Group out, int depth) {
+        if (arg == null || depth > Types.DEPTH) {
+            return;
+        }
+        if (arg.is(Scopes.FUNCTIONS)) {
+            if (types.of(arg) instanceof Ty.Fn f) {
+                addFunctionFeature(types, f, out, depth);
             }
-            String name = fn.text;
-            if (SignalStore.STATE.contains(name)) {
-                addStateFeature(types, arg, name, out);
-            } else if (SignalStore.ENTITIES.equals(name)) {
-                List<Node> members = EntityMembers.of(types, arg);
-                out.decls().addAll(members);
-                out.state().addAll(members);
-            } else if (SignalStore.COMPUTED.contains(name) || SignalStore.METHODS.contains(name)) {
-                Types.arguments(arg).forEach(a -> addReturned(a, out.decls()));
-            } else {
-                addProjectFeature(types, fn, out, depth);
+            return;
+        }
+        if (arg.is("identifier")) {
+            for (Node d : types.valueDeclarations(arg)) {
+                if (d.is(Scopes.FUNCTIONS)) {
+                    if (types.of(d) instanceof Ty.Fn f) {
+                        addFunctionFeature(types, f, out, depth);
+                    }
+                } else if (d.is("identifier")
+                        && d.parent != null
+                        && d.parent.is("variable_declarator")) {
+                    addFeature(types, unwrap(d.parent.get("value")), out, depth + 1);
+                }
             }
+            return;
+        }
+        if (!arg.is("call_expression")) {
+            return;
+        }
+        Node fn = arg.get("function");
+        if (fn == null || !fn.is("identifier")) {
+            return;
+        }
+        String name = fn.text;
+        if (SignalStore.STATE.contains(name)) {
+            addStateFeature(types, arg, name, out);
+        } else if (SignalStore.ENTITIES.equals(name)) {
+            List<Node> members = EntityMembers.of(types, arg);
+            out.decls().addAll(members);
+            out.state().addAll(members);
+        } else if (SignalStore.COMPUTED.contains(name) || SignalStore.METHODS.contains(name)) {
+            Types.arguments(arg).forEach(a -> addReturned(a, out.decls()));
+        } else if (SignalStore.FEATURE.equals(name)) {
+            addFeatures(types, Types.arguments(arg), out, depth + 1);
+        } else {
+            addProjectFeature(types, fn, out, depth);
         }
     }
 
@@ -189,9 +221,13 @@ final class Library {
 
     /** The members a project function's returned {@code signalStoreFeature} calls give. */
     private static void addProjectFeature(Types types, Node fn, Ty.Group out, int depth) {
-        if (!(types.of(fn) instanceof Ty.Fn f)) {
-            return;
+        if (types.of(fn) instanceof Ty.Fn f) {
+            addFunctionFeature(types, f, out, depth);
         }
+    }
+
+    /** The members the returned {@code signalStoreFeature} calls of one function give. */
+    private static void addFunctionFeature(Types types, Ty.Fn f, Ty.Group out, int depth) {
         Node body = f.node().get("body");
         if (body == null) {
             return;
@@ -375,8 +411,19 @@ final class Library {
             case "ElementRef" -> when("nativeElement", name, a);
             case "ComponentFixture" -> fixtureMember(a, name);
             case "ComponentRef" -> when("instance", name, a);
+            case "QueryList" -> queryListMember(types, e, name);
             case "library:input", "library:model", "library:viewChild", "library:contentChild" ->
                     when("required", name, e);
+            default -> null;
+        };
+    }
+
+    /** What a QueryList holds besides the array methods: its ends, size, changes and copies. */
+    private static @Nullable Ty queryListMember(Types types, Ty.Ext e, String name) {
+        return switch (name) {
+            case "first", "last" -> e.arg(0);
+            case "length" -> Types.ext("number");
+            case "changes" -> types.library("rxjs", "Observable", List.of(e));
             default -> null;
         };
     }
@@ -409,6 +456,7 @@ final class Library {
         Ty a = e.arg(0);
         return switch (e.name()) {
             case "Array" -> list(types, e, name, call, args);
+            case "QueryList" -> queryListCall(types, e, name, call, args);
             case "Map" -> mapCall(e, name);
             case "Set" -> setCall(a, name);
             case "Signal" -> SAME_SIGNAL.contains(name) ? e : null;
@@ -417,6 +465,18 @@ final class Library {
                     injectorCall(types, e, name, args);
             default -> null;
         };
+    }
+
+    /** What a QueryList method gives: a copy or item of its own, else an array's answer. */
+    private static @Nullable Ty queryListCall(
+            Types types, Ty.Ext e, String name, Node call, List<Node> args) {
+        if ("toArray".equals(name)) {
+            return Types.ext("Array", e.arg(0));
+        }
+        if ("get".equals(name)) {
+            return e.arg(0);
+        }
+        return list(types, new Ty.Ext("Array", e.args()), name, call, args);
     }
 
     private static @Nullable Ty setCall(@Nullable Ty a, String name) {
@@ -508,6 +568,8 @@ final class Library {
         Ty a = e.arg(0);
         return switch (e.name()) {
             case "Array" -> listArgument(types, e, name, call, args, at);
+            case "QueryList" ->
+                    listArgument(types, new Ty.Ext("Array", e.args()), name, call, args, at);
             case "Set" -> "forEach".equals(name) ? callback(a, a) : when("add", name, a);
             case "Map" -> mapArgument(e, name, at);
             case "Signal" -> signalArgument(a, name);

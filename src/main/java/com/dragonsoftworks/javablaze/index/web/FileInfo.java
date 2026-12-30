@@ -466,8 +466,11 @@ final class FileInfo {
         }
     }
 
-    /** A generated method: its operation name, path node and the verb node found beside it. */
-    record Generated(String operation, WebNode path, WebNode verb) {}
+    /**
+     * A generated method: its operation name, its byte range, its path node and the verb node found
+     * beside it.
+     */
+    record Generated(String operation, int start, int end, WebNode path, WebNode verb) {}
 
     /**
      * The generated methods of this file: a {@code localVarPath} and a {@code method} in one
@@ -482,7 +485,10 @@ final class FileInfo {
                             around != null
                                     && Objects.equals(enclosing(operations, v.start()), around))
                     .findFirst()
-                    .ifPresent(v -> out.add(new Generated(around.name(), path, v)));
+                    .ifPresent(v ->
+                            out.add(
+                                    new Generated(
+                                            around.name(), around.start(), around.end(), path, v)));
         }
         return out;
     }
