@@ -121,7 +121,9 @@ that shares a camel-case word with the asked type or is a small edit away, close
 member ignoring case; then a small edit distance; then a type whose simple name contains the asked type name.
 When the asked type exists, its own similar members come before types and the type itself is not suggested; a
 suggestion never answers for the name asked, and no suggestion leaves the reply as before. Replies are text rows
-`file:line  subject  [tags]` in sections of 100 rows (`Reply`). A folded `xN` row names its other lines in its tag
+`file:line  subject  [tags]` in sections of 100 rows (`Reply`). Neighbouring rows of one section that stand in
+one file are printed under one line with the path, each as `:line  subject  [tags]`; a verb hands `Reply` rows as
+data. A folded `xN` row names its other lines in its tag
 bracket as `also :a, :b`, at most five then `+N`; `xN` counts lines.
 
 | tool | argument | answers |
@@ -129,8 +131,14 @@ bracket as `also :a, :b`, at most five then `+N`; `xN` counts lines.
 | `search` | pattern, up to 10 comma-separated | types, members, routes, config keys by name |
 | `used_by` | method, constructor, type, member, route or key, up to 10 comma-separated; `depth` 1 to 5 | who uses it, level by level, up to routes and listeners |
 | `calls` | method, constructor, type, route or web declaration, up to 10 comma-separated; `depth` 1 to 3 | what it calls; an interface method lists its implementations; web code is followed up to the routes it requests |
-| `source` | method, constructor, field, type or web declaration, up to 10 comma-separated; no `page` or `depth` | code lines of a method or constructor with its `uses` section, a type's member rows, or a field's declaration lines; at most 400 code lines per reply |
+| `source` | method, constructor, field, type, web declaration or file path, up to 10 comma-separated; no `page` or `depth` | code lines of a method or constructor with its `uses` section, a type's member rows with signatures and doc sentences, or a field's declaration lines; at most 400 code lines per reply |
 | `entry_points` | optional word or group | routes, listeners, scheduled methods, UI routes |
+
+A path (whole, or an ending that names one indexed file) gives `source` the outline of the file's top-level types and
+functions; an `.html` template gives its component's.
+
+`search`, `used_by` and `source` also take an Angular element or attribute selector, or a pipe's name, and answer for
+the class; a declaration of exactly that name wins.
 
 A field's users include the call sites of its Lombok getter, setter and builder method.
 

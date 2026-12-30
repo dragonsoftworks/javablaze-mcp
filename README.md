@@ -179,22 +179,32 @@ Use the `javablaze` MCP tools before `grep` or reading files for Java questions:
 - `calls` to see what a method or route handler calls, down to repositories.
 - `source` to read a method, constructor, field or type declaration without opening the file.
 - `entry_points` to list routes, listeners and scheduled jobs.
-Rows are `file:line`: read only those lines. A missing row means "not found by name", not "does not exist". Use
+Rows are `file:line` (`:line` under a line with the path, when neighbours share a file): read only those lines. A missing row means "not found by name", not "does not exist". Use
 `grep` for string literals, config values and non-Java files.
 ```
 
 ## MCP tools
 
 Five tools, one row shape: `file:line  Subject  [tag]`, 100 rows per page (`source` returns code lines instead and
-caps a reply at 400 code lines).
+caps a reply at 400 code lines). Neighbouring rows of one file name it once:
+
+```
+used_by (3)
+  frontend/a/inbox.page.html:97  InboxPage  [template]
+  frontend/a/connections.page.ts
+    :33  connections.page.ts
+    :58  ConnectionsPage  [template]
+```
 
 | Tool | When to use it | Example |
 |---|---|---|
 | `search` | Where is it: types, members, routes and config keys by name. `*` and `?` match, case-blind; `Type.*` lists members, `app.mail.*` lists config keys and the fields they bind. Up to 10 patterns may be comma-separated. | `search("Order*")` |
 | `used_by` | Before changing a type, method, constructor, field, constant, route or config key: who uses it, level by level up to routes and listeners (`depth` 1 to 5). A constructor is `Type(A,B)`, `Type()` or `Type::new`; up to 10 names may be comma-separated. | `used_by("Order.status")` |
 | `calls` | What a method, constructor or route handler calls, down to repositories (`depth` 1 to 3). An interface method lists its implementations. A TypeScript function or class member works too, up to the Java routes its requests reach. A constructor is `Type(A,B)`, `Type()` or `Type::new`; up to 10 names may be comma-separated. | `calls("OrderController.create(Order)")` |
-| `source` | Read the source of a method, constructor, field or type: declaration lines with annotations and Javadoc, a `uses` section for fields of its own type it reads or writes, interface implementations, or a type's member rows; the same for TypeScript declarations. Up to 10 names may be comma-separated; no `page` or `depth`. | `source("OrderService.place(Order)")` |
+| `source` | Read the source of a method, constructor, field or type: declaration lines with annotations and Javadoc, a `uses` section for fields of its own type it reads or writes, interface implementations, or a type's members with their signatures and first doc sentence (an Angular class also its selector or pipe name, template and styles); the same for TypeScript declarations; a file path gives the outline of the file. Up to 10 names may be comma-separated; no `page` or `depth`. | `source("OrderService.place(Order)")` |
 | `entry_points` | What runs on its own: routes, listeners, scheduled jobs, UI routes. Takes an optional filter word. | `entry_points("scheduled")` |
+
+An Angular selector (`app-row`, `appIcon`) or a pipe name stands for its class in `search`, `used_by` and `source`.
 
 All tools take `root` (another repository to query). All except `source` take `page`. A tag prints only where it
 changes how far a row is trusted: `depth N`, `test`, `outside sources`, `library supertype`, `ambiguous`. An `xN`

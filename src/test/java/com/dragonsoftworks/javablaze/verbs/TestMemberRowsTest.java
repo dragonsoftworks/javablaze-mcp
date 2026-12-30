@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.verbs;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
@@ -44,7 +45,7 @@ class TestMemberRowsTest {
 
     @Test
     void constantReadInTestClassIsATestRow(@TempDir Path root) throws Exception {
-        String r = grammar(root).answer("used_by Section.FAQ");
+        String r = FlatRows.of(grammar(root).answer("used_by Section.FAQ"));
         assertTrue(r.contains("MainTest.java:3") && r.contains("test"), r);
         assertTrue(r.contains("MainTest.java:4"), r);
         assertTrue(r.contains("MainTest.java:6"), r);
@@ -52,19 +53,19 @@ class TestMemberRowsTest {
 
     @Test
     void staticImportedConstantIsATestRow(@TempDir Path root) throws Exception {
-        String r = grammar(root).answer("used_by Section.HOME");
+        String r = FlatRows.of(grammar(root).answer("used_by Section.HOME"));
         assertTrue(r.contains("MainTest.java:5"), r);
     }
 
     @Test
     void fieldReachedThroughGeneratedGetterIsATestRow(@TempDir Path root) throws Exception {
-        String r = grammar(root).answer("used_by Holder.size");
+        String r = FlatRows.of(grammar(root).answer("used_by Holder.size"));
         assertTrue(r.contains("MainTest.java:7"), r);
     }
 
     @Test
     void unusedConstantHasNoTestRow(@TempDir Path root) throws Exception {
-        String r = grammar(root).answer("used_by Section.UNUSED");
+        String r = FlatRows.of(grammar(root).answer("used_by Section.UNUSED"));
         assertFalse(r.contains("MainTest"), r);
         assertFalse(r.contains("[test]"), r);
     }

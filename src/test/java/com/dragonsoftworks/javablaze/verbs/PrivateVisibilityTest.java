@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.verbs;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
@@ -42,21 +43,21 @@ class PrivateVisibilityTest {
 
     @Test
     void privateMethodIsNotPickedByNameFromAnotherType(@TempDir Path root) throws Exception {
-        String out = project(root).answer("used_by OrderService.save(Order)");
+        String out = FlatRows.of(project(root).answer("used_by OrderService.save(Order)"));
         assertFalse(out.contains("OrderService.java:4  "), out);
         assertFalse(out.contains("Other.java:3  "), out);
     }
 
     @Test
     void privateMethodStaysReachableInsideItsOutermostType(@TempDir Path root) throws Exception {
-        String out = project(root).answer("used_by OrderService.save(Order)");
+        String out = FlatRows.of(project(root).answer("used_by OrderService.save(Order)"));
         assertTrue(out.contains("OrderService.java:3  OrderService.a"), out);
         assertTrue(out.contains("OrderService.java:5  OrderService.Inner.b"), out);
     }
 
     @Test
     void nonPrivateMethodKeepsItsByNameCallers(@TempDir Path root) throws Exception {
-        String out = project(root).answer("used_by Other.save(Order)");
+        String out = FlatRows.of(project(root).answer("used_by Other.save(Order)"));
         assertTrue(out.contains("Other.java:4  Other.d"), out);
     }
 }

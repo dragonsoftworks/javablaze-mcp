@@ -138,6 +138,7 @@ final class DeclarationReader {
             if (constant) {
                 continue;
             }
+            t.writtenTypes.putIfAbsent(name, f.type.toString());
             if (f.isStatic()) {
                 t.statics.add(name);
             }
@@ -224,6 +225,7 @@ final class DeclarationReader {
         m.name = md instanceof ConstructorDeclaration ? "<init>" : new String(md.selector);
         if (md instanceof MethodDeclaration mdd) {
             m.ret = returnType(mdd);
+            m.writtenReturn = Objects.toString(mdd.returnType, null);
             m.retArgs = m.ret == null ? List.of() : Names.typeArgs(mdd.returnType);
         }
         addParams(m, md);

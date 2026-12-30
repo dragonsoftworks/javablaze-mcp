@@ -3,24 +3,27 @@ entry_points (0)
 
 ### search Customer*
 declarations (3)
-  src/main/java/app/Customer.java:6  Customer (10 members)
-  src/main/java/app/Customer.java:5  CustomerBuilder (3 members)
+  src/main/java/app/Customer.java
+    :6  Customer (10 members)
+    :5  CustomerBuilder (3 members)
   src/main/java/app/CustomerService.java:4  CustomerService (3 members)
 members: search Customer.*
 members (13)
-  src/main/java/app/Customer.java:5  Customer.CustomerBuilder.age(int)
-  src/main/java/app/Customer.java:5  Customer.CustomerBuilder.build()
-  src/main/java/app/Customer.java:5  Customer.CustomerBuilder.name(String)
-  src/main/java/app/Customer.java:6  Customer.builder()
-  src/main/java/app/Customer.java:6  Customer.equals(Object)
-  src/main/java/app/Customer.java:6  Customer.hashCode()
-  src/main/java/app/Customer.java:6  Customer.toString()
-  src/main/java/app/Customer.java:7  Customer.getName()
-  src/main/java/app/Customer.java:7  Customer.setName(String)
-  src/main/java/app/Customer.java:8  Customer.getAge()
-  src/main/java/app/Customer.java:8  Customer.setAge(int)
-  src/main/java/app/CustomerService.java:5  CustomerService.describe(Customer)
-  src/main/java/app/CustomerService.java:9  CustomerService.rename(Customer,String)
+  src/main/java/app/Customer.java
+    :5  Customer.CustomerBuilder.age(int)
+    :5  Customer.CustomerBuilder.build()
+    :5  Customer.CustomerBuilder.name(String)
+    :6  Customer.builder()
+    :6  Customer.equals(Object)
+    :6  Customer.hashCode()
+    :6  Customer.toString()
+    :7  Customer.getName()
+    :7  Customer.setName(String)
+    :8  Customer.getAge()
+    :8  Customer.setAge(int)
+  src/main/java/app/CustomerService.java
+    :5  CustomerService.describe(Customer)
+    :9  CustomerService.rename(Customer,String)
 
 ### used_by Customer.getName()
 used_by (1)
@@ -36,21 +39,24 @@ used_by (1)
 
 ### calls Registry.run()
 calls (10)
-  src/main/java/app/Registry.java:7  Customer.CustomerBuilder.age(int)
-  src/main/java/app/Registry.java:7  Customer.CustomerBuilder.build()
-  src/main/java/app/Registry.java:7  Customer.CustomerBuilder.name(String)
-  src/main/java/app/Registry.java:7  Customer.builder()
-  src/main/java/app/Registry.java:8  Address.<init>()
-  src/main/java/app/Registry.java:9  Address.setCity(String)
-  src/main/java/app/Registry.java:10  Address.getCity()
-  src/main/java/app/Registry.java:11  CustomerService.describe(Customer)
-  src/main/java/app/CustomerService.java:7  Customer.getAge()  [depth 2]
-  src/main/java/app/CustomerService.java:7  Customer.getName()  [depth 2]
+  src/main/java/app/Registry.java
+    :7  Customer.CustomerBuilder.age(int)
+    :7  Customer.CustomerBuilder.build()
+    :7  Customer.CustomerBuilder.name(String)
+    :7  Customer.builder()
+    :8  Address.<init>()
+    :9  Address.setCity(String)
+    :10  Address.getCity()
+    :11  CustomerService.describe(Customer)
+  src/main/java/app/CustomerService.java
+    :7  Customer.getAge()  [depth 2]
+    :7  Customer.getName()  [depth 2]
 
 ### calls CustomerService.describe(Customer)
 calls (2)
-  src/main/java/app/CustomerService.java:7  Customer.getAge()
-  src/main/java/app/CustomerService.java:7  Customer.getName()
+  src/main/java/app/CustomerService.java
+    :7  Customer.getAge()
+    :7  Customer.getName()
 
 ### used_by Customer.getAge() depth 5
 used_by (2)

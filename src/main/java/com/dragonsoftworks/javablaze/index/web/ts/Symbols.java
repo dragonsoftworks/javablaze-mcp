@@ -18,6 +18,8 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -258,6 +260,57 @@ public final class Symbols {
                 .reached()
                 .forEach(r -> out.putIfAbsent(r.span(), r.depth()));
         return out;
+    }
+
+    /** The members of a class as written, by {@code line:name}. */
+    public synchronized Map<String, Signatures.Signature> signatures(WebSymbol owner) {
+        return new Signatures(project).of(owner);
+    }
+
+    /** A top-level function or constant as written; null for another kind. */
+    public synchronized Signatures.@Nullable Signature signature(WebSymbol declared) {
+        return new Signatures(project).top(declared);
+    }
+
+    /**
+     * The declarations of a name; else, when the name is not declared elsewhere either, the classes
+     * it selects or pipes.
+     */
+    public synchronized List<WebSymbol> meant(String name, Predicate<String> elsewhere) {
+        List<WebSymbol> declared = find(name);
+        return declared.isEmpty() && !name.isEmpty() && !elsewhere.test(name)
+                ? selected(name)
+                : declared;
+    }
+
+    /** The classes a selector or a pipe name stands for, outside test code when there are any. */
+    private List<WebSymbol> selected(String name) {
+        List<WebSymbol> hits =
+                components.all().values().stream()
+                        .filter(c -> c.pipe.equals(name) || c.selector.named(name))
+                        .map(c -> named(c.decl.source.path, c.name))
+                        .filter(Objects::nonNull)
+                        .sorted(
+                                Comparator.comparing(WebSymbol::file)
+                                        .thenComparingInt(WebSymbol::line))
+                        .toList();
+        List<WebSymbol> main = hits.stream().filter(d -> !test(d)).toList();
+        return main.isEmpty() ? hits : main;
+    }
+
+    /** The components whose template stands in that file of its own, by place. */
+    public synchronized List<WebSymbol> templateOwners(String html) {
+        return components.all().values().stream()
+                .filter(c -> c.file.equals(html) && !c.decl.source.path.equals(html))
+                .map(c -> named(c.decl.source.path, c.name))
+                .filter(Objects::nonNull)
+                .sorted(Comparator.comparing(WebSymbol::file).thenComparingInt(WebSymbol::line))
+                .toList();
+    }
+
+    /** The selector or pipe name, template and styles of an Angular class; "" when it is none. */
+    public synchronized String angular(WebSymbol owner) {
+        return new Signatures(project).angular(owner);
     }
 
     /** The lines of each declaration, its comment and decorators included. */

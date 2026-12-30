@@ -48,6 +48,18 @@ record Selector(List<One> any) {
         return new One(tag, attributes, classes, not);
     }
 
+    /**
+     * Whether the name is the selector's own: its element, or an attribute it asks for by name
+     * alone. An element beside an attribute or class, as in {@code button[appIcon]}, names nothing.
+     */
+    boolean named(String name) {
+        return any.stream()
+                .anyMatch(o ->
+                        o.attributes().isEmpty() && o.classes().isEmpty()
+                                ? o.tag().equals(name)
+                                : "".equals(o.attributes().get(name)));
+    }
+
     boolean matches(Template.Element e) {
         Map<String, String> has = new HashMap<>();
         for (Template.Attribute a : e.attributes()) {

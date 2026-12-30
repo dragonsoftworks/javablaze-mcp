@@ -139,7 +139,12 @@ record UsedBy(Lookup lookup) {
         }
         StringBuilder out = new StringBuilder();
         targetLines(out, target, r);
-        if (r.none() && webTypes.isEmpty() && web.size() > 1) {
+        // several web declarations, or one the name only selects: say which answer
+        boolean shown =
+                r.none()
+                        && webTypes.isEmpty()
+                        && (web.size() > 1 || web.stream().anyMatch(d -> !d.name().equals(target)));
+        if (shown) {
             web.forEach(d -> out.append(Lookup.targetRow(d.name(), d.file(), d.line())));
         }
         List<FMethod> generated = generatedFor(r.members());
@@ -163,7 +168,7 @@ record UsedBy(Lookup lookup) {
                         .thenComparing(Reach::who));
         rows.addAll(fold(testRows(r, generated, w)));
         if (rows.isEmpty()) {
-            unusedTarget(out, r, web);
+            unusedTarget(out, r, shown ? List.of() : web);
         }
         Reply.sectionOrZero(out, "used_by", rows.stream().map(UsedBy::text).toList(), page);
         return out.toString();
@@ -344,7 +349,7 @@ record UsedBy(Lookup lookup) {
         if (!r.routes().isEmpty() || r.key() || lookup.index.webFiles().isEmpty()) {
             return List.of();
         }
-        List<WebSymbol> all = lookup.index.symbols().find(target);
+        List<WebSymbol> all = lookup.webSymbols(target);
         if (r.none() || !r.types().isEmpty()) {
             return all;
         }
@@ -477,7 +482,7 @@ record UsedBy(Lookup lookup) {
     }
 
     /** One row per using method: its first line, with {@code xN} when it uses it on N lines. */
-    private static String text(Reach r) {
+    private static Reply.Row text(Reach r) {
         return Lookup.row(
                 r.file(),
                 r.line(),

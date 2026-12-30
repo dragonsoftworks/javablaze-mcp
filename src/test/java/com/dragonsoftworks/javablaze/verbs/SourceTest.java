@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
@@ -78,7 +79,7 @@ class SourceTest {
     @Test
     void methodShowsJavadocAnnotationsLinesAndOwnFieldsUsedOnce(@TempDir Path root)
             throws Exception {
-        String out = project(root).answer("source Order.place(Order)");
+        String out = FlatRows.of(project(root).answer("source Order.place(Order)"));
         assertTrue(out.startsWith("p/Order.java:"), out);
         assertTrue(out.contains("-18  Order.place(Order)\n"), out);
         assertTrue(out.contains("  10:   /**\n") || out.contains("10:   /**"), out);
@@ -96,36 +97,36 @@ class SourceTest {
     @Test
     void overloadedNameWithoutParametersShowsEveryOverload(@TempDir Path root) throws Exception {
         Grammar g = project(root);
-        String all = g.answer("source Order.place");
+        String all = FlatRows.of(g.answer("source Order.place"));
         assertTrue(all.contains("Order.place(Order)"), all);
         assertTrue(all.contains("Order.place(int)"), all);
-        String one = g.answer("source Order.place(Order)");
+        String one = FlatRows.of(g.answer("source Order.place(Order)"));
         assertFalse(one.contains("Order.place(int)"), one);
     }
 
     @Test
     void constructorShowsDeclarationLinesAndUses(@TempDir Path root) throws Exception {
-        String out = project(root).answer("source Made(int)");
+        String out = FlatRows.of(project(root).answer("source Made(int)"));
         assertTrue(out.contains("Made.<init>(int)"), out);
         assertTrue(out.contains("total = n;"), out);
         assertTrue(out.contains("p/Made.java:2  Made.total  int"), out);
-        String plain = project(root).answer("source Plain()");
+        String plain = FlatRows.of(project(root).answer("source Plain()"));
         assertTrue(plain.contains("p/Plain.java:1  Plain.<init>()"), plain);
     }
 
     @Test
     void typeShowsDeclarationAndMemberRowsWithoutBodies(@TempDir Path root) throws Exception {
-        String out = project(root).answer("source Order");
+        String out = FlatRows.of(project(root).answer("source Order"));
         assertTrue(out.contains("p/Order.java:4  Order"), out);
-        assertTrue(out.contains("p/Order.java:6  Order.status"), out);
-        assertTrue(out.contains("p/Order.java:14  Order.place(Order)"), out);
-        assertTrue(out.contains("p/Order.java:20  Order.place(int)"), out);
+        assertTrue(out.contains("p/Order.java:6  status: String"), out);
+        assertTrue(out.contains("p/Order.java:14  place(Order): void"), out);
+        assertTrue(out.contains("p/Order.java:20  place(int): void"), out);
         assertFalse(out.contains("this.status = \"x\""), out);
     }
 
     @Test
     void fieldShowsItsDeclarationLines(@TempDir Path root) throws Exception {
-        String out = project(root).answer("source Order.status");
+        String out = FlatRows.of(project(root).answer("source Order.status"));
         assertTrue(out.contains("Order.status"), out);
         assertTrue(out.contains("-6  Order.status"), out);
         assertTrue(out.contains("private String status;"), out);
@@ -136,12 +137,12 @@ class SourceTest {
     void generatedRecordAccessorAndLombokGetterShowTheFieldLines(@TempDir Path root)
             throws Exception {
         Grammar g = project(root);
-        String record = g.answer("source Rec.hour");
+        String record = FlatRows.of(g.answer("source Rec.hour"));
         assertTrue(record.contains("p/Rec.java:1-1  Rec.hour"), record);
         assertTrue(record.contains("int hour"), record);
-        String recordCall = g.answer("source Rec.hour()");
+        String recordCall = FlatRows.of(g.answer("source Rec.hour()"));
         assertTrue(recordCall.contains("p/Rec.java:1-1  Rec.hour"), recordCall);
-        String lombok = g.answer("source Customer.getName()");
+        String lombok = FlatRows.of(g.answer("source Customer.getName()"));
         assertTrue(lombok.contains("p/Customer.java:1-1  Customer.name"), lombok);
         assertFalse(lombok.contains("return"), lombok);
     }
@@ -149,7 +150,7 @@ class SourceTest {
     @Test
     void interfaceMethodShowsDeclarationThenImplementationRows(@TempDir Path root)
             throws Exception {
-        String out = project(root).answer("source Shape.area");
+        String out = FlatRows.of(project(root).answer("source Shape.area"));
         assertTrue(out.contains("Shape.area()"), out);
         assertTrue(out.contains("int area();"), out);
         int decl = out.indexOf("int area();");
@@ -173,11 +174,11 @@ class SourceTest {
                         + "    int y = 0;\n".repeat(200)
                         + "    return y;\n  }\n}");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
-        String one = g.answer("source A.a");
+        String one = FlatRows.of(g.answer("source A.a"));
         assertTrue(
                 one.contains("A.a()") && !one.contains("not shown"),
                 one.lines().findFirst().orElse(one));
-        String two = g.answer("source A.a, B.b");
+        String two = FlatRows.of(g.answer("source A.a, B.b"));
         assertTrue(two.contains("A.a()"), two);
         assertTrue(two.contains("B.b()") && two.contains("[not shown: 203 lines]"), two);
         long codeLines = two.lines().filter(l -> l.matches("^\\d+: .*")).count();
@@ -186,13 +187,166 @@ class SourceTest {
 
     @Test
     void multipleTargetsShareOneReply(@TempDir Path root) throws Exception {
-        String out = project(root).answer("source Order.status, Order.place(int)");
+        String out = FlatRows.of(project(root).answer("source Order.status, Order.place(int)"));
         assertTrue(out.startsWith("== Order.status\n"), out);
         assertTrue(out.contains("\n== Order.place(int)\n"), out);
     }
 
     @Test
     void testMethodsAreNotInTheIndex(@TempDir Path root) throws Exception {
-        assertTrue(project(root).answer("source OrderTest.checks").startsWith("Not found: "));
+        assertTrue(
+                FlatRows.of(project(root).answer("source OrderTest.checks"))
+                        .startsWith("Not found: "));
+    }
+
+    @Test
+    void typeRowsGiveSignaturesAndTheFirstDocSentence(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/A.java",
+                """
+                package p;
+
+                public class A {
+                    /** The {@code store} of rows. More text. */
+                    private final Store store = null;
+                    static int MAX = 3;
+
+                    /**
+                     * Creates a connection from a request
+                     * and keeps it. Second sentence.
+                     */
+                    public java.util.List<String> create(String request, int... n) { return null; }
+                    /** Aaaaaaaaaa aaaaaaaaaa aaaaaaaaaa aaaaaaaaaa aaaaaaaaaa aaaaaaaaaa aaaaaaaaaa aaaaaaaaaa end */
+                    void longDoc() {}
+                }
+                """);
+        String out = new Grammar(SourceIndex.build(root, 1)).answer("source A");
+        assertTrue(out.contains(":5  store: Store  The store of rows.\n"), out);
+        assertTrue(out.contains(":6  static MAX: int\n"), out);
+        assertTrue(
+                out.contains(
+                        ":12  create(String,int...): java.util.List<String>  Creates a connection"
+                                + " from a request and keeps it.\n"),
+                out);
+        assertTrue(out.contains("longDoc(): void  Aaaaaaaaaa"), out);
+        assertTrue(out.contains(" ...\n"), out);
+        assertFalse(out.contains("A.create"), out);
+    }
+
+    @Test
+    void angularClassRowsGiveDecoratorAndMemberSignatures(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{\"name\":\"w\"}");
+        Fixtures.write(root, "web/src/row.html", "<div></div>");
+        Fixtures.write(
+                root,
+                "web/src/row.ts",
+                """
+                import { Component, Pipe, input, output, signal } from '@angular/core';
+
+                @Component({ selector: 'app-row', templateUrl: './row.html', styles: ':host{}' })
+                export class Row {
+                  /** Number of rows. */
+                  count = input(3);
+                  url = input.required<string>();
+                  changed = output<string>();
+                  open = signal<Item | null>(null);
+                  list = [1, 2];
+                  get size(): number { return 1; }
+                  async save(a: string, b = 2): Promise<X> {}
+                }
+
+                @Pipe({ name: 'short' })
+                export class ShortPipe {
+                  transform(value: string): string { return value; }
+                }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 1));
+        String row = g.answer("source Row");
+        assertTrue(
+                row.contains("Row  <app-row>  template: web/src/row.html  style: inline\n"), row);
+        assertTrue(row.contains(":6  input count = 3  Number of rows.\n"), row);
+        assertTrue(row.contains(":7  input.required url: string\n"), row);
+        assertTrue(row.contains(":8  output changed: string\n"), row);
+        assertTrue(row.contains(":9  signal open: Item | null = null\n"), row);
+        assertTrue(row.contains(":10  list = [1, 2]\n"), row);
+        assertTrue(row.contains(":11  get size(): number\n"), row);
+        assertTrue(row.contains(":12  method save(a: string, b = 2): Promise<X>\n"), row);
+        assertTrue(g.answer("source ShortPipe").contains("ShortPipe  pipe short\n"));
+    }
+
+    @Test
+    void aFilePathGivesTheOutlineOfTheFile(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root, "a/p/A.java", "package p;\npublic class A { void f() {} }\nclass B {}\n");
+        Fixtures.write(root, "a/p/Same.java", "package p; class Same {}");
+        Fixtures.write(root, "b/p/Same.java", "package p; class Same {}");
+        Fixtures.write(root, "web/package.json", "{\"name\":\"w\"}");
+        Fixtures.write(root, "web/src/row.html", "<div></div>");
+        Fixtures.write(
+                root,
+                "web/src/row.ts",
+                """
+                import { Component } from '@angular/core';
+                @Component({ selector: 'app-row', templateUrl: './row.html' })
+                export class Row { n = 1; }
+                /** Adds one. */
+                export function add(n: number): number { return n + 1; }
+                export const twice = (n: number) => n * 2;
+                export interface Item { id: number; }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 1));
+        String java = FlatRows.of(g.answer("source p/A.java"));
+        assertTrue(java.contains("a/p/A.java:2  A\n"), java);
+        assertTrue(java.contains("a/p/A.java:2  f(): void\n"), java);
+        assertTrue(java.contains("a/p/A.java:3  B\n"), java);
+        assertTrue(g.answer("source a/p/A.java").equals(g.answer("source A.java")), java);
+        String ts = FlatRows.of(g.answer("source row.ts"));
+        assertTrue(ts.contains(":3  Row  <app-row>  template: web/src/row.html\n"), ts);
+        assertTrue(ts.contains(":3  n = 1\n"), ts);
+        assertTrue(ts.contains(":5  function add(n: number): number  Adds one.\n"), ts);
+        assertTrue(ts.contains(":6  const twice(n: number)\n"), ts);
+        assertTrue(ts.contains(":7  Item\n"), ts);
+        assertTrue(ts.contains(":7  id: number\n"), ts);
+        String html = FlatRows.of(g.answer("source web/src/row.html"));
+        assertTrue(html.contains("web/src/row.ts:3  Row  <app-row>"), html);
+        String several = g.answer("source Same.java");
+        assertTrue(several.contains("  a/p/Same.java\n  b/p/Same.java\n"), several);
+        assertTrue(g.answer("source p/Nope.java").startsWith("Not found: p/Nope.java"));
+        assertTrue(g.answer("used_by a/p/A.java").startsWith("Not found"));
+    }
+
+    @Test
+    void aSelectorOrPipeNameAnswersForItsClass(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{\"name\":\"w\"}");
+        Fixtures.write(
+                root,
+                "web/src/a.ts",
+                """
+                import { Component, Directive, Pipe } from '@angular/core';
+                @Component({ selector: 'app-row', template: '' })
+                export class Row {}
+                @Directive({ selector: 'button[appIcon]' })
+                export class Icon {}
+                @Pipe({ name: 'short' })
+                export class ShortPipe {}
+                @Component({ selector: 'app-page', imports: [Row], template: '<app-row></app-row>' })
+                export class Page {}
+                @Directive({ selector: '[Taken]' })
+                export class Other {}
+                export class Taken {}
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 1));
+        assertTrue(g.answer("source app-row").contains("web/src/a.ts:3  Row  <app-row>"));
+        assertTrue(g.answer("source appIcon").contains("Icon  selector button[appIcon]"));
+        assertTrue(g.answer("source short").contains("ShortPipe  pipe short"));
+        String used = g.answer("used_by app-row");
+        assertTrue(used.startsWith("target  Row  web/src/a.ts:3\n"), used);
+        assertTrue(used.contains("Page"), used);
+        String found = g.answer("search app-row");
+        assertTrue(found.contains("web/src/a.ts:3  Row  [class]"), found);
+        assertTrue(g.answer("source button").startsWith("Not found"));
+        String declared = g.answer("source Taken");
+        assertTrue(declared.contains("Taken") && !declared.contains("Other"), declared);
     }
 }

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 import com.dragonsoftworks.javablaze.index.web.Decls;
 import com.dragonsoftworks.javablaze.index.web.Syntax;
@@ -65,17 +66,20 @@ class WebTypeTest {
 
     @Test
     void searchListsTypesAndSchemaConstsAsRows(@TempDir Path root) throws Exception {
-        String got = project(root).answer("search Order");
+        String got = FlatRows.of(project(root).answer("search Order"));
         assertTrue(got.contains("web/src/types.ts:2  Order  [type]"), got);
         assertTrue(got.contains("web/src/types.ts:4  OrderSchema  [type]"), got);
-        assertTrue(project(root).answer("search Plain").contains("types.ts:5  Plain  [const]"));
         assertTrue(
-                project(root).answer("search Customer").contains("types.ts:3  Customer  [type]"));
+                FlatRows.of(project(root).answer("search Plain"))
+                        .contains("types.ts:5  Plain  [const]"));
+        assertTrue(
+                FlatRows.of(project(root).answer("search Customer"))
+                        .contains("types.ts:3  Customer  [type]"));
     }
 
     @Test
     void usedByListsTheDeclarationAndTheFilesThatUseIt(@TempDir Path root) throws Exception {
-        String got = project(root).answer("used_by Order");
+        String got = FlatRows.of(project(root).answer("used_by Order"));
         assertTrue(got.contains("web/src/types.ts:2  Order  [type]"), got);
         assertTrue(got.contains("web/src/api.ts:3  loadOrder"), got);
         assertTrue(got.contains("web/src/api.ts:4  GET /api/orders/1  [type Order]"), got);
@@ -85,11 +89,12 @@ class WebTypeTest {
     void aTypedResultAndAnInferredSchemaNameTheirType(@TempDir Path root) throws Exception {
         Grammar g = project(root);
         assertTrue(
-                g.answer("used_by Customer")
+                FlatRows.of(g.answer("used_by Customer"))
                         .contains("api.ts:7  GET /api/orders/mine  [type Customer]"));
         assertTrue(
-                g.answer("used_by OrderSchema").contains("POST /api/orders  [type OrderSchema]"));
-        String route = g.answer("used_by GET /api/orders/{id}");
+                FlatRows.of(g.answer("used_by OrderSchema"))
+                        .contains("POST /api/orders  [type OrderSchema]"));
+        String route = FlatRows.of(g.answer("used_by GET /api/orders/{id}"));
         assertTrue(route.contains("GET /api/orders/1  [type Order]"), route);
     }
 
@@ -108,13 +113,16 @@ class WebTypeTest {
                 "web/src/b.ts",
                 "const v = make();\nexport const LocalThing = v.object({});\n");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
-        assertTrue(g.answer("search InvoiceSchema").contains("a.ts:2  InvoiceSchema  [type]"));
-        assertTrue(g.answer("search LocalThing").contains("b.ts:2  LocalThing  [const]"));
+        assertTrue(
+                FlatRows.of(g.answer("search InvoiceSchema"))
+                        .contains("a.ts:2  InvoiceSchema  [type]"));
+        assertTrue(
+                FlatRows.of(g.answer("search LocalThing")).contains("b.ts:2  LocalThing  [const]"));
     }
 
     @Test
     void aNameDeclaredTwiceIsUsedAsImported(@TempDir Path root) throws Exception {
-        String got = project(root).answer("used_by Twin");
+        String got = FlatRows.of(project(root).answer("used_by Twin"));
         assertEquals(2, got.lines().filter(l -> l.contains("[type]")).count(), got);
         assertTrue(got.contains("api.ts:13  t  [of web/src/types.ts:6]"), got);
     }
@@ -162,12 +170,12 @@ class WebTypeTest {
                         + "}\n");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
         assertTrue(
-                g.answer("used_by BUILD_VERSION").contains("use.ts:2  shown"),
-                g.answer("used_by BUILD_VERSION"));
+                FlatRows.of(g.answer("used_by BUILD_VERSION")).contains("use.ts:2  shown"),
+                FlatRows.of(g.answer("used_by BUILD_VERSION")));
         assertTrue(
-                g.answer("used_by MediaProps").contains("use.ts:3  hero"),
-                g.answer("used_by MediaProps"));
-        String route = g.answer("used_by GET /api/settings/status");
+                FlatRows.of(g.answer("used_by MediaProps")).contains("use.ts:3  hero"),
+                FlatRows.of(g.answer("used_by MediaProps")));
+        String route = FlatRows.of(g.answer("used_by GET /api/settings/status"));
         assertTrue(route.contains("guard.ts:2"), route);
     }
 
@@ -220,21 +228,21 @@ class WebTypeTest {
     @Test
     void anAliasOfInferredSchemaAndItsSchemaShareTheirUsers(@TempDir Path root) throws Exception {
         Grammar g = aliasProject(root);
-        String schema = g.answer("used_by customerSchema");
+        String schema = FlatRows.of(g.answer("used_by customerSchema"));
         assertTrue(schema.contains("customer.ts:2  customerSchema  [type]"), schema);
         assertTrue(schema.contains("customer.ts:3  Customer  [type]"), schema);
         assertTrue(schema.contains("page.tsx:4  show"), schema);
         // the resolver call stays a plain use
         assertTrue(schema.contains("page.tsx:5  form"), schema);
-        String alias = g.answer("used_by Customer");
+        String alias = FlatRows.of(g.answer("used_by Customer"));
         assertTrue(alias.contains("customer.ts:2  customerSchema  [type]"), alias);
         assertTrue(alias.contains("page.tsx:4  show"), alias);
         assertTrue(alias.contains("page.tsx:5  form"), alias);
-        String search = g.answer("search Customer");
+        String search = FlatRows.of(g.answer("search Customer"));
         assertTrue(search.contains("customer.ts:3  Customer  [type]"), search);
         assertTrue(search.contains("customer.ts:2  customerSchema  [type]"), search);
         // a type that only mentions the schema is no alias
-        assertFalse(g.answer("used_by Other").contains("customerSchema  [type]"));
+        assertFalse(FlatRows.of(g.answer("used_by Other")).contains("customerSchema  [type]"));
     }
 
     @Test
@@ -267,7 +275,7 @@ class WebTypeTest {
                 "import { z } from 'zod';\nexport const customerSchema = z.object({});\n");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
         assertTrue(
-                g.answer("used_by customerSchema")
+                FlatRows.of(g.answer("used_by customerSchema"))
                         .contains("GET /api/customers  [type customerSchema]"));
     }
 
@@ -281,7 +289,7 @@ class WebTypeTest {
         Fixtures.write(root, "web/src/options/index.ts", "export function option() {}\n");
         Fixtures.write(
                 root, "web/src/options/use.ts", "import { option } from './index';\noption();\n");
-        String got = new Grammar(SourceIndex.build(root, 2)).answer("used_by option");
+        String got = FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("used_by option"));
         assertTrue(got.contains("options/use.ts:2"), got);
     }
 
@@ -309,7 +317,8 @@ class WebTypeTest {
                 component("Page", "two-page", "Leaf", "''")
                         .replace("template: ''", "templateUrl: './page.html'"));
         Fixtures.write(root, "web/src/two/page.html", "<leaf></leaf>\n");
-        String got = new Grammar(SourceIndex.build(root, 2)).answer("used_by Leaf depth 3");
+        String got =
+                FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("used_by Leaf depth 3"));
         assertTrue(got.contains("web/src/one/root.ts:3  Rootone"), got);
         assertTrue(got.contains("web/src/two/root.ts:3  Roottwo"), got);
     }
@@ -426,9 +435,9 @@ class WebTypeTest {
                 "web/src/page.ts",
                 component("Page", "page", "Card", "'<card [title]=\"a\" [sub]=\"b\"></card>'"));
         Grammar g = new Grammar(SourceIndex.build(root, 2));
-        String title = g.answer("used_by Card.title");
+        String title = FlatRows.of(g.answer("used_by Card.title"));
         assertTrue(title.contains("web/src/page.ts:3  Page  [template]"), title);
-        String subtitle = g.answer("used_by Card.subtitle");
+        String subtitle = FlatRows.of(g.answer("used_by Card.subtitle"));
         assertTrue(subtitle.contains("web/src/page.ts:3  Page  [template]"), subtitle);
     }
 
@@ -443,7 +452,7 @@ class WebTypeTest {
         Fixtures.write(root, "web/src/c.ts", "export function deep() {}\n");
         Fixtures.write(
                 root, "web/src/use.ts", "import { deep } from './a';\nexport const x = deep();\n");
-        String got = new Grammar(SourceIndex.build(root, 2)).answer("used_by deep");
+        String got = FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("used_by deep"));
         assertTrue(got.contains("web/src/use.ts:2  x"), got);
     }
 
@@ -466,9 +475,9 @@ class WebTypeTest {
                         + "export const x = \u00fcber();\n"
                         + "export let y: Gr\u00f6\u00dfe;\n");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
-        String function = g.answer("used_by gr\u00fc\u00dfe");
+        String function = FlatRows.of(g.answer("used_by gr\u00fc\u00dfe"));
         assertTrue(function.contains("web/src/use.ts:2  x"), function);
-        String type = g.answer("used_by Gr\u00f6\u00dfe");
+        String type = FlatRows.of(g.answer("used_by Gr\u00f6\u00dfe"));
         assertTrue(type.contains("web/src/use.ts:3  y"), type);
     }
 

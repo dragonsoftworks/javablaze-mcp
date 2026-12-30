@@ -85,9 +85,9 @@ final class Lookup {
                 .toList();
     }
 
-    /** The declarations of web code a name stands for. */
+    /** The declarations of web code a name stands for, or selects when Java has no such name. */
     List<WebSymbol> webSymbols(String name) {
-        return index.webFiles().isEmpty() ? List.of() : index.symbols().find(name);
+        return index.webFiles().isEmpty() ? List.of() : index.symbols().meant(name, this::inJava);
     }
 
     /** Whether a name stands for a method, a type or a member of the Java code. */
@@ -479,12 +479,12 @@ final class Lookup {
         return ctx.method != null ? ctx.method.display() : ctx.type.display();
     }
 
-    /** A row: {@code file:line subject [tags]}, two-space indented. */
-    static String row(String file, int line, String subject, String... tags) {
-        return "  " + rel(file) + ":" + line + "  " + subject + tags(tags);
+    /** A row: {@code file:line subject [tags]}, two-space indented when it stands alone. */
+    static Reply.Row row(String file, int line, String subject, String... tags) {
+        return new Reply.Row(rel(file), line, subject + tags(tags));
     }
 
-    static String row(Site s, String subject, String... tags) {
+    static Reply.Row row(Site s, String subject, String... tags) {
         return row(s.ctx.file.path, s.line, subject, tags);
     }
 
@@ -668,8 +668,8 @@ final class Lookup {
     }
 
     /** The rows of a config key: the fields bound to it, then its lines in the config files. */
-    List<String> configRows(String key) {
-        List<String> rows = new ArrayList<>();
+    List<Reply.Row> configRows(String key) {
+        List<Reply.Row> rows = new ArrayList<>();
         for (ConfigKeys.Bound b : config.boundTo(key)) {
             rows.add(row(b.owner().file.path, b.bind().line(), boundName(b)));
         }

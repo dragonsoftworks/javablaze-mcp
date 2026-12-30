@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.verbs;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
@@ -49,7 +50,7 @@ class TypeUsersTest {
 
     @Test
     void usedByListsEveryPublisherOfAType(@TempDir Path root) throws Exception {
-        String out = project(root).answer("used_by CustomerEvent");
+        String out = FlatRows.of(project(root).answer("used_by CustomerEvent"));
         assertTrue(out.contains("AddressListener.java:3"), out);
         assertTrue(out.contains("PhoneListener.java:3"), out);
         assertFalse(out.contains("OrderListener"), out);
@@ -79,12 +80,12 @@ class TypeUsersTest {
                 "src/test/java/p/ReaderTest.java",
                 "package p; class ReaderTest { void reads() { Object k = Kind.TEXT; } }");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
-        String out = g.answer("used_by Kind");
+        String out = FlatRows.of(g.answer("used_by Kind"));
         assertTrue(out.contains("Reader.java:2  Reader.read()"), out);
         assertTrue(out.contains("Reader.java:3  Reader.make()"), out);
         assertFalse(out.contains("shadowed"), out);
         assertTrue(out.indexOf("ReaderTest.reads()  [test]") > out.indexOf("Reader.make()"), out);
-        assertTrue(g.answer("used_by Box").contains("Reader.lid"), out);
-        assertTrue(g.answer("used_by Box.Lid").contains("Reader.lid"), out);
+        assertTrue(FlatRows.of(g.answer("used_by Box")).contains("Reader.lid"), out);
+        assertTrue(FlatRows.of(g.answer("used_by Box.Lid")).contains("Reader.lid"), out);
     }
 }

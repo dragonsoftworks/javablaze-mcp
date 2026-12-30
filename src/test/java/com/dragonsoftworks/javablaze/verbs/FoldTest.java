@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.verbs;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
@@ -26,7 +27,8 @@ class FoldTest {
                         + "  }\n"
                         + "  int once(Tax t) { return t.rate(); }\n"
                         + "}");
-        String out = new Grammar(SourceIndex.build(root, 1)).answer("used_by Tax.rate()");
+        String out =
+                FlatRows.of(new Grammar(SourceIndex.build(root, 1)).answer("used_by Tax.rate()"));
         assertTrue(out.contains("Bill.java:3  Bill.total(Tax) x2"), out);
         assertEquals(2, out.lines().filter(l -> l.contains("Bill.java")).count(), out);
     }

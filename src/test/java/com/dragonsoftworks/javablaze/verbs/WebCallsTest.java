@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.verbs;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
@@ -48,7 +49,7 @@ class WebCallsTest {
 
     @Test
     void callsFollowsWebCodeIntoTheRouteItRequests(@TempDir Path root) throws Exception {
-        String reply = project(root).answer("calls show");
+        String reply = FlatRows.of(project(root).answer("calls show"));
         assertTrue(reply.contains("web/src/cart.ts:13  load\n"), reply);
         assertTrue(
                 reply.contains("web/src/cart.ts:5  GET /api/orders -> Orders.all  [depth 2]"),
@@ -59,21 +60,21 @@ class WebCallsTest {
     @Test
     void sourceShowsAWebDeclarationWithItsComment(@TempDir Path root) throws Exception {
         Grammar g = project(root);
-        String round = g.answer("source round");
+        String round = FlatRows.of(g.answer("source round"));
         assertTrue(round.contains("web/src/cart.ts:1-3  round\n1: /** Rounds a price. */"), round);
-        assertTrue(g.answer("source load").contains("web/src/cart.ts:4-7  load"));
+        assertTrue(FlatRows.of(g.answer("source load")).contains("web/src/cart.ts:4-7  load"));
     }
 
     @Test
     void aNameOfBothSidesAnswersForBoth(@TempDir Path root) throws Exception {
         Grammar g = project(root);
-        String source = g.answer("source Cart.total");
+        String source = FlatRows.of(g.answer("source Cart.total"));
         assertTrue(source.contains("Cart.java:3-3"), source);
         assertTrue(source.contains("web/src/cart.ts:9-10  Cart.total"), source);
-        String calls = g.answer("calls Cart.total");
+        String calls = FlatRows.of(g.answer("calls Cart.total"));
         assertTrue(calls.contains("web calls (3)"), calls);
         assertTrue(calls.contains("web/src/cart.ts:10  Cart.tax"), calls);
         assertTrue(calls.contains("web/src/cart.ts:11  round  [depth 2]"), calls);
-        assertFalse(g.answer("calls Orders.all").contains("web calls"));
+        assertFalse(FlatRows.of(g.answer("calls Orders.all")).contains("web calls"));
     }
 }

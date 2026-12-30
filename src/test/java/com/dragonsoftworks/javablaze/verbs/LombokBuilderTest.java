@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.verbs;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
@@ -43,17 +44,17 @@ class LombokBuilderTest {
     @Test
     void builderChainResolvesToTheGeneratedBuilderType(@TempDir Path root) throws Exception {
         Grammar g = project(root);
-        String build = g.answer("used_by ItemBuilder.build");
+        String build = FlatRows.of(g.answer("used_by ItemBuilder.build"));
         assertTrue(build.contains("Use.java:2") && build.contains("Use.java:3"), build);
         assertFalse(build.contains("Use.java:4"), build);
-        assertTrue(g.answer("used_by ItemBuilder.size").contains("Use.java:2"));
-        assertTrue(g.answer("used_by Item.toBuilder").contains("Use.java:3"));
-        assertTrue(g.answer("used_by Item.builder").contains("Use.java:2"));
+        assertTrue(FlatRows.of(g.answer("used_by ItemBuilder.size")).contains("Use.java:2"));
+        assertTrue(FlatRows.of(g.answer("used_by Item.toBuilder")).contains("Use.java:3"));
+        assertTrue(FlatRows.of(g.answer("used_by Item.builder")).contains("Use.java:2"));
     }
 
     @Test
     void aDeclaredBuilderClassIsNotDuplicated(@TempDir Path root) throws Exception {
-        String out = project(root).answer("used_by OwnBuilder.name");
+        String out = FlatRows.of(project(root).answer("used_by OwnBuilder.name"));
         assertFalse(out.contains("Not found"), out);
     }
 
@@ -74,11 +75,11 @@ class LombokBuilderTest {
                         + "  }\n"
                         + "}");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
-        String setter = g.answer("used_by Packet.setPayload(byte[])");
+        String setter = FlatRows.of(g.answer("used_by Packet.setPayload(byte[])"));
         assertTrue(setter.contains("Use.java:3  Use.a"), setter);
-        String getter = g.answer("used_by Packet.getPayload()");
+        String getter = FlatRows.of(g.answer("used_by Packet.getPayload()"));
         assertTrue(getter.contains("Use.java:4  Use.a"), getter);
-        String builder = g.answer("used_by PacketBuilder.payload(byte[])");
+        String builder = FlatRows.of(g.answer("used_by PacketBuilder.payload(byte[])"));
         assertTrue(builder.contains("Use.java:5  Use.a"), builder);
     }
 
@@ -101,7 +102,7 @@ class LombokBuilderTest {
                         + "  void b() { var j = new Item(); j.toBuilder().build(); }\n"
                         + "}");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
-        String out = g.answer("used_by Item.toBuilder");
+        String out = FlatRows.of(g.answer("used_by Item.toBuilder"));
         assertTrue(out.contains("Use.java:3") && out.contains("Use.java:4"), out);
     }
 }

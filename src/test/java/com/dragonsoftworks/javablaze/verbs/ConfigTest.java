@@ -2,6 +2,7 @@ package com.dragonsoftworks.javablaze.verbs;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
@@ -41,13 +42,13 @@ class ConfigTest {
 
     @Test
     void aGetterListsItsUsers(@TempDir Path root) throws Exception {
-        String out = project(root).answer("used_by Props.getWorkDir");
+        String out = FlatRows.of(project(root).answer("used_by Props.getWorkDir"));
         assertTrue(out.contains("p/Use.java:1  Use.r()"), out);
     }
 
     @Test
     void searchListsTheFieldAndTheFileLinesOfAKey(@TempDir Path root) throws Exception {
-        String out = project(root).answer("search halo.work-dir");
+        String out = FlatRows.of(project(root).answer("search halo.work-dir"));
         assertTrue(out.startsWith("config ("), out);
         assertTrue(out.contains("Props.workDir"), out);
         assertTrue(
@@ -61,13 +62,15 @@ class ConfigTest {
     @Test
     void aConfigKeyListsItsAccessorsUsersAndFileLines(@TempDir Path root) throws Exception {
         Grammar ask = project(root);
-        String out = ask.answer("used_by halo.work-dir");
+        String out = FlatRows.of(ask.answer("used_by halo.work-dir"));
         assertTrue(out.contains("p/Use.java:1  Use.r()"), out);
         assertTrue(out.contains("src/main/resources/application.yaml:4"), out);
-        assertTrue(ask.answer("used_by halo.workDir").contains("p/Use.java:1  Use.r()"));
         assertTrue(
-                ask.answer("search halo.cache").contains("Plain.c"), "value key binds the field");
-        assertTrue(ask.answer("used_by no.such.key").startsWith("Not found"));
+                FlatRows.of(ask.answer("used_by halo.workDir")).contains("p/Use.java:1  Use.r()"));
+        assertTrue(
+                FlatRows.of(ask.answer("search halo.cache")).contains("Plain.c"),
+                "value key binds the field");
+        assertTrue(FlatRows.of(ask.answer("used_by no.such.key")).startsWith("Not found"));
     }
 
     @Test
@@ -81,7 +84,8 @@ class ConfigTest {
                 root,
                 "src/main/resources/application.yml",
                 "version: @project.version@\napp:\n  name: demo\n");
-        String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by app.name");
+        String out =
+                FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("used_by app.name"));
         assertTrue(out.contains("src/main/resources/application.yml:3"), out);
     }
 
@@ -117,24 +121,26 @@ class ConfigTest {
     @Test
     void aKeyReachesRecordsNestedTypesConditionsAndParameters(@TempDir Path root) throws Exception {
         Grammar g = nested(root);
-        String provider = g.answer("used_by app.mail.provider");
+        String provider = FlatRows.of(g.answer("used_by app.mail.provider"));
         assertTrue(provider.contains("p/Mail.java:4  Mail.provider\n"), provider);
         assertTrue(provider.contains("  Smtp\n"), provider);
-        String size = g.answer("used_by app.mail.bulk.batch-size");
+        String size = FlatRows.of(g.answer("used_by app.mail.bulk.batch-size"));
         assertTrue(size.contains("Mail.Bulk.batchSize"), size);
         assertTrue(size.contains("Smtp.size(Mail)"), size);
-        assertTrue(g.answer("used_by app.mail.more[0].batch-size").contains("Mail.Bulk.batchSize"));
-        assertTrue(g.answer("used_by app.mail.host").contains("Smtp.<init>"));
-        assertTrue(g.answer("used_by app.mail.max").startsWith("Not found"));
+        assertTrue(
+                FlatRows.of(g.answer("used_by app.mail.more[0].batch-size"))
+                        .contains("Mail.Bulk.batchSize"));
+        assertTrue(FlatRows.of(g.answer("used_by app.mail.host")).contains("Smtp.<init>"));
+        assertTrue(FlatRows.of(g.answer("used_by app.mail.max")).startsWith("Not found"));
     }
 
     @Test
     void aGlobFindsKeysAndAWrongKeyNamesNearOnes(@TempDir Path root) throws Exception {
         Grammar g = nested(root);
-        String found = g.answer("search app.mail.p*");
+        String found = FlatRows.of(g.answer("search app.mail.p*"));
         assertTrue(found.contains("app.mail.provider -> Mail.provider"), found);
         assertTrue(found.contains("application.yaml:3  app.mail.provider"), found);
-        String near = g.answer("used_by app.mail.providers");
+        String near = FlatRows.of(g.answer("used_by app.mail.providers"));
         assertTrue(
                 near.contains(
                         "did you mean  src/main/resources/application.yaml:3  app.mail.provider"),

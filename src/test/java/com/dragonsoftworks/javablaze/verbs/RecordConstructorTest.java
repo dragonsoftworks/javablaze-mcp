@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.verbs;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
@@ -29,11 +30,11 @@ class RecordConstructorTest {
                         + "  java.util.function.BiFunction<String, String, Pair> f = Pair::new;\n"
                         + "}");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
-        String bySig = g.answer("used_by Pair(String,String)");
+        String bySig = FlatRows.of(g.answer("used_by Pair(String,String)"));
         assertTrue(bySig.contains("Use.java:3") && bySig.contains("Use.java:5"), bySig);
-        String all = g.answer("used_by Pair.<init>");
+        String all = FlatRows.of(g.answer("used_by Pair.<init>"));
         assertTrue(all.contains("Use.java:3") && all.contains("Use.java:5"), all);
-        String ref = g.answer("used_by Pair::new");
+        String ref = FlatRows.of(g.answer("used_by Pair::new"));
         assertFalse(ref.contains("Not found"), ref);
         assertTrue(ref.contains("Use.java:3") && ref.contains("Use.java:5"), ref);
     }
@@ -58,15 +59,15 @@ class RecordConstructorTest {
                         + "  }\n"
                         + "}");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
-        String canonical = g.answer("used_by Box(String,int)");
+        String canonical = FlatRows.of(g.answer("used_by Box(String,int)"));
         assertTrue(canonical.contains("Use.java:3"), canonical);
         assertFalse(canonical.contains("Use.java:6"), canonical);
-        String other = g.answer("used_by Box(String)");
+        String other = FlatRows.of(g.answer("used_by Box(String)"));
         assertTrue(other.contains("Use.java:6"), other);
         assertFalse(other.contains("Use.java:3"), other);
-        String all = g.answer("used_by Box.<init>");
+        String all = FlatRows.of(g.answer("used_by Box.<init>"));
         assertTrue(all.contains("Use.java:3") && all.contains("Use.java:6"), all);
-        String search = g.answer("search Box.<init>");
+        String search = FlatRows.of(g.answer("search Box.<init>"));
         assertFalse(search.contains("Box.<init>(String,int)"), "implicit search row: " + search);
         assertTrue(search.contains("Box.<init>(String)"), search);
     }
@@ -93,10 +94,10 @@ class RecordConstructorTest {
                         + "  }\n"
                         + "}");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
-        String canonical = g.answer("used_by Point(int,int)");
+        String canonical = FlatRows.of(g.answer("used_by Point(int,int)"));
         assertTrue(canonical.contains("Use.java:3"), canonical);
         assertFalse(canonical.contains("Use.java:6"), canonical);
-        String other = g.answer("used_by Point(int)");
+        String other = FlatRows.of(g.answer("used_by Point(int)"));
         assertTrue(other.contains("Use.java:6"), other);
         assertFalse(other.contains("Use.java:3"), other);
     }
@@ -113,18 +114,20 @@ class RecordConstructorTest {
                         + "  }\n"
                         + "}");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
-        String byName = g.answer("used_by Plain()");
+        String byName = FlatRows.of(g.answer("used_by Plain()"));
         assertTrue(byName.contains("Plain.<init>()") && byName.contains("p/Plain.java:3"), byName);
         assertTrue(byName.contains("Use.java:3"), byName);
-        assertTrue(g.answer("used_by Plain.<init>").contains("Use.java:3"));
-        assertTrue(g.answer("search Plain.<init>").startsWith("Not found"), "implicit search row");
+        assertTrue(FlatRows.of(g.answer("used_by Plain.<init>")).contains("Use.java:3"));
+        assertTrue(
+                FlatRows.of(g.answer("search Plain.<init>")).startsWith("Not found"),
+                "implicit search row");
     }
 
     @Test
     void classWithConstructorDoesNotGetASecondDefault(@TempDir Path root) throws Exception {
         Fixtures.write(root, "p/Made.java", "package p; class Made { Made(int n) {} }");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
-        assertTrue(g.answer("used_by Made()").startsWith("Not found"));
-        assertFalse(g.answer("used_by Made(int)").startsWith("Not found"));
+        assertTrue(FlatRows.of(g.answer("used_by Made()")).startsWith("Not found"));
+        assertFalse(FlatRows.of(g.answer("used_by Made(int)")).startsWith("Not found"));
     }
 }

@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.verbs;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
@@ -46,7 +47,7 @@ class InheritedRoutesTest {
                         + "@RequestMapping(\"/lone\") abstract class Lone { @GetMapping void one()"
                         + " {} }");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
-        String out = g.answer("entry_points routes");
+        String out = FlatRows.of(g.answer("entry_points routes"));
         assertTrue(out.contains("routes (5)"), out);
         assertTrue(out.contains("p/Base.java:1  GET /api/logos -> Base.all"), out);
         assertTrue(out.contains("PUT /api/logos/items/{id} -> Base.put"), out);
@@ -54,6 +55,6 @@ class InheritedRoutesTest {
         assertTrue(out.contains("GET /api/teams/every -> Teams.all"), out);
         assertTrue(out.contains("GET /lone -> Lone.one"), out);
         assertFalse(out.contains("GET / ->"), out);
-        assertTrue(g.answer("calls GET /api/logos").contains("Base.x()"));
+        assertTrue(FlatRows.of(g.answer("calls GET /api/logos")).contains("Base.x()"));
     }
 }

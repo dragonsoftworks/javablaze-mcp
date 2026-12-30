@@ -11,10 +11,10 @@ import java.util.List;
 /** Paging: the slice of rows a page shows and the footer that says what is left. */
 class ReplyTest {
 
-    private static List<String> rows(int n) {
-        List<String> out = new ArrayList<>();
+    private static List<Reply.Row> rows(int n) {
+        List<Reply.Row> out = new ArrayList<>();
         for (int i = 0; i < n; i++) {
-            out.add("row" + i);
+            out.add(new Reply.Row("f" + i, i, "row"));
         }
         return out;
     }
@@ -27,7 +27,7 @@ class ReplyTest {
 
     @Test
     void aShortListHasNoFooter() {
-        assertEquals("row0\nrow1\n", page(2, 1));
+        assertEquals("  f0:0  row\n  f1:1  row\n", page(2, 1));
         assertEquals("", page(0, 1));
     }
 
@@ -37,19 +37,40 @@ class ReplyTest {
         assertEquals(Reply.CAP + 1, first.lines().count());
         assertEquals("  +5 more (page 2)", first.lines().reduce((a, b) -> b).orElseThrow());
         String second = page(Reply.CAP + 5, 2);
+        assertEquals(5, second.lines().count());
+        assertEquals("  f100:100  row", second.lines().findFirst().orElseThrow());
+    }
+
+    @Test
+    void neighbouringRowsOfOneFileNameItOnce() {
+        StringBuilder out = new StringBuilder();
+        Reply.rows(
+                out,
+                List.of(
+                        new Reply.Row("a/A.java", 1, "one"),
+                        new Reply.Row("a/B.java", 3, "two"),
+                        new Reply.Row("a/B.java", 7, "three  [test]"),
+                        new Reply.Row("a/A.java", 9, "four")));
         assertEquals(
-                "row"
-                        + Reply.CAP
-                        + "\nrow"
-                        + (Reply.CAP + 1)
-                        + "\nrow"
-                        + (Reply.CAP + 2)
-                        + "\nrow"
-                        + (Reply.CAP + 3)
-                        + "\nrow"
-                        + (Reply.CAP + 4)
-                        + "\n",
-                second);
+                """
+                  a/A.java:1  one
+                  a/B.java
+                    :3  two
+                    :7  three  [test]
+                  a/A.java:9  four
+                """,
+                out.toString());
+    }
+
+    @Test
+    void aPageThatStartsInsideAFileNamesItAgain() {
+        List<Reply.Row> rows = new ArrayList<>();
+        for (int i = 0; i < Reply.CAP + 2; i++) {
+            rows.add(new Reply.Row("A.java", i, "r"));
+        }
+        StringBuilder out = new StringBuilder();
+        Reply.paged(out, rows, 2);
+        assertEquals("  A.java\n    :100  r\n    :101  r\n", out.toString());
     }
 
     @Test
