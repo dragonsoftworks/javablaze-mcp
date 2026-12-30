@@ -186,4 +186,44 @@ class ClientsTest {
                 """);
         assertEquals(List.of(), rows("src/api.ts", "src/a.ts"));
     }
+
+    @Test
+    void aBaseUrlTheConstructorIsGivenIsWhatItIsMadeWith() throws Exception {
+        write(
+                "src/a.ts",
+                """
+                import axios from 'axios';
+                export class A {
+                  private http = axios.create({ baseURL: this.base });
+                  constructor(private base: string) {}
+                  load() { return this.http.get('/a'); }
+                }
+                export class B {
+                  private http;
+                  constructor(baseURL: string) { this.http = axios.create({ baseURL }); }
+                  load() { return this.http.get('/b'); }
+                }
+                export class C {
+                  private http = axios.create({ baseURL: this.base });
+                  constructor(private base: string) {}
+                  load() { return this.http.get('/c'); }
+                }
+                export class D {
+                  private http = axios.create({ baseURL: this.base });
+                  constructor(private base: string) {}
+                  load() { return this.http.get('/never-made'); }
+                }
+                """);
+        write(
+                "src/use.ts",
+                """
+                import { A, B, C } from './a';
+                export const a = new A('/api');
+                export const b = new B('/v1');
+                export const c = new C('/' + pick());
+                """);
+        assertEquals(
+                List.of("GET /api/a src/a.ts:5 load", "GET /v1/b src/a.ts:10 load"),
+                rows("src/a.ts", "src/use.ts"));
+    }
 }
