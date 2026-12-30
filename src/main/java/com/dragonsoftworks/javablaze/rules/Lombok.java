@@ -8,6 +8,7 @@ import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.rules.support.Literals;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
+import org.eclipse.jdt.internal.compiler.ast.AbstractVariableDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.Annotation;
 import org.eclipse.jdt.internal.compiler.ast.Expression;
 import org.eclipse.jdt.internal.compiler.ast.FalseLiteral;
@@ -221,6 +222,7 @@ public record Lombok(FFile file, char[] src, IntUnaryOperator line) {
                 acc.access = Access.PUBLIC;
                 acc.retArgs = Names.typeArgs(rc.type);
             }
+            withField(td, t, rc, t.annotations.contains("With"), taken);
         }
     }
 
@@ -342,7 +344,11 @@ public record Lombok(FFile file, char[] src, IntUnaryOperator line) {
     }
 
     private void withField(
-            TypeDeclaration td, FType t, FieldDeclaration f, boolean withClass, Set<String> taken) {
+            TypeDeclaration td,
+            FType t,
+            AbstractVariableDeclaration f,
+            boolean withClass,
+            Set<String> taken) {
         boolean asked = withClass || Names.annotationNames(f.annotations).contains("With");
         if (!asked || withNone(f.annotations)) {
             return;
@@ -422,7 +428,7 @@ public record Lombok(FFile file, char[] src, IntUnaryOperator line) {
     /** A Lombok accessor of a field: its method, and the field it reads or writes. */
     private FMethod accessor(
             FType t,
-            FieldDeclaration f,
+            AbstractVariableDeclaration f,
             String mname,
             List<String> params,
             String ret,

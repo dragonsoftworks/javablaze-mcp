@@ -254,4 +254,33 @@ class LombokBuilderTest {
         String withY = FlatRows.of(g.answer("used_by Point.withY"));
         assertTrue(withY.contains("Not found"), withY);
     }
+
+    @Test
+    void aRecordWithWithersListsTheirCallers(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Page.java",
+                "package p; @lombok.With public record Page(String title, int size) {}");
+        Fixtures.write(
+                root, "p/Part.java", "package p; public record Part(@lombok.With int at) {}");
+        Fixtures.write(
+                root,
+                "p/Use.java",
+                """
+                package p;
+                class Use {
+                  String run(Page page) { return page.withTitle("x").withSize(2).title(); }
+                  Part move(Part part) { return part.withAt(1); }
+                }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String run = FlatRows.of(g.answer("calls Use.run"));
+        assertTrue(run.contains("Page.withTitle(String)"), run);
+        assertTrue(run.contains("Page.withSize(int)"), run);
+        assertTrue(run.contains("Page.title()"), run);
+        String size = FlatRows.of(g.answer("used_by Page.size"));
+        assertTrue(size.contains("Use.run"), size);
+        String at = FlatRows.of(g.answer("used_by Part.at"));
+        assertTrue(at.contains("Use.move"), at);
+    }
 }
