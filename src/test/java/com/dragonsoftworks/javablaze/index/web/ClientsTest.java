@@ -8,6 +8,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.stream.Stream;
 
 /** The clients a project makes once and calls elsewhere: exported instances, factories of calls. */
 class ClientsTest {
@@ -548,6 +549,78 @@ class ClientsTest {
         assertEquals(
                 served(""),
                 intercepted(plain, "provideHttpClient(withInterceptors([prefix, ...more]))"));
+    }
+
+    @Test
+    void anInterceptorFollowsClonesDestructuringBranchesAndHelpers() throws Exception {
+        for (String plain :
+                List.of(
+                        """
+                        export const prefix = (req, next) => {
+                          const r = req.clone({ setHeaders: { 'X-Test': '1' } });
+                          return next(r.clone({ url: '/api' + r.url }));
+                        };
+                        """,
+                        """
+                        export const prefix = (req, next) => {
+                          const { url } = req;
+                          return next(req.clone({ url: '/api' + url }));
+                        };
+                        """,
+                        """
+                        export const prefix = (req, next) => {
+                          const { url: path } = req;
+                          return next(req.clone({ url: '/api' + path }));
+                        };
+                        """,
+                        """
+                        export const prefix = (req, next) => {
+                          if (req.url.startsWith('http')) {
+                            return next(req);
+                          } else {
+                            return next(req.clone({ url: '/api' + req.url }));
+                          }
+                        };
+                        """,
+                        """
+                        export const prefix = (req, next) =>
+                          next(req.clone({ url: req.url.startsWith('/') ? '/api' + req.url : '/api/' + req.url }));
+                        """,
+                        """
+                        function buildUrl(url: string) { return '/api' + url; }
+                        export const prefix = (req, next) =>
+                          next(req.clone({ url: buildUrl(req.url) }));
+                        """)) {
+            assertEquals(served("/api"), intercepted(plain, FUNCTIONAL), plain);
+        }
+        assertEquals(
+                served("/v2"),
+                intercepted(
+                        """
+                        export class Prefix implements HttpInterceptor {
+                          private base = '/v2';
+                          private buildUrl(url: string) { return this.base + url; }
+                          intercept(req: HttpRequest<unknown>, next: HttpHandler) {
+                            return next.handle(req.clone({ url: this.buildUrl(req.url) }));
+                          }
+                        }
+                        """,
+                        "{ provide: HTTP_INTERCEPTORS, useClass: Prefix, multi: true }"));
+    }
+
+    @Test
+    void anInterceptorThatSendsDifferentUrlsOnBranchesPutsBothPrefixes() throws Exception {
+        String plain =
+                """
+                export const prefix = (req, next) =>
+                  next(req.clone({ url: req.url.startsWith('/x') ? '/api' + req.url : '/v1' + req.url }));
+                """;
+        List<String> expected =
+                Stream.concat(served("/api").stream(), served("/v1").stream())
+                        .distinct()
+                        .sorted()
+                        .toList();
+        assertEquals(expected, intercepted(plain, FUNCTIONAL));
     }
 
     @Test

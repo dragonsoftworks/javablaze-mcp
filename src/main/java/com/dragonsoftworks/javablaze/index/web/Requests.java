@@ -264,9 +264,9 @@ final class Requests {
      */
     private List<Clients.Base> bases(
             String file, Map<String, WebNode> call, List<String> known, List<String> urls) {
-        String prefix = interceptors.prefix(file);
-        return !prefix.isEmpty() && clients.isAngular(file, call)
-                ? List.of(new Clients.Base(prefix, true).of(urls))
+        List<String> prefixes = interceptors.prefix(file);
+        return clients.isAngular(file, call) && prefixes.stream().anyMatch(p -> !p.isEmpty())
+                ? prefixes.stream().map(p -> new Clients.Base(p, true).of(urls)).toList()
                 : known.stream().map(b -> new Clients.Base(b, false)).toList();
     }
 
