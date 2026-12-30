@@ -48,8 +48,10 @@ import org.eclipse.jdt.internal.compiler.lookup.ClassScope;
 import org.eclipse.jdt.internal.compiler.lookup.MethodScope;
 import org.eclipse.jdt.internal.compiler.parser.Parser;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -177,6 +179,9 @@ final class Extractor extends TypeVisitor {
 
     void local(String name, TExpr type, int from) {
         int end = scopeEnds.isEmpty() ? Integer.MAX_VALUE : scopeEnds.get(scopeEnds.size() - 1);
+        if (!openCaseEnds.isEmpty()) {
+            end = Math.min(end, openCaseEnds.peek());
+        }
         cursor.ctx().declare(name, type, from, end);
     }
 
@@ -244,21 +249,57 @@ final class Extractor extends TypeVisitor {
         close();
     }
 
+    private final Map<CaseStatement, Integer> caseBodyEnds = new IdentityHashMap<>();
+    private final Deque<Integer> openCaseEnds = new ArrayDeque<>();
+
     @Override
     public boolean visit(SwitchStatement f, BlockScope s) {
         caseNames(f);
+        caseBodies(f);
         return open(f);
     }
 
     @Override
     public boolean visit(SwitchExpression f, BlockScope s) {
         caseNames(f);
+        caseBodies(f);
         return open(f);
     }
 
     @Override
     public void endVisit(SwitchExpression f, BlockScope s) {
         close();
+    }
+
+    /** A case's binding runs to the end of that case's body, before the next case label. */
+    private void caseBodies(SwitchStatement f) {
+        if (f.statements == null) {
+            return;
+        }
+        for (int i = 0; i < f.statements.length; i++) {
+            if (!(f.statements[i] instanceof CaseStatement c)) {
+                continue;
+            }
+            int end = c.sourceEnd;
+            for (int j = i + 1; j < f.statements.length; j++) {
+                if (f.statements[j] instanceof CaseStatement) {
+                    break;
+                }
+                end = f.statements[j].sourceEnd;
+            }
+            caseBodyEnds.put(c, end);
+        }
+    }
+
+    @Override
+    public boolean visit(CaseStatement c, BlockScope s) {
+        openCaseEnds.push(caseBodyEnds.getOrDefault(c, c.sourceEnd));
+        return true;
+    }
+
+    @Override
+    public void endVisit(CaseStatement c, BlockScope s) {
+        openCaseEnds.pop();
     }
 
     /** A bare case label names a member of the selector's type: remember it with that owner. */

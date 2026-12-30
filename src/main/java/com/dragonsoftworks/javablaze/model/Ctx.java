@@ -37,16 +37,20 @@ public final class Ctx {
     }
 
     /**
-     * The type of the declaration covering {@code pos}; null when none; Unknown when two differ.
+     * The type of the latest declaration covering {@code pos}; null when none; Unknown when two of
+     * the latest differ.
      */
     public TExpr localAt(String name, int pos) {
+        Decl latest = null;
         TExpr found = null;
         for (Decl d : locals.getOrDefault(name, List.of())) {
             if (d.from <= pos && pos <= d.to) {
-                if (found != null && !found.equals(d.type)) {
+                if (latest == null || d.from > latest.from) {
+                    latest = d;
+                    found = d.type;
+                } else if (d.from == latest.from && !latest.type.equals(d.type)) {
                     return new TExpr.Unknown();
                 }
-                found = d.type;
             }
         }
         return found;

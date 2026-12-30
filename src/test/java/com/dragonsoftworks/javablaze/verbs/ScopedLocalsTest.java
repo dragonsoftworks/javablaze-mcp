@@ -69,6 +69,35 @@ class ScopedLocalsTest {
     }
 
     @Test
+    void patternVariablesEndWithTheirCaseAndTheLatestBeforeUseWins(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(root, "p/Circle.java", "package p; public class Circle { void area() {} }");
+        Fixtures.write(root, "p/Square.java", "package p; public class Square { void area() {} }");
+        Fixtures.write(
+                root,
+                "p/U.java",
+                "package p; class U {\n"
+                        + "  void sw(Object o) {\n"
+                        + "    switch (o) {\n"
+                        + "      case Circle s -> s.area();\n"
+                        + "      case Square s -> s.area();\n"
+                        + "    }\n"
+                        + "  }\n"
+                        + "  void iff(Object o) {\n"
+                        + "    if (o instanceof Circle s) { s.area(); }\n"
+                        + "    if (o instanceof Square s) { s.area(); }\n"
+                        + "  }\n"
+                        + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String circle = g.answer("used_by Circle.area()");
+        assertTrue(circle.contains("U.java:4"), circle);
+        assertTrue(circle.contains("U.java:9"), circle);
+        String square = g.answer("used_by Square.area()");
+        assertTrue(square.contains("U.java:5"), square);
+        assertTrue(square.contains("U.java:10"), square);
+    }
+
+    @Test
     void lambdaParameterAndLaterLocalOfOneNameBothResolve(@TempDir Path root) throws Exception {
         Fixtures.write(root, "p/A.java", "package p; public class A { public void go() {} }");
         Fixtures.write(
