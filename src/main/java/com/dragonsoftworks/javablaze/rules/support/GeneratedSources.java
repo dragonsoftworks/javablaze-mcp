@@ -27,9 +27,11 @@ public final class GeneratedSources {
             Corpus index, List<FFile> generated, Function<FFile, List<Route>> routesOf) {
         Map<String, List<Route>> routesByType = new HashMap<>();
         Map<String, List<String>> supersByType = new HashMap<>();
+        Map<String, FType> typesByOwner = new HashMap<>();
         for (FFile f : generated) {
             for (FType t : f.types) {
                 supersByType.put(t.simple, t.supers);
+                typesByOwner.put(t.display(), t);
             }
             for (Route r : routesOf.apply(f)) {
                 routesByType.computeIfAbsent(r.owner(), k -> new ArrayList<>()).add(r);
@@ -38,14 +40,15 @@ public final class GeneratedSources {
         if (routesByType.isEmpty()) {
             return;
         }
-        inheritInto(index, routesByType, supersByType);
+        inheritInto(index, routesByType, supersByType, typesByOwner);
         sortRoutes(index);
     }
 
     private static void inheritInto(
             Corpus index,
             Map<String, List<Route>> routesByType,
-            Map<String, List<String>> supersByType) {
+            Map<String, List<String>> supersByType,
+            Map<String, FType> typesByOwner) {
         List<FType> projectTypes = new ArrayList<>(index.allTypes());
         projectTypes.sort(
                 Comparator.comparing((FType t) -> t.file.path).thenComparing(t -> t.line));
@@ -55,16 +58,21 @@ public final class GeneratedSources {
                 collect(s, supersByType, seen);
             }
             for (String g : seen) {
+                FType generatedType = typesByOwner.get(g);
                 for (Route r : routesByType.getOrDefault(g, List.of())) {
-                    overrides(index, t, r);
+                    overrides(index, t, r, generatedType);
                 }
             }
         }
     }
 
-    private static void overrides(Corpus index, FType t, Route r) {
+    private static void overrides(Corpus index, FType t, Route r, FType generated) {
+        FMethod base = generated == null ? null : generated.methodAt(r.handler(), r.line());
+        if (base == null) {
+            return;
+        }
         for (FMethod m : t.methods) {
-            if (m.name.equals(r.handler())) {
+            if (m.overrides(base)) {
                 add(index, t, m, r);
             }
         }

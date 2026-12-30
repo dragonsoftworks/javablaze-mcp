@@ -77,6 +77,17 @@ public final class FType {
         return memberByName.get(name);
     }
 
+    /** The method of that name whose declaration or annotation is on that line, or null. */
+    public FMethod methodAt(String name, int line) {
+        for (FMethod m : methods) {
+            if (m.name.equals(name)
+                    && (m.line == line || m.annotationLines.containsValue(line))) {
+                return m;
+            }
+        }
+        return null;
+    }
+
     public String display() {
         return outer == null ? simple : outer.display() + "." + simple;
     }

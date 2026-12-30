@@ -58,6 +58,58 @@ class GeneratedTest {
     }
 
     @Test
+    void onlyTheSameParameterOverrideGetsTheGeneratedRoute(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "build/generated/src/main/java/p/OrderApi.java",
+                "package p;\n"
+                        + "import org.springframework.web.bind.annotation.*;\n"
+                        + "public interface OrderApi {\n"
+                        + "  @GetMapping(\"/orders\")\n"
+                        + "  String get(String id);\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "src/main/java/p/OrderController.java",
+                "package p;\n"
+                        + "import org.springframework.web.bind.annotation.*;\n"
+                        + "@RestController\n"
+                        + "public class OrderController implements OrderApi {\n"
+                        + "  public String get(String id) { return id; }\n"
+                        + "  public String get(Long id) { return null; }\n"
+                        + "}\n");
+        String routes = ask(root, "entry_points routes");
+        int first = routes.indexOf("GET /orders -> OrderController.get");
+        assertTrue(first >= 0, routes);
+        assertTrue(first == routes.lastIndexOf("GET /orders -> OrderController.get"), routes);
+    }
+
+    @Test
+    void aGenericParameterStillOverridesTheGeneratedRoute(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "build/generated/src/main/java/p/OrderApi.java",
+                "package p;\n"
+                        + "import org.springframework.web.bind.annotation.*;\n"
+                        + "public interface OrderApi<T> {\n"
+                        + "  @GetMapping(\"/orders\")\n"
+                        + "  T get(T id);\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "src/main/java/p/OrderController.java",
+                "package p;\n"
+                        + "import org.springframework.web.bind.annotation.*;\n"
+                        + "@RestController\n"
+                        + "public class OrderController implements OrderApi<Order> {\n"
+                        + "  public Order get(Order id) { return id; }\n"
+                        + "}\n");
+        Fixtures.write(root, "src/main/java/p/Order.java", "package p; public class Order {}");
+        String routes = ask(root, "entry_points routes");
+        assertTrue(routes.contains("GET /orders -> OrderController.get"), routes);
+    }
+
+    @Test
     void otherBuildFoldersStaySkipped(@TempDir Path root) throws Exception {
         Fixtures.write(root, "build/classes/p/OrderApi.java", API);
         controller(root);

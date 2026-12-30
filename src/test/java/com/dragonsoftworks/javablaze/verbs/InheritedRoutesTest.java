@@ -17,6 +17,26 @@ class InheritedRoutesTest {
             "package p; import org.springframework.web.bind.annotation.*; ";
 
     @Test
+    void anOverloadDoesNotOverrideTheInheritedRoute(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Base.java",
+                WEB
+                        + "public abstract class Base { @GetMapping(\"/find\") public abstract"
+                        + " String find(); }");
+        Fixtures.write(
+                root,
+                "p/Sub.java",
+                WEB
+                        + "@RestController @RequestMapping(\"/sub\") class Sub extends Base {\n"
+                        + "  public String find(int id) { return null; }\n"
+                        + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String out = g.answer("entry_points routes");
+        assertTrue(out.contains("GET /sub/find"), out);
+    }
+
+    @Test
     void eachConcreteControllerServesTheRoutesItDoesNotOverride(@TempDir Path root)
             throws Exception {
         Fixtures.write(
