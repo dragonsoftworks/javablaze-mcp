@@ -3,6 +3,7 @@ package com.dragonsoftworks.javablaze.verbs;
 import com.dragonsoftworks.javablaze.index.ConfigKeys;
 import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.FMember;
+import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.model.web.WebDecl;
@@ -27,6 +28,9 @@ import java.util.stream.Stream;
 record Search(Lookup lookup) {
 
     String of(String pattern, int page) {
+        if (pattern.startsWith("@")) {
+            return annotated(pattern, page);
+        }
         boolean glob = pattern.contains("*") || pattern.contains("?");
         Pattern exact = glob(pattern);
         String needle = pattern.toLowerCase(Locale.ROOT);
@@ -69,6 +73,71 @@ record Search(Lookup lookup) {
         Reply.section(out, "config", config, page);
         Reply.section(out, "tests", tests, page);
         return out.toString();
+    }
+
+    /** The declarations that carry an annotation matching the pattern, test code last. */
+    private String annotated(String pattern, int page) {
+        Pattern exact = glob(pattern.substring(1));
+        List<Reply.Row> rows =
+                annotatedRows(
+                        lookup.index.files().stream().flatMap(f -> f.types.stream()).toList(),
+                        exact);
+        List<Reply.Row> tests =
+                annotatedRows(lookup.index.testTypes().toList(), exact).stream()
+                        .map(r -> new Reply.Row(r.file(), r.line(), r.text() + Lookup.tags("test")))
+                        .toList();
+        if (rows.isEmpty() && tests.isEmpty()) {
+            return "Not found: " + pattern;
+        }
+        StringBuilder out = new StringBuilder();
+        Reply.section(out, "annotated", rows, page);
+        Reply.section(out, "tests", tests, page);
+        return out.toString();
+    }
+
+    private static List<Reply.Row> annotatedRows(List<FType> types, Pattern exact) {
+        List<Reply.Row> rows = new ArrayList<>();
+        for (FType t : types) {
+            annotatedRows(t, exact, rows);
+        }
+        return sortedUnique(rows);
+    }
+
+    private static void annotatedRows(FType t, Pattern exact, List<Reply.Row> rows) {
+        if (hasAnnotation(t.annotationLines, exact)) {
+            rows.add(Lookup.row(t.file.path, t.line, t.display()));
+        }
+        for (FMember m : t.members) {
+            if (hasAnnotation(m.annotationLines(), exact)) {
+                rows.add(Lookup.row(t.file.path, m.line(), t.display() + "." + m.name()));
+            }
+        }
+        for (FMethod m : t.methods) {
+            if (carriesAnnotation(m, exact)) {
+                rows.add(Lookup.row(t.file.path, m.line, m.display()));
+            }
+        }
+    }
+
+    private static boolean carriesAnnotation(FMethod m, Pattern exact) {
+        if (m.implicit) {
+            return false;
+        }
+        return hasAnnotation(m.annotationLines, exact)
+                || m.paramAnnotations.stream().anyMatch(p -> hasAnnotation(p, exact));
+    }
+
+    private static boolean hasAnnotation(Map<String, Integer> lines, Pattern exact) {
+        for (String name : lines.keySet()) {
+            if (matches(exact, name)) {
+                return true;
+            }
+            int dot = name.lastIndexOf('.');
+            if (dot >= 0 && matches(exact, name.substring(dot + 1))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The classes a selector or a pipe name stands for; a declaration of the name wins. */
