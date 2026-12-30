@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /** {@code source}: declarations and code of a method, constructor, field or type. */
@@ -173,7 +174,7 @@ record Source(Lookup lookup) {
         }
         for (FType t : types) {
             if (!appendTypeCode(out, t, budget)) {
-                Reply.rows(out, typeRows(t));
+                Reply.rows(out, typeRows(t, true));
             }
         }
     }
@@ -267,10 +268,20 @@ record Source(Lookup lookup) {
         Symbols symbols = lookup.index.symbols();
         if ("class".equals(d.kind())) {
             String angular = symbols.angular(d);
-            return angular.isEmpty() ? d.name() : d.name() + "  " + angular;
+            return angular.isEmpty() ? d.name() : d.name() + "  " + beside(d.file(), angular);
         }
         Signature s = symbols.signature(d);
         return s == null ? d.name() : text(s);
+    }
+
+    private static String beside(String file, String angular) {
+        String folder = file.substring(0, file.lastIndexOf('/') + 1);
+        if (folder.isEmpty()) {
+            return angular;
+        }
+        // regex: the folder before a file name that stands right in it
+        return angular.replaceAll(
+                "(?<=: |, )" + Pattern.quote(folder) + "(?=[^/, ]+(?:,|  |$))", "");
     }
 
     private static String text(Signature s) {
@@ -343,7 +354,7 @@ record Source(Lookup lookup) {
                             lookup.index.testTypes().sorted(Comparator.comparingInt(t -> t.line)))
                     .filter(t -> Lookup.rel(t.file.path).equals(file))
                     .filter(t -> t.outer == null)
-                    .forEach(t -> rows.addAll(typeRows(t)));
+                    .forEach(t -> rows.addAll(typeRows(t, rows.isEmpty())));
         } else {
             Symbols symbols = lookup.index.symbols();
             List<WebSymbol> top =
@@ -494,7 +505,7 @@ record Source(Lookup lookup) {
      * A type: its declaration row, then one row per field and method with its signature, with lines
      * and no bodies.
      */
-    private List<Reply.Row> typeRows(FType t) {
+    private List<Reply.Row> typeRows(FType t, boolean first) {
         record MemberRow(int line, int last, String name, String subject) {}
         List<String> lines = readLines(t.file.path);
         List<MemberRow> rows = new ArrayList<>();
@@ -525,8 +536,14 @@ record Source(Lookup lookup) {
         }
         rows.sort(Comparator.comparingInt(MemberRow::line).thenComparing(MemberRow::name));
         List<Reply.Row> printed = new ArrayList<>();
-        printed.add(row(t.file, t.line, t.display()).until(lastLine(t)));
-        rows.forEach(r -> printed.add(row(t.file, r.line(), r.subject()).until(r.last())));
+        // one tag says it for the whole outline
+        Reply.Row declared =
+                first
+                        ? row(t.file, t.line, t.display())
+                        : Lookup.row(t.file.path, t.line, t.display());
+        printed.add(declared.until(lastLine(t)));
+        rows.forEach(
+                r -> printed.add(Lookup.row(t.file.path, r.line(), r.subject()).until(r.last())));
         return printed;
     }
 

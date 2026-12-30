@@ -266,6 +266,32 @@ class SourceTest {
     }
 
     @Test
+    void outlineRowsKeepTypeArguments(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/A.java",
+                """
+                package p;
+                import java.util.*;
+                class A {
+                    List<OrderItem> items;
+                    List<Order> find(java.util.Map<String, Order> m, List<? extends Order>[] a, Set<?>... s) {
+                        return null;
+                    }
+                    record Page(List<Order> rows) {}
+                }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 1));
+        String out = g.answer("source p/A.java");
+        assertTrue(out.contains("items: List<OrderItem>\n"), out);
+        assertTrue(
+                out.contains(
+                        "find(Map<String,Order>,List<? extends Order>[],Set<?>...): List<Order>"),
+                out);
+        assertTrue(g.answer("source A.find").contains("A.find(Map,List[],Set)"));
+    }
+
+    @Test
     void multipleTargetsShareOneReply(@TempDir Path root) throws Exception {
         String out = FlatRows.of(project(root).answer("source Order.status, Order.place(int)"));
         assertTrue(out.startsWith("== Order.status\n"), out);
@@ -307,7 +333,7 @@ class SourceTest {
                 method);
         String type = FlatRows.of(g.answer("source CartTest.java"));
         assertTrue(type.contains(":3-11  CartTest  [test]\n"), type);
-        assertTrue(type.contains(":4  count: int  [test]\n"), type);
+        assertTrue(type.contains(":4  count: int\n"), type);
         assertTrue(g.answer("source CartTest()").contains("CartTest.<init>()  [test]"));
         assertTrue(g.answer("source CartTest.count").contains("CartTest.count  [test]"));
         assertTrue(g.answer("source Order.onlyInTest").contains("[test]"));
@@ -384,8 +410,7 @@ class SourceTest {
                 """);
         Grammar g = new Grammar(SourceIndex.build(root, 1));
         String row = g.answer("source web/src/row.ts");
-        assertTrue(
-                row.contains("Row  <app-row>  template: web/src/row.html  style: inline\n"), row);
+        assertTrue(row.contains("Row  <app-row>  template: row.html  style: inline\n"), row);
         assertTrue(row.contains(":6  input count = 3  Number of rows.\n"), row);
         assertTrue(row.contains(":7  input.required url: string\n"), row);
         assertTrue(row.contains(":8  output changed: string\n"), row);
@@ -423,7 +448,7 @@ class SourceTest {
         assertTrue(java.contains("a/p/A.java:3  B\n"), java);
         assertTrue(g.answer("source a/p/A.java").equals(g.answer("source A.java")), java);
         String ts = FlatRows.of(g.answer("source row.ts"));
-        assertTrue(ts.contains(":3  Row  <app-row>  template: web/src/row.html\n"), ts);
+        assertTrue(ts.contains(":3  Row  <app-row>  template: row.html\n"), ts);
         assertTrue(ts.contains(":3  n = 1\n"), ts);
         assertTrue(ts.contains(":5  function add(n: number): number  Adds one.\n"), ts);
         assertTrue(ts.contains(":6  const twice(n: number)\n"), ts);
