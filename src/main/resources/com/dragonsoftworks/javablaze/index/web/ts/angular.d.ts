@@ -109,3 +109,13 @@ export declare class AsyncPipe {
 export declare class SlicePipe {
   transform<T>(value: T, start: number, end?: number): T;
 }
+export interface KeyValue<K, V> {
+  key: K;
+  value: V;
+}
+export declare class KeyValuePipe {
+  transform<K, V>(
+    input: Record<K, V> | ReadonlyMap<K, V>,
+    compareFn?: ((a: KeyValue<K, V>, b: KeyValue<K, V>) => number) | null,
+  ): Array<KeyValue<K, V>>;
+}

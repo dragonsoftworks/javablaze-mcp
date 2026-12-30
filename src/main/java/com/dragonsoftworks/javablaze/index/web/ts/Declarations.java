@@ -28,7 +28,10 @@ final class Declarations {
     private static final String RXJS = PATH + "rxjs.d.ts";
 
     private static final Map<String, String> PIPES =
-            Map.of(PipeCalls.PIPE + "async", "AsyncPipe", PipeCalls.PIPE + "slice", "SlicePipe");
+            Map.of(
+                    PipeCalls.PIPE + "async", "AsyncPipe",
+                    PipeCalls.PIPE + "keyvalue", "KeyValuePipe",
+                    PipeCalls.PIPE + "slice", "SlicePipe");
 
     /** The resource by the module a file imports; "" is what needs no import. */
     private static final Map<String, String> MODULES =

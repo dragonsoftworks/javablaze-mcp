@@ -62,6 +62,31 @@ class WebAngularTypesTest {
     }
 
     @Test
+    void theBuiltInKeyValuePipeGivesEntryTypes(@TempDir Path root) throws Exception {
+        Grammar g =
+                code(
+                        root,
+                        """
+                        import { Component, signal } from '@angular/core';
+                        import { Observable } from 'rxjs';
+                        export interface Theta { tCode: string }
+                        @Component({ selector: 'x', template: `
+                          @for (entry of rec() | keyvalue; track entry.key) { {{ entry.value.tCode }} }
+                          @for (entry of obj | keyvalue; track entry.key) { {{ entry.value.tCode }} }
+                          @for (entry of mp | keyvalue; track entry.key) { {{ entry.value.tCode }} }
+                          @for (entry of rec$ | async | keyvalue; track entry.key) { {{ entry.value.tCode }} }
+                        ` })
+                        export class Page {
+                          rec = signal<Record<string, Theta>>({});
+                          obj: { [key: string]: Theta } = {};
+                          mp = new Map<string, Theta>();
+                          rec$!: Observable<Record<string, Theta>>;
+                        }
+                        """);
+        assertEquals(Set.of(5, 6, 7, 8), lines(g, "Theta.tCode", "code.ts"));
+    }
+
+    @Test
     void theEventOfAnOutputHasItsType(@TempDir Path root) throws Exception {
         Grammar g =
                 page(
