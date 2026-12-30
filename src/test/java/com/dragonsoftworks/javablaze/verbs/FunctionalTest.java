@@ -249,4 +249,28 @@ class FunctionalTest {
         assertTrue(out.contains("POST /a -> "), out);
         assertTrue(out.contains("PUT /a/b/c -> "), out);
     }
+
+    @Test
+    void aPredicateGivesVerbPathOrNeither(@TempDir Path root) throws Exception {
+        String out =
+                handlerRoutes(
+                                root,
+                                "    route(GET(\"/g\").and(accept(JSON)), h::one);\n"
+                                        + "    route(path(\"/x\").and(method(HttpMethod.POST)),"
+                                        + " h::one);\n"
+                                        + "    route().GET(\"/d\", accept(JSON), h::one)\n"
+                                        + "        .nest(accept(JSON), c -> c.GET(\"/y\","
+                                        + " h::one))\n"
+                                        + "        .PUT(contentType(JSON), h::one)\n"
+                                        + "        .nest(path(\"/n\").and(accept(JSON)),"
+                                        + " c -> c.GET(\"/z\", h::one)).build();\n"
+                                        + "    return null;\n")
+                        .answer("entry_points");
+        assertTrue(out.contains("GET /g -> "), out);
+        assertTrue(out.contains("POST /x -> "), out);
+        assertTrue(out.contains("GET /d -> "), out);
+        assertTrue(out.contains("GET /y -> "), out);
+        assertTrue(out.contains("PUT / -> "), out);
+        assertTrue(out.contains("GET /n/z -> "), out);
+    }
 }

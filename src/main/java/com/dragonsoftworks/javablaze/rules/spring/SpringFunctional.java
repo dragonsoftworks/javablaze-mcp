@@ -29,7 +29,6 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.IntUnaryOperator;
 
 /**
@@ -42,9 +41,6 @@ public final class SpringFunctional {
 
     /** The enclosing name of code outside every method. */
     public static final String OUTSIDE = "(initializer)";
-
-    private static final Set<String> VERBS =
-            Set.of("GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS");
 
     private SpringFunctional() {}
 
@@ -96,7 +92,7 @@ public final class SpringFunctional {
                 : new String[] {"new " + new String(made.type.getLastToken()), a + "/" + b};
     }
 
-    private static String literal(Expression e) {
+    static String literal(Expression e) {
         return e instanceof StringLiteral s && s.getClass() == StringLiteral.class
                 ? new String(s.source())
                 : null;
@@ -166,15 +162,43 @@ public final class SpringFunctional {
             int argc = ms.arguments == null ? 0 : ms.arguments.length;
             if (argc == 2 && opensScope(ms, name)) {
                 nest(ms);
-            } else if (VERBS.contains(name) && argc >= 1 && chainOfRoute(ms)) {
-                add(ms, name, ms.arguments[0], argc > 1 ? ms.arguments[1] : null);
-            } else if (("route".equals(name) || "andRoute".equals(name))
-                    && argc == 2
-                    && ms.arguments[0] instanceof MessageSend p
-                    && VERBS.contains(new String(p.selector))) {
-                add(ms, new String(p.selector), predicatePath(p), ms.arguments[1]);
+            } else if (RequestPredicate.VERBS.contains(name) && argc >= 1 && chainOfRoute(ms)) {
+                verbCall(ms, name);
+            } else if (("route".equals(name) || "andRoute".equals(name)) && argc == 2) {
+                RequestPredicate p = RequestPredicate.of(ms.arguments[0]);
+                if (p != null && p.verb() != null) {
+                    add(ms, p.verb(), p.path(), ms.arguments[1]);
+                }
             }
             return true;
+        }
+
+        /** The builder's {@code GET(..)}: a path or predicate, unless the handler comes first. */
+        private void verbCall(MessageSend ms, String verb) {
+            Expression first = ms.arguments[0];
+            boolean bare = isFunction(first);
+            add(
+                    ms,
+                    verb,
+                    bare ? "" : RequestPredicate.pathOf(first),
+                    bare ? first : handlerAfterPath(ms.arguments));
+        }
+
+        /**
+         * The first function after the path: predicates stand before it, springdoc's operation
+         * lambda after it. Without one, the last argument.
+         */
+        private static Expression handlerAfterPath(Expression[] args) {
+            for (int i = 1; i < args.length; i++) {
+                if (isFunction(args[i])) {
+                    return args[i];
+                }
+            }
+            return args.length > 1 ? args[args.length - 1] : null;
+        }
+
+        private static boolean isFunction(Expression e) {
+            return e instanceof ReferenceExpression || e instanceof LambdaExpression;
         }
 
         /** {@code nest(predicate, routes)}, or the builder's {@code path(prefix, lambda)}. */
@@ -185,18 +209,14 @@ public final class SpringFunctional {
                             && chainOfRoute(ms);
         }
 
-        private Expression predicatePath(MessageSend p) {
-            return p.arguments != null && p.arguments.length == 1 ? p.arguments[0] : null;
-        }
-
         /**
-         * nest(path("/x") or "/x", chain or lambda): the calls inside carry the prefix, joined to
-         * an outer one. A prefix that is not a literal marks them unknown.
+         * The calls inside a scope carry the path its predicate or literal names, joined to an
+         * outer one. A path that cannot be read marks them unknown.
          */
         private void nest(MessageSend ms) {
-            String lit = prefixLiteral(ms.arguments[0]);
-            String outer = nested.getOrDefault(ms, "");
-            String prefix = lit == null || outer == null ? null : Endpoint.joinPath(outer, lit);
+            String prefix =
+                    RequestPredicate.under(
+                            nested.getOrDefault(ms, ""), RequestPredicate.pathOf(ms.arguments[0]));
             Expression body = ms.arguments[1];
             if (body instanceof LambdaExpression lam) {
                 if (lam.body() instanceof Block block) {
@@ -216,16 +236,6 @@ public final class SpringFunctional {
             for (Object st : block.statements) {
                 mark(st instanceof ReturnStatement r ? r.expression : st, prefix);
             }
-        }
-
-        private static String prefixLiteral(Expression pred) {
-            if (pred instanceof MessageSend p
-                    && "path".equals(new String(p.selector))
-                    && p.arguments != null
-                    && p.arguments.length == 1) {
-                return literal(p.arguments[0]);
-            }
-            return literal(pred);
         }
 
         private void mark(Object node, String prefix) {
@@ -248,13 +258,7 @@ public final class SpringFunctional {
                     || root != null && "route".equals(new String(root.selector));
         }
 
-        private void add(MessageSend ms, String verb, Expression pathArg, Expression handler) {
-            boolean bare =
-                    pathArg instanceof ReferenceExpression || pathArg instanceof LambdaExpression;
-            if (bare) {
-                handler = pathArg;
-            }
-            String lit = bare ? "" : literal(pathArg);
+        private void add(MessageSend ms, String verb, String lit, Expression handler) {
             String prefix = nested.getOrDefault(ms, "");
             boolean known = lit != null && prefix != null;
             String path = known ? Endpoint.joinPath(prefix, lit) : "";
