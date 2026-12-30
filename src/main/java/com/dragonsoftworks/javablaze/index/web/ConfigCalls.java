@@ -133,7 +133,7 @@ final class ConfigCalls {
                 }
             }
             case "arrow_function" -> {
-                WebNode body = Wrappers.returned(node.child("body"));
+                WebNode body = returned(node.child("body"));
                 if (body != null) {
                     out.addAll(branches(body));
                 }
@@ -145,5 +145,18 @@ final class ConfigCalls {
             default -> out.add(node);
         }
         return out;
+    }
+
+    /** The one expression a function body returns, or null when it does anything else. */
+    private static @Nullable WebNode returned(@Nullable WebNode body) {
+        if (body == null || !"statement_block".equals(body.kind())) {
+            return body;
+        }
+        List<WebNode> statements = FileInfo.named(body);
+        if (statements.size() != 1 || !"return_statement".equals(statements.get(0).kind())) {
+            return null;
+        }
+        List<WebNode> value = FileInfo.named(statements.get(0));
+        return value.size() == 1 ? value.get(0) : null;
     }
 }

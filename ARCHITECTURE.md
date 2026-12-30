@@ -204,6 +204,10 @@ A field's users include the call sites of its Lombok getter, setter and builder 
   holds what `super(...)`, the code that makes the class, or its default gives it. A base that is not found is left out;
   but an instance whose `baseURL` is a constructor parameter that nothing gives a readable value sends nothing, and so
   does a function parameter typed `AxiosInstance`, whose base is not known.
+- `Interceptors`: where an Angular app registers one interceptor that sends every request on as
+  `req.clone({ url: prefix + req.url })`, the URLs of its `HttpClient` and `httpResource` calls get that prefix. An
+  interceptor that may skip a URL without a host, a prefix that cannot be read or is another host, or a URL that starts
+  with a host or an unknown base changes nothing. With several apps in a project it acts below its own app's folder only.
 - A route matches when the verb and segment count agree and no literal segment faces a different literal. The route
   with the most agreeing literal segments wins. Routes of one verb and path that tie are all joined; a tie between
   different paths gives no edge.

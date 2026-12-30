@@ -50,7 +50,7 @@ final class Wrappers {
      * wrapper only makes that one ({@link Factories}), else "".
      */
     record Sink(
-            String base,
+            Clients.Base base,
             String template,
             @Nullable String verb,
             int opts,
@@ -64,9 +64,17 @@ final class Wrappers {
             return new Sink(base, template, verb, from, without, through, choice, member);
         }
 
+        Sink behind(Clients.Base other) {
+            return new Sink(other, template, verb, opts, omitted, through, choice, member);
+        }
+
         /** What the URL puts before the parameter {@code slot} it ends with, or null. */
         @Nullable String before(int slot) {
-            return Slots.before(base + template, slot);
+            return Slots.before(head() + template, slot);
+        }
+
+        private String head() {
+            return base.prefix() ? "" : base.text();
         }
 
         /**
@@ -74,7 +82,7 @@ final class Wrappers {
          * with something put before it, an argument that has all of its URL takes the first.
          */
         boolean takes(Set<Sink> all, List<List<String>> values) {
-            int slot = Slots.last(base + template);
+            int slot = Slots.last(head() + template);
             String given = slot < 0 || slot >= values.size() ? "" : values.get(slot).get(0);
             if (!choice || given.isEmpty() || Slots.leading(given) >= 0) {
                 return true;
@@ -563,11 +571,13 @@ final class Wrappers {
             Map<String, List<String>> paths = new TreeMap<>();
             for (Sink s : reached) {
                 if (s.takes(reached, values)) {
-                    List<String> urls = Requests.tidy(Slots.fills(s.template(), values));
-                    boolean outside = pass.grow && !s.through() && outside(s, call, urls);
+                    List<String> filled = Slots.fills(s.template(), values);
+                    Sink sink = s.behind(s.base().of(filled));
+                    List<String> urls = Requests.tidy(filled);
+                    boolean outside = pass.grow && !s.through() && outside(sink, call, urls);
                     urls.stream()
                             .filter(u -> !outside || !Factories.open(u))
-                            .forEach(u -> send(s, call, u, paths));
+                            .forEach(u -> send(sink, call, u, paths));
                 }
             }
             return paths;
@@ -635,7 +645,7 @@ final class Wrappers {
                 // a factory given a path that is not known says nothing
                 return;
             }
-            String path = verb.fixed() == null ? null : Requests.full(sink.base(), Slots.open(rel));
+            String path = verb.fixed() == null ? null : sink.base().full(Slots.open(rel));
             if (path != null) {
                 paths.computeIfAbsent(verb.fixed(), k -> new ArrayList<>()).add(path);
             }
@@ -680,18 +690,5 @@ final class Wrappers {
             }
             return found.size() == 1 ? found.get(0) : -1;
         }
-    }
-
-    /** The one expression a function body returns, or null when it does anything else. */
-    static @Nullable WebNode returned(@Nullable WebNode body) {
-        if (body == null || !"statement_block".equals(body.kind())) {
-            return body;
-        }
-        List<WebNode> statements = FileInfo.named(body);
-        if (statements.size() != 1 || !"return_statement".equals(statements.get(0).kind())) {
-            return null;
-        }
-        List<WebNode> value = FileInfo.named(statements.get(0));
-        return value.size() == 1 ? value.get(0) : null;
     }
 }

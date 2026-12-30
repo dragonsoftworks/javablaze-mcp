@@ -41,6 +41,7 @@ final class Requests {
     private final Classes classes;
     private final Clients clients;
     private final Tokens tokens;
+    private final Interceptors interceptors;
     private final AtomicReference<Pattern> hint = new AtomicReference<>(HttpRules.hint(Set.of()));
 
     Requests(Syntax syntax, Resolve resolve, Path root) {
@@ -51,6 +52,7 @@ final class Requests {
         this.classes = new Classes(syntax, resolve, this);
         this.clients = new Clients(syntax, resolve, this);
         this.tokens = new Tokens(syntax, resolve, this);
+        this.interceptors = new Interceptors(syntax, resolve, this);
     }
 
     /** Finds the axios instances and who extends what, before any request is read. */
@@ -69,6 +71,7 @@ final class Requests {
         }
         classes.prepare(file, text);
         tokens.prepare(file, text);
+        interceptors.prepare(file, text);
         clients.prepare(file, text);
     }
 
@@ -122,7 +125,8 @@ final class Requests {
                         file,
                         method,
                         null,
-                        new Wrappers.Sink("", tidy(url), verb, -1, null, false, false, ""));
+                        new Wrappers.Sink(
+                                Clients.Base.NONE, tidy(url), verb, -1, null, false, false, ""));
             }
         }
     }
@@ -212,14 +216,15 @@ final class Requests {
             ClassFacts.@Nullable Type self,
             Map<String, WebNode> call,
             WebNode urlNode,
-            List<String> bases,
+            List<String> known,
             @Nullable String verb) {
-        if (bases.isEmpty()) {
+        if (known.isEmpty()) {
             return List.of();
         }
         List<String> urls = new ArrayList<>();
         List<String> all = Fold.urls(Fold.foldOpen(urlNode, at(file, urlNode, around, self)));
         boolean choice = all.size() > 1;
+        List<Clients.Base> bases = bases(file, call, known, all);
         if (verb != null && !call.containsKey("self")) {
             Factories.Factory factory =
                     Factories.around(
@@ -243,15 +248,26 @@ final class Requests {
             // one side of a choice that says nothing of the path is no request
             boolean stated = !choice || !Slots.blank(rel);
             boolean through = call.containsKey("self");
-            for (String base : bases) {
+            for (Clients.Base base : bases) {
                 Wrappers.Sink sink =
                         new Wrappers.Sink(base, rel, verb, -1, null, through, choice, "");
                 if (!passedOn(file, around, self, call, sink) && verb != null && stated) {
-                    urls.add(full(base, Slots.open(rel)));
+                    urls.add(base.full(Slots.open(rel)));
                 }
             }
         }
         return paths(urls.stream());
+    }
+
+    /**
+     * What goes before the URLs of a call: the bases of its client, or what an interceptor puts.
+     */
+    private List<Clients.Base> bases(
+            String file, Map<String, WebNode> call, List<String> known, List<String> urls) {
+        String prefix = interceptors.prefix(file);
+        return !prefix.isEmpty() && clients.isAngular(file, call)
+                ? List.of(new Clients.Base(prefix, true).of(urls))
+                : known.stream().map(b -> new Clients.Base(b, false)).toList();
     }
 
     /** Whether a call only passes on what its function is given: then that one is a wrapper. */

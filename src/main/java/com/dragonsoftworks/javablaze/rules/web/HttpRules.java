@@ -5,6 +5,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -342,6 +343,50 @@ public final class HttpRules {
                 + " (identifier) @token) (pair key: (property_identifier) @u (#eq? @u \""
                 + PROVIDER_HINT
                 + "\") value: (_) @given))";
+    }
+
+    /** What starts an angular app. */
+    public static final List<String> BOOTSTRAPS =
+            List.of("bootstrapApplication(", "bootstrapModule(");
+
+    /** The angular function that registers interceptor functions. */
+    public static final String WITH_INTERCEPTORS = "withInterceptors";
+
+    /** The angular token that interceptor classes are provided for. */
+    public static final String HTTP_INTERCEPTORS = "HTTP_INTERCEPTORS";
+
+    /** The angular type a client that passes by the interceptors is made with. */
+    public static final String HTTP_BACKEND = "HttpBackend";
+
+    /** The angular type of a request, as an interceptor may make one. */
+    public static final String HTTP_REQUEST = "HttpRequest";
+
+    /**
+     * The interceptors a file registers: {@code given}, a class or the arguments that list them.
+     */
+    public static String interceptors() {
+        return "(call_expression function: (identifier) @w (#eq? @w \""
+                + WITH_INTERCEPTORS
+                + "\") arguments: (arguments) @given)"
+                + " (object (pair key: (property_identifier) @k (#eq? @k \"provide\") value:"
+                + " (identifier) @token (#eq? @token \""
+                + HTTP_INTERCEPTORS
+                + "\")) (pair key: (property_identifier) @u (#match? @u \"^use\") value: (_)"
+                + " @given))";
+    }
+
+    /**
+     * The functions and {@code intercept} methods of a file: name, {@code params}, {@code body}.
+     */
+    public static String interceptorBodies() {
+        return "(function_declaration name: (identifier) @name parameters: (formal_parameters)"
+                + " @params body: (_) @body)"
+                + " (variable_declarator name: (identifier) @name value: [(arrow_function"
+                + " parameters: (formal_parameters) @params body: (_) @body) (function_expression"
+                + " parameters: (formal_parameters) @params body: (_) @body)])"
+                + " (class_declaration name: (type_identifier) @name body: (class_body"
+                + " (method_definition name: (property_identifier) @m (#eq? @m \"intercept\")"
+                + " parameters: (formal_parameters) @params body: (_) @body)))";
     }
 
     /** A text a class must hold to send a request through a client its base class declares. */

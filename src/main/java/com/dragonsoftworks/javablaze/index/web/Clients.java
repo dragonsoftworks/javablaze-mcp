@@ -29,6 +29,29 @@ final class Clients {
     /** How many names or constructors lead from a field to its client. */
     private static final int DEPTH = 6;
 
+    /**
+     * What goes before a URL: the base of an axios instance, which joins any path, or the {@code
+     * prefix} of an interceptor, put before the text of a URL.
+     */
+    record Base(String text, boolean prefix) {
+
+        static final Base NONE = new Base("", false);
+
+        /** What holds for these URLs: one that starts with an unknown base may state its host. */
+        Base of(List<String> urls) {
+            return prefix && urls.stream().anyMatch(u -> u.startsWith(Fold.BASE)) ? NONE : this;
+        }
+
+        /** The same-origin path of a URL behind this base, or null when it leaves the origin. */
+        @Nullable String full(String url) {
+            boolean joins =
+                    !prefix
+                            || url.startsWith("/")
+                            || text.endsWith("/") && !url.startsWith(Fold.ANY);
+            return Requests.full(joins ? text : "", url);
+        }
+    }
+
     /** The arguments of one {@code new Cls(...)} and the file it stands in. */
     private record Making(String file, List<WebNode> args) {}
 
@@ -127,6 +150,20 @@ final class Clients {
         }
         // the base of an instance handed in is not known here: a guess would be a wrong request
         return HttpRules.AXIOS_INSTANCE.equals(type) ? List.of() : HERE;
+    }
+
+    /** Whether a call goes to the angular client, whose requests pass the interceptors. */
+    boolean isAngular(String file, Map<String, WebNode> call) {
+        WebNode recv = call.get("recv");
+        WebNode field = call.get("field");
+        if (recv == null && field == null) {
+            return call.containsKey("fn") && isResource(file, call.get("fn"));
+        }
+        String type =
+                recv == null
+                        ? clientType(file, field)
+                        : requests.info(file).clientName(recv.text(), recv.start());
+        return HttpRules.HTTP_CLIENT.equals(type);
     }
 
     /** Whether a name is angular's {@code httpResource}, not one of the project. */
