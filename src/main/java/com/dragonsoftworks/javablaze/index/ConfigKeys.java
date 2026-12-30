@@ -51,8 +51,13 @@ public final class ConfigKeys {
 
         /** The literal prefix of a type's {@code @ConfigurationProperties}, or null. */
         public String prefix(TypeDeclaration td) {
-            if (td.annotations != null) {
-                for (Annotation a : td.annotations) {
+            return prefix(td.annotations);
+        }
+
+        /** The literal prefix of the first {@code @ConfigurationProperties}, or null. */
+        public String prefix(Annotation[] anns) {
+            if (anns != null) {
+                for (Annotation a : anns) {
                     String prefix = prefix(a);
                     if (prefix != null) {
                         return prefix;
@@ -108,7 +113,7 @@ public final class ConfigKeys {
                     bindKeys(t, a, name);
                 }
             }
-            for (Annotation a : md.annotations == null ? new Annotation[0] : md.annotations) {
+            for (Annotation a : SpringRules.unpacked(md.annotations)) {
                 String simple = Names.typeName(a.type);
                 // a same-named annotation of another framework binds nothing
                 if (!"Scheduled".equals(simple) || SpringRules.backgroundAnnotation(file, simple)) {
@@ -235,6 +240,9 @@ public final class ConfigKeys {
                     if (t.configPrefix != null) {
                         nested(t, t.configPrefix, List.of(t), out);
                     }
+                    for (FMethod m : t.methods) {
+                        bindBean(m, t, out);
+                    }
                 }
             }
             bound = out;
@@ -242,21 +250,37 @@ public final class ConfigKeys {
         return bound;
     }
 
-    private record Child(String type, String prefix) {}
+    /** A {@code @Bean} method's {@code @ConfigurationProperties} binds its return type's fields. */
+    private void bindBean(FMethod m, FType owner, List<Bound> out) {
+        if (m.configPrefix == null || m.ret == null) {
+            return;
+        }
+        List<FType> of = typing.named(m.ret, owner.file, owner);
+        if (of.size() != 1) {
+            return;
+        }
+        FType value = of.get(0);
+        if (value.isEnum || value.isInterface || value.isAnnotation) {
+            return;
+        }
+        nested(value, m.configPrefix, List.of(value), out);
+    }
+
+    private record Child(String type, String prefix, boolean map) {}
 
     private static Child child(FMember m, String key) {
         String type = m.type();
         if (type == null) {
-            return new Child(null, key);
+            return new Child(null, key, false);
         }
         String simple = Names.simple(type);
         if (LISTS.contains(simple) && m.args().size() == 1) {
-            return new Child(m.args().get(0), key);
+            return new Child(m.args().get(0), key, false);
         }
         if (MAPS.contains(simple) && m.args().size() == 2) {
-            return new Child(m.args().get(1), key + ".*");
+            return new Child(m.args().get(1), key + ".*", true);
         }
-        return new Child(type, key);
+        return new Child(type, key, false);
     }
 
     /** A type's fields under a prefix, and those of the project types they have. */
@@ -269,6 +293,9 @@ public final class ConfigKeys {
             String key = prefix + "." + Binder.kebab(m.name());
             out.add(new Bound(t, new Bind(m.name(), key, m.line())));
             Child child = child(m, key);
+            if (child.map()) {
+                out.add(new Bound(t, new Bind(m.name(), child.prefix(), m.line())));
+            }
             List<FType> of =
                     child.type() == null ? List.of() : typing.named(child.type(), t.file, t);
             if (of.size() != 1
