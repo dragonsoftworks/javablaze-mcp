@@ -449,9 +449,7 @@ final class Brief {
 
     private void addWeb(WebSymbol d, List<Piece> pieces) {
         List<WebSpan> spans = lookup.index.symbols().spans(d);
-        boolean type =
-                "class".equals(d.kind())
-                        || "type".equals(d.kind()) && !source.webMembers(d).isEmpty();
+        boolean type = source.webType(d);
         boolean whole =
                 !type
                         || spans.size() == 1

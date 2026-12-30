@@ -164,8 +164,7 @@ record Source(Lookup lookup) {
     /** A web declaration: its code; a class by its members' rows, as a Java type. */
     private void appendWeb(StringBuilder out, WebSymbol d, int[] budget) {
         List<WebSpan> spans = lookup.index.symbols().spans(d);
-        // an interface and a type alias share a kind; only the interface has members
-        if ("class".equals(d.kind()) || "type".equals(d.kind()) && !webMembers(d).isEmpty()) {
+        if (webType(d)) {
             if (spans.size() == 1 && isShort(spans.get(0).first(), spans.get(0).last(), budget)) {
                 appendSpan(out, d, spans.get(0), budget);
             } else {
@@ -324,6 +323,12 @@ record Source(Lookup lookup) {
         }
         appendCode(out, typeHeader(t, first), t.file.path, first, t.lastLine, budget);
         return true;
+    }
+
+    /** Whether a web declaration is listed by its members: a class, or a type with members. */
+    boolean webType(WebSymbol d) {
+        // an interface and a type alias share a kind; only the interface has members
+        return "class".equals(d.kind()) || "type".equals(d.kind()) && !webMembers(d).isEmpty();
     }
 
     List<WebSymbol> webMembers(WebSymbol d) {
