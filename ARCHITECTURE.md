@@ -117,8 +117,8 @@ A field's users include the call sites of its Lombok getter, setter and builder 
   requests. A wrapper reached through another wrapper is followed to a fixed depth (`Wrappers.DEPTH`), with a cycle stop. A call `x.m()`
   reaches a class method when `x` is bound to `new Cls(...)`, an object literal of such values, or the result of a
   function returning one; any other receiver gives no edge.
-- A generated axios operation is a definition, not a request: the class method of the same name is the wrapper and its
-  calls are the requests. An import that lands in missing build output resolves to the one source file the
+- A generated client operation (axios or Angular HttpClient) is a definition, not a request: its
+  class method is the wrapper and its calls are the requests. An import that lands in missing build output resolves to the one source file the
   `package.json` entries name.
 - `index/web/PathRefs`: a string literal that equals a route path is a reference with the verb unknown, listed under
   that route's `used_by`. A path shared by routes of different owners gives none.

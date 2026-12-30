@@ -87,6 +87,70 @@ class RequestsTest {
     }
 
     @Test
+    void aPrivateFieldWithAnInjectedOrStatedTypeSends() throws Exception {
+        write(
+                "src/api.ts",
+                """
+                import { HttpClient } from '@angular/common/http';
+                export class ApiService {
+                  constructor(private http: HttpClient) {}
+                  get(path: string) { return this.http.get(path); }
+                }
+                """);
+        write(
+                "src/use.ts",
+                """
+                import { inject } from '@angular/core';
+                import { ApiService } from './api';
+                export class Injected {
+                  readonly #api = inject(ApiService);
+                  load() { return this.#api.get('/api/injected'); }
+                }
+                export class Stated {
+                  private readonly #api: ApiService = new ApiService();
+                  load() { return this.#api.get('/api/stated'); }
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/injected src/use.ts:5 load",
+                        "GET /api/stated src/use.ts:9 load"),
+                rows("src/api.ts", "src/use.ts"));
+    }
+
+    @Test
+    void aLocalServiceFromInjectOrAnInjectorSends() throws Exception {
+        write(
+                "src/api.ts",
+                """
+                import { HttpClient } from '@angular/common/http';
+                export class ApiService {
+                  constructor(private http: HttpClient) {}
+                  get(path: string) { return this.http.get(path); }
+                }
+                """);
+        write(
+                "src/use.ts",
+                """
+                import { Injector, inject } from '@angular/core';
+                import { ApiService } from './api';
+                export function load() {
+                  const api = inject(ApiService);
+                  return api.get('/api/local');
+                }
+                export function fromInjector(injector: Injector) {
+                  const api = injector.get(ApiService);
+                  return api.get('/api/injector');
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/local src/use.ts:5 load",
+                        "GET /api/injector src/use.ts:9 fromInjector"),
+                rows("src/api.ts", "src/use.ts"));
+    }
+
+    @Test
     void axiosVerbsConfigObjectAndInstanceBase() throws Exception {
         write(
                 "a.ts",
@@ -485,6 +549,61 @@ class RequestsTest {
                         "GET /api/raw src/app/api.service.ts:39 raw",
                         "DELETE /api/raw/{} src/app/api.service.ts:40 raw"),
                 angularWrap("api.service", 36, 99));
+    }
+
+    @Test
+    void aGeneratedAngularClientMethodIsTheWrapperAndItsCallersSend() throws Exception {
+        write(
+                "src/gen/PagesService.ts",
+                """
+                import { HttpClient } from '@angular/common/http';
+                import { Observable } from 'rxjs';
+                export class PagesService {
+                  constructor(protected httpClient: HttpClient) {}
+                  public site(observe?: 'body'): Observable<object>;
+                  public site(observe: any = 'body'): Observable<any> {
+                    let localVarPath = `/api/pages/write/site`;
+                    const { basePath, withCredentials } = this.configuration;
+                    return this.httpClient.request<object>('get', `${basePath}${localVarPath}`, { observe: observe });
+                  }
+                  public updateSite(body: object, observe?: 'body'): Observable<object>;
+                  public updateSite(body: object, observe: any = 'body'): Observable<any> {
+                    let localVarPath = `/api/pages/write/site`;
+                    const { basePath, withCredentials } = this.configuration;
+                    return this.httpClient.request<object>('put', `${basePath}${localVarPath}`, { observe: observe, body: body });
+                  }
+                  public publish(id: string, body: object, observe?: 'body'): Observable<object>;
+                  public publish(id: string, body: object, observe: any = 'body'): Observable<any> {
+                    let localVarPath = `/api/pages/write/pages/${this.configuration.encodeParam({name: "id", value: id, in: "path", style: "simple", explode: false, dataType: "string", dataFormat: "uuid"})}/publish`;
+                    const { basePath, withCredentials } = this.configuration;
+                    return this.httpClient.request<object>('post', `${basePath}${localVarPath}`, { observe: observe, body: body });
+                  }
+                }
+                """);
+        write(
+                "src/features/pages.facade.ts",
+                """
+                import { inject } from '@angular/core';
+                import { PagesService } from '../gen/PagesService';
+                export class PagesFacade {
+                  private readonly api = inject(PagesService);
+                  site() {
+                    return this.api.site();
+                  }
+                  save(body: object) {
+                    return this.api.updateSite(body);
+                  }
+                  publish(id: string, body: object) {
+                    return this.api.publish(id, body);
+                  }
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/pages/write/site src/features/pages.facade.ts:6 site",
+                        "PUT /api/pages/write/site src/features/pages.facade.ts:9 save",
+                        "POST /api/pages/write/pages/{}/publish src/features/pages.facade.ts:12 publish"),
+                rows("src/gen/PagesService.ts", "src/features/pages.facade.ts"));
     }
 
     private void generatedClient() throws Exception {
