@@ -112,6 +112,142 @@ class RoutesTest {
         assertEquals(List.of("/home Home"), paths);
     }
 
+    private static List<String> rows(Path root, String... files) {
+        return WebIndex.build(Syntax.standard(), root, List.of(files)).uiRoutes().stream()
+                .map(r ->
+                        r.path()
+                                + " "
+                                + r.component()
+                                + "@"
+                                + r.componentFile()
+                                + " "
+                                + r.file()
+                                + ":"
+                                + r.line())
+                .sorted()
+                .toList();
+    }
+
+    @Test
+    void routeObjectsReadTheirPathsChildrenAndWrappers(@TempDir Path root) throws Exception {
+        Files.writeString(
+                root.resolve("App.tsx"),
+                """
+                import { createBrowserRouter, Suspense } from 'react-router-dom';
+
+                const routes = [
+                  { path: 'orders/', element: <Orders /> },
+                  { path: '/layout', Component: Layout, children: [{ index: true, element: <Home /> }] },
+                  { element: <Shell />, children: [{ path: 'nested', element: <Home /> }] },
+                  { path: '/empty' },
+                  { path: '/susp', element: <Suspense fallback={<Spinner />}><Home /></Suspense> },
+                  { path: '/frag', element: <><Home /></> },
+                  { path: '/box', element: <Layout>{title}</Layout> },
+                  { path: '/multi', element: <Layout><Header /><Outlet /></Layout> },
+                  { path: '/member', element: <Ui.Layout /> },
+                  { path: '/wrap', element: <Guard><Layout><Home /></Layout></Guard> },
+                ];
+                export const router = createBrowserRouter(routes);
+                """);
+        Files.writeString(root.resolve("page.html"), "<div>page</div>\n");
+        Files.writeString(root.resolve("notes.md"), "notes\n");
+        assertEquals(
+                List.of(
+                        "/box Layout@null App.tsx:10",
+                        "/frag Home@null App.tsx:9",
+                        "/layout Home@null App.tsx:5",
+                        "/layout Layout@null App.tsx:5",
+                        "/member Ui.Layout@null App.tsx:12",
+                        "/multi Layout@null App.tsx:11",
+                        "/nested Home@null App.tsx:6",
+                        "/orders Orders@null App.tsx:4",
+                        "/susp Home@null App.tsx:8",
+                        "/wrap Home@null App.tsx:13"),
+                rows(root, "App.tsx", "page.html", "notes.md"));
+    }
+
+    @Test
+    void routeElementAttributesAndWrapperFormsAreRead(@TempDir Path root) throws Exception {
+        Files.writeString(
+                root.resolve("App.tsx"),
+                """
+                import { Route, Routes, Suspense } from 'react-router-dom';
+                export const App = () => (
+                  <Routes>
+                    <Route path="/x" element={<Home />} />
+                    <Route path="/pel" element={<Layout>{title}</Layout>} />
+                    <Route path="/multi" element={<Layout><Header /><Outlet /></Layout>} />
+                    <Route index element={<Home />} />
+                    <Route index={true} element={<Start />} />
+                    <Route index={false} path="/not-index" element={<Other />} />
+                    <Route path="/s" element={<Suspense fallback={<Spinner />}><Home /></Suspense>} />
+                    <Route path="/f" element={<><Home /></>} />
+                    <Route path="/m" element={<Ui.Layout />} />
+                  </Routes>
+                );
+                """);
+        assertEquals(
+                List.of(
+                        "/ Home@null App.tsx:7",
+                        "/ Start@null App.tsx:8",
+                        "/f Home@null App.tsx:11",
+                        "/m Ui.Layout@null App.tsx:12",
+                        "/multi Layout@null App.tsx:6",
+                        "/not-index Other@null App.tsx:9",
+                        "/pel Layout@null App.tsx:5",
+                        "/s Home@null App.tsx:10",
+                        "/x Home@null App.tsx:4"),
+                rows(root, "App.tsx"));
+    }
+
+    @Test
+    void childrenFromOneConstantLinkToTheirParentOnly(@TempDir Path root) throws Exception {
+        Files.createDirectories(root.resolve("routes"));
+        Files.writeString(
+                root.resolve("routes/admin.tsx"),
+                """
+                export const adminRoutes = [
+                  { path: 'users', element: <AdminUsers /> },
+                ];
+                export const sharedRoutes = [
+                  { path: 'shared', element: <AdminShared /> },
+                ];
+                """);
+        Files.writeString(
+                root.resolve("App.tsx"),
+                """
+                import { createBrowserRouter } from 'react-router-dom';
+                import { adminRoutes } from './routes/admin';
+                export const router = createBrowserRouter([
+                  { path: '/admin', element: <AdminLayout />, children: adminRoutes },
+                ]);
+                """);
+        assertEquals(
+                List.of(
+                        "/admin AdminLayout@null App.tsx:4",
+                        "/admin/users AdminUsers@null routes/admin.tsx:2"),
+                rows(root, "App.tsx", "routes/admin.tsx"));
+    }
+
+    @Test
+    void routesWhoseComponentsLinkEachOtherGiveNoRow(@TempDir Path root) throws Exception {
+        Files.writeString(
+                root.resolve("A.tsx"),
+                """
+                import { Route } from 'react-router-dom';
+                import { B } from './B';
+                export function A() { return <Route path="/a" element={<B />} />; }
+                """);
+        Files.writeString(
+                root.resolve("B.tsx"),
+                """
+                import { Route } from 'react-router-dom';
+                import { A } from './A';
+                export function B() { return <Route path="/b" element={<A />} />; }
+                """);
+        assertEquals(List.of(), rows(root, "A.tsx", "B.tsx"));
+    }
+
     @Test
     void aPathFromAnEnumIsRead(@TempDir Path root) throws Exception {
         Files.writeString(
