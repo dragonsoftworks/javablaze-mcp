@@ -14,7 +14,14 @@ import java.util.regex.Pattern;
 /** The spec files that reach web declarations: themselves, through test helpers and main code. */
 record WebTests(Lookup lookup) {
 
-    private static final Pattern SPEC = Pattern.compile("\\.(spec|test)\\.[cm]?[jt]sx?$");
+    private static final Pattern TEST_CALL =
+            Pattern.compile(
+                    "\\b(?:describe|it|test|fit|xit|fdescribe|xdescribe|specify|suite)"
+                            + "(?:\\.\\w+)*\\s*\\(");
+    private static final Pattern COMMENTS = Pattern.compile("(?s)/\\*.*?\\*/|//[^\\n]*");
+    private static final Pattern STRINGS =
+            Pattern.compile(
+                    "(?s)'(?:\\\\.|[^'\\\\])*'|\"(?:\\\\.|[^\"\\\\])*\"|`(?:\\\\.|[^`\\\\])*`");
 
     /**
      * A declaration the walk goes up from.
@@ -24,8 +31,14 @@ record WebTests(Lookup lookup) {
      */
     private record Node(WebSymbol symbol, boolean helper, int depth, String via, boolean main) {}
 
-    static boolean spec(String file) {
-        return SPEC.matcher(file).find();
+    /** Whether a file is a test the index lists and it calls a test function. */
+    boolean spec(String file) {
+        if (!lookup.index.webTestFiles().contains(file)) {
+            return false;
+        }
+        String text = String.join("\n", new Source(lookup).readLines(file));
+        String code = STRINGS.matcher(COMMENTS.matcher(text).replaceAll("")).replaceAll("''");
+        return TEST_CALL.matcher(code).find();
     }
 
     List<Tests.Found> of(List<WebSymbol> targets) {
@@ -106,7 +119,7 @@ record WebTests(Lookup lookup) {
         return true;
     }
 
-    private static void uses(
+    private void uses(
             Symbols symbols,
             Node n,
             int steps,

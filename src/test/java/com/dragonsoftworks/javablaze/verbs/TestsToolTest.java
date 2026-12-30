@@ -185,4 +185,46 @@ class TestsToolTest {
                         + " --include=projects/web/src/app/other.spec.ts\n",
                 r);
     }
+
+    @Test
+    void aTestUnderTestsWithoutASuffixIsRunAndItsHelperIsNoRow(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(root, "web/angular.json", "{}");
+        Fixtures.write(root, "web/package.json", "{}");
+        Fixtures.write(root, "web/src/cart.ts", "export class Cart { total() { return 1; } }");
+        Fixtures.write(
+                root,
+                "web/src/__tests__/cart.ts",
+                "import { Cart } from '../cart';\n"
+                        + "describe('cart', () => { it('x', () => { new Cart().total(); });"
+                        + " });\n");
+        Fixtures.write(
+                root,
+                "web/src/__tests__/helper.ts",
+                "import { Cart } from '../cart';\n"
+                        + "export function make() { return new Cart().total(); }\n");
+        Fixtures.write(
+                root,
+                "web/src/foo.integration-test.ts",
+                "import { Cart } from './cart';\n"
+                        + "describe('foo', () => { it('y', () => { new Cart().total(); });"
+                        + " });\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String r = g.answer("tests Cart.total");
+        assertEquals(
+                "tests (2)\n"
+                        + "  web/src/__tests__/cart.ts:2\n"
+                        + "  web/src/foo.integration-test.ts:2\n"
+                        + "run  cd web && npx ng test --watch=false"
+                        + " --include=src/__tests__/cart.ts"
+                        + " --include=src/foo.integration-test.ts\n",
+                r);
+        assertTrue(
+                g.answer("tests web/src/__tests__/cart.ts")
+                        .startsWith("tests (1)\n  web/src/__tests__/cart.ts:1\n"),
+                g.answer("tests web/src/__tests__/cart.ts"));
+        assertTrue(
+                g.answer("tests web/src/__tests__/helper.ts").startsWith("tests (0)\n"),
+                g.answer("tests web/src/__tests__/helper.ts"));
+    }
 }

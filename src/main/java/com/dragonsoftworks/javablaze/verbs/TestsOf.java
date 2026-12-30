@@ -54,7 +54,7 @@ record TestsOf(Lookup lookup, UsedBy usedBy, SourceFiles files) {
     }
 
     private void addFile(String file, List<Tests.Target> targets, List<Tests.Found> own) {
-        if (WebTests.spec(file)) {
+        if (new WebTests(lookup).spec(file)) {
             own.add(new Tests.Found(file, "", null, 1, 0, null));
             return;
         }
