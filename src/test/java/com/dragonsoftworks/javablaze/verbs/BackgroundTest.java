@@ -142,4 +142,32 @@ class BackgroundTest {
         String unused = ask.answer("unused");
         assertFalse(unused.contains("Multi.text") || unused.contains("Rab.on"), unused);
     }
+
+    @Test
+    void eachRepeatedAnnotationIsARowWithItsOwnTiming(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/Jobs.java",
+                "package p;\n"
+                        + "class Jobs {\n"
+                        + "  @Scheduled(fixedRate = 5000)\n"
+                        + "  @Scheduled(cron = \"@daily\")\n"
+                        + "  void twice() {}\n"
+                        + "  @Schedules({\n"
+                        + "      @Scheduled(fixedDelay = 1), @Scheduled(fixedDelay = 2)})\n"
+                        + "\n"
+                        + "  void listed() {}\n"
+                        + "  @KafkaListener(topics = \"x\")\n"
+                        + "  @KafkaListener(topics = \"y\")\n"
+                        + "  void heard(String s) {}\n"
+                        + "}");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("entry_points");
+        assertTrue(out.contains("p/Jobs.java") && out.contains("scheduled (4)"), out);
+        assertTrue(out.contains(":3  Scheduled -> Jobs.twice()  fixedRate=5000"), out);
+        assertTrue(out.contains(":4  Scheduled -> Jobs.twice()  cron=@daily"), out);
+        assertTrue(out.contains(":7  Scheduled -> Jobs.listed()  fixedDelay=1"), out);
+        assertTrue(out.contains(":7  Scheduled -> Jobs.listed()  fixedDelay=2"), out);
+        assertTrue(out.contains(":10  KafkaListener -> Jobs.heard(String)"), out);
+        assertTrue(out.contains(":11  KafkaListener -> Jobs.heard(String)"), out);
+    }
 }

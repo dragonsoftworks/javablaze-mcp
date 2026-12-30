@@ -80,8 +80,14 @@ public final class FMethod {
     /** The event classes a listener annotation names ({@code @EventListener(X.class)}). */
     public final List<String> listens = new ArrayList<>();
 
-    /** The {@code @Scheduled} timing as written ({@code cron=...}), null if not literal or none. */
-    public String schedule;
+    /**
+     * Each written listener or background annotation, in order, repeats and {@code @Schedules}
+     * members included.
+     */
+    public final List<Run> runs = new ArrayList<>();
+
+    /** One such annotation: its simple name, line, and {@code @Scheduled} timing or null. */
+    public record Run(String name, int line, String timing) {}
 
     /** For a method without parameters that only returns {@code f("lit")}: [f, lit]. */
     public String[] mount;

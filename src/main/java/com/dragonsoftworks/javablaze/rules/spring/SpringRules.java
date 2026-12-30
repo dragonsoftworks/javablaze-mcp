@@ -7,6 +7,7 @@
 package com.dragonsoftworks.javablaze.rules.spring;
 
 import com.dragonsoftworks.javablaze.model.FFile;
+import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.rules.Endpoint;
 import com.dragonsoftworks.javablaze.rules.support.Literals;
@@ -455,19 +456,49 @@ public final class SpringRules {
     }
 
     /**
-     * The first timing attribute of a {@code @Scheduled} as written, {@code name=value}; null when
-     * it is no literal or folded string constant, or there is no {@code @Scheduled}.
+     * The listener and background annotations as written, those inside {@code @Schedules} too. A
+     * timing is the first timing attribute, {@code name=value}; null when it is no literal or
+     * folded string constant.
      */
-    public static String schedule(Annotation[] anns, char[] src, UnaryOperator<String> consts) {
-        if (anns == null) {
-            return null;
-        }
-        for (Annotation a : anns) {
-            if ("Scheduled".equals(Names.annotationName(a))) {
-                return a instanceof NormalAnnotation na ? firstTiming(na, src, consts) : null;
+    public static List<FMethod.Run> runs(
+            Annotation[] anns, char[] src, UnaryOperator<String> consts, IntUnaryOperator line) {
+        List<FMethod.Run> out = new ArrayList<>();
+        for (Annotation a : unpacked(anns)) {
+            String name = Names.annotationName(a);
+            if (LISTENERS.contains(name) || BACKGROUND.contains(name)) {
+                String timing =
+                        "Scheduled".equals(name) && a instanceof NormalAnnotation na
+                                ? firstTiming(na, src, consts)
+                                : null;
+                out.add(new FMethod.Run(name, line.applyAsInt(a.sourceStart), timing));
             }
         }
-        return null;
+        return out;
+    }
+
+    /** The annotations, each {@code @Schedules} replaced by its members. */
+    private static List<Annotation> unpacked(Annotation[] anns) {
+        List<Annotation> out = new ArrayList<>();
+        for (Annotation a : anns == null ? new Annotation[0] : anns) {
+            if ("Schedules".equals(Names.annotationName(a))) {
+                for (MemberValuePair p : a.memberValuePairs()) {
+                    addAnnotationValues(p.value, out);
+                }
+            } else {
+                out.add(a);
+            }
+        }
+        return out;
+    }
+
+    private static void addAnnotationValues(Expression e, List<Annotation> out) {
+        if (e instanceof ArrayInitializer ai && ai.expressions != null) {
+            for (Expression x : ai.expressions) {
+                addAnnotationValues(x, out);
+            }
+        } else if (e instanceof Annotation a) {
+            out.add(a);
+        }
     }
 
     /** What the class-level broker listener consumes, {@code name=value}; null when unread. */
