@@ -422,8 +422,12 @@ final class Wrappers {
         }
 
         private @Nullable String receiver(Map<String, WebNode> call) {
-            WebNode named = call.containsKey("mf") ? call.get("mf") : call.get("mr");
-            return Optional.ofNullable(named).map(WebNode::text).orElse(null);
+            for (String capture : List.of("mf", "mr")) {
+                if (call.containsKey(capture)) {
+                    return call.get(capture).text();
+                }
+            }
+            return null;
         }
 
         private Template template(WebNode params, WebNode body) {

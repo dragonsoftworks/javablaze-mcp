@@ -1,0 +1,196 @@
+package com.dragonsoftworks.javablaze.index.web;
+
+import com.dragonsoftworks.javablaze.model.web.WebNode;
+import com.dragonsoftworks.javablaze.rules.web.Fold;
+
+import org.jspecify.annotations.Nullable;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * What the names at the top level of one web file stand for: imports, exports and declared names,
+ * and for a file read with its values also constants, constants made by a call, and functions.
+ */
+record FileFacts(
+        Map<String, Imp> imports,
+        Map<String, Exp> exports,
+        List<String> stars,
+        Set<String> decls,
+        Map<String, WebNode> consts,
+        Map<String, WebNode> calls,
+        Map<String, WebNode> functions) {
+
+    /** The name of an import or export that is the whole file. */
+    static final String NAMESPACE = "*";
+
+    private static final String FOLDABLE =
+            "(string) (template_string) (binary_expression) (identifier) (member_expression)"
+                    + " (parenthesized_expression) (as_expression) (satisfies_expression)"
+                    + " (non_null_expression) (object) (new_expression)";
+
+    /** An import of {@code name} from {@code spec}. */
+    record Imp(String spec, String name) {}
+
+    /** A re-export of {@code name} from {@code spec}, or a local export when spec is null. */
+    record Exp(@Nullable String spec, String name) {}
+
+    /** Imports, exports and top-level names: cheap, no bodies. */
+    static FileFacts names(Syntax syntax, Path root, String file) {
+        FileFacts facts = empty();
+        rows(syntax, root, file, lightPatterns()).forEach(facts::addName);
+        return facts;
+    }
+
+    /** The constants and function bodies of a file. */
+    static FileFacts values(Syntax syntax, Path root, String file) {
+        FileFacts facts = empty();
+        rows(syntax, root, file, heavyPatterns()).forEach(facts::addValue);
+        return facts;
+    }
+
+    private static FileFacts empty() {
+        return new FileFacts(
+                new HashMap<>(),
+                new HashMap<>(),
+                new ArrayList<>(),
+                new HashSet<>(),
+                new HashMap<>(),
+                new HashMap<>(),
+                new HashMap<>());
+    }
+
+    private static List<Map<String, WebNode>> rows(
+            Syntax syntax, Path root, String file, String pattern) {
+        Syntax.Lang lang = Syntax.langOf(file);
+        String text = lang == null || lang == Syntax.Lang.HTML ? null : RepoFiles.read(root, file);
+        return text == null ? List.of() : syntax.query(file, text, pattern);
+    }
+
+    private void addName(Map<String, WebNode> row) {
+        if (row.containsKey("i")) {
+            readImport(row.get("i"));
+        } else if (row.containsKey("e")) {
+            readExport(row.get("e"));
+        } else if (row.containsKey("xn")) {
+            String name = row.get("xn").text();
+            exports.put(name, new Exp(null, name));
+            decls.add(name);
+        } else if (row.containsKey("n")) {
+            decls.add(row.get("n").text());
+        }
+    }
+
+    private void addValue(Map<String, WebNode> row) {
+        if (row.containsKey("kn")) {
+            calls.put(row.get("kn").text(), row.get("kv"));
+        } else if (row.containsKey("dn")) {
+            functions.put(row.get("dn").text(), row.get("db"));
+        } else if (row.containsKey("cn")) {
+            consts.put(row.get("cn").text(), row.get("cv"));
+        }
+    }
+
+    static String lightPatterns() {
+        return "(program (import_statement) @i)"
+                // what is exported without a declaration or a value (those carry bodies)
+                + " (program (export_statement !declaration !value) @e) (program (export_statement"
+                + " declaration: (lexical_declaration (variable_declarator name: (identifier)"
+                + " @xn)))) (program (export_statement declaration: [(function_declaration name:"
+                + " (_) @xn) (class_declaration name: (_) @xn)])) (program (lexical_declaration"
+                + " (variable_declarator name: (identifier) @n))) (program [(function_declaration"
+                + " name: (_) @n) (class_declaration name: (_) @n)])";
+    }
+
+    /** The values and bodies of a file, read only for a file whose values are asked. */
+    private static String heavyPatterns() {
+        return "(program (lexical_declaration kind: \"const\" (variable_declarator"
+                + " name: (identifier) @cn value: ["
+                + FOLDABLE
+                + "] @cv)))"
+                + " (program (export_statement declaration: (lexical_declaration kind: \"const\""
+                + " (variable_declarator name: (identifier) @cn value: ["
+                + FOLDABLE
+                + "] @cv))))"
+                // a constant made by calling a function by name, and the functions with a body
+                + " (program (lexical_declaration kind: \"const\" (variable_declarator"
+                + " name: (identifier) @kn value: (call_expression function: (identifier))"
+                + " @kv)))"
+                + " (program (function_declaration name: (identifier) @dn body: (statement_block)"
+                + " @db))"
+                + " (program (export_statement declaration: (function_declaration"
+                + " name: (identifier) @dn body: (statement_block) @db)))";
+    }
+
+    private static @Nullable String source(WebNode statement) {
+        WebNode source = statement.child("source");
+        return source == null ? null : Fold.fold(source, Fold.Scope.NONE);
+    }
+
+    private void readImport(WebNode statement) {
+        String spec = source(statement);
+        if (spec == null) {
+            return;
+        }
+        for (WebNode clause : statement.children()) {
+            if ("import_clause".equals(clause.kind())) {
+                clause.children().forEach(part -> importPart(part, spec));
+            }
+        }
+    }
+
+    private void importPart(WebNode part, String spec) {
+        switch (part.kind()) {
+            case "identifier" -> imports.put(part.text(), new Imp(spec, "default"));
+            case "namespace_import" -> {
+                for (WebNode id : part.children()) {
+                    if ("identifier".equals(id.kind())) {
+                        imports.put(id.text(), new Imp(spec, NAMESPACE));
+                    }
+                }
+            }
+            case "named_imports" -> part.children().forEach(s -> importSpecifier(s, spec));
+            default -> {}
+        }
+    }
+
+    private void importSpecifier(WebNode s, String spec) {
+        WebNode name = s.child("name");
+        WebNode alias = s.child("alias");
+        if ("import_specifier".equals(s.kind())
+                && name != null
+                && "identifier".equals(name.kind())) {
+            imports.put(alias == null ? name.text() : alias.text(), new Imp(spec, name.text()));
+        }
+    }
+
+    private void readExport(WebNode statement) {
+        String spec = source(statement);
+        for (WebNode part : statement.children()) {
+            if ("*".equals(part.kind()) && spec != null) {
+                stars.add(spec);
+            } else if ("namespace_export".equals(part.kind()) && spec != null) {
+                for (WebNode id : part.children()) {
+                    if ("identifier".equals(id.kind())) {
+                        exports.put(id.text(), new Exp(spec, NAMESPACE));
+                    }
+                }
+            } else if ("export_clause".equals(part.kind())) {
+                part.children().forEach(s -> exportSpecifier(s, spec));
+            }
+        }
+    }
+
+    private void exportSpecifier(WebNode s, @Nullable String spec) {
+        WebNode name = s.child("name");
+        WebNode alias = s.child("alias");
+        if ("export_specifier".equals(s.kind()) && name != null && name.text() != null) {
+            exports.put(alias == null ? name.text() : alias.text(), new Exp(spec, name.text()));
+        }
+    }
+}

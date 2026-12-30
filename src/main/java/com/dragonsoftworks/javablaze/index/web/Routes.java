@@ -8,8 +8,6 @@ import com.dragonsoftworks.javablaze.rules.web.ReactRouter;
 
 import org.jspecify.annotations.Nullable;
 
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -18,7 +16,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -277,11 +274,7 @@ final class Routes {
     }
 
     private @Nullable String text(String file) {
-        try {
-            return Files.readString(root.resolve(file));
-        } catch (IOException | RuntimeException e) {
-            return null;
-        }
+        return RepoFiles.read(root, file);
     }
 
     // ---- nesting
@@ -311,18 +304,18 @@ final class Routes {
     }
 
     private static @Nullable String fullPath(Item it, @Nullable String above) {
-        String full;
         if (above == null || (it.hasPath && it.path == null)) {
-            full = null;
-        } else if (!it.hasPath) {
-            full = above.endsWith("/*") ? above.substring(0, above.length() - 2) : above;
-        } else if (above.endsWith("/*")) {
-            // a <Routes> further down matches what the splat left, with or without a leading slash
-            full = tidy(above.substring(0, above.length() - 2) + "/" + it.path);
-        } else {
-            full = tidy(it.path.startsWith("/") ? it.path : above + "/" + it.path);
+            return null;
         }
-        return full != null && full.isEmpty() ? "/" : full;
+        boolean splat = above.endsWith("/*");
+        String base = splat ? above.substring(0, above.length() - 2) : above;
+        String full = base;
+        if (it.hasPath) {
+            // a <Routes> further down matches what the splat left, with or without a leading slash
+            boolean whole = !splat && it.path.startsWith("/");
+            full = tidy(whole ? it.path : base + "/" + it.path);
+        }
+        return full.isEmpty() ? "/" : full;
     }
 
     /** The innermost route that holds this one, as a child array for objects. */
@@ -412,7 +405,10 @@ final class Routes {
         boolean plain = name != null && name.matches("[A-Za-z_$][\\w$]*");
         it.linkName = plain ? name : null;
         Resolve.Binding b = plain ? resolve.bind(file, name) : null;
-        it.componentFile = Optional.ofNullable(b).map(Resolve.Binding::file).orElse(null);
+        it.componentFile = null;
+        if (b != null) {
+            it.componentFile = b.file();
+        }
     }
 
     // ---- elements

@@ -5,6 +5,7 @@ import com.dragonsoftworks.javablaze.rules.web.HttpRules;
 
 import org.jspecify.annotations.Nullable;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -231,10 +232,9 @@ final class FileInfo {
             return null;
         }
         // the parser counts bytes
-        byte[] all = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] all = text.getBytes(StandardCharsets.UTF_8);
         Fn f = named.getFirst();
-        return new String(
-                all, f.start(), f.end() - f.start(), java.nio.charset.StandardCharsets.UTF_8);
+        return new String(all, f.start(), f.end() - f.start(), StandardCharsets.UTF_8);
     }
 
     /** The values declared for a name inside a function. */

@@ -1,0 +1,155 @@
+package com.dragonsoftworks.javablaze.index.web;
+
+import org.jspecify.annotations.Nullable;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * The tsconfig and jsconfig files of a repo: {@code baseUrl} and {@code paths}, with what they
+ * extend and reference.
+ */
+final class TsConfigs {
+
+    private static final List<String> NAMES = List.of("tsconfig.json", "jsconfig.json");
+
+    /** How many configs are followed through {@code extends} and {@code references}. */
+    private static final int MAX_DEPTH = 8;
+
+    /** What a config says about import paths; {@code pathsDir} is where its paths table stands. */
+    record Config(@Nullable String baseUrl, Map<String, List<String>> paths, String pathsDir) {}
+
+    private final Path root;
+    private final Map<String, Config> configs = new ConcurrentHashMap<>();
+
+    TsConfigs(Path root) {
+        this.root = Objects.requireNonNull(root);
+    }
+
+    /** The effective config of the nearest tsconfig/jsconfig at or above a folder, or null. */
+    @Nullable Config configFor(String dir) {
+        String d = dir;
+        while (true) {
+            for (String name : NAMES) {
+                String candidate = RepoFiles.in(d, name);
+                if (Files.isRegularFile(root.resolve(candidate))) {
+                    return load(candidate, 0);
+                }
+            }
+            if (d.isEmpty()) {
+                return null;
+            }
+            d = RepoFiles.dir(d);
+        }
+    }
+
+    private @Nullable Config load(String path, int depth) {
+        Config known = configs.get(path);
+        if (known != null) {
+            return known;
+        }
+        String text = RepoFiles.read(root, path);
+        if (text == null || !(Jsonc.parse(text) instanceof Map<?, ?> top)) {
+            return null;
+        }
+        String here = RepoFiles.dir(path);
+        Config inherited = inherited(here, top, depth);
+        Config config =
+                top.get("compilerOptions") instanceof Map<?, ?> options
+                        ? overlay(inherited, own(here, options))
+                        : inherited;
+        configs.put(path, config);
+        return config;
+    }
+
+    /** What a config takes from the configs it extends, and from the projects it references. */
+    private Config inherited(String here, Map<?, ?> top, int depth) {
+        Config inherited = new Config(null, new LinkedHashMap<>(), here);
+        if (depth >= MAX_DEPTH) {
+            return inherited;
+        }
+        for (String name : strings(top.get("extends"))) {
+            Config parent = parentConfig(here, name, depth + 1);
+            if (parent != null) {
+                inherited = overlay(inherited, parent);
+            }
+        }
+        // a solution-style config (files: [], references) keeps its paths in a project it names
+        if (top.get("references") instanceof List<?> refs) {
+            for (Object ref : refs) {
+                Config referenced = ref instanceof Map<?, ?> r ? referenced(here, r, depth) : null;
+                if (referenced != null && inherited.paths().isEmpty()) {
+                    inherited = overlay(inherited, referenced);
+                }
+            }
+        }
+        return inherited;
+    }
+
+    private @Nullable Config referenced(String here, Map<?, ?> ref, int depth) {
+        if (!(ref.get("path") instanceof String path)) {
+            return null;
+        }
+        String target = RepoFiles.join(here, path);
+        if (target == null) {
+            return null;
+        }
+        return load(target.endsWith(".json") ? target : target + "/tsconfig.json", depth + 1);
+    }
+
+    /** What a config file sets itself: a base URL and a whole paths table, each only if present. */
+    private static Config own(String here, Map<?, ?> options) {
+        String baseUrl =
+                options.get("baseUrl") instanceof String b ? RepoFiles.join(here, b) : null;
+        Map<String, List<String>> paths = new LinkedHashMap<>();
+        if (options.get("paths") instanceof Map<?, ?> given) {
+            for (Map.Entry<?, ?> e : given.entrySet()) {
+                paths.put(String.valueOf(e.getKey()), strings(e.getValue()));
+            }
+        }
+        return new Config(baseUrl, paths, here);
+    }
+
+    /** The base with what the over config sets: its base URL, and its paths table whole. */
+    private static Config overlay(Config base, Config over) {
+        boolean paths = !over.paths().isEmpty();
+        return new Config(
+                over.baseUrl() != null ? over.baseUrl() : base.baseUrl(),
+                paths ? over.paths() : base.paths(),
+                paths ? over.pathsDir() : base.pathsDir());
+    }
+
+    /** A string or a list of strings as a list. */
+    private static List<String> strings(@Nullable Object value) {
+        List<String> out = new ArrayList<>();
+        if (value instanceof String one) {
+            out.add(one);
+        } else if (value instanceof List<?> many) {
+            for (Object o : many) {
+                if (o instanceof String str) {
+                    out.add(str);
+                }
+            }
+        }
+        return out;
+    }
+
+    private @Nullable Config parentConfig(String here, String name, int depth) {
+        // a package name (no leading dot) is not read: it lives in node_modules
+        if (!name.startsWith(".")) {
+            return null;
+        }
+        String joined = RepoFiles.join(here, name);
+        if (joined == null) {
+            return null;
+        }
+        String path = joined.endsWith(".json") ? joined : joined + ".json";
+        return Files.isRegularFile(root.resolve(path)) ? load(path, depth) : null;
+    }
+}

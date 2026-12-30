@@ -48,6 +48,22 @@ class EndpointRulesTest {
 
     @BeforeAll
     static void project() throws Exception {
+        springMappings();
+        springLookalikes();
+        jaxRsMappings();
+        jaxRsLookalikes();
+        routes =
+                new Grammar(SourceIndex.build(root, 2))
+                                .answer("entry_points")
+                                .lines()
+                                .filter(l -> l.contains(" -> "))
+                                .map(l -> l.strip().split("  ")[1])
+                                .collect(Collectors.toCollection(TreeSet::new))
+                                .stream()
+                                .collect(Collectors.joining("\n"));
+    }
+
+    private static void springMappings() throws IOException {
         for (Map.Entry<String, String> v : SPRING_VERBS.entrySet()) {
             String n = v.getKey();
             source(
@@ -89,6 +105,10 @@ class EndpointRulesTest {
                         + "  @org.springframework.web.bind.annotation.PostMapping(\"/qualified\")"
                         + " String m() { return \"\"; }\n"
                         + "}\n");
+    }
+
+    /** Annotations that are no routes: another import, none, or a client. */
+    private static void springLookalikes() throws IOException {
         source(
                 "sp/SpWrongImport.java",
                 "package sp;\n"
@@ -115,6 +135,9 @@ class EndpointRulesTest {
                         + "import org.springframework.web.bind.annotation.GetMapping;\n"
                         + "@FeignClient(name = \"x\")\npublic interface SpFeign {\n"
                         + "  @GetMapping(\"/feign\") String m();\n}\n");
+    }
+
+    private static void jaxRsMappings() throws IOException {
         for (String verb : JAXRS_VERBS) {
             for (String pkg : List.of("jakarta", "javax")) {
                 String cls = "Rs" + pkg + verb;
@@ -136,6 +159,9 @@ class EndpointRulesTest {
                                 + "\")\n  public String m() { return \"\"; }\n}\n");
             }
         }
+    }
+
+    private static void jaxRsLookalikes() throws IOException {
         source(
                 "rs/RsBare.java",
                 "package rs;\nimport jakarta.ws.rs.GET;\npublic class RsBare {\n"
@@ -163,15 +189,6 @@ class EndpointRulesTest {
                         + "public class RsOnDemand {\n"
                         + "  @GET public String m() { return \"\"; }\n"
                         + "}\n");
-        routes =
-                new Grammar(SourceIndex.build(root, 2))
-                                .answer("entry_points")
-                                .lines()
-                                .filter(l -> l.contains(" -> "))
-                                .map(l -> l.strip().split("  ")[1])
-                                .collect(Collectors.toCollection(TreeSet::new))
-                                .stream()
-                                .collect(Collectors.joining("\n"));
     }
 
     private static void has(String route) {

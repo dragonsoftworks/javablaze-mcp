@@ -8,8 +8,6 @@ import com.dragonsoftworks.javablaze.rules.web.Fold;
 
 import org.jspecify.annotations.Nullable;
 
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -115,13 +113,10 @@ public final class PathRefs {
             String file,
             Map<String, List<Route>> byPath,
             List<Sent> sent) {
-        String text;
-        try {
-            text = Files.readString(root.resolve(file));
-        } catch (IOException | RuntimeException e) {
-            return List.of();
-        }
-        return quoted(file, text) ? read(syntax, file, text, byPath, sent) : List.of();
+        String text = RepoFiles.read(root, file);
+        return text != null && quoted(file, text)
+                ? read(syntax, file, text, byPath, sent)
+                : List.of();
     }
 
     /** Cheap prefilter: parse only a script file that holds a quoted slash. */

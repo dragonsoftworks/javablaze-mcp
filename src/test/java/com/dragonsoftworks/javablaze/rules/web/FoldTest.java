@@ -14,18 +14,20 @@ import java.util.Map;
 /** Folding a web expression to its string, or to nothing. */
 class FoldTest {
 
-    private static final Fold.Scope SCOPE =
-            new Fold.Scope() {
-                @Override
-                public String value(String name) {
-                    return Map.of("API", "/api", "NUM", "").get(name);
-                }
+    private static final Fold.Scope SCOPE = new Names();
 
-                @Override
-                public String member(String object, String property) {
-                    return "C".equals(object) && "ORDERS".equals(property) ? "/orders" : null;
-                }
-            };
+    /** Knows {@code API}, an empty {@code NUM} and {@code C.ORDERS}. */
+    private static final class Names implements Fold.Scope {
+        @Override
+        public String value(String name) {
+            return Map.of("API", "/api", "NUM", "").get(name);
+        }
+
+        @Override
+        public String member(String object, String property) {
+            return "C".equals(object) && "ORDERS".equals(property) ? "/orders" : null;
+        }
+    }
 
     /** The initialiser of {@code const x = <expr>;}. */
     private static String fold(String expr) {

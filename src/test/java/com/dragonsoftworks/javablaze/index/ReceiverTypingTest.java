@@ -11,6 +11,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
@@ -42,33 +43,37 @@ class ReceiverTypingTest {
         return out;
     }
 
-    /** As {@link #callersOf}, but the site must also bind to the target among its overloads. */
-    private List<Integer> boundTo(String owner, String name, String... sources) throws Exception {
-        write(sources);
-        SourceIndex index = SourceIndex.build(root, 1);
-        ReceiverTyping typing = new ReceiverTyping(index);
-        FMethod target =
-                index.methodsByName.get(name).stream()
-                        .filter(m -> m.owner.simple.equals(owner))
-                        .findFirst()
-                        .orElseThrow();
-        List<Integer> out = new ArrayList<>();
-        for (Site s : index.sites(name)) {
-            boolean near =
-                    typing.resolve(s).candidates().stream()
-                            .anyMatch(
-                                    c -> typing.reaches(c, target) || typing.overloadOf(c, target));
-            if (near && typing.bindOverload(s, target, List.of(target)).binds()) {
-                out.add(s.line);
-            }
-        }
-        out.sort(null);
-        return out;
+    /** Whether a site credits a method. */
+    private interface Credit {
+        boolean given(ReceiverTyping typing, Site site, FMethod target);
     }
 
     /** The lines of the sites of that name that credit the method of that owner. */
     private List<Integer> callersOf(String owner, String name, String... sources) throws Exception {
         write(sources);
+        return lines(
+                owner,
+                name,
+                (typing, site, target) ->
+                        typing.resolve(site).candidates().stream()
+                                .anyMatch(c ->
+                                        typing.reaches(c, target)
+                                                && typing.dispatchesTo(site, c, target)));
+    }
+
+    /** As {@link #callersOf}, but the site must also bind to the target among its overloads. */
+    private List<Integer> boundTo(String owner, String name, String... sources) throws Exception {
+        write(sources);
+        return lines(owner, name, ReceiverTypingTest::binds);
+    }
+
+    private static boolean binds(ReceiverTyping typing, Site site, FMethod target) {
+        return typing.resolve(site).candidates().stream()
+                        .anyMatch(c -> typing.reaches(c, target) || typing.overloadOf(c, target))
+                && typing.bindOverload(site, target, List.of(target)).binds();
+    }
+
+    private List<Integer> lines(String owner, String name, Credit credit) throws Exception {
         SourceIndex index = SourceIndex.build(root, 1);
         ReceiverTyping typing = new ReceiverTyping(index);
         FMethod target =
@@ -76,18 +81,11 @@ class ReceiverTypingTest {
                         .filter(m -> m.owner.simple.equals(owner))
                         .findFirst()
                         .orElseThrow();
-        List<Integer> out = new ArrayList<>();
-        for (Site s : index.sites(name)) {
-            boolean hit =
-                    typing.resolve(s).candidates().stream()
-                            .anyMatch(c ->
-                                    typing.reaches(c, target) && typing.dispatchesTo(s, c, target));
-            if (hit) {
-                out.add(s.line);
-            }
-        }
-        out.sort(null);
-        return out;
+        return index.sites(name).stream()
+                .filter(s -> credit.given(typing, s, target))
+                .map(s -> s.line)
+                .sorted()
+                .toList();
     }
 
     @Test
@@ -256,7 +254,7 @@ class ReceiverTypingTest {
                             + "  ArgumentCaptor.forClass(Order.class).getValue().ship();\n"
                             + " }\n"
                             + "}");
-        assertEquals(java.util.Collections.nCopies(5, "Order.ship()"), got);
+        assertEquals(Collections.nCopies(5, "Order.ship()"), got);
     }
 
     @Test
