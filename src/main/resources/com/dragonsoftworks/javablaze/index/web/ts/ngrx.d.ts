@@ -39,6 +39,15 @@ export declare function createReducer<S>(initial: S, ...ons: ReducerTypes<S>[]):
 
 export declare function entityConfig<C>(config: C): C;
 
+export interface RxMethod<T> {
+  (input: T | Signal<T> | Observable<T>, config?: any): any;
+  destroy(): void;
+}
+export declare function rxMethod<T>(
+  generator: (source: Observable<T>) => Observable<unknown>,
+  config?: any,
+): RxMethod<T>;
+
 export declare class Actions<A> extends Observable<A> {}
 export declare function ofType<C>(...creators: C[]): OperatorFunction<any, ReturnType<C>>;
 export declare function concatLatestFrom<T, R>(

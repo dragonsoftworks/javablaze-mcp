@@ -534,6 +534,32 @@ class WebAngularTypesTest {
         assertEquals(Set.of(11, 12), lines(g, "Hooked.late", "code.ts"));
     }
 
+    @Test
+    void theMethodOfAStreamTakesItsType(@TempDir Path root) throws Exception {
+        Grammar g =
+                code(
+                        root,
+                        """
+                        import { signalStore, withMethods } from '@ngrx/signals';
+                        import { rxMethod } from '@ngrx/signals/rxjs-interop';
+                        import { map, of, pipe, switchMap, tap } from 'rxjs';
+                        import { Line } from './line';
+                        export const Store = signalStore(
+                          withMethods(() => ({
+                            log: rxMethod<Line>(pipe(tap(l => console.log(l.total)))),
+                            load: rxMethod<Line[]>(pipe(
+                              switchMap(all => of(all[0])),
+                              tap({ next: l => l.total }),
+                              map(l => l.total))),
+                            one: rxMethod<Line>(lines$ => lines$.pipe(tap(l => l.total))),
+                          })),
+                          withMethods((store) => ({ again() { store.log({ id: 1, total: 2 }); store.log.destroy(); } })),
+                        );
+                        """);
+        assertEquals(Set.of(7, 10, 11, 12, 14), lines(g, "Line.total", "code.ts"));
+        assertEquals(Set.of(14), lines(g, "Store.log", "code.ts"));
+    }
+
     /** A project of one file beside the lines. */
     private static Grammar code(Path root, String text) throws Exception {
         Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");

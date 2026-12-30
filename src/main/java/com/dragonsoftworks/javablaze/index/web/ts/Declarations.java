@@ -42,6 +42,7 @@ final class Declarations {
                     Map.entry("@ngrx/effects", NGRX),
                     Map.entry("@ngrx/operators", NGRX),
                     Map.entry("@ngrx/signals/entities", NGRX),
+                    Map.entry("@ngrx/signals/rxjs-interop", NGRX),
                     Map.entry("@ngrx/store", NGRX),
                     Map.entry("@tanstack/react-query", QUERY),
                     Map.entry("axios", PATH + "axios.d.ts"),
