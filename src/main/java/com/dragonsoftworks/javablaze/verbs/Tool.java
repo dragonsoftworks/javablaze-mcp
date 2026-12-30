@@ -89,11 +89,10 @@ public enum Tool {
                     + " `Order.{place,cancel}` names two members.",
             null,
             "Reads code: use it instead of `cat`, `sed -n`, `head` or a file read of any .java, .ts"
-                    + " or .html file, tests and their helpers too. For `cat a/Order.java` ask"
-                    + " `a/Order.java`, for `sed -n '10,80p' a/Order.java` ask"
-                    + " `a/Order.java:10-80`, for `grep -n 'class Order'` ask `Order`. Ask for all"
-                    + " you want to read in one call. Lines are numbered, to edit from. A file or"
-                    + " type of up to "
+                + " or .html file, tests and their helpers too. For `cat a/Order.java` ask"
+                + " `a/Order.java`, for `sed -n '10,80p' a/Order.java` ask `a/Order.java:10-80` or"
+                + " `Order:10-80`, for `grep -n 'class Order'` ask `Order`. Ask for all you want to"
+                + " read in one call. Lines are numbered, to edit from. A file or type of up to "
                     + Source.SHORT
                     + " lines comes whole, a file with its imports; a longer one as an outline,"
                     + " members with signatures and doc sentences, and the call that gives all its"
