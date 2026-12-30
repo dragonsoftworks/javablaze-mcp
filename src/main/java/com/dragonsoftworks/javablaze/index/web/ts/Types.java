@@ -135,7 +135,7 @@ final class Types {
             case "new_expression" -> created(e);
             case "await_expression" -> unwrap(of(e.first()), "Promise");
             case "parenthesized_expression", "non_null_expression" -> of(e.first());
-            case "sequence_expression" -> of(e.first());
+            case "sequence_expression" -> of(e.parts().get(e.parts().size() - 1));
             case "as_expression" -> {
                 List<Node> p = e.parts();
                 yield p.size() < 2 ? of(e.first()) : type(p.get(1), NO_ENV);

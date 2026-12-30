@@ -391,13 +391,21 @@ final class Library {
         }
         Ty a = e.arg(0);
         return switch (e.name()) {
-            case "Array" -> list(types, e, name, args);
+            case "Array" -> list(types, e, name, call, args);
             case "Map" -> mapCall(e, name);
-            case "Set" -> when("values", name, Types.ext("Array", a));
+            case "Set" -> setCall(a, name);
             case "Signal" -> SAME_SIGNAL.contains(name) ? e : null;
             case "Promise" -> promiseCall(types, e, name, args);
             case "Injector", "EnvironmentInjector", "library:TestBed", "TestBed" ->
                     injectorCall(types, e, name, args);
+            default -> null;
+        };
+    }
+
+    private static @Nullable Ty setCall(@Nullable Ty a, String name) {
+        return switch (name) {
+            case "values", "keys" -> Types.ext("Array", a);
+            case "entries" -> Types.ext("Array", Types.tuple(a, a));
             default -> null;
         };
     }
@@ -434,7 +442,8 @@ final class Library {
         return args.isEmpty() ? null : Types.instance(types.of(args.get(0)));
     }
 
-    private static @Nullable Ty list(Types types, Ty.Ext e, String name, List<Node> args) {
+    private static @Nullable Ty list(
+            Types types, Ty.Ext e, String name, Node call, List<Node> args) {
         if (SAME_LIST.contains(name)) {
             return e;
         }
@@ -451,10 +460,19 @@ final class Library {
             case "flat" -> Types.ext("Array", types.element(e.arg(0), null));
             case "values" -> e;
             case "entries" -> Types.ext("Array", Types.tuple(Types.ext("number"), e.arg(0)));
-            case "reduce" -> args.size() > 1 ? types.of(args.get(1)) : e.arg(0);
+            case "reduce", "reduceRight" -> gathered(types, e, call, args);
             case "join" -> Types.ext("string");
             default -> null;
         };
+    }
+
+    /** What a reduce gathers: the type it writes, else the start, else an item. */
+    private static @Nullable Ty gathered(Types types, Ty.Ext e, Node call, List<Node> args) {
+        List<Ty> given = types.typeArguments(call);
+        if (!given.isEmpty()) {
+            return given.get(0);
+        }
+        return args.size() > 1 ? types.of(args.get(1)) : e.arg(0);
     }
 
     /** What a method of a library value hands to the callback at a place. */
@@ -472,7 +490,7 @@ final class Library {
         }
         Ty a = e.arg(0);
         return switch (e.name()) {
-            case "Array" -> listArgument(types, e, name, args, at);
+            case "Array" -> listArgument(types, e, name, call, args, at);
             case "Set" -> "forEach".equals(name) ? callback(a, a) : when("add", name, a);
             case "Map" -> mapArgument(e, name, at);
             case "Signal" -> signalArgument(a, name);
@@ -482,10 +500,10 @@ final class Library {
     }
 
     private static @Nullable Ty listArgument(
-            Types types, Ty.Ext e, String name, List<Node> args, int at) {
+            Types types, Ty.Ext e, String name, Node call, List<Node> args, int at) {
         Ty a = e.arg(0);
-        if ("reduce".equals(name)) {
-            return callback(args.size() > 1 ? types.of(args.get(1)) : a, a);
+        if ("reduce".equals(name) || "reduceRight".equals(name)) {
+            return callback(gathered(types, e, call, args), a);
         }
         if (ITEM_TAKERS.contains(name)) {
             return a;

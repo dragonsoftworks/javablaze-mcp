@@ -5,8 +5,8 @@ import com.dragonsoftworks.javablaze.index.web.ts.Values.Arr;
 import com.dragonsoftworks.javablaze.index.web.ts.Values.Cls;
 import com.dragonsoftworks.javablaze.index.web.ts.Values.Field;
 import com.dragonsoftworks.javablaze.index.web.ts.Values.Fun;
+import com.dragonsoftworks.javablaze.index.web.ts.Values.Num;
 import com.dragonsoftworks.javablaze.index.web.ts.Values.Obj;
-import com.dragonsoftworks.javablaze.index.web.ts.Values.Str;
 import com.dragonsoftworks.javablaze.index.web.ts.Values.Value;
 import com.dragonsoftworks.javablaze.model.web.UiRoute;
 
@@ -289,13 +289,23 @@ final class Screens {
             List<String> inherited,
             boolean notMounted,
             Set<UiRoute> sink) {
-        String full = base;
-        if (o.fields().containsKey("path")) {
-            if (!(values.member(o, "path") instanceof Str s)) {
-                return;
-            }
-            full = tidy(base + "/" + s.text());
+        if (!o.fields().containsKey("path")) {
+            at(base, o, depth, inherited, notMounted, sink);
         }
+        Value written = values.member(o, "path");
+        for (String path : written instanceof Num ? List.<String>of() : Values.texts(written)) {
+            at(tidy(base + "/" + path), o, depth, inherited, notMounted, sink);
+        }
+    }
+
+    /** The rows of a route at one of its full paths. */
+    private void at(
+            String full,
+            Obj o,
+            int depth,
+            List<String> inherited,
+            boolean notMounted,
+            Set<UiRoute> sink) {
         List<String> self = merge(inherited, guardNames(o, OWN_GUARDS));
         List<String> children = merge(inherited, guardNames(o, CHILD_GUARDS));
         shown(o, "component", values.member(o, "component"), full, self, notMounted, sink);
