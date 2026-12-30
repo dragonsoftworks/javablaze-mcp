@@ -170,6 +170,49 @@ class WebLibraryTypesTest {
     }
 
     @Test
+    void classicNgrxActionsAndFeaturesCarryTheirTypes(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(
+                root,
+                "web/src/code.ts",
+                """
+                import { createActionGroup, createFeature, createReducer, emptyProps, on, props, Store } from '@ngrx/store';
+                import { Actions, createEffect, ofType } from '@ngrx/effects';
+                import { map } from 'rxjs';
+                export interface Wallet { currency: string; }
+                export interface WalletState { wallets: Wallet[]; loading: boolean; }
+                export const WalletActions = createActionGroup({
+                  source: 'Wallets',
+                  events: {
+                    Loaded: props<{ wallets: Wallet[] }>(),
+                    Cleared: emptyProps(),
+                  },
+                });
+                const initialState: WalletState = { wallets: [], loading: false };
+                export const walletsReducer = createReducer(
+                  initialState,
+                  on(WalletActions.loaded, (state, { wallets }) => ({ ...state, wallets })),
+                );
+                export const walletsFeature = createFeature({ name: 'wallets', reducer: walletsReducer });
+                export class WalletReader {
+                  constructor(private store: Store) {}
+                  currencies() { return this.store.selectSignal(walletsFeature.selectWallets)()[0]?.currency; }
+                }
+                export class Effects {
+                  constructor(private actions$: Actions) {}
+                  load$ = createEffect(() => this.actions$.pipe(
+                    ofType(WalletActions.loaded),
+                    map(({ wallets }) => wallets[0].currency),
+                  ));
+                }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String currency = FlatRows.of(g.answer("used_by Wallet.currency"));
+        assertTrue(currency.contains("code.ts:21"), currency);
+        assertTrue(currency.contains("code.ts:27"), currency);
+    }
+
+    @Test
     void everyCaseUsesTheMemberOfTheTypeThatFlows(@TempDir Path root) throws Exception {
         Grammar g = cases(root, HEAD, CASES);
         assertEquals("", missed(g, CASES, "Line.t"));

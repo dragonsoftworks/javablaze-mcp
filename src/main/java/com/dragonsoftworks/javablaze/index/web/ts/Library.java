@@ -133,6 +133,8 @@ final class Library {
             case "computed" -> signal(typed != null ? typed : types.returnedBy(args, 0));
             case "untracked", "runInInjectionContext" -> ran(types, args, first);
             case "getState" -> args.isEmpty() ? null : state(types.of(args.get(0)));
+            case "createActionGroup" -> NgRx.actionGroup(call, args);
+            case "createFeature" -> NgRx.feature(types, args);
             case SignalStore.STORE -> store(types, call);
             default -> null;
         };
