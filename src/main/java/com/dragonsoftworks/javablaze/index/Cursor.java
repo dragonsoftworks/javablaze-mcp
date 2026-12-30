@@ -18,6 +18,7 @@ final class Cursor {
     final char[] src;
     private final int[] lineEnds;
     final Map<String, String> consts = new HashMap<>();
+    final Map<FType, Map<String, ArgExpr>> constDefs = new HashMap<>();
     final List<FType> types = new ArrayList<>();
     final List<Ctx> contexts = new ArrayList<>();
 

@@ -159,6 +159,28 @@ final class DeclarationReader {
         t.superPaths.add(Names.typePath(ref));
     }
 
+    private void captureConst(FType t, TypeDeclaration td, FieldDeclaration f, String name) {
+        if (!stringConst(f, td)) {
+            return;
+        }
+        cursor.constDefs
+                .computeIfAbsent(t, k -> new HashMap<>())
+                .put(name, ArgExpr.of(f.initialization, cursor.src));
+    }
+
+    /**
+     * A final String field with an initializer, or an interface field, which is implicitly final.
+     */
+    private static boolean stringConst(FieldDeclaration f, TypeDeclaration td) {
+        boolean inInterface = TypeDeclaration.kind(td.modifiers) == TypeDeclaration.INTERFACE_DECL;
+        boolean isFinal = (f.modifiers & ClassFileConstants.AccFinal) != 0 || inInterface;
+        return isFinal
+                && f.initialization != null
+                && f.type != null
+                && f.type.dimensions() == 0
+                && "String".equals(Names.typeName(f.type));
+    }
+
     /** The access the modifiers state, else the one the language gives there. */
     private static Access access(int modifiers, Access unwritten) {
         if ((modifiers & ClassFileConstants.AccPrivate) != 0) {
@@ -202,6 +224,7 @@ final class DeclarationReader {
             if (member != null) {
                 addAnnotations(member.annotationLines(), f.annotations);
             }
+            captureConst(t, td, f, name);
             if (constant) {
                 continue;
             }
@@ -374,6 +397,7 @@ final class DeclarationReader {
         for (Argument a : md.arguments) {
             boolean array = a.type.dimensions() > 0 && !a.isVarArgs();
             m.params.add(Names.typeName(a.type) + (array ? "[]" : ""));
+            m.paramNames.add(new String(a.name));
             m.paramArgs.add(Names.typeArgs(a.type));
             m.writtenParams.add(written(a.type, m.params.get(m.params.size() - 1)));
             Map<String, Integer> annotations = new HashMap<>();

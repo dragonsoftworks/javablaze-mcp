@@ -178,7 +178,6 @@ public final class Join {
             return false;
         }
         boolean unknownFacesLiteral = false;
-        boolean literalFacesWildcard = false;
         for (int i = 0; i < path.size(); i++) {
             String a = path.get(i);
             String b = candidate.segments().get(i);
@@ -186,16 +185,15 @@ public final class Join {
                 return false;
             }
             unknownFacesLiteral |= wildcard(a) && !wildcard(b);
-            literalFacesWildcard |= !wildcard(a) && wildcard(b);
         }
-        // each side hides what the other states: the route cannot be told from a coincidence
-        return !(unknownFacesLiteral && literalFacesWildcard);
+        // an unknown part stands for a path variable, never for a literal route segment
+        return !unknownFacesLiteral;
     }
 
     /**
      * The path with every wildcard segment as {@code {}}, or null when it has no literal segment.
      */
-    static @Nullable String normal(String path) {
+    public static @Nullable String normal(String path) {
         if (!path.startsWith("/") || path.contains("?") || path.contains("#")) {
             return null;
         }

@@ -15,6 +15,10 @@ public final class FMethod {
     public FType owner;
     public String name;
     public final List<String> params = new ArrayList<>();
+
+    /** The parameter names as declared, parallel to {@link #params}. */
+    public final List<String> paramNames = new ArrayList<>();
+
     public String ret;
 
     /** How the method is declared; null when not known, which counts as reachable. */
