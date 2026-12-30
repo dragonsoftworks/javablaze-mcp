@@ -219,10 +219,13 @@ public final class SpringRules {
                             + "ManagedBean");
 
     /** The method annotation that declares a bean. */
-    public static final Set<String> BEAN_METHODS = Set.of("Bean");
+    public static final String BEAN = "Bean";
 
     /** The annotation that marks a bean as the primary candidate by type. */
     public static final String PRIMARY = "Primary";
+
+    /** Annotations that put a bean before or behind others of its type, whatever its name. */
+    public static final Set<String> RANKS = Set.of("Priority", "Fallback");
 
     /** Annotations that pick a bean by name on an injected field. */
     public static final Set<String> WIRE_NAMERS = Set.of("Resource", "Qualifier", "Named");

@@ -341,6 +341,16 @@ final class TypeScope {
                                         .anyMatch(i -> unknownSuper(a, i)));
     }
 
+    /**
+     * Whether a type outside the sources, known by name, may be above a source type unwritten: one
+     * that the language adds, or any when a supertype is unknown.
+     */
+    boolean mayExtendOutside(FType t, String outside) {
+        return IMPLICIT_OUTSIDE_SUPERS.contains(outside)
+                || t.isEnum && "Comparable".equals(outside)
+                || hasUnknownSuper(t);
+    }
+
     private boolean unknownSuper(FType t, int at) {
         String path = t.superPaths.get(at);
         return path != null

@@ -5,6 +5,8 @@ import com.dragonsoftworks.javablaze.model.Ctx;
 import com.dragonsoftworks.javablaze.model.FMember;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
+import com.dragonsoftworks.javablaze.model.Marker;
+import com.dragonsoftworks.javablaze.model.Wire;
 import com.dragonsoftworks.javablaze.rules.Lombok;
 import com.dragonsoftworks.javablaze.rules.MapStruct;
 import com.dragonsoftworks.javablaze.rules.spring.BeanNames;
@@ -55,8 +57,7 @@ final class DeclarationReader {
         cursor.consts.putAll(Literals.consts(td, cursor.src));
         binder.typeKeys(t, td);
         t.beanName = SpringRules.beanName(td.annotations, cursor.src, t.simple);
-        t.beanNames.addAll(
-                BeanNames.classBeanNames(td.annotations, cursor.src, cursor.consts::get, t.simple));
+        t.markers.addAll(markers(td.annotations));
         t.channel = SpringRules.channel(td.annotations, cursor.src, cursor.consts::get);
         addFields(t, td);
         cursor.types.add(t);
@@ -86,6 +87,19 @@ final class DeclarationReader {
         }
     }
 
+    /** What the annotations of a field or record component ask of its bean. */
+    private void addWire(FType t, String field, Annotation[] anns) {
+        if (anns != null) {
+            t.wires
+                    .computeIfAbsent(field, k -> new ArrayList<>())
+                    .add(new Wire(field, markers(anns), null));
+        }
+    }
+
+    private List<Marker> markers(Annotation[] anns) {
+        return BeanNames.markers(anns, cursor.src, cursor.consts::get);
+    }
+
     private void addRecordComponentAnnotations(FType t, TypeDeclaration td) {
         if (td.recordComponents == null) {
             return;
@@ -97,6 +111,7 @@ final class DeclarationReader {
             FMember m = t.member(new String(rc.name));
             if (m != null) {
                 addAnnotations(m.annotationLines(), rc.annotations);
+                addWire(t, m.name(), rc.annotations);
             }
         }
     }
@@ -271,11 +286,7 @@ final class DeclarationReader {
             t.writtenTypes.putIfAbsent(name, f.type.toString());
             addState(t, f, name);
             binder.field(t, f);
-            String wire =
-                    SpringRules.writtenName(f.annotations, SpringRules.WIRE_NAMERS, cursor.src);
-            if (wire != null) {
-                t.wires.put(name, wire);
-            }
+            addWire(t, name, f.annotations);
         }
     }
 
@@ -392,9 +403,6 @@ final class DeclarationReader {
             m.retArgs = m.ret == null ? List.of() : Names.typeArgs(mdd.returnType);
         }
         addParams(m, md);
-        if (md instanceof ConstructorDeclaration) {
-            addParamWires(t, m);
-        }
         if (md instanceof ConstructorDeclaration
                 && td.recordComponents != null
                 && md.arguments == null) {
@@ -418,11 +426,8 @@ final class DeclarationReader {
         m.annotations.addAll(Names.annotationNames(md.annotations));
         m.valueLiteral = SpringRules.valueLiteral(md.annotations, cursor.src);
         addAnnotations(m.annotationLines, md.annotations);
-        if (m.annotations.contains("Bean")) {
-            t.beanMethods.put(
-                    m.name,
-                    BeanNames.methodBeanNames(
-                            md.annotations, cursor.src, cursor.consts::get, m.name));
+        if (m.annotations.contains(SpringRules.BEAN)) {
+            m.markers.addAll(markers(md.annotations));
         }
         m.mappings.addAll(MapStruct.mappings(md.annotations, cursor.consts::get, cursor.src));
         m.inheritInverse = MapStruct.inheritInverse(md.annotations, cursor.consts::get, cursor.src);
@@ -453,21 +458,12 @@ final class DeclarationReader {
             Map<String, Integer> annotations = new HashMap<>();
             addAnnotations(annotations, a.annotations);
             m.paramAnnotations.add(annotations);
-            String wire =
-                    SpringRules.writtenName(a.annotations, SpringRules.WIRE_NAMERS, cursor.src);
-            if (wire != null) {
-                m.paramWires.put(m.paramNames.get(m.paramNames.size() - 1), wire);
+            if (a.annotations != null) {
+                m.paramMarkers.put(new String(a.name), markers(a.annotations));
             }
             observed(m, a);
         }
         m.varargs = md.arguments[md.arguments.length - 1].isVarArgs();
-    }
-
-    /** A constructor parameter qualifier picks the bean its same-named field receives. */
-    private void addParamWires(FType t, FMethod m) {
-        for (Map.Entry<String, String> e : m.paramWires.entrySet()) {
-            t.wires.putIfAbsent(e.getKey(), e.getValue());
-        }
     }
 
     /** A CDI observer marks its parameter, not the method: the method then listens to that type. */

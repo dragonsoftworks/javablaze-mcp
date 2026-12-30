@@ -1,24 +1,23 @@
 package com.dragonsoftworks.javablaze.rules.spring;
 
+import com.dragonsoftworks.javablaze.model.Marker;
 import com.dragonsoftworks.javablaze.rules.support.Literals;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import org.eclipse.jdt.internal.compiler.ast.Annotation;
+import org.eclipse.jdt.internal.compiler.ast.ArrayInitializer;
+import org.eclipse.jdt.internal.compiler.ast.Expression;
 import org.eclipse.jdt.internal.compiler.ast.MemberValuePair;
-import org.eclipse.jdt.internal.compiler.ast.NormalAnnotation;
-import org.eclipse.jdt.internal.compiler.ast.SingleMemberAnnotation;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.LinkedHashSet;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.function.UnaryOperator;
 
-/** The bean names a Spring class, {@code @Bean} method or annotation carries. */
+/** The bean name a Spring class has, and the annotations that name or pick a bean. */
 public final class BeanNames {
-
-    private static final Set<String> QUALIFIERS = Set.of("Qualifier");
 
     private BeanNames() {}
 
@@ -34,74 +33,39 @@ public final class BeanNames {
         return defaultBeanName(simple);
     }
 
-    /** All names the class's stereotype, explicit names and qualifiers give its bean. */
-    public static List<String> classBeanNames(
-            Annotation[] anns, char[] src, UnaryOperator<String> consts, String simple) {
-        Set<String> out = new LinkedHashSet<>();
-        List<String> explicit = writtenNames(anns, SpringRules.BEAN_NAMERS, src, consts);
-        if (explicit.isEmpty()) {
-            addDefaultBeanName(anns, simple, out);
-        } else {
-            out.addAll(explicit);
-        }
-        out.addAll(writtenNames(anns, QUALIFIERS, src, consts));
-        return new ArrayList<>(out);
-    }
-
-    private static void addDefaultBeanName(Annotation[] anns, String simple, Set<String> out) {
-        if (!hasStereotype(anns)) {
-            return;
-        }
-        String name = defaultBeanName(simple);
-        if (name != null) {
-            out.add(name);
-        }
-    }
-
-    /** All names a {@code @Bean} method declares, else its method name, and its qualifiers. */
-    public static List<String> methodBeanNames(
-            Annotation[] anns, char[] src, UnaryOperator<String> consts, String methodName) {
-        Set<String> out = new LinkedHashSet<>();
-        List<String> explicit = writtenNames(anns, SpringRules.BEAN_METHODS, src, consts);
-        if (explicit.isEmpty()) {
-            out.add(methodName);
-        }
-        out.addAll(explicit);
-        out.addAll(writtenNames(anns, QUALIFIERS, src, consts));
-        return new ArrayList<>(out);
-    }
-
-    /** The names an annotation of the catalog carries in its value or name member. */
-    public static List<String> writtenNames(
-            Annotation[] anns, Set<String> catalog, char[] src, UnaryOperator<String> consts) {
-        List<String> out = new ArrayList<>();
+    /** The annotations as written, with the values of their members. */
+    public static List<Marker> markers(
+            Annotation[] anns, char[] src, UnaryOperator<String> consts) {
         if (anns == null) {
-            return out;
+            return List.of();
         }
+        List<Marker> out = new ArrayList<>();
         for (Annotation a : anns) {
-            String name = Names.annotationName(a);
-            if (name != null && catalog.contains(name)) {
-                addNames(a, src, consts, out);
+            String path = Names.typePath(a.type);
+            if (path != null) {
+                Map<String, List<String>> values = new HashMap<>();
+                for (MemberValuePair p : a.memberValuePairs()) {
+                    if (p.value != null) {
+                        values.put(new String(p.name), values(p.value, src, consts));
+                    }
+                }
+                out.add(new Marker(path, values));
             }
         }
         return out;
     }
 
-    private static void addNames(
-            Annotation a, char[] src, UnaryOperator<String> consts, List<String> out) {
-        if (a instanceof SingleMemberAnnotation sm) {
-            Literals.strings(sm.memberValue, consts, src, out);
-            return;
+    private static List<String> values(Expression e, char[] src, UnaryOperator<String> consts) {
+        if (e instanceof ArrayInitializer ai) {
+            return ai.expressions == null
+                    ? List.of()
+                    : Arrays.stream(ai.expressions)
+                            .flatMap(x -> values(x, src, consts).stream())
+                            .toList();
         }
-        if (!(a instanceof NormalAnnotation na) || na.memberValuePairs == null) {
-            return;
-        }
-        for (MemberValuePair p : na.memberValuePairs) {
-            String name = new String(p.name);
-            if ("value".equals(name) || "name".equals(name)) {
-                Literals.strings(p.value, consts, src, out);
-            }
-        }
+        String known = Literals.concat(e, consts, src);
+        String text = new String(src, e.sourceStart, e.sourceEnd - e.sourceStart + 1);
+        return List.of(known == null ? text : Marker.quoted(known));
     }
 
     private static boolean hasStereotype(Annotation[] anns) {

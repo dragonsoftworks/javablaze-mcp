@@ -97,8 +97,11 @@ public final class FMethod {
     /** The annotations written on each parameter, by the same names as #annotationLines. */
     public final List<Map<String, Integer>> paramAnnotations = new ArrayList<>();
 
-    /** The bean name written on each annotated parameter, by parameter name. */
-    public final Map<String, String> paramWires = new HashMap<>();
+    /** The annotations of each annotated parameter with their values, by parameter name. */
+    public final Map<String, List<Marker>> paramMarkers = new HashMap<>();
+
+    /** The annotations of a {@code @Bean} method with their values; empty for other methods. */
+    public final List<Marker> markers = new ArrayList<>();
 
     /** What the body of a {@code @Bean} method returns, and where; empty for other methods. */
     public final List<Returned> returned = new ArrayList<>();

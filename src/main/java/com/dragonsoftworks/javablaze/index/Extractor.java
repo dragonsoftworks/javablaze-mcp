@@ -192,7 +192,7 @@ final class Extractor extends TypeVisitor {
                         ? new Unknown()
                         : ExpressionReader.declaredOrArray(md.returnType);
         FMethod m = cursor.ctx().method;
-        boolean bean = m != null && m.owner.beanMethods.containsKey(m.name);
+        boolean bean = m != null && m.annotations.contains(SpringRules.BEAN);
         returned.push(new Body(wanted, bean ? m : null));
         return true;
     }
