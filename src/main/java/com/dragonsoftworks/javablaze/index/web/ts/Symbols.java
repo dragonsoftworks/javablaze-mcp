@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /** The TypeScript declarations of a project by name, and the places that use one. */
 public final class Symbols {
@@ -67,7 +68,7 @@ public final class Symbols {
 
     public Symbols(Syntax syntax, Path root, List<String> files, List<String> tests) {
         this.syntax = syntax;
-        this.project = new Project(syntax, new Resolve(syntax, root), root, files, tests);
+        this.project = new Project(syntax, new Resolve(syntax, root, Stream.concat(files.stream(), tests.stream()).toList()), root, files, tests);
         this.types = new Types(project);
         this.components = new Components(project, types);
     }

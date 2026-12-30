@@ -2,6 +2,8 @@
 // type checker and the app's own route table. It asks over MCP, as an agent does.
 //   node corpus/audit/audit-web.mjs JAR ROOT [misses per group] [group]
 // ROOT/frontend needs its node_modules. Generated client files are declarations here, never users.
+// OVERLAY=<folder>: ROOT keeps its frontend in parts; the folder holds them put together as frontend/, and parts.json
+// names the part each file was copied from. TypeScript reads the whole, javablaze the parts.
 import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
@@ -9,7 +11,9 @@ import path from 'node:path';
 
 const [jar, rootArg, showArg = '0', only = ''] = process.argv.slice(2);
 const root = fs.realpathSync(rootArg);
-const front = path.join(root, 'frontend');
+const overlay = process.env.OVERLAY && fs.realpathSync(process.env.OVERLAY);
+const front = path.join(overlay ?? root, 'frontend');
+const parts = overlay ? JSON.parse(fs.readFileSync(path.join(overlay, 'parts.json'), 'utf8')) : {};
 // a frontend without node_modules borrows the compiler of another: MODULES=<frontend>
 const require = createRequire(path.join(process.env.MODULES ?? front, 'package.json'));
 const ts = require('typescript');
@@ -45,7 +49,8 @@ const service = ts.createLanguageService({
 });
 const program = service.getProgram();
 const checker = program.getTypeChecker();
-const rel = (f) => path.relative(root, f);
+const rel = (f) => parts[path.relative(front, f)] ?? path.relative(root, f);
+const inParts = new Set(Object.values(parts));
 const own = program.getSourceFiles().filter((s) => s.fileName.startsWith(path.join(front, 'src')));
 const generated = (f) => f.includes('/src/app/api/');
 const spec = (f) => /\.(spec|testing|test)\.tsx?$/.test(f) || f.includes('/src/testing/');
@@ -100,7 +105,9 @@ async function ask(name, args) {
     const text = r.content?.map((c) => c.text).join('\n') ?? '';
     for (const l of text.split('\n')) {
       const m = /^ {2}(\S+):(\d+) {2}(.*)$/.exec(l);
-      if (m) rows.push({ file: m[1], line: Number(m[2]), text: m[3] });
+      // a part left out of the whole has no judge
+      if (!m || (overlay && !inParts.has(m[1]))) continue;
+      rows.push({ file: m[1], line: Number(m[2]), text: m[3] });
       // folded uses: "also :12, :14, +3"
       const also = m && /also ([^;\]]*)/.exec(m[3])?.[1].split(', ');
       for (const a of also ?? []) if (a.startsWith(':')) rows.push({ file: m[1], line: Number(a.slice(1)), text: m[3] });

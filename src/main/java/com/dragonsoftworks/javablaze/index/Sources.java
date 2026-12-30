@@ -120,7 +120,8 @@ public final class Sources {
 
     /**
      * The web files: under the outermost folder with a package.json and no Java build file (a
-     * service folder is no web root; its frontend subfolder is).
+     * service folder is no web root; its frontend subfolder is), and the TypeScript outside such
+     * folders with the templates beside it: presets and templates an app is made from.
      */
     private List<String> webSources() throws IOException {
         List<String> manifests =
@@ -146,8 +147,25 @@ public final class Sources {
                 out.add(prefix + rel);
             }
         }
+        Predicate<String> typed = f -> f.endsWith(".ts") || f.endsWith(".tsx");
+        List<String> loose =
+                roots.contains("")
+                        ? List.of()
+                        : walk(
+                                root,
+                                f -> typed.test(f) || f.endsWith(".html"),
+                                d -> webPruned(d) || roots.contains(d),
+                                false,
+                                d -> false);
+        Set<String> folders =
+                loose.stream().filter(typed).map(Sources::folder).collect(Collectors.toSet());
+        loose.stream().filter(f -> typed.test(f) || folders.contains(folder(f))).forEach(out::add);
         out.sort(null);
         return List.copyOf(out);
+    }
+
+    private static String folder(String rel) {
+        return rel.contains("/") ? rel.substring(0, rel.lastIndexOf('/')) : "";
     }
 
     /** Whether a folder of the path (not its file name) is a generated-source folder. */

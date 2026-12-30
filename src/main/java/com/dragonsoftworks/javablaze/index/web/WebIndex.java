@@ -14,7 +14,7 @@ public record WebIndex(List<Request> requests, List<UiRoute> uiRoutes) {
 
     /** Reads the web files and gathers what they say; empty when there are none. */
     public static WebIndex build(Syntax syntax, Path root, List<String> files) {
-        Resolve resolve = new Resolve(syntax, root);
+        Resolve resolve = new Resolve(syntax, root, files);
         Routes routes = new Routes(syntax, resolve, root);
         CompletableFuture<Void> warm = CompletableFuture.runAsync(
                         () -> {

@@ -7,6 +7,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
+import java.util.List;
 
 /** Imports by path and name over the web-imports fixture. */
 class ResolveTest {
@@ -28,6 +29,24 @@ class ResolveTest {
         assertEquals("src/api/version.ts", resolve.module("src/api/paths.ts", "./version"));
         assertNull(resolve.module(MAIN, "./missing"));
         assertNull(resolve.module(MAIN, "../../../outside"));
+    }
+
+    @Test
+    void aRelativePathToNoFileMeansTheOneFileThatEndsInMostOfIt() {
+        Resolve parts =
+                new Resolve(
+                        Syntax.standard(),
+                        Path.of("nowhere"),
+                        List.of(
+                                "presets/core/auth/session.ts",
+                                "presets/old/session.ts",
+                                "one/util/text.ts",
+                                "two/util/text.ts",
+                                "solo.ts"));
+        String from = "modules/a/src/app/page.ts";
+        assertEquals("presets/core/auth/session.ts", parts.module(from, "../core/auth/session"));
+        assertNull(parts.module(from, "../util/text"));
+        assertNull(parts.module(from, "./solo"));
     }
 
     @Test

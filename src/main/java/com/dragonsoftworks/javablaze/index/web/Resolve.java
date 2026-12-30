@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -24,7 +25,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * Imports by path and name, no types: relative paths, tsconfig/jsconfig {@code paths}, {@code
  * baseUrl} and {@code extends}, barrels (named, {@code export *}, namespace) to {@link
  * #BARREL_DEPTH}. A name that two sources give differently, a path that two files answer, a cycle
- * or an unreadable part resolves to nothing.
+ * or an unreadable part resolves to nothing. A relative path to no file means the one project file
+ * that ends in most of it: code kept apart until an app is put together from it.
  */
 public final class Resolve {
 
@@ -72,9 +74,53 @@ public final class Resolve {
     private final Map<String, Facts> values = new ConcurrentHashMap<>();
     private final Map<String, Config> configs = new ConcurrentHashMap<>();
 
+    /** The project's files by the last part of their path without its extension. */
+    private final Map<String, List<String>> byName = new HashMap<>();
+
     public Resolve(Syntax syntax, Path root) {
+        this(syntax, root, List.of());
+    }
+
+    public Resolve(Syntax syntax, Path root, List<String> files) {
         this.syntax = Objects.requireNonNull(syntax);
         this.root = Objects.requireNonNull(root);
+        for (String f : files) {
+            byName.computeIfAbsent(stem(f.substring(f.lastIndexOf('/') + 1)), k -> new ArrayList<>()).add(f);
+        }
+    }
+
+    private static String stem(String name) {
+        for (String ext : EXTENSIONS) {
+            if (name.endsWith(ext)) {
+                return name.substring(0, name.length() - ext.length());
+            }
+        }
+        return name;
+    }
+
+    /** The one file that shares the longest tail, of two parts or more, with a path that is no file. */
+    private @Nullable String byTail(@Nullable String path) {
+        if (path == null) {
+            return null;
+        }
+        String[] want = stem(path).split("/");
+        String best = null;
+        int most = 1;
+        boolean tie = false;
+        for (String f : byName.getOrDefault(want[want.length - 1], List.of())) {
+            String[] is = stem(f).split("/");
+            int same = 0;
+            while (same < Math.min(want.length, is.length)
+                    && want[want.length - 1 - same].equals(is[is.length - 1 - same])) {
+                same++;
+            }
+            tie = same == most ? best != null : same < most && tie;
+            if (same > most) {
+                best = f;
+                most = same;
+            }
+        }
+        return tie ? null : best;
     }
 
     // ---- modules
@@ -91,7 +137,9 @@ public final class Resolve {
                 || spec.startsWith("../")
                 || ".".equals(spec)
                 || "..".equals(spec)) {
-            return file(join(dir(from), spec));
+            String path = join(dir(from), spec);
+            String hit = file(path);
+            return hit != null ? hit : byTail(path);
         }
         Config config = configFor(dir(from));
         if (config == null) {
