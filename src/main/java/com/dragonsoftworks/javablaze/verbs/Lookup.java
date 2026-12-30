@@ -2,6 +2,7 @@ package com.dragonsoftworks.javablaze.verbs;
 
 import com.dragonsoftworks.javablaze.index.ConfigKeys;
 import com.dragonsoftworks.javablaze.index.Disk;
+import com.dragonsoftworks.javablaze.index.ModuleConfig;
 import com.dragonsoftworks.javablaze.index.ReceiverTyping;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 import com.dragonsoftworks.javablaze.index.TestRequests;
@@ -60,7 +61,12 @@ final class Lookup {
     /** The web requests that reach a Java route, joined once on the first ask. */
     synchronized List<Join.Edge> webEdges() {
         if (edges == null) {
-            edges = Join.join(index.web().requests(), index.routes());
+            Map<String, String> paths = ModuleConfig.contextPaths(index);
+            edges =
+                    Join.join(
+                            index.web().requests(),
+                            index.routes(),
+                            route -> paths.getOrDefault(ModuleConfig.module(route.file()), ""));
         }
         return edges;
     }
