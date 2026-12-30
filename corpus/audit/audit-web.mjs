@@ -107,9 +107,9 @@ async function ask(name, args) {
     let tests = false;
     let file = '';
     for (const l of text.split('\n')) {
-      tests ||= l.startsWith('tests (');
+      tests = l.startsWith('tests (') || (tests && !l.startsWith('== '));
       // the tests below the users only reach the target through other code
-      if (tests) break;
+      if (tests) continue;
       // rows of one file stand below its name
       const under = /^ {2}(\S+)$/.exec(l);
       if (under) file = under[1];

@@ -56,9 +56,13 @@ final class Answers {
         for (int page = 1; more && page < MAX_PAGES; page++) {
             String reply = grammar.answer(question + (page > 1 ? " page " + page : ""));
             String file = "";
-            // the tests below the users only reach the target through other code
-            int tests = reply.indexOf("\ntests (");
-            for (String l : (tests < 0 ? reply : reply.substring(0, tests)).split("\n")) {
+            boolean tests = false;
+            for (String l : reply.split("\n")) {
+                // the tests below the users only reach the target through other code
+                tests = l.startsWith("tests (") || tests && !l.startsWith("== ");
+                if (tests) {
+                    continue;
+                }
                 Matcher m = ROW.matcher(l);
                 Matcher named = FILE.matcher(l);
                 Matcher under = UNDER.matcher(l);
