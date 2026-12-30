@@ -160,6 +160,20 @@ class ReceiverTypingTest {
     }
 
     @Test
+    void anOverriddenGenericDeclarationIsNoOverload() throws Exception {
+        String[] src = {
+            "class Foo {}",
+            "abstract class Base<E> { abstract void handle(E e); }",
+            "class H extends Base<Foo> { void handle(Foo f) {} }",
+            "interface Sink<E> { void put(E e); }",
+            "class S implements Sink<Foo> {\n public void put(Foo f) {}\n void put(String s) {}\n}",
+            "class Use {\n void f(H h, S s, Foo x) {\n h.handle(x);\n s.put(x);\n }\n}"
+        };
+        assertEquals(List.of(4), boundTo("H", "handle", src));
+        assertEquals(List.of(5), boundTo("S", "put", src));
+    }
+
+    @Test
     void anElementOfAnArrayIsTypedAsItsElementType() throws Exception {
         List<String> got =
                 targets(

@@ -107,6 +107,13 @@ final class Dispatch {
                         .filter(m -> !reference || m.params.size() == names.size())
                         .filter(m -> MethodSearch.fits(m, names))
                         .toList();
+        // a generic declaration the target overrides is no overload of it
+        if (MethodSearch.fits(target, names)
+                && siblings.stream().allMatch(m -> m == target || overridden(m, List.of(target)))) {
+            return new Bound(true, null);
+        }
+        List<FMethod> fitting = kept;
+        kept = kept.stream().filter(m -> !overridden(m, fitting)).toList();
         // a method that calls its own name with several overloads calls a sibling, not itself
         boolean self = s.ctx.method == target;
         if (kept.size() != 1) {
@@ -128,6 +135,13 @@ final class Dispatch {
             }
         }
         return siblings;
+    }
+
+    /** Whether one of these, declared in a subtype of the method's owner, overrides it. */
+    private boolean overridden(FMethod m, List<FMethod> by) {
+        return by.stream()
+                .anyMatch(x ->
+                        x.owner != m.owner && x.overrides(m) && scope.isSubtype(x.owner, m.owner));
     }
 
     /**
