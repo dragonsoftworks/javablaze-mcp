@@ -242,6 +242,11 @@ record JavaTests(
                 new Tests.Found(type.file.path, type.display(), test.name, test.line, steps, via));
     }
 
+    /** Whether the method is run as a test. */
+    static boolean test(FMethod m) {
+        return annotated(m, TEST);
+    }
+
     private static boolean annotated(FMethod m, Set<String> any) {
         return !Collections.disjoint(m.annotations, any);
     }

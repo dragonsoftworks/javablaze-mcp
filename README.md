@@ -211,6 +211,12 @@ To hand code to someone who will change it, `ask --source <repo> 'brief Order.{p
 one text: the code of the targets, who uses them, their tests and the outline around them. Up to 40 targets; a name that is
 missing or ambiguous fails and says so. It is a question of `ask` only, not a tool of the server.
 
+`ask --source <repo> changed` tells what a diff does not show: the code that uses what your branch changed and was not
+changed with it, and the tests that reach the change, those that changed themselves first. It compares the working tree,
+uncommitted and new files included, with where the branch left the main one; `changed <branch>` names another. Edited doc
+comments do not count. Removed declarations are not listed, and changed files that are neither Java nor web code are only
+counted.
+
 An Angular selector (`app-row`, `appIcon`) or a pipe name stands for its class in `search`, `used_by` and `source`.
 
 All tools take `root` (another repository to query). All except `source` take `page`. A tag prints only where it changes
