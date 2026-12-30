@@ -49,14 +49,14 @@ class OutlineTest {
                     n: number): number { return n + 1; }
                 """);
         Grammar g = new Grammar(SourceIndex.build(root, 1));
-        String a = FlatRows.of(g.answer("source A"));
+        String a = FlatRows.of(g.answer("source p/A.java"));
         assertTrue(a.contains("p/A.java:4-13  A\n"), a);
         assertTrue(a.contains("p/A.java:5  name: String\n"), a);
         assertTrue(a.contains("p/A.java:7-8  f(): void\n"), a);
         assertTrue(a.contains("p/A.java:10-12  all: String"), a);
         String builder = FlatRows.of(g.answer("source A.ABuilder"));
         assertTrue(builder.contains("p/A.java:3  A.ABuilder\n"), builder);
-        String row = FlatRows.of(g.answer("source Row"));
+        String row = FlatRows.of(g.answer("source web/src/row.ts"));
         assertTrue(row.contains("web/src/row.ts:1-6  Row\n"), row);
         assertTrue(row.contains("web/src/row.ts:2  n = 1\n"), row);
         assertTrue(row.contains("web/src/row.ts:3-5  method size(): number\n"), row);
@@ -105,7 +105,7 @@ class OutlineTest {
                 }
                 """);
         Grammar g = new Grammar(SourceIndex.build(root, 1));
-        String a = FlatRows.of(g.answer("source A"));
+        String a = FlatRows.of(g.answer("source p/A.java"));
         assertTrue(a.contains("p/A.java:4  record Row (3 members)\n"), a);
         assertTrue(a.contains("p/A.java:17-22  enum Kind (4 members)\n"), a);
         assertTrue(a.contains("p/A.java:28  @interface Mark\n"), a);
@@ -120,7 +120,7 @@ class OutlineTest {
                 root,
                 "p/R.java",
                 "package p;\nrecord R(int a, int b) {\n  public int b() { return b; }\n}\n");
-        String r = new Grammar(SourceIndex.build(root, 1)).answer("source R");
+        String r = new Grammar(SourceIndex.build(root, 1)).answer("source p/R.java");
         assertFalse(r.contains("a(): int"), r);
         assertTrue(r.contains("b(): int"), r);
     }
@@ -132,7 +132,7 @@ class OutlineTest {
                 "p/D.java",
                 "package p;\nclass D {\n  /** A &lt;T&gt; &quot;x&quot; &#64;y &amp;lt; z. */\n"
                         + "  void f() {}\n}\n");
-        String d = new Grammar(SourceIndex.build(root, 1)).answer("source D");
+        String d = new Grammar(SourceIndex.build(root, 1)).answer("source p/D.java");
         assertTrue(d.contains("A <T> \"x\" @y &lt; z."), d);
     }
 }

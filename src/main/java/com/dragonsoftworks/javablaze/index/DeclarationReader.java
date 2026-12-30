@@ -193,6 +193,7 @@ final class DeclarationReader {
                             .anyMatch(m -> "<init>".equals(m.name) && m.params.equals(canonical));
             if (!present) {
                 addImplicitConstructor(t, canonical, recordArgs(td.recordComponents));
+                t.methods.get(t.methods.size() - 1).writtenParams.addAll(written(td));
             }
         } else if (kind == TypeDeclaration.CLASS_DECL
                 && t.simple != null
@@ -230,6 +231,42 @@ final class DeclarationReader {
         return rc.type.dimensions() > 0 ? type + "[]" : type;
     }
 
+    private static List<String> written(TypeDeclaration record) {
+        List<String> simple = recordParams(record.recordComponents, null);
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < simple.size(); i++) {
+            out.add(written(record.recordComponents[i].type, simple.get(i)));
+        }
+        return out;
+    }
+
+    /** The short name of a parameter type with the type arguments it is written with. */
+    private static String written(TypeReference type, String simple) {
+        String text = String.valueOf(type);
+        int end = text.lastIndexOf('>') + 1;
+        // only the arguments of the last name: brackets or dots may follow them
+        String after = text.substring(end);
+        if (end == 0 || after.startsWith(".") && !after.startsWith("...")) {
+            return simple;
+        }
+        int depth = 0;
+        int start = end;
+        do {
+            start--;
+            char c = text.charAt(start);
+            if (c == '>') {
+                depth++;
+            } else if (c == '<') {
+                depth--;
+            }
+        } while (depth > 0 && start > 0);
+        int brackets = simple == null ? -1 : simple.indexOf('[');
+        String args = text.substring(start, end).replace(", ", ",");
+        return brackets < 0
+                ? simple + args
+                : simple.substring(0, brackets) + args + simple.substring(brackets);
+    }
+
     private void addImplicitConstructor(
             FType t, List<String> params, List<List<String>> paramArgs) {
         FMethod m = new FMethod();
@@ -263,6 +300,8 @@ final class DeclarationReader {
             m.paramArgs.clear();
             recordParams(td.recordComponents, m.paramArgs);
             m.params.addAll(recordParams(td.recordComponents, null));
+            m.writtenParams.clear();
+            m.writtenParams.addAll(written(td));
         }
         m.typeParams.putAll(Names.typeParams(md.typeParameters()));
         m.isStatic = md.isStatic();
@@ -302,6 +341,7 @@ final class DeclarationReader {
             boolean array = a.type.dimensions() > 0 && !a.isVarArgs();
             m.params.add(Names.typeName(a.type) + (array ? "[]" : ""));
             m.paramArgs.add(Names.typeArgs(a.type));
+            m.writtenParams.add(written(a.type, m.params.get(m.params.size() - 1)));
             observed(m, a);
         }
         m.varargs = md.arguments[md.arguments.length - 1].isVarArgs();

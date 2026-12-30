@@ -23,7 +23,8 @@ final class Outline {
 
     /** A method or constructor: {@code name(Params): Return}. */
     static String method(FMethod m) {
-        String params = String.join(",", m.params) + (m.varargs ? "..." : "");
+        List<String> types = m.writtenParams.size() == m.params.size() ? m.writtenParams : m.params;
+        String params = String.join(",", types) + (m.varargs ? "..." : "");
         String ret = m.writtenReturn == null ? m.ret : m.writtenReturn;
         String text = m.name + "(" + params + ")" + (ret == null ? "" : ": " + ret);
         return m.isStatic ? "static " + text : text;
