@@ -312,4 +312,38 @@ class WebCallsTest {
         String calls = FlatRows.of(g.answer("calls BigStore.add"));
         assertTrue(calls.contains("web/src/store.ts:7  save"), calls);
     }
+
+    @Test
+    void aProjectStoreFeatureGivesItsMembers(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"@angular/core\": \"20.0.0\","
+                        + " \"@ngrx/signals\": \"20.0.0\" } }");
+        Fixtures.write(
+                root,
+                "web/src/store.ts",
+                "import { signalStore, signalStoreFeature, withMethods, withState } from"
+                        + " '@ngrx/signals';\n"
+                        + "export function withLog() {\n"
+                        + "  return signalStoreFeature(withMethods(() => ({ log() {} })));\n"
+                        + "}\n"
+                        + "export const LoggedStore = signalStore(withState({ ready: false }),"
+                        + " withLog());\n");
+        Fixtures.write(
+                root,
+                "web/src/log.component.ts",
+                "import { Component, inject } from '@angular/core';\n"
+                        + "import { LoggedStore } from './store';\n"
+                        + "@Component({ selector: 'x', template: '' })\n"
+                        + "export class LogComponent {\n"
+                        + "  store = inject(LoggedStore);\n"
+                        + "  ngOnInit() { this.store.log(); }\n"
+                        + "}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String used = FlatRows.of(g.answer("used_by LoggedStore.log"));
+        assertTrue(used.contains("web/src/log.component.ts:6  LogComponent.ngOnInit"), used);
+        String calls = FlatRows.of(g.answer("calls LogComponent.ngOnInit"));
+        assertTrue(calls.contains("LoggedStore.log"), calls);
+    }
 }

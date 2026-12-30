@@ -8,6 +8,9 @@ public final class SignalStore {
     /** The function that builds a store. */
     public static final String STORE = "signalStore";
 
+    /** The function that a project's feature wraps. */
+    public static final String FEATURE = "signalStoreFeature";
+
     /** Feature calls that give state or props keys from an object or a factory. */
     public static final Set<String> STATE = Set.of("withState", "withProps");
 

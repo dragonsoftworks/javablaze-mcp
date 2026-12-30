@@ -195,24 +195,60 @@ final class Library {
     /** The members a signal store gathers from the feature calls it is built with. */
     private static @Nullable Ty store(Types types, Node call) {
         List<Node> members = new ArrayList<>();
-        for (Node arg : Types.arguments(call)) {
-            Node fn = arg.is("call_expression") ? arg.get("function") : null;
-            if (fn == null || !fn.is("identifier")) {
-                continue;
-            }
-            String name = fn.text;
-            if (SignalStore.STATE.contains(name)) {
-                Types.arguments(arg).forEach(a -> addState(types, a, members));
-            } else if (SignalStore.COMPUTED.contains(name) || SignalStore.METHODS.contains(name)) {
-                Types.arguments(arg).forEach(a -> addReturned(a, members));
-            }
-        }
+        addFeatures(types, Types.arguments(call), members, 0);
         if (members.isEmpty()) {
             return null;
         }
         Node owner =
                 call.parent != null && call.parent.is("variable_declarator") ? call.parent : call;
         return new Ty.Group(owner, List.copyOf(members));
+    }
+
+    private static void addFeatures(Types types, List<Node> args, List<Node> out, int depth) {
+        if (depth > Types.DEPTH) {
+            return;
+        }
+        for (Node arg : args) {
+            Node fn = arg.is("call_expression") ? arg.get("function") : null;
+            if (fn == null || !fn.is("identifier")) {
+                continue;
+            }
+            String name = fn.text;
+            if (SignalStore.STATE.contains(name)) {
+                Types.arguments(arg).forEach(a -> addState(types, a, out));
+            } else if (SignalStore.COMPUTED.contains(name) || SignalStore.METHODS.contains(name)) {
+                Types.arguments(arg).forEach(a -> addReturned(a, out));
+            } else {
+                addProjectFeature(types, fn, out, depth);
+            }
+        }
+    }
+
+    /** The members a project function's returned {@code signalStoreFeature} calls give. */
+    private static void addProjectFeature(Types types, Node fn, List<Node> out, int depth) {
+        if (!(types.of(fn) instanceof Ty.Fn f)) {
+            return;
+        }
+        Node body = f.node().get("body");
+        if (body == null) {
+            return;
+        }
+        List<Node> returns = new ArrayList<>();
+        if (body.is("statement_block")) {
+            Types.returns(body, returns);
+        } else {
+            returns.add(body);
+        }
+        for (Node r : returns) {
+            Node expr = unwrap(r);
+            if (expr == null || !expr.is("call_expression")) {
+                continue;
+            }
+            Node call = expr.get("function");
+            if (call != null && call.is("identifier") && SignalStore.FEATURE.equals(call.text)) {
+                addFeatures(types, Types.arguments(expr), out, depth + 1);
+            }
+        }
     }
 
     /**
