@@ -232,8 +232,12 @@ public final class MapStruct {
         List<PropertyUse> out = new ArrayList<>();
         Set<String> overridden = new HashSet<>();
         List<FMethod> methods = mapper.methods().stream().map(Bean.Declared::method).toList();
-        for (FieldMapping mapping : effectiveMappings(methods, method)) {
+        List<FieldMapping> mappings = effectiveMappings(methods, method);
+        for (FieldMapping mapping : mappings) {
             addMapping(sources, target, mapping, out, overridden);
+        }
+        for (Bean spread : spread(sources, mappings)) {
+            overridden.addAll(addEqualNames(spread, target, overridden, out));
         }
         for (Source source : sources) {
             source.bean().ifPresent(b -> addEqualNames(b, target, overridden, out));
@@ -322,7 +326,10 @@ public final class MapStruct {
     }
 
     private static boolean invertible(FieldMapping mapping) {
-        return mapping.source() != null && !mapping.source().isBlank() && mapping.target() != null;
+        return !mapping.spreads()
+                && mapping.source() != null
+                && !mapping.source().isBlank()
+                && mapping.target() != null;
     }
 
     /** What the method fills: its target parameter, else the object it returns. */
@@ -348,6 +355,40 @@ public final class MapStruct {
             }
         }
         return out;
+    }
+
+    /** The sources whose properties {@code target = "."} maps by name, before the parameters'. */
+    static List<Bean> spread(List<Source> sources, List<FieldMapping> mappings) {
+        return mappings.stream()
+                .filter(FieldMapping::spreads)
+                .flatMap(m -> at(sources, m.source().trim()).stream())
+                .toList();
+    }
+
+    /** What a source path leads to: a parameter, or a property of one. */
+    private static Optional<Bean> at(List<Source> sources, String dotted) {
+        int dot = dotted.indexOf('.');
+        String first = (dot < 0 ? dotted : dotted.substring(0, dot)).trim();
+        for (Source source : sources) {
+            if (source.name().equals(first)) {
+                return dot < 0
+                        ? source.bean()
+                        : source.bean().flatMap(b -> below(b, dotted.substring(dot + 1)));
+            }
+        }
+        return sources.stream()
+                .flatMap(s -> s.bean().stream())
+                .flatMap(b -> below(b, dotted).stream())
+                .findFirst();
+    }
+
+    private static Optional<Bean> below(Bean root, String dotted) {
+        Optional<Bean> current = Optional.of(root);
+        // regex: splits a dotted property path
+        for (String part : dotted.split("\\.")) {
+            current = current.flatMap(b -> b.property(part.trim())).flatMap(Bean.Property::type);
+        }
+        return current;
     }
 
     private static void addMapping(
@@ -394,8 +435,10 @@ public final class MapStruct {
                 .toList();
     }
 
-    private static void addEqualNames(
+    /** Adds the properties both have, but for the overridden ones, and gives their names. */
+    private static Set<String> addEqualNames(
             Bean source, Bean target, Set<String> overridden, List<PropertyUse> out) {
+        Set<String> equal = new HashSet<>();
         List<Bean.Property> written = target.fields();
         for (Bean.Property read : source.fields()) {
             String name = read.member().name();
@@ -406,9 +449,11 @@ public final class MapStruct {
                 if (w.member().name().equals(name)) {
                     out.add(new PropertyUse(read.owner(), read.member()));
                     out.add(new PropertyUse(w.owner(), w.member()));
+                    equal.add(name);
                 }
             }
         }
+        return equal;
     }
 
     private static List<PropertyUse> path(Bean root, String dotted) {

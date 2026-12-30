@@ -53,9 +53,11 @@ public final class MapStructCalls {
                 return;
             }
             Set<String> written = new HashSet<>();
-            for (FieldMapping mapping : MapStruct.effectiveMappings(methods, method)) {
-                if (mapping.target() != null && !mapping.target().isBlank()) {
-                    written.add(mapping.target().split("\\.")[0].trim());
+            List<FieldMapping> mappings = MapStruct.effectiveMappings(methods, method);
+            List<Bean> spread = MapStruct.spread(sources, mappings);
+            for (FieldMapping mapping : mappings) {
+                if (mapping.target() != null && !mapping.target().isBlank() && !mapping.spreads()) {
+                    written.add(first(mapping.target()));
                     explicit(declared, sources, target.get(), mapping);
                 }
             }
@@ -65,7 +67,8 @@ public final class MapStructCalls {
                     convert(
                             declared,
                             null,
-                            sourceTypes(declared, sources, name),
+                            property(spread, name)
+                                    .orElseGet(() -> sourceTypes(declared, sources, name)),
                             typing.propertyTypes(property));
                 }
             }
@@ -106,7 +109,7 @@ public final class MapStructCalls {
         private List<T> sourceTypes(
                 Bean.Declared caller, List<MapStruct.Source> sources, String path) {
             int dot = path.indexOf('.');
-            String first = (dot < 0 ? path : path.substring(0, dot)).trim();
+            String first = first(path);
             for (MapStruct.Source source : sources) {
                 if (source.name().equals(first)) {
                     return dot < 0
@@ -117,12 +120,16 @@ public final class MapStructCalls {
                                     .orElse(List.of());
                 }
             }
-            return sources.stream()
-                    .flatMap(s -> s.bean().stream())
+            List<Bean> beans = sources.stream().flatMap(s -> s.bean().stream()).toList();
+            return property(beans, path).orElse(List.of());
+        }
+
+        /** The types of a property of the first bean that has it. */
+        private Optional<List<T>> property(List<Bean> beans, String path) {
+            return beans.stream()
                     .flatMap(b -> leaf(b, path).stream())
                     .findFirst()
-                    .map(typing::propertyTypes)
-                    .orElse(List.of());
+                    .map(typing::propertyTypes);
         }
 
         /** Adds the one helper that turns the source into the target, when there is one. */
@@ -205,6 +212,11 @@ public final class MapStructCalls {
             }
             return true;
         }
+    }
+
+    private static String first(String path) {
+        int dot = path.indexOf('.');
+        return (dot < 0 ? path : path.substring(0, dot)).trim();
     }
 
     private static Optional<T> only(List<T> types) {

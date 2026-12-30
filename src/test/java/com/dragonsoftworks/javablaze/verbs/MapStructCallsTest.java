@@ -239,4 +239,45 @@ class MapStructCallsTest {
         String calls = FlatRows.of(g.answer("calls OrderMapper.toOrder"));
         assertTrue(calls.contains("OrderMapper.toItem"), calls);
     }
+
+    @Test
+    void aSourceSpreadOverTheTargetGivesItsPropertiesByName(@TempDir Path root) throws Exception {
+        Grammar g =
+                project(
+                        root,
+                        """
+                        package app;
+                        import org.mapstruct.*;
+                        record Label(String text) {}
+                        record Size(int width, String label, String note) {}
+                        record Image(long id, Size size, String note) {}
+                        record ImageResponse(long id, int width, Label label, String note) {}
+                        @Mapper
+                        interface ImageMapper {
+                            @Mapping(target = ".", source = "size")
+                            ImageResponse toResponse(Image image);
+                            @Mapping(target = ".", source = "image.size")
+                            @Mapping(target = "note", source = "note")
+                            ImageResponse toNoted(Image image, String note);
+                            @InheritInverseConfiguration(name = "toResponse")
+                            Image toImage(ImageResponse response);
+                            default Label toLabel(String text) { return new Label(text); }
+                        }
+                        """);
+        String width = FlatRows.of(g.answer("used_by Size.width"));
+        assertTrue(width.contains("ImageMapper.toResponse"), width);
+        assertTrue(width.contains("ImageMapper.toNoted"), width);
+        assertFalse(width.contains("ImageMapper.toImage"), width);
+        String size = FlatRows.of(g.answer("used_by Image.size"));
+        assertTrue(size.contains("ImageMapper.toResponse"), size);
+        // the spread source comes before the parameter, a written mapping before both
+        String near = FlatRows.of(g.answer("used_by Size.note"));
+        assertTrue(near.contains("ImageMapper.toResponse"), near);
+        assertFalse(near.contains("ImageMapper.toNoted"), near);
+        String far = FlatRows.of(g.answer("used_by Image.note"));
+        assertFalse(far.contains("ImageMapper.toResponse"), far);
+        String label = FlatRows.of(g.answer("used_by ImageMapper.toLabel"));
+        assertTrue(label.contains("ImageMapper.toResponse"), label);
+        assertTrue(label.contains("ImageMapper.toNoted"), label);
+    }
 }

@@ -404,31 +404,15 @@ final class MethodSearch {
     }
 
     private static boolean declares(FMethod m, String written) {
-        String name = written.replace("...", "").replace("[]", "");
-        if (m == null) {
-            return false;
-        }
-        if (m.typeParams.containsKey(name)) {
-            return true;
-        }
-        for (FType t = m.owner; t != null; t = t.outer) {
-            if (t.typeParams.containsKey(name)) {
-                return true;
-            }
-        }
-        return false;
+        return declaredBounds(m, written) != null;
     }
 
     private boolean variableMoreSpecific(
             String one, boolean varOne, FMethod m, String two, boolean varTwo, FMethod n) {
         if (varOne && varTwo) {
-            if (!one.equals(two) || !bounds(m, one).equals(bounds(n, two))) {
-                return bounds(m, one).stream()
-                        .allMatch(x ->
-                                bounds(n, two).stream()
-                                        .anyMatch(y -> paramMoreSpecific(x, y, m, n)));
-            }
-            return true;
+            return bounds(m, one).stream()
+                    .allMatch(x ->
+                            bounds(n, two).stream().anyMatch(y -> paramMoreSpecific(x, y, m, n)));
         }
         if (varOne) {
             return bounds(m, one).stream().anyMatch(x -> paramMoreSpecific(x, two, m, n));
@@ -436,30 +420,25 @@ final class MethodSearch {
         return bounds(n, two).stream().allMatch(y -> paramMoreSpecific(one, y, m, n));
     }
 
-    private List<String> bounds(FMethod m, String written) {
+    private static List<String> bounds(FMethod m, String written) {
         List<String> declared = declaredBounds(m, written);
-        if (declared.isEmpty()) {
+        if (declared == null || declared.isEmpty()) {
             return List.of("Object");
         }
         return declared.stream().map(b -> b.substring(b.lastIndexOf('.') + 1)).toList();
     }
 
-    private static List<String> declaredBounds(FMethod m, String written) {
+    /** The bounds of a type variable the method or a type around it declares, or null. */
+    private static @Nullable List<String> declaredBounds(@Nullable FMethod m, String written) {
         String name = written.replace("...", "").replace("[]", "");
         if (m == null) {
-            return List.of();
+            return null;
         }
-        if (m.typeParams.containsKey(name)) {
-            List<String> found = m.typeParams.get(name);
-            return found == null ? List.of() : found;
+        List<String> found = m.typeParams.get(name);
+        for (FType t = m.owner; found == null && t != null; t = t.outer) {
+            found = t.typeParams.get(name);
         }
-        for (FType t = m.owner; t != null; t = t.outer) {
-            if (t.typeParams.containsKey(name)) {
-                List<String> found = t.typeParams.get(name);
-                return found == null ? List.of() : found;
-            }
-        }
-        return List.of();
+        return found;
     }
 
     private static String withoutEllipsis(String type) {
