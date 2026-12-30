@@ -185,15 +185,16 @@ final class Uses {
             if (c.template == null || !components.imported(c).contains(target)) {
                 continue;
             }
-            boolean test = project.test(c.decl.source.path);
+            String home = c.decl.source.path;
+            boolean test = project.test(home);
             for (Template.Element e : c.template.elements) {
                 if (target.selector.matches(e)) {
-                    out.add(new WebUse(c.file, e.line(), c.name, test, true));
+                    out.add(new WebUse(c.file, e.line(), c.name, home, test, true));
                 }
             }
             for (Template.Pipe p : c.template.pipes) {
                 if (p.name().equals(target.pipe)) {
-                    out.add(new WebUse(c.file, p.line(), c.name, test, true));
+                    out.add(new WebUse(c.file, p.line(), c.name, home, test, true));
                 }
             }
         }
@@ -431,13 +432,10 @@ final class Uses {
                 for (Template.Attribute a : e.attributes()) {
                     String plain = Selector.plain(a.name());
                     if (bound.contains(plain) && target.selector.matches(e)) {
+                        String home = c.decl.source.path;
                         out.add(
                                 new WebUse(
-                                        c.file,
-                                        a.line(),
-                                        c.name,
-                                        project.test(c.decl.source.path),
-                                        true));
+                                        c.file, a.line(), c.name, home, project.test(home), true));
                     }
                 }
             }
@@ -450,7 +448,7 @@ final class Uses {
         Source s = n.source;
         boolean template = s.component != null;
         String owner = template ? s.component.source.path : s.path;
-        out.add(new WebUse(s.path, s.line(n), who(n), project.test(owner), template));
+        out.add(new WebUse(s.path, s.line(n), who(n), owner, project.test(owner), template));
     }
 
     /** The class member or top-level declaration around a node, or the file's name. */

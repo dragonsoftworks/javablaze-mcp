@@ -18,7 +18,6 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /** The TypeScript declarations of a project by name, and the places that use one. */
@@ -173,18 +172,12 @@ public final class Symbols {
 
     /** The declaration around a use; a template belongs to its component. */
     public synchronized @Nullable WebSymbol around(WebUse use) {
-        return use.template()
-                ? firstDeclared(d -> "class".equals(d.kind()) && d.name().equals(use.who()))
-                : named(use.file(), use.who());
+        return named(use.home(), use.who());
     }
 
     private @Nullable WebSymbol named(String file, String name) {
-        return firstDeclared(d -> d.file().equals(file) && d.name().equals(name));
-    }
-
-    private @Nullable WebSymbol firstDeclared(Predicate<WebSymbol> wanted) {
         for (WebSymbol d : declared()) {
-            if (wanted.test(d)) {
+            if (d.file().equals(file) && d.name().equals(name)) {
                 return d;
             }
         }

@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.Locale;
 
 /** TS types and schema consts are targets by name; a joined call that names a type says so. */
 class WebTypeTest {
@@ -257,5 +258,56 @@ class WebTypeTest {
                 root, "web/src/options/use.ts", "import { option } from './index';\noption();\n");
         String got = new Grammar(SourceIndex.build(root, 2)).answer("used_by option");
         assertTrue(got.contains("options/use.ts:2"), got);
+    }
+
+    @Test
+    void aTemplateUseBelongsToItsOwnComponentOfThatName(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"@angular/core\": \"20.0.0\" } }");
+        for (String dir : new String[] {"one", "two"}) {
+            String src = "web/src/" + dir + "/";
+            Fixtures.write(root, src + "leaf.ts", component("Leaf", "leaf", "", "''"));
+            Fixtures.write(
+                    root,
+                    src + "page.ts",
+                    component("Page", dir + "-page", "Leaf", "'<leaf></leaf>'"));
+            String tag = "<" + dir + "-page></" + dir + "-page>";
+            Fixtures.write(
+                    root, src + "root.ts", component("Root" + dir, "r", "Page", "'" + tag + "'"));
+        }
+        // the template in its own file names no class
+        Fixtures.write(
+                root,
+                "web/src/two/page.ts",
+                component("Page", "two-page", "Leaf", "''")
+                        .replace("template: ''", "templateUrl: './page.html'"));
+        Fixtures.write(root, "web/src/two/page.html", "<leaf></leaf>\n");
+        String got = new Grammar(SourceIndex.build(root, 2)).answer("used_by Leaf depth 3");
+        assertTrue(got.contains("web/src/one/root.ts:3  Rootone"), got);
+        assertTrue(got.contains("web/src/two/root.ts:3  Roottwo"), got);
+    }
+
+    private static String component(String name, String selector, String uses, String template) {
+        String imported =
+                uses.isEmpty()
+                        ? "\n"
+                        : "import { "
+                                + uses
+                                + " } from './"
+                                + uses.toLowerCase(Locale.ROOT)
+                                + "';\n";
+        return "import { Component } from '@angular/core';\n"
+                + imported
+                + "@Component({ selector: '"
+                + selector
+                + "', imports: ["
+                + uses
+                + "], template: "
+                + template
+                + " })\nexport class "
+                + name
+                + " {}\n";
     }
 }
