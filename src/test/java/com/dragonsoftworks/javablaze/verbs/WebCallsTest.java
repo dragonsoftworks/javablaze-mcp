@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.List;
 
 /** {@code calls} and {@code source} on web declarations. */
 class WebCallsTest {
@@ -465,6 +466,103 @@ class WebCallsTest {
         String readonly = FlatRows.of(g.answer("used_by ReadonlyStore.busy"));
         assertTrue(
                 readonly.contains("web/src/page.component.ts:3  XComponent  [template]"), readonly);
+    }
+
+    @Test
+    void selectorsAndReducersCarryTheStateAndTheirResult(@TempDir Path root) throws Exception {
+        Grammar g = ordersProject(root);
+        String total = FlatRows.of(g.answer("used_by Order.total"));
+        for (String user :
+                List.of(
+                        "orders.ts:9  reducer x2  [also :10]",
+                        "Page.piped",
+                        "Page.selected",
+                        "Page.signalled",
+                        "Page.one",
+                        "Typed.mapped",
+                        "Typed.keyed")) {
+            assertTrue(total.contains(user), user + "\n" + total);
+        }
+        String orders = FlatRows.of(g.answer("used_by OrdersState.orders"));
+        assertTrue(orders.contains("orders.ts:13  all"), orders);
+        String picked = FlatRows.of(g.answer("used_by OrdersState.picked"));
+        assertTrue(picked.contains("orders.ts:14  picked"), picked);
+    }
+
+    @Test
+    void stateMembersTakeTheTypeWrittenOnTheCall(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"@ngrx/signals\": \"20.0.0\" } }\n");
+        Fixtures.write(
+                root,
+                "web/src/store.ts",
+                "import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';\n"
+                    + "export interface Order { total: number }\n"
+                    + "export interface OrdersState { orders: Order[]; last?: Order }\n"
+                    + "export const OrdersStore = signalStore(\n"
+                    + "  withState<OrdersState>({ orders: [] }),\n"
+                    + "  withMethods((store) => ({\n"
+                    + "    sum() { return store.orders().map((o) => o.total); },\n"
+                    + "    last1() { return store.last()?.total; },\n"
+                    + "    drop() { patchState(store, (state) => ({ orders: state.orders.filter((o)"
+                    + " => o.total > 1) })); },\n"
+                    + "  })),\n"
+                    + ");\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String total = FlatRows.of(g.answer("used_by Order.total"));
+        for (String line : List.of("store.ts:7 ", "store.ts:8 ", "store.ts:9 ")) {
+            assertTrue(total.contains(line), line + "\n" + total);
+        }
+        String last = FlatRows.of(g.answer("used_by OrdersStore.last"));
+        assertTrue(last.contains("store.ts:8 "), last);
+    }
+
+    private static Grammar ordersProject(Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"@ngrx/store\": \"20.0.0\" } }\n");
+        Fixtures.write(
+                root,
+                "web/src/orders.ts",
+                "import { createAction, createFeatureSelector, createReducer, createSelector, on,"
+                    + " props, select, Store } from '@ngrx/store';\n"
+                    + "export interface Order { id: number; total: number }\n"
+                    + "export interface OrdersState { orders: Order[]; picked: Order | null }\n"
+                    + "export const loaded = createAction('loaded', props<{ orders: Order[]"
+                    + " }>());\n"
+                    + "export const cleared = createAction('cleared');\n"
+                    + "export const initial: OrdersState = { orders: [], picked: null };\n"
+                    + "export const reducer = createReducer(\n"
+                    + "  initial,\n"
+                    + "  on(loaded, (state, { orders }) => ({ ...state, orders: orders.filter((o)"
+                    + " => o.total > 1) })),\n"
+                    + "  on(cleared, (state) => ({ ...state, orders: state.orders.filter((o) =>"
+                    + " o.total > 2) })),\n"
+                    + ");\n"
+                    + "export const feature = createFeatureSelector<OrdersState>('orders');\n"
+                    + "export const all = createSelector(feature, (state) => state.orders);\n"
+                    + "export const picked = createSelector(feature, all, (state, orders) =>"
+                    + " state.picked ?? orders[0]);\n"
+                    + "export const byId = (id: number) => createSelector(all, (orders) =>"
+                    + " orders.find((o) => o.id === id)!);\n"
+                    + "export class Page {\n"
+                    + "  constructor(private store: Store) {}\n"
+                    + "  piped() { this.store.pipe(select(picked)).subscribe((o) => o.total); }\n"
+                    + "  selected() { this.store.select(all).subscribe((os) => os[0].total); }\n"
+                    + "  signalled() { return this.store.selectSignal(picked)().total; }\n"
+                    + "  one() { return this.store.selectSignal(byId(1))().total; }\n"
+                    + "}\n"
+                    + "export class Typed {\n"
+                    + "  constructor(private store: Store<{ orders: OrdersState }>) {}\n"
+                    + "  mapped() { return this.store.selectSignal((s) =>"
+                    + " s.orders.picked)()!.total; }\n"
+                    + "  keyed() { this.store.select('orders').subscribe((s) => s.picked!.total);"
+                    + " }\n"
+                    + "}\n");
+        return new Grammar(SourceIndex.build(root, 2));
     }
 
     private static Grammar typedStateProject(Path root) throws Exception {

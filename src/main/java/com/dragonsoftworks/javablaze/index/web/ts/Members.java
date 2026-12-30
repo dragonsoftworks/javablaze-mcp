@@ -165,7 +165,10 @@ final class Members {
         Ty out = null;
         List<Member> found = members(t, name);
         for (Member m : found) {
-            out = Types.union(out, memberType(m));
+            Ty one = memberType(m);
+            boolean state =
+                    t instanceof Ty.Group g && g.state().contains(m.decls().get(0)) && one != null;
+            out = Types.union(out, state ? Library.signal(one) : one);
         }
         return found.isEmpty() && t instanceof Ty.Obj ? element(t, null) : out;
     }

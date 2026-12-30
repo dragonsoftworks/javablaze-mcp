@@ -58,6 +58,9 @@ final class Unifier {
         if (!waits(t)) {
             return false;
         }
+        if (given.is("string") && asksKey(t.is("type_annotation") ? t.first() : t)) {
+            return unify(t, WrittenTypes.keyed(given.string()));
+        }
         if (asking == null) {
             return unify(t, types.of(given));
         }
@@ -71,6 +74,16 @@ final class Unifier {
             return !untyped(given) && unify(t, types.apart(given));
         }
         return unify(t, types.of(given));
+    }
+
+    /** Whether a type is a parameter that stands for a key of another type. */
+    private static boolean asksKey(Node t) {
+        Node parameter = t.is("type_identifier") ? Scopes.local(t, t.text) : null;
+        if (parameter == null) {
+            return false;
+        }
+        Node constraint = parameter.firstAt("constraint");
+        return constraint != null && constraint.is("index_type_query");
     }
 
     /** The arguments a rest parameter takes: each may give an open name a type of its own. */

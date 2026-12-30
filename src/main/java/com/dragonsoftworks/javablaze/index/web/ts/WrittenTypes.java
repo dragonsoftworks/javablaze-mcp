@@ -222,6 +222,11 @@ final class WrittenTypes {
     /** Stands before the key a mapped type is at, "" for any item of a list. */
     private static final String KEY = "key:";
 
+    /** A type parameter that stands for a key. */
+    static Ty keyed(String key) {
+        return Types.ext(KEY + key);
+    }
+
     private static @Nullable String key(@Nullable Ty t) {
         return t instanceof Ty.Ext e && e.name().startsWith(KEY)
                 ? e.name().substring(KEY.length())
@@ -268,7 +273,7 @@ final class WrittenTypes {
     private @Nullable Ty mappedAt(Node t, Map<String, Ty> env, String key, int depth) {
         Node index = t.of("index_signature");
         Map<String, Ty> at = new HashMap<>(env);
-        at.put(index.of("mapped_type_clause").get("name").text, Types.ext(KEY + key));
+        at.put(index.of("mapped_type_clause").get("name").text, keyed(key));
         return type(index.get("type"), at, depth + 1);
     }
 

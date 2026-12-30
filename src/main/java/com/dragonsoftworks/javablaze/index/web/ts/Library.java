@@ -5,6 +5,7 @@ import com.dragonsoftworks.javablaze.rules.web.SignalStore;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -95,7 +96,7 @@ final class Library {
         return new Ty.Ext(family(name), args);
     }
 
-    private static Ty signal(@Nullable Ty t) {
+    static Ty signal(@Nullable Ty t) {
         return Types.ext("Signal", t);
     }
 
@@ -139,19 +140,20 @@ final class Library {
 
     /** The members a signal store gathers from the feature calls it is built with. */
     private static @Nullable Ty store(Types types, Node call) {
-        List<Node> members = new ArrayList<>();
-        addFeatures(types, Types.arguments(call), members, 0);
-        if (members.isEmpty()) {
-            return null;
-        }
-        return new Ty.Group(ownerOf(call), List.copyOf(members));
+        return features(types, call, Types.arguments(call));
+    }
+
+    private static Ty.@Nullable Group features(Types types, Node call, List<Node> args) {
+        Ty.Group out = new Ty.Group(ownerOf(call), new ArrayList<>(), new HashSet<>());
+        addFeatures(types, args, out, 0);
+        return out.decls().isEmpty() ? null : out;
     }
 
     private static Node ownerOf(Node call) {
         return call.parent != null && call.parent.is("variable_declarator") ? call.parent : call;
     }
 
-    private static void addFeatures(Types types, List<Node> args, List<Node> out, int depth) {
+    private static void addFeatures(Types types, List<Node> args, Ty.Group out, int depth) {
         if (depth > Types.DEPTH) {
             return;
         }
@@ -162,17 +164,25 @@ final class Library {
             }
             String name = fn.text;
             if (SignalStore.STATE.contains(name)) {
-                Types.arguments(arg).forEach(a -> addState(types, a, out));
+                addStateFeature(types, arg, name, out);
             } else if (SignalStore.COMPUTED.contains(name) || SignalStore.METHODS.contains(name)) {
-                Types.arguments(arg).forEach(a -> addReturned(a, out));
+                Types.arguments(arg).forEach(a -> addReturned(a, out.decls()));
             } else {
                 addProjectFeature(types, fn, out, depth);
             }
         }
     }
 
+    private static void addStateFeature(Types types, Node call, String name, Ty.Group out) {
+        int before = out.decls().size();
+        addState(types, call, out.decls());
+        if (SignalStore.SIGNALS.contains(name)) {
+            out.state().addAll(out.decls().subList(before, out.decls().size()));
+        }
+    }
+
     /** The members a project function's returned {@code signalStoreFeature} calls give. */
-    private static void addProjectFeature(Types types, Node fn, List<Node> out, int depth) {
+    private static void addProjectFeature(Types types, Node fn, Ty.Group out, int depth) {
         if (!(types.of(fn) instanceof Ty.Fn f)) {
             return;
         }
@@ -199,10 +209,15 @@ final class Library {
     }
 
     /**
-     * The members a state feature holds: from an object, a constant or a function returning one.
+     * The members a state feature holds: from the type it writes, else from an object, a constant
+     * or a function returning one.
      */
-    private static void addState(Types types, Node n, List<Node> out) {
-        addState(types, types.of(n), out, 0);
+    private static void addState(Types types, Node call, List<Node> out) {
+        int before = out.size();
+        types.typeArguments(call).forEach(t -> addState(types, t, out, 0));
+        if (out.size() == before) {
+            Types.arguments(call).forEach(a -> addState(types, types.of(a), out, 0));
+        }
     }
 
     private static void addState(Types types, @Nullable Ty t, List<Node> out, int depth) {
@@ -299,8 +314,16 @@ final class Library {
         List<Ty> given = types.typeArguments(call);
         return switch (name) {
             case "signal", "input", "model" -> at == 0 && !given.isEmpty() ? given.get(0) : null;
+            case SignalStore.PATCH -> at > 0 ? stateOf(types.of(args.get(0))) : null;
             default -> null;
         };
+    }
+
+    /** An updater of a store: it takes the state as plain values. */
+    private static @Nullable Ty stateOf(@Nullable Ty store) {
+        return store instanceof Ty.Group g
+                ? callback(new Ty.Group(g.owner(), List.copyOf(g.state()), Set.of()))
+                : null;
     }
 
     /** The store members gathered by the feature calls before this call. */
@@ -319,9 +342,8 @@ final class Library {
             return null;
         }
         List<Node> args = Types.arguments(owner);
-        List<Node> members = new ArrayList<>();
-        addFeatures(types, args.subList(0, args.indexOf(call)), members, 0);
-        return members.isEmpty() ? null : callback(new Ty.Group(ownerOf(owner), members));
+        Ty before = features(types, owner, args.subList(0, args.indexOf(call)));
+        return before == null ? null : callback(before);
     }
 
     // ---- members and methods of library values

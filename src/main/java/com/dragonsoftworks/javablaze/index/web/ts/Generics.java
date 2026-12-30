@@ -27,7 +27,7 @@ final class Generics {
      */
     Ty.Fn instantiate(Ty.Fn g, Node call, List<Node> args, @Nullable Node asking) {
         List<Ty> given = types.typeArguments(call);
-        Node best = overload(g.node(), args.size(), given.size());
+        Node best = overload(g.node(), args, given.size());
         Node params = best.get("type_parameters");
         if (params == null) {
             return new Ty.Fn(best, g.env());
@@ -94,16 +94,15 @@ final class Generics {
     }
 
     /**
-     * The overload whose return is written and whose parameters fit the count, of those that fit
-     * the first that has as many type parameters as the call writes.
+     * The overload whose return is written and whose parameters take the arguments, of those that
+     * do the first that has as many type parameters as the call writes.
      */
-    private static Node overload(Node f, int count, int given) {
+    private static Node overload(Node f, List<Node> args, int given) {
         if (f.parent == null || f.get("name") == null) {
             return f;
         }
         List<Node> all = signatures(f);
-        List<Node> fitting =
-                all.stream().filter(c -> Scopes.parameters(c).size() >= count).toList();
+        List<Node> fitting = all.stream().filter(c -> takes(c, args)).toList();
         if (fitting.isEmpty()) {
             return all.isEmpty() ? f : all.get(all.size() - 1);
         }
@@ -111,6 +110,18 @@ final class Generics {
                 .filter(c -> given == 0 || parameterCount(c) == given)
                 .findFirst()
                 .orElseGet(() -> fitting.get(0));
+    }
+
+    /** Whether there is a parameter for each argument, and none asks a function of a text. */
+    private static boolean takes(Node f, List<Node> args) {
+        List<Node> ps = Scopes.parameters(f);
+        for (int i = 0; i < args.size() && i < ps.size(); i++) {
+            Node t = ps.get(i).get("type");
+            if (args.get(i).is("string") && t != null && t.first().is("function_type")) {
+                return false;
+            }
+        }
+        return ps.size() >= args.size();
     }
 
     /** The signatures written beside a function under its name. */

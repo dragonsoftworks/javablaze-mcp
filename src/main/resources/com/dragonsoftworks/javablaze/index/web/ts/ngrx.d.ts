@@ -20,11 +20,13 @@ export interface ReducerTypes<S> {
 
 export declare class Store<T> extends Observable<T> {
   select<K>(selector: (state: T) => K): Observable<K>;
+  select<K extends keyof T>(key: K): Observable<T[K]>;
   selectSignal<K>(selector: (state: T) => K, options?: any): Signal<K>;
   dispatch(action: any): void;
 }
 
 export declare function select<T, K>(selector: (state: T) => K): OperatorFunction<T, K>;
+export declare function select<T, K extends keyof T>(key: K): OperatorFunction<T, T[K]>;
 export declare function props<P>(): Props<P>;
 export declare function createAction(type: string): () => Action;
 export declare function createAction<C>(
