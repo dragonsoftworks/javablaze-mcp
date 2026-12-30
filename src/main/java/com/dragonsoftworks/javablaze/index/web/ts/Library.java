@@ -159,22 +159,55 @@ final class Library {
             return;
         }
         for (Node arg : args) {
-            Node fn = arg.is("call_expression") ? arg.get("function") : null;
-            if (fn == null || !fn.is("identifier")) {
-                continue;
+            addFeature(types, unwrap(arg), out, depth);
+        }
+    }
+
+    /** One feature argument: a feature call, an inline composition, or a name holding one. */
+    private static void addFeature(Types types, @Nullable Node arg, Ty.Group out, int depth) {
+        if (arg == null || depth > Types.DEPTH) {
+            return;
+        }
+        if (arg.is(Scopes.FUNCTIONS)) {
+            if (types.of(arg) instanceof Ty.Fn f) {
+                addFunctionFeature(types, f, out, depth);
             }
-            String name = fn.text;
-            if (SignalStore.STATE.contains(name)) {
-                addStateFeature(types, arg, name, out);
-            } else if (SignalStore.ENTITIES.equals(name)) {
-                List<Node> members = EntityMembers.of(types, arg);
-                out.decls().addAll(members);
-                out.state().addAll(members);
-            } else if (SignalStore.COMPUTED.contains(name) || SignalStore.METHODS.contains(name)) {
-                Types.arguments(arg).forEach(a -> addReturned(a, out.decls()));
-            } else {
-                addProjectFeature(types, fn, out, depth);
+            return;
+        }
+        if (arg.is("identifier")) {
+            for (Node d : types.valueDeclarations(arg)) {
+                if (d.is(Scopes.FUNCTIONS)) {
+                    if (types.of(d) instanceof Ty.Fn f) {
+                        addFunctionFeature(types, f, out, depth);
+                    }
+                } else if (d.is("identifier")
+                        && d.parent != null
+                        && d.parent.is("variable_declarator")) {
+                    addFeature(types, unwrap(d.parent.get("value")), out, depth + 1);
+                }
             }
+            return;
+        }
+        if (!arg.is("call_expression")) {
+            return;
+        }
+        Node fn = arg.get("function");
+        if (fn == null || !fn.is("identifier")) {
+            return;
+        }
+        String name = fn.text;
+        if (SignalStore.STATE.contains(name)) {
+            addStateFeature(types, arg, name, out);
+        } else if (SignalStore.ENTITIES.equals(name)) {
+            List<Node> members = EntityMembers.of(types, arg);
+            out.decls().addAll(members);
+            out.state().addAll(members);
+        } else if (SignalStore.COMPUTED.contains(name) || SignalStore.METHODS.contains(name)) {
+            Types.arguments(arg).forEach(a -> addReturned(a, out.decls()));
+        } else if (SignalStore.FEATURE.equals(name)) {
+            addFeatures(types, Types.arguments(arg), out, depth + 1);
+        } else {
+            addProjectFeature(types, fn, out, depth);
         }
     }
 
@@ -188,9 +221,13 @@ final class Library {
 
     /** The members a project function's returned {@code signalStoreFeature} calls give. */
     private static void addProjectFeature(Types types, Node fn, Ty.Group out, int depth) {
-        if (!(types.of(fn) instanceof Ty.Fn f)) {
-            return;
+        if (types.of(fn) instanceof Ty.Fn f) {
+            addFunctionFeature(types, f, out, depth);
         }
+    }
+
+    /** The members the returned {@code signalStoreFeature} calls of one function give. */
+    private static void addFunctionFeature(Types types, Ty.Fn f, Ty.Group out, int depth) {
         Node body = f.node().get("body");
         if (body == null) {
             return;

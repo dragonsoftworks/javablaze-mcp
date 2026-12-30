@@ -184,6 +184,18 @@ final class Members {
     /** Stands before the name of a parameter of the target in a type being matched. */
     private static final String PARAM = "@type:";
 
+    /** The declarations a value name reaches: a local one, else each top-level one. */
+    List<Node> valueDeclarations(Node identifier) {
+        if (!identifier.is("identifier")) {
+            return List.of();
+        }
+        Node local = Scopes.local(identifier, identifier.text);
+        if (local != null) {
+            return List.of(local);
+        }
+        return project.decls(project.top(identifier.source, identifier.text));
+    }
+
     /** What a name proved by {@code instanceof} is, from its known type and the class tested. */
     @Nullable Ty narrowed(@Nullable Ty known, Node tested) {
         Ty target = types.of(tested);

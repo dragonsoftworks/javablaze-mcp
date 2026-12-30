@@ -324,6 +324,59 @@ class WebLibraryTypesTest {
     }
 
     @Test
+    void aSignalStoreResolvesFeatureArgumentsInEveryForm(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(
+                root,
+                "web/src/items.ts",
+                """
+                export interface InventoryItem { id: number; qty: number }
+                export interface Order { id: number; total: number }
+                """);
+        Fixtures.write(
+                root,
+                "web/src/feature.ts",
+                """
+                import { signalStoreFeature, withState } from '@ngrx/signals';
+                import { Order } from './items';
+                export const withOrders = signalStoreFeature(
+                  withState<{ orders: Order[] }>({ orders: [] }),
+                );
+                """);
+        Fixtures.write(
+                root,
+                "web/src/code.ts",
+                """
+                import { Component, inject } from '@angular/core';
+                import { signalStore, signalStoreFeature, withMethods, withState } from '@ngrx/signals';
+                import { InventoryItem } from './items';
+                import { withOrders } from './feature';
+                const withInventory = signalStoreFeature(
+                  withState<{ inventory: InventoryItem[] }>({ inventory: [] }),
+                  withMethods(() => ({ clear() {} })),
+                );
+                export const LocalStore = signalStore(withInventory);
+                export const InlineStore = signalStore(signalStoreFeature(withState<{ inventory: InventoryItem[] }>({ inventory: [] })));
+                export const RemoteStore = signalStore(withOrders);
+                @Component({ selector: 'x', template: `
+                  {{ local.inventory()[0]?.qty }}
+                  {{ inline.inventory()[0]?.qty }}
+                  {{ remote.orders()[0]?.total }}
+                ` })
+                export class Page {
+                  local = inject(LocalStore); inline = inject(InlineStore); remote = inject(RemoteStore);
+                }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String qty = FlatRows.of(g.answer("used_by InventoryItem.qty"));
+        assertTrue(qty.contains("code.ts:13"), qty);
+        assertTrue(qty.contains("also :14"), qty);
+        assertTrue(
+                FlatRows.of(g.answer("used_by Order.total")).contains("code.ts:15"),
+                FlatRows.of(g.answer("used_by Order.total")));
+    }
+
+    @Test
     void everyCaseUsesTheMemberOfTheTypeThatFlows(@TempDir Path root) throws Exception {
         Grammar g = cases(root, HEAD, CASES);
         assertEquals("", missed(g, CASES, "Line.t"));

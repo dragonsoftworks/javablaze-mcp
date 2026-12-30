@@ -643,6 +643,11 @@ final class Types {
         return written.declaration(name);
     }
 
+    /** The declarations a value name reaches: a local one, else each top-level one. */
+    List<Node> valueDeclarations(Node identifier) {
+        return memberTable.valueDeclarations(identifier);
+    }
+
     /** A type a library declares, by the module and name it is imported from. */
     @Nullable Ty library(String module, String name, List<Ty> args) {
         return written.library(module, name, args);
