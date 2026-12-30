@@ -16,20 +16,7 @@ final class Places {
 
     /** The type of a pattern or of a name inside one. */
     @Nullable Ty pattern(Node p) {
-        if (p.typed) {
-            return p.type;
-        }
-        if (p.busy) {
-            return null;
-        }
-        p.busy = true;
-        try {
-            p.type = readPattern(p);
-            p.typed = true;
-            return p.type;
-        } finally {
-            p.busy = false;
-        }
+        return types.once(p, this::readPattern);
     }
 
     private @Nullable Ty readPattern(Node p) {

@@ -139,13 +139,18 @@ final class WrittenTypes {
         Node local = Scopes.local(at, name);
         if (local != null) {
             return local.is("type_parameter")
-                    ? type(constraint(local), env, depth + 1)
+                    ? parameter(local, env, depth)
                     : declaredType(local, args, depth);
         }
         Symbol s = project.top(at.source, name);
         return s == null || s.library()
                 ? Library.named(s == null ? name : s.name(), args)
                 : symbol(s, args, depth);
+    }
+
+    private @Nullable Ty parameter(Node local, Map<String, Ty> env, int depth) {
+        Ty given = types.boundTo(local);
+        return given != null ? given : type(constraint(local), env, depth + 1);
     }
 
     private static @Nullable Node constraint(Node parameter) {

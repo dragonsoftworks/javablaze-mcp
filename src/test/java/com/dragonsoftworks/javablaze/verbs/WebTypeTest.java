@@ -550,6 +550,36 @@ class WebTypeTest {
         }
     }
 
+    @Test
+    void anInheritedInferredReturnKeepsTheTypeArgument(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"@angular/core\": \"19.0.0\" } }");
+        Fixtures.write(
+                root,
+                "web/src/repo.ts",
+                "export interface Item { name: string }\n"
+                        + "export class Repo<T> { http: HttpClient; items: T[] = [];\n"
+                        + "  all() { return this.http.get<T[]>('/items'); }\n"
+                        + "  held() { return this.items; } }\n"
+                        + "export class ItemRepo extends Repo<Item> {}\n");
+        Fixtures.write(
+                root,
+                "web/src/list.ts",
+                "import { Component, inject } from '@angular/core';\n"
+                        + "import { ItemRepo } from './repo';\n"
+                        + "@Component({ template: `<p *ngFor=\"let it of x$ | async\">"
+                        + "{{ it.name }}</p>` })\n"
+                        + "export class List { repo = inject(ItemRepo); x$ = this.repo.all(); }\n"
+                        + "export function first(r: ItemRepo) {\n"
+                        + "  return r.held()[0].name; }\n");
+        String got =
+                FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("used_by Item.name"));
+        assertTrue(got.contains("web/src/list.ts:3  List"), got);
+        assertTrue(got.contains("web/src/list.ts:6  first"), got);
+    }
+
     private static String component(String name, String selector, String uses, String template) {
         String imported =
                 uses.isEmpty()
