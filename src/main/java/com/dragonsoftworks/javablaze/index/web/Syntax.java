@@ -11,6 +11,7 @@ import org.treesitter.TSQueryCapture;
 import org.treesitter.TSQueryCursor;
 import org.treesitter.TSQueryMatch;
 import org.treesitter.TSTree;
+import org.treesitter.TSTreeCursor;
 import org.treesitter.TreeSitterHtml;
 import org.treesitter.TreeSitterTsx;
 import org.treesitter.TreeSitterTypescript;
@@ -171,6 +172,69 @@ public final class Syntax {
         } catch (RuntimeException e) {
             return List.of();
         }
+    }
+
+    /** What a walk over a whole tree is told: a node opens, its children follow, it closes. */
+    public interface Visitor {
+        /** Offsets are UTF-8 bytes; {@code text} is null but for a named leaf. */
+        void open(
+                String kind, String field, boolean named, int start, int end, int line, @Nullable String text);
+
+        void close();
+    }
+
+    /**
+     * Walks every node of a TypeScript or JavaScript file. Punctuation comes with its kind only:
+     * each native question costs, and nobody asks where a comma is.
+     */
+    public boolean walk(String path, String text, Visitor visitor) {
+        Lang lang = langOf(path);
+        if (lang == null || lang == Lang.HTML || off.get() != null) {
+            return false;
+        }
+        try {
+            TSParser parser = parsers.get().get(lang);
+            if (parser == null) {
+                parser = new TSParser();
+                parser.setLanguage(language(lang));
+                parsers.get().put(lang, parser);
+            }
+            byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+            try (TSTree tree = parser.parseString(null, text);
+                    TSTreeCursor cursor = new TSTreeCursor(tree.getRootNode())) {
+                walk(cursor, kinds.computeIfAbsent(lang, l -> new ConcurrentHashMap<>()), bytes,
+                        lineStarts(bytes), visitor);
+            }
+            return true;
+        } catch (LinkageError | RuntimeException e) {
+            return false;
+        }
+    }
+
+    private record Kind(String name, boolean named) {}
+
+    private final Map<Lang, Map<Integer, Kind>> kinds = new ConcurrentHashMap<>();
+
+    private static void walk(
+            TSTreeCursor cursor, Map<Integer, Kind> kinds, byte[] bytes, int[] lines, Visitor visitor) {
+        TSNode n = cursor.currentNode();
+        Kind kind = kinds.computeIfAbsent(n.getSymbol(), s -> new Kind(n.getType(), n.isNamed()));
+        String field = cursor.currentFieldName();
+        int s = kind.named() ? n.getStartByte() : 0;
+        int e = kind.named() ? n.getEndByte() : 0;
+        boolean inner = cursor.gotoFirstChild();
+        String text =
+                inner || !kind.named() ? null : new String(bytes, s, e - s, StandardCharsets.UTF_8);
+        visitor.open(
+                kind.name(), field == null ? "" : field, kind.named(), s, e, kind.named() ? lineOf(lines, s) : 0,
+                text);
+        if (inner) {
+            do {
+                walk(cursor, kinds, bytes, lines, visitor);
+            } while (cursor.gotoNextSibling());
+            cursor.gotoParent();
+        }
+        visitor.close();
     }
 
     /** Compiles a query for the language of {@code path} ahead of its first use; never throws. */

@@ -1,0 +1,390 @@
+package com.dragonsoftworks.javablaze.index.web.ts;
+
+import org.jspecify.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * The library calls whose result the source does not spell out: Angular's {@code inject}, signals,
+ * queries and resources, RxJS operators, arrays, maps and promises. A new library is a new row here.
+ */
+final class Library {
+
+    /** Relatives that answer the same questions, by the name the others are read as. */
+    private static final Map<String, String> FAMILIES =
+            Map.ofEntries(
+                    Map.entry("WritableSignal", "Signal"),
+                    Map.entry("InputSignal", "Signal"),
+                    Map.entry("InputSignalWithTransform", "Signal"),
+                    Map.entry("ModelSignal", "Signal"),
+                    Map.entry("ReadonlyArray", "Array"),
+                    Map.entry("QueryList", "Array"),
+                    Map.entry("FormArray", "Array"),
+                    Map.entry("Subject", "Observable"),
+                    Map.entry("BehaviorSubject", "Observable"),
+                    Map.entry("ReplaySubject", "Observable"),
+                    Map.entry("EventEmitter", "Observable"),
+                    Map.entry("OutputEmitterRef", "Observable"),
+                    Map.entry("OutputRef", "Observable"),
+                    Map.entry("ResourceRef", "Resource"),
+                    Map.entry("WritableResource", "Resource"),
+                    Map.entry("HttpResourceRef", "Resource"),
+                    Map.entry("ReadonlyMap", "Map"),
+                    Map.entry("WeakMap", "Map"),
+                    Map.entry("ReadonlySet", "Set"),
+                    Map.entry("PromiseLike", "Promise"));
+
+    /** Types that stand for what they wrap when a member is read. */
+    private static final Set<String> TRANSPARENT =
+            Set.of("Partial", "Required", "Readonly", "NonNullable", "Omit", "Pick", "Exclude", "Extract", "DeepReadonly", "Mutable", "NoInfer");
+
+    private static final Set<String> SAME_LIST =
+            Set.of("filter", "slice", "concat", "sort", "reverse", "toSorted", "toReversed", "toSpliced", "splice", "with", "fill");
+    private static final Set<String> ONE_OF_LIST = Set.of("find", "findLast", "at", "pop", "shift");
+    private static final Set<String> LIST_CALLBACKS =
+            Set.of("map", "filter", "find", "findLast", "findIndex", "findLastIndex", "some", "every", "forEach", "flatMap");
+    private static final Set<String> SORTS = Set.of("sort", "toSorted");
+    private static final Set<String> SAME_SIGNAL = Set.of("asReadonly");
+    private static final Set<String> FLATTENING = Set.of("switchMap", "concatMap", "mergeMap", "exhaustMap");
+    private static final Set<String> HTTP = Set.of("get", "post", "put", "patch", "delete", "head", "options", "request", "jsonp");
+
+    private Library() {}
+
+    static String family(String name) {
+        return FAMILIES.getOrDefault(name, name);
+    }
+
+    /** A library type as written, with its arguments. */
+    static @Nullable Ty named(String name, List<Ty> args) {
+        if (TRANSPARENT.contains(name)) {
+            return args.isEmpty() ? null : args.get(0);
+        }
+        return new Ty.Ext(family(name), args);
+    }
+
+    static @Nullable Ty created(Types types, String name, List<Ty> given, List<Node> args) {
+        List<Ty> of = given;
+        String family = family(name);
+        if (given.isEmpty() && !args.isEmpty()) {
+            Ty first = types.of(args.get(0));
+            if (family.equals("Set")) {
+                of = one(types.element(first, null));
+            } else if (family.equals("Map") && types.element(first, null) instanceof Ty.Tuple t) {
+                of = t.of();
+            } else if (name.equals("BehaviorSubject")) {
+                of = one(first);
+            }
+        }
+        return new Ty.Ext(family, of);
+    }
+
+    private static List<Ty> one(@Nullable Ty t) {
+        List<Ty> out = new ArrayList<>(1);
+        out.add(t);
+        return out;
+    }
+
+    private static Ty signal(@Nullable Ty t) {
+        return Types.ext("Signal", t);
+    }
+
+    private static Ty callback(@Nullable Ty... params) {
+        List<Ty> out = new ArrayList<>();
+        for (Ty p : params) {
+            out.add(p);
+        }
+        return new Ty.Callback(out);
+    }
+
+    /** The value of an option of a call's object argument, or null. */
+    private static @Nullable Node option(List<Node> args, String name) {
+        for (Node a : args) {
+            if (a.is("object")) {
+                List<Node> m = Scopes.members(a, name);
+                if (!m.isEmpty()) {
+                    return m.get(0).is("pair") ? m.get(0).get("value") : m.get(0);
+                }
+            }
+        }
+        return null;
+    }
+
+    private static @Nullable Ty returned(Types types, @Nullable Node f) {
+        if (f == null) {
+            return null;
+        }
+        return f.is("method_definition")
+                ? types.returned(new Ty.Fn(f, Map.of()))
+                : types.of(f) instanceof Ty.Fn g ? types.returned(g) : null;
+    }
+
+    // ---- functions a file imports from a library
+
+    static @Nullable Ty library(Types types, String name, Node call, List<Node> args) {
+        List<Ty> given = types.typeArguments(call);
+        Ty typed = given.isEmpty() ? null : given.get(0);
+        Ty first = args.isEmpty() ? null : types.of(args.get(0));
+        switch (name) {
+            case "inject", "viewChild", "contentChild", "viewChildren", "contentChildren":
+                Node read = option(args, "read");
+                Ty one = typed != null ? typed : Types.instance(read == null ? first : types.of(read));
+                return name.equals("inject")
+                        ? one
+                        : signal(name.endsWith("ren") ? Types.ext("Array", one) : one);
+            case "signal", "input", "model":
+                return signal(typed != null ? typed : first);
+            case "computed":
+                return signal(typed != null ? typed : types.returnedBy(args, 0));
+            case "linkedSignal":
+                Node from = option(args, "computation");
+                return signal(given.size() == 1 ? typed : from != null ? returned(types, from) : types.returnedBy(args, 0));
+            case "output", "outputFromObservable":
+                return Types.ext("Observable", typed != null ? typed : Types.unwrap(first, "Observable"));
+            case "resource", "rxResource":
+                Node load = option(args, "stream") != null ? option(args, "stream") : option(args, "loader");
+                Ty loaded = typed != null ? typed : returned(types, load);
+                return Types.ext("Resource", Types.unwrap(Types.unwrap(loaded, "Observable"), "Promise"));
+            case "httpResource":
+                return Types.ext("Resource", typed);
+            case "toSignal":
+                return signal(typed != null ? typed : Types.unwrap(first, "Observable"));
+            case "toObservable":
+                return Types.ext("Observable", Types.unwrap(first, "Signal"));
+            case "firstValueFrom", "lastValueFrom":
+                return Types.ext("Promise", Types.unwrap(first, "Observable"));
+            case "of":
+                return Types.ext("Observable", typed != null ? typed : first);
+            case "from":
+                return Types.ext("Observable", first instanceof Ty.Ext e && e.name().equals("Array") ? e.arg(0) : Types.unwrap(Types.unwrap(first, "Promise"), "Observable"));
+            case "defer":
+                return Types.ext("Observable", Types.unwrap(types.returnedBy(args, 0), "Observable"));
+            case "merge", "concat", "race":
+                return first instanceof Ty.Ext e && e.name().equals("Observable") ? first : null;
+            case "untracked", "runInInjectionContext":
+                Ty given2 = types.returnedBy(args, args.size() - 1);
+                return given2 != null ? given2 : Types.unwrap(first, "Signal");
+            default:
+                return null;
+        }
+    }
+
+    /** What a library function hands to the callback at a place. */
+    static @Nullable Ty libraryArgument(Types types, String name, Node call, List<Node> args, int at) {
+        List<Ty> given = types.typeArguments(call);
+        switch (name) {
+            case "signal", "input", "model":
+                return at == 0 && !given.isEmpty() ? given.get(0) : null;
+            case "resource", "rxResource":
+                return Types.ext("ResourceOptions", returned(types, option(args, "params")));
+            case "linkedSignal":
+                Ty source = types.of(option(args, "source"));
+                return Types.ext("LinkedOptions", source instanceof Ty.Fn f ? types.returned(f) : Types.unwrap(source, "Signal"));
+            case "of":
+                return given.isEmpty() ? null : given.get(0);
+            default:
+                return null;
+        }
+    }
+
+    // ---- members and methods of library values
+
+    static @Nullable Ty member(Types types, Ty.Ext e, String name) {
+        Ty a = e.arg(0);
+        switch (e.name()) {
+            case "Resource":
+                return name.equals("value") ? signal(a) : Set.of("isLoading", "error", "status").contains(name) ? signal(null) : null;
+            case "ResourceOptions":
+                return name.equals("stream") || name.equals("loader") ? callback(Types.ext("ResourceParams", a)) : null;
+            case "ResourceParams":
+                return name.equals("params") || name.equals("request") ? a : null;
+            case "LinkedOptions":
+                return name.equals("computation") ? callback(a) : null;
+            case "Record":
+                return e.arg(1);
+            case "ElementRef":
+                return name.equals("nativeElement") ? a : null;
+            case "ComponentFixture":
+                return name.equals("componentInstance") ? a : name.equals("componentRef") ? Types.ext("ComponentRef", a) : null;
+            case "ComponentRef":
+                return name.equals("instance") ? a : null;
+            case "library:input", "library:model", "library:viewChild", "library:contentChild":
+                return name.equals("required") ? e : null;
+            case "library:JSON", "library:Object":
+                return null;
+            default:
+                return null;
+        }
+    }
+
+    /** What a method of a library value gives; null when the table has no answer. */
+    static @Nullable Ty call(Types types, @Nullable Ty on, String name, Node call, List<Node> args) {
+        if (on instanceof Ty.Union u) {
+            Ty out = null;
+            for (Ty t : u.of()) {
+                out = Types.union(out, call(types, t, name, call, args));
+            }
+            return out;
+        }
+        if (on == null) {
+            return global(types, call, name, args);
+        }
+        if (!(on instanceof Ty.Ext e)) {
+            return null;
+        }
+        Ty a = e.arg(0);
+        List<Ty> given = types.typeArguments(call);
+        switch (e.name()) {
+            case "Array":
+                return list(types, e, name, args);
+            case "Map":
+                return switch (name) {
+                    case "get" -> e.arg(1);
+                    case "values" -> Types.ext("Array", e.arg(1));
+                    case "keys" -> Types.ext("Array", a);
+                    case "entries" -> Types.ext("Array", Types.tuple(a, e.arg(1)));
+                    default -> null;
+                };
+            case "Set":
+                return name.equals("values") ? Types.ext("Array", a) : null;
+            case "Signal":
+                return SAME_SIGNAL.contains(name) ? e : null;
+            case "Resource":
+                return name.equals("asReadonly") ? e : null;
+            case "Promise":
+                return name.equals("then")
+                        ? Types.ext("Promise", Types.unwrap(types.returnedBy(args, 0), "Promise"))
+                        : name.equals("catch") || name.equals("finally") ? e : null;
+            case "Observable":
+                return name.equals("asObservable") ? e : null;
+            case "HttpClient":
+                return HTTP.contains(name) ? Types.ext("Observable", given.isEmpty() ? null : given.get(0)) : null;
+            case "Injector", "EnvironmentInjector", "library:TestBed", "TestBed":
+                if (name.equals("get") || name.equals("inject")) {
+                    return args.isEmpty() ? null : Types.instance(types.of(args.get(0)));
+                }
+                if (name.equals("createComponent")) {
+                    return args.isEmpty() ? null : Types.ext("ComponentFixture", Types.instance(types.of(args.get(0))));
+                }
+                return name.equals("runInInjectionContext") ? types.returnedBy(args, 0) : e;
+            default:
+                return null;
+        }
+    }
+
+    private static @Nullable Ty list(Types types, Ty.Ext e, String name, List<Node> args) {
+        if (SAME_LIST.contains(name)) {
+            return e;
+        }
+        if (ONE_OF_LIST.contains(name)) {
+            return e.arg(0);
+        }
+        return switch (name) {
+            case "map" -> Types.ext("Array", types.returnedBy(args, 0));
+            case "flatMap" -> {
+                Ty r = types.returnedBy(args, 0);
+                Ty in = types.element(r, null);
+                yield Types.ext("Array", in == null ? r : in);
+            }
+            case "flat" -> Types.ext("Array", types.element(e.arg(0), null));
+            case "values" -> e;
+            case "entries" -> Types.ext("Array", Types.tuple(Types.ext("number"), e.arg(0)));
+            case "reduce" -> args.size() > 1 ? types.of(args.get(1)) : e.arg(0);
+            case "join" -> Types.ext("string");
+            default -> null;
+        };
+    }
+
+    /** {@code Object.values(x)}, {@code Array.from(x, f)}, {@code Promise.all([...])}. */
+    private static @Nullable Ty global(Types types, Node call, String name, List<Node> args) {
+        Node on = call.get("function").get("object");
+        if (on == null || !on.is("identifier") || args.isEmpty()) {
+            return null;
+        }
+        Ty first = types.of(args.get(0));
+        return switch (on.text + "." + name) {
+            case "Object.values" -> Types.ext("Array", types.element(first, null));
+            case "Object.entries" -> Types.ext("Array", Types.tuple(Types.ext("string"), types.element(first, null)));
+            case "Object.freeze", "Object.assign" -> first;
+            case "Array.from" -> {
+                Ty made = types.returnedBy(args, 1);
+                yield Types.ext("Array", made != null ? made : types.element(first, null));
+            }
+            case "Array.of" -> Types.ext("Array", first);
+            case "Promise.resolve" -> Types.ext("Promise", Types.unwrap(first, "Promise"));
+            case "Promise.all" -> {
+                List<Ty> of = new ArrayList<>();
+                if (args.get(0).is("array")) {
+                    args.get(0).parts().forEach(p -> of.add(Types.unwrap(types.of(p), "Promise")));
+                    yield Types.ext("Promise", new Ty.Tuple(of));
+                }
+                yield Types.ext("Promise", Types.ext("Array", Types.unwrap(types.element(first, null), "Promise")));
+            }
+            default -> null;
+        };
+    }
+
+    /** What a method of a library value hands to the callback at a place. */
+    static @Nullable Ty argument(Types types, @Nullable Ty on, String name, Node call, List<Node> args, int at) {
+        if (on instanceof Ty.Union u) {
+            Ty out = null;
+            for (Ty t : u.of()) {
+                out = Types.union(out, argument(types, t, name, call, args, at));
+            }
+            return out;
+        }
+        if (on == null && at == 1 && name.equals("from")) {
+            return callback(types.element(types.of(args.get(0)), null));
+        }
+        if (!(on instanceof Ty.Ext e)) {
+            return null;
+        }
+        Ty a = e.arg(0);
+        switch (e.name()) {
+            case "Array":
+                if (name.equals("reduce")) {
+                    return callback(args.size() > 1 ? types.of(args.get(1)) : a, a);
+                }
+                if (name.equals("push") || name.equals("unshift") || name.equals("includes") || name.equals("indexOf")) {
+                    return a;
+                }
+                return SORTS.contains(name) ? callback(a, a) : at == 0 && LIST_CALLBACKS.contains(name) ? callback(a, Types.ext("number"), e) : null;
+            case "Set":
+                return name.equals("forEach") ? callback(a, a) : name.equals("add") ? a : null;
+            case "Map":
+                return name.equals("forEach") ? callback(e.arg(1), a) : name.equals("set") && at == 1 ? e.arg(1) : null;
+            case "Signal":
+                return name.equals("set") ? a : name.equals("update") ? callback(a) : name.equals("subscribe") ? callback(a) : null;
+            case "Resource":
+                return name.equals("set") ? a : name.equals("update") ? callback(a) : null;
+            case "Promise":
+                return name.equals("then") && at == 0 ? callback(a) : null;
+            case "Observable":
+                return name.equals("subscribe") ? callback(a) : name.equals("next") || name.equals("emit") ? a : null;
+            default:
+                return null;
+        }
+    }
+
+    // ---- operators
+
+    /** What an observable is after one operator. */
+    static Ty operator(Types types, Ty in, String name, List<Node> args) {
+        Ty a = in instanceof Ty.Ext e ? e.arg(0) : null;
+        if (name.equals("map")) {
+            return Types.ext("Observable", types.returnedBy(args, 0));
+        }
+        if (FLATTENING.contains(name)) {
+            return Types.ext("Observable", Types.unwrap(Types.unwrap(types.returnedBy(args, 0), "Observable"), "Promise"));
+        }
+        if (name.equals("toArray") || name.equals("pairwise") || name.equals("bufferCount")) {
+            return Types.ext("Observable", Types.ext("Array", a));
+        }
+        if (name.equals("catchError")) {
+            return Types.ext("Observable", Types.union(a, Types.unwrap(types.returnedBy(args, 0), "Observable")));
+        }
+        return in;
+    }
+}
