@@ -387,4 +387,55 @@ class WrappersTest {
                         "PUT /api/b src/use.ts:3 put"),
                 rows("src/http.ts", "src/use.ts"));
     }
+
+    @Test
+    void aMethodThatPutsABaseBeforeItsParameterIsAWrapper() throws Exception {
+        write("src/env.ts", "export const environment = { apiUrl: '/env' };\n");
+        write(
+                "src/client.ts",
+                """
+                import { HttpClient } from '@angular/common/http';
+                import { environment } from './env';
+                @Injectable() export class ApiClient {
+                  private base = environment.apiUrl;
+                  private http = inject(HttpClient);
+                  get<T>(path: string) { return this.http.get<T>(`${environment.apiUrl}${path}`); }
+                  put(path: string, b: Body) { return this.http.put(`/api${path}`, b); }
+                  post(path: string, b: Body) { return this.http.post(this.base + path, b); }
+                  patch(path: string, b: Body) { return this.http.patch(this.full(path), b); }
+                  delete(path: string) { return this.http.delete(`${this.cfg.url}${path}`); }
+                  private full(path: string) { return `${this.base}${path}`; }
+                }
+                """);
+        write("src/same.ts", "export class ApiClient { get(path: string) { return path; } }\n");
+        write(
+                "src/svc.ts",
+                """
+                import { ApiClient } from './client';
+                import { ApiClient as Fake } from './same';
+                export class A {
+                  private api = inject(ApiClient);
+                  private url = '/field';
+                  a() { return this.api.get<Order>('/a'); }
+                  b() { return this.api.get(this.url); }
+                }
+                export class B {
+                  constructor(private readonly api: ApiClient, private fake: Fake) {}
+                  c() { return this.api.put('/c', {}); }
+                  d() { return this.api.post('/d', {}); }
+                  e() { return this.api.patch('/e', {}); }
+                  f() { return this.api.delete('/f'); }
+                  g() { return this.fake.get('/g'); }
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "DELETE /f src/svc.ts:14 f",
+                        "GET /env/a src/svc.ts:6 a",
+                        "GET /env/field src/svc.ts:7 b",
+                        "PATCH /env/e src/svc.ts:13 e",
+                        "POST /env/d src/svc.ts:12 d",
+                        "PUT /api/c src/svc.ts:11 c"),
+                rows("src/env.ts", "src/client.ts", "src/same.ts", "src/svc.ts"));
+    }
 }

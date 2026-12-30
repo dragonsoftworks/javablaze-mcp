@@ -9,7 +9,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -67,10 +66,11 @@ final class Tokens {
             return null;
         }
         WebNode value = Requests.pair(FileInfo.named(arguments).get(1), "factory");
-        return Optional.ofNullable(value)
-                .map(FileInfo::function)
-                .map(FileInfo.Function::body)
-                .orElse(null);
+        FileInfo.Function made = value == null ? null : FileInfo.function(value);
+        if (made == null) {
+            return null;
+        }
+        return made.body();
     }
 
     private List<Value> provided(Resolve.Binding token) {
