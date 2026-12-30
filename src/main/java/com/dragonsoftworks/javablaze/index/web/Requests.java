@@ -35,10 +35,9 @@ final class Requests {
     private final Resolve resolve;
     private final Path root;
     private final Map<String, FileInfo> infos = new ConcurrentHashMap<>();
-    private final Set<String> instanceFiles = ConcurrentHashMap.newKeySet();
-    private final Set<String> instanceNames = ConcurrentHashMap.newKeySet();
     private final Wrappers wrappers;
     private final Classes classes;
+    private final Clients clients;
     private final Tokens tokens;
     private final AtomicReference<Pattern> hint = new AtomicReference<>(HttpRules.hint(Set.of()));
 
@@ -48,15 +47,17 @@ final class Requests {
         this.root = Objects.requireNonNull(root);
         this.wrappers = new Wrappers(syntax, resolve, this);
         this.classes = new Classes(syntax, resolve, this);
+        this.clients = new Clients(syntax, resolve, this);
         this.tokens = new Tokens(syntax, resolve, this);
     }
 
     /** Finds the axios instances and who extends what, before any request is read. */
     void prepare(List<String> files) {
+        clients.prepare(files);
         files.parallelStream()
                 .filter(f -> Syntax.langOf(f) != Syntax.Lang.HTML)
                 .forEach(this::prepare);
-        hint.set(HttpRules.hint(instanceNames));
+        hint.set(HttpRules.hint(clients.instanceNames()));
     }
 
     private void prepare(String file) {
@@ -66,10 +67,7 @@ final class Requests {
         }
         classes.prepare(file, text);
         tokens.prepare(file, text);
-        if (text.contains(HttpRules.INSTANCE_HINT) && info(file).hasAnyInstance()) {
-            instanceFiles.add(file);
-            instanceNames.addAll(info(file).instanceNames());
-        }
+        clients.prepare(file, text);
     }
 
     /** Whether a file is worth a parse for the requests it may send. */
@@ -85,7 +83,7 @@ final class Requests {
         if (text == null || lang == null || lang == Syntax.Lang.HTML) {
             return List.of();
         }
-        Set<String> called = calledInstances(file, text);
+        Set<String> called = clients.called(file, text);
         if (called.isEmpty() && !maySend(file, text)) {
             return List.of();
         }
@@ -106,24 +104,6 @@ final class Requests {
             generated(file, scan.info(), g);
         }
         return out;
-    }
-
-    /** The names by which a file calls an axios instance itself: {@code api('/x')}. */
-    private Set<String> calledInstances(String file, String text) {
-        if (instanceFiles.isEmpty()) {
-            return Set.of();
-        }
-        Set<String> own = instanceFiles.contains(file) ? info(file).instanceNames() : Set.of();
-        Set<String> out = wrappers.called(file, text, own);
-        out.removeIf(n -> !own.contains(n) && !isInstance(resolve.bind(file, n)));
-        return out;
-    }
-
-    /** Whether a name bound at the top of a file is an axios instance. */
-    boolean isInstance(Resolve.@Nullable Binding b) {
-        return b != null
-                && instanceFiles.contains(b.file())
-                && info(b.file()).topInstance(b.name()) != null;
     }
 
     /**
@@ -166,11 +146,10 @@ final class Requests {
         WebNode word = call.get("verb");
         WebNode arg = call.get("url");
         WebNode stated = call.get("rm");
-        Receiver recv = word == null ? called(file, info, fn) : receiver(file, info, call);
         boolean config = "object".equals(arg.kind());
         String verb = verb(stated, word, config ? arg : null, call.get("opts"));
         WebNode urlNode = config ? configUrl(arg) : arg;
-        if (recv == null || urlNode == null) {
+        if (urlNode == null) {
             return List.of();
         }
         FileInfo.Fn around = info.enclosing(fn.start());
@@ -181,7 +160,8 @@ final class Requests {
         String type = typed.get(fn.start());
         List<Classes.Sent> out = new ArrayList<>();
         for (ClassFacts.Type self : running) {
-            for (String url : sent(file, around, self, call, urlNode, recv, verb)) {
+            List<String> bases = clients.of(file, call, self);
+            for (String url : sent(file, around, self, call, urlNode, bases, verb)) {
                 out.add(new Classes.Sent(self, new Request(verb, url, file, line, function, type)));
             }
         }
@@ -202,8 +182,11 @@ final class Requests {
             ClassFacts.@Nullable Type self,
             Map<String, WebNode> call,
             WebNode urlNode,
-            Receiver recv,
+            List<String> bases,
             @Nullable String verb) {
+        if (bases.isEmpty()) {
+            return List.of();
+        }
         List<String> urls = new ArrayList<>();
         List<String> all = Fold.urls(Fold.foldOpen(urlNode, at(file, urlNode, around, self)));
         boolean choice = all.size() > 1;
@@ -212,7 +195,7 @@ final class Requests {
             // one side of a choice that says nothing of the path is no request
             boolean stated = !choice || !Slots.blank(rel);
             boolean through = call.containsKey("self");
-            for (String base : recv.bases()) {
+            for (String base : bases) {
                 Wrappers.Sink sink = new Wrappers.Sink(base, rel, verb, -1, null, through, choice);
                 if (!passedOn(file, around, self, call, sink) && verb != null && stated) {
                     urls.add(full(base, Slots.open(rel)));
@@ -337,12 +320,6 @@ final class Requests {
         return passed ? inner.omitted() : omittedVerb(around, opts);
     }
 
-    /** {@code fetch}, {@code axios} or an axios instance called by name. */
-    private @Nullable Receiver called(String file, FileInfo info, WebNode fn) {
-        boolean named = HttpRules.FETCH.equals(fn.text()) || HttpRules.AXIOS.equals(fn.text());
-        return named ? Receiver.HERE : instance(file, info, fn.text(), fn.start());
-    }
-
     /** The verb a call states: its method string ({@code request('GET', url)}), or as below. */
     private @Nullable String verb(
             @Nullable WebNode stated,
@@ -368,67 +345,6 @@ final class Requests {
         return config == null ? HttpRules.VERBS.get(word) : null;
     }
 
-    /** What a call's receiver is: an axios default or instance, or an angular client. */
-    private record Receiver(List<String> bases) {
-        /** One without a base URL. */
-        static final Receiver HERE = new Receiver(List.of(""));
-    }
-
-    private @Nullable Receiver receiver(String file, FileInfo info, Map<String, WebNode> call) {
-        if (call.containsKey("self")) {
-            return Receiver.HERE;
-        }
-        WebNode field = call.get("field");
-        if (field != null) {
-            boolean client =
-                    info.isClientField(field.text(), field.start())
-                            || inheritsClient(file, field.text(), field.start());
-            return client ? Receiver.HERE : null;
-        }
-        WebNode recv = call.get("recv");
-        if (HttpRules.AXIOS.equals(recv.text()) || info.isClient(recv.text(), recv.start())) {
-            return Receiver.HERE;
-        }
-        return instance(file, info, recv.text(), recv.start());
-    }
-
-    /** Whether a base class of the class around an offset declares the field as a client. */
-    private boolean inheritsClient(String file, String field, int at) {
-        return classes.mayExtend(file)
-                && classes.chain(classes.facts(file).at(at)).stream()
-                        .skip(1)
-                        .anyMatch(t -> info(t.file()).isClientField(field, t.cls().start()));
-    }
-
-    /** An axios instance by name, here or imported; its base URL is what it folds to. */
-    private @Nullable Receiver instance(String file, FileInfo info, String name, int at) {
-        String where = file;
-        FileInfo owner = info;
-        FileInfo.Instance made = instanceFiles.contains(file) ? info.instance(name, at) : null;
-        if (made == null) {
-            boolean other = instanceFiles.isEmpty() || info.scopes().local(name, at);
-            Resolve.Binding b = other ? null : resolve.bind(file, name);
-            if (b == null || !instanceFiles.contains(b.file())) {
-                return null;
-            }
-            where = b.file();
-            owner = info(where);
-            made = owner.topInstance(b.name());
-        }
-        if (made == null) {
-            return null;
-        }
-        WebNode config = made.config();
-        WebNode value = config == null ? null : pair(config, "baseURL");
-        List<String> bases =
-                value == null
-                        ? List.of()
-                        : Fold.certain(Fold.foldOpen(value, at(where, value, null)));
-        return bases.isEmpty()
-                ? Receiver.HERE
-                : new Receiver(bases.stream().map(Requests::tidy).distinct().toList());
-    }
-
     /**
      * The URL of a request config: its {@code url}, or its {@code path} when it states a method.
      */
@@ -438,7 +354,7 @@ final class Requests {
     }
 
     /** What a request config gives for {@code key}: its value, or the shorthand {@code {key}}. */
-    private static @Nullable WebNode stated(WebNode config, String key) {
+    static @Nullable WebNode stated(WebNode config, String key) {
         WebNode value = pair(config, key);
         return value != null
                 ? value
@@ -564,6 +480,10 @@ final class Requests {
 
     Classes classes() {
         return classes;
+    }
+
+    Clients clients() {
+        return clients;
     }
 
     Tokens tokens() {

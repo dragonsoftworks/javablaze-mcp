@@ -90,8 +90,8 @@ final class FileInfo {
     /** An axios instance declared at an offset, and its config object (null when it has none). */
     record Instance(String name, int at, @Nullable WebNode config) {}
 
-    /** A name typed as the angular client: a class field, or a parameter. */
-    private record Client(String name, int at, boolean field) {}
+    /** A name typed as an angular or axios client: a class field, or a parameter. */
+    private record Client(String name, int at, boolean field, String type) {}
 
     /** The functions with the class of each member filled in. */
     static List<Fn> owned(List<Fn> fns, List<Cls> classes) {
@@ -266,7 +266,7 @@ final class FileInfo {
             instances.add(new Instance(name.text(), name.start(), row.get("config")));
         } else {
             boolean field = !"identifier".equals(name.kind());
-            clients.add(new Client(name.text(), name.start(), field));
+            clients.add(new Client(name.text(), name.start(), field, row.get("t").text()));
         }
     }
 
@@ -465,13 +465,16 @@ final class FileInfo {
         return instance(name, -1);
     }
 
-    /** Whether {@code this.name} at an offset is a client: its class declares it as one. */
-    boolean isClientField(String name, int at) {
+    /** The client type the class at an offset states for its field of a name, or null. */
+    @Nullable String clientField(String name, int at) {
         Cls in = classAt(classes, at);
-        return in != null
-                && clients.stream()
-                        .anyMatch(c ->
-                                c.name().equals(name) && in.start() <= c.at() && c.at() < in.end());
+        List<String> types =
+                clients.stream()
+                        .filter(c -> in != null && in.start() <= c.at() && c.at() < in.end())
+                        .filter(c -> c.name().equals(name))
+                        .map(Client::type)
+                        .toList();
+        return types.isEmpty() ? null : types.get(0);
     }
 
     /** Whether a name at an offset is a parameter typed as the client. */

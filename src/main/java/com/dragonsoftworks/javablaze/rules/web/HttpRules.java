@@ -249,17 +249,22 @@ public final class HttpRules {
                     + "\") (#eq? @p \"create\") arguments: (arguments"
                     + " (object)? @config)))";
 
-    /** Fields and parameters whose stated type is the angular client (typescript only). */
+    /** The type of an axios instance. */
+    public static final String AXIOS_INSTANCE = "AxiosInstance";
+
+    private static final String CLIENT_TYPES = HTTP_CLIENT + "|" + AXIOS_INSTANCE;
+
+    /** Fields and parameters whose stated type is a client (typescript only). */
     private static final String HTTP_CLIENTS =
             "(required_parameter pattern: (identifier) @name type: (type_annotation"
-                    + " (type_identifier) @t (#eq? @t \""
-                    + HTTP_CLIENT
-                    + "\")))"
+                    + " (type_identifier) @t (#match? @t \"^("
+                    + CLIENT_TYPES
+                    + ")$\")))"
                     + " (public_field_definition name: [(property_identifier)"
                     + " (private_property_identifier)] @name type:"
-                    + " (type_annotation (type_identifier) @t (#eq? @t \""
-                    + HTTP_CLIENT
-                    + "\")))"
+                    + " (type_annotation (type_identifier) @t (#match? @t \"^("
+                    + CLIENT_TYPES
+                    + ")$\")))"
                     + " (public_field_definition name: [(property_identifier)"
                     + " (private_property_identifier)] @name value:"
                     + " (call_expression function: (identifier) @inj (#eq? @inj \"inject\")"
@@ -336,6 +341,11 @@ public final class HttpRules {
                 + " arguments: (arguments . "
                 + ARGUMENT.replace("%s", " (as_expression) (non_null_expression)")
                 + " @url . (_)? @opts))";
+    }
+
+    /** The instances a file makes: the class {@code made} and the arguments {@code given}. */
+    public static String makings() {
+        return "(new_expression constructor: (identifier) @made arguments: (arguments) @given)";
     }
 
     /** The classes of a file and what gives their members a value. */
