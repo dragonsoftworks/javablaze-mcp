@@ -33,6 +33,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
 
 /**
  * The one importer of tree-sitter. Natives load on the first web file; one parser per thread; the
@@ -356,13 +357,16 @@ public final class Syntax {
         return fresh;
     }
 
+    // regex: a ! right after an operand, as in name!.x, call()!, list[0]!; not a != b
+    private static final Pattern POSTFIX = Pattern.compile("[\\w$)\\]]!(?!=)");
+
     /**
      * Parses a file, correcting the grammar's reading of a postfix {@code !} after a binary or
      * unary expression: there the {@code !} belongs to the expression's last operand. Replacing it
      * by a space keeps every byte offset.
      */
     private static TSTree parse(TSParser parser, Lang lang, String text) {
-        if (lang == Lang.HTML || text.indexOf('!') < 0) {
+        if (lang == Lang.HTML || !POSTFIX.matcher(text).find()) {
             return parser.parseString(null, text);
         }
         String source = text;

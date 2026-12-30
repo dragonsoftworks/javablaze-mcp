@@ -62,6 +62,11 @@ final class Microsyntax {
                 at = let(at);
                 continue;
             }
+            if (closing(text.charAt(at))) {
+                // a bracket that closes nothing: the value is still being typed
+                at++;
+                continue;
+            }
             String key = key(at);
             int end = keyEnd(at);
             at = skip(end);

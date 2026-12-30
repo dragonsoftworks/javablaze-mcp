@@ -6,6 +6,7 @@ import com.dragonsoftworks.javablaze.FlatRows;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
@@ -100,6 +101,28 @@ class WebMicrosyntaxTest {
         assertEquals(Set.of(1, 3, 5, 6, 7), lines(g, "Item.id", "web/src/a.html"));
         assertEquals(Set.of(2, 4), lines(g, "Item.label", "web/src/a.html"));
         assertEquals(Set.of(8), lines(g, "Page.other", "web/src/a.html"));
+    }
+
+    @Test
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void aValueStillBeingTypedEnds(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");
+        Fixtures.write(
+                root,
+                "web/src/a.ts",
+                """
+                import { Component } from '@angular/core';
+                @Component({ selector: 'app-a', template: `
+                  <p *ngIf="shown())"></p>
+                  <p *ngFor="let x of rows]; let }"></p>
+                  <p *ngIf="open; else ) other"></p>
+                ` })
+                export class A { shown() { return true; } rows = []; open = true; }
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertEquals(Set.of(3), lines(g, "A.shown"));
+        assertEquals(Set.of(4), lines(g, "A.rows"));
+        assertEquals(Set.of(5), lines(g, "A.open"));
     }
 
     private static Set<Integer> lines(Grammar g, String member) {
