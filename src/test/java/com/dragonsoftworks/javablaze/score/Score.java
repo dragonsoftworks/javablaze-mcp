@@ -220,6 +220,8 @@ final class Score {
                             }
                         }
                     }
+                    // the truth leaves constructors out
+                    ours.remove("<init>");
                     tally.addNames(Tool.CALLS.word() + " " + e.getKey(), e.getValue(), ours);
                 });
         return tally;
