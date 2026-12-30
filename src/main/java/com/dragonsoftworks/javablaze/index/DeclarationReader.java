@@ -53,7 +53,7 @@ final class DeclarationReader {
         t.configPrefix = binder.prefix(td);
         cursor.consts.putAll(Literals.consts(td, cursor.src));
         binder.typeKeys(t, td);
-        t.beanName = SpringRules.writtenName(td.annotations, SpringRules.BEAN_NAMERS, cursor.src);
+        t.beanName = SpringRules.beanName(td.annotations, cursor.src, t.simple);
         t.channel = SpringRules.channel(td.annotations, cursor.src, cursor.consts::get);
         addFields(t, td);
         cursor.types.add(t);
@@ -382,6 +382,9 @@ final class DeclarationReader {
             m.retArgs = m.ret == null ? List.of() : Names.typeArgs(mdd.returnType);
         }
         addParams(m, md);
+        if (md instanceof ConstructorDeclaration) {
+            addParamWires(t, md);
+        }
         if (md instanceof ConstructorDeclaration
                 && td.recordComponents != null
                 && md.arguments == null) {
@@ -403,6 +406,11 @@ final class DeclarationReader {
         m.lastLine = cursor.line(md.declarationSourceEnd);
         m.annotations.addAll(Names.annotationNames(md.annotations));
         addAnnotations(m.annotationLines, md.annotations);
+        if (m.annotations.contains("Bean")) {
+            String bean =
+                    SpringRules.writtenName(md.annotations, SpringRules.BEAN_METHODS, cursor.src);
+            t.beanMethods.put(m.name, bean != null ? bean : m.name);
+        }
         m.mappings.addAll(MapStruct.mappings(md.annotations, cursor.consts::get, cursor.src));
         m.inheritInverse = MapStruct.inheritInverse(md.annotations, cursor.consts::get, cursor.src);
         m.listens.addAll(SpringRules.listenedClasses(md.annotations));
@@ -435,6 +443,20 @@ final class DeclarationReader {
             observed(m, a);
         }
         m.varargs = md.arguments[md.arguments.length - 1].isVarArgs();
+    }
+
+    /** A constructor parameter qualifier picks the bean its same-named field receives. */
+    private void addParamWires(FType t, AbstractMethodDeclaration md) {
+        if (md.arguments == null) {
+            return;
+        }
+        for (Argument a : md.arguments) {
+            String wire =
+                    SpringRules.writtenName(a.annotations, SpringRules.WIRE_NAMERS, cursor.src);
+            if (wire != null) {
+                t.wires.putIfAbsent(new String(a.name), wire);
+            }
+        }
     }
 
     /** A CDI observer marks its parameter, not the method: the method then listens to that type. */

@@ -1,17 +1,19 @@
 package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.index.ReceiverTyping.Bound;
+import com.dragonsoftworks.javablaze.model.FMember;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr.Name;
 import com.dragonsoftworks.javablaze.model.TExpr.Super;
+import com.dragonsoftworks.javablaze.rules.spring.SpringData;
+import com.dragonsoftworks.javablaze.rules.spring.SpringRules;
 
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 
 /** Whether a resolved call can reach a given method: overrides, overloads and bean wiring. */
 final class Dispatch {
@@ -35,9 +37,14 @@ final class Dispatch {
         this.methods = Objects.requireNonNull(methods);
     }
 
+    /** A bean Spring registers from a stereotype or a {@code @Bean} method. */
+    private record BeanDef(FType type, String name, boolean primary) {}
+
+    private List<BeanDef> beans;
+
     /**
-     * The site calls through a field wired to a bean by name, and every class that writes that bean
-     * name is unrelated to the target's owner: the call cannot reach the target.
+     * The site calls through a field Spring injects with a bean unrelated to the target's owner: an
+     * explicit qualifier names that bean, else a {@code @Primary} bean of the field's type wins.
      */
     boolean wiredElsewhere(Site s, FMethod target) {
         if (!(s.recv instanceof Name n) || LocalScopes.is(s.ctx, n.id(), n.pos())) {
@@ -47,28 +54,78 @@ final class Dispatch {
         if (owner == null) {
             return false;
         }
-        Optional<String> wire = wireOf(owner, n.id());
-        if (wire.isEmpty()) {
+        FType declaring = scope.declarer(owner, n.id()).orElse(null);
+        if (declaring == null) {
             return false;
         }
-        List<FType> named = beansNamed(wire.orElseThrow());
-        return !named.isEmpty() && named.stream().noneMatch(t -> scope.isSubtype(t, target.owner));
+        String wire = declaring.wires.get(n.id());
+        if (wire != null) {
+            List<BeanDef> named = beansNamed(wire);
+            return !named.isEmpty() && named.stream().noneMatch(b -> mayBe(b.type(), target.owner));
+        }
+        FType fieldType = fieldType(declaring, n.id());
+        if (fieldType == null) {
+            return false;
+        }
+        List<BeanDef> primary =
+                beans().stream()
+                        .filter(b -> b.primary() && scope.isSubtype(b.type(), fieldType))
+                        .toList();
+        return primary.size() == 1 && !mayBe(primary.get(0).type(), target.owner);
     }
 
-    private Optional<String> wireOf(FType owner, String field) {
-        return scope.declarer(owner, field).map(a -> a.wires.get(field));
+    private boolean mayBe(FType bean, FType target) {
+        return scope.isSubtype(bean, target) || scope.isSubtype(target, bean);
     }
 
-    private List<FType> beansNamed(String wire) {
-        List<FType> out = new ArrayList<>();
+    private FType fieldType(FType declaring, String field) {
+        FMember member = declaring.member(field);
+        if (member == null || member.type() == null) {
+            return null;
+        }
+        List<FType> types = scope.named(member.type(), declaring.file, declaring);
+        return types.size() == 1 ? types.get(0) : null;
+    }
+
+    private List<BeanDef> beansNamed(String name) {
+        return beans().stream().filter(b -> name.equals(b.name())).toList();
+    }
+
+    private List<BeanDef> beans() {
+        if (beans == null) {
+            beans = collectBeans();
+        }
+        return beans;
+    }
+
+    private List<BeanDef> collectBeans() {
+        List<BeanDef> out = new ArrayList<>();
         for (List<FType> ts : index.typesBySimple.values()) {
             for (FType t : ts) {
-                if (wire.equals(t.beanName)) {
-                    out.add(t);
-                }
+                addBeans(t, out);
             }
         }
         return out;
+    }
+
+    private void addBeans(FType t, List<BeanDef> out) {
+        if (t.beanName != null) {
+            out.add(new BeanDef(t, t.beanName, t.annotations.contains(SpringRules.PRIMARY)));
+        }
+        for (FMethod m : t.methods) {
+            addMethodBean(t, m, out);
+        }
+    }
+
+    private void addMethodBean(FType owner, FMethod m, List<BeanDef> out) {
+        String name = owner.beanMethods.get(m.name);
+        if (name == null || m.ret == null) {
+            return;
+        }
+        List<FType> types = scope.named(m.ret, owner.file, owner);
+        if (types.size() == 1) {
+            out.add(new BeanDef(types.get(0), name, m.annotations.contains(SpringRules.PRIMARY)));
+        }
     }
 
     /** True when c is a same-arity overload of target in one hierarchy. */
@@ -187,7 +244,34 @@ final class Dispatch {
         if (recv.isEmpty()) {
             return !values.typeOf(s.recv, s.ctx).isEmpty();
         }
-        return recv.stream().anyMatch(r -> scope.isSubtype(target.owner, r));
+        return recv.stream()
+                .anyMatch(r -> scope.isSubtype(target.owner, r) || fragmentOf(target.owner, r));
+    }
+
+    /** Whether a repository call reaches a Spring Data fragment implementation by convention. */
+    private boolean fragmentOf(FType impl, FType repository) {
+        if (impl == null || impl.isInterface || !isRepository(repository)) {
+            return false;
+        }
+        for (FType source : scope.ancestry(impl)) {
+            if (!source.isInterface) {
+                continue;
+            }
+            boolean extendsIt = scope.isSubtype(repository, source);
+            boolean named =
+                    impl.simple.equals(source.simple + "Impl")
+                            || impl.simple.equals(repository.simple + "Impl");
+            if (extendsIt && named) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isRepository(FType type) {
+        return scope.ancestry(type).stream()
+                .flatMap(t -> t.supers.stream())
+                .anyMatch(s -> s != null && SpringData.isRepository(s));
     }
 
     /** A candidate reaches a target: same method, or an override either way (dispatch). */

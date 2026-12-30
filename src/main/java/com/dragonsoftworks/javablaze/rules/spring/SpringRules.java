@@ -218,10 +218,37 @@ public final class SpringRules {
                     "Component Service Repository Controller RestController Configuration Named "
                             + "ManagedBean");
 
+    /** The method annotation that declares a bean. */
+    public static final Set<String> BEAN_METHODS = Set.of("Bean");
+
+    /** The annotation that marks a bean as the primary candidate by type. */
+    public static final String PRIMARY = "Primary";
+
     /** Annotations that pick a bean by name on an injected field. */
     public static final Set<String> WIRE_NAMERS = Set.of("Resource", "Qualifier", "Named");
 
     private SpringRules() {}
+
+    /** The explicit or default bean name of a stereotype on a class; null when it names none. */
+    public static String beanName(Annotation[] anns, char[] src, String simple) {
+        String written = writtenName(anns, BEAN_NAMERS, src);
+        if (written != null) {
+            return written;
+        }
+        boolean bean = false;
+        if (anns != null) {
+            for (Annotation a : anns) {
+                if (BEAN_NAMERS.contains(String.valueOf(Names.annotationName(a)))) {
+                    bean = true;
+                    break;
+                }
+            }
+        }
+        if (!bean || simple == null || simple.isEmpty()) {
+            return null;
+        }
+        return Character.toLowerCase(simple.charAt(0)) + simple.substring(1);
+    }
 
     /** The written name an annotation of the given catalog carries as value/name, or null. */
     public static String writtenName(Annotation[] anns, Set<String> catalog, char[] src) {

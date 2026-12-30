@@ -63,7 +63,7 @@ public final class FType {
     /** True for a nested type that does not inherit its enclosing type's type parameters. */
     public boolean isStatic;
 
-    /** The bean name written on the class ({@code @Service("x")}), or null. */
+    /** The Spring bean name of the class, written or its decapitalized simple name; null. */
     public String beanName;
 
     /** The topics or queues of a class-level broker listener, name=value; null when none. */
@@ -71,6 +71,9 @@ public final class FType {
 
     /** Field name to the bean name its injection annotation writes. */
     public final Map<String, String> wires = new HashMap<>();
+
+    /** Method name to the bean name a {@code @Bean} method declares. */
+    public final Map<String, String> beanMethods = new HashMap<>();
 
     /** The literal prefix of a {@code @ConfigurationProperties} on the type, or null. */
     public String configPrefix;

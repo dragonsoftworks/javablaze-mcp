@@ -480,6 +480,42 @@ class ReceiverTypingTest {
     }
 
     @Test
+    void aRepositoryFragmentImplementationTakesTheRepositoryCallers() throws Exception {
+        String[] src = {
+            "import org.springframework.data.jpa.repository.JpaRepository;\n"
+                    + "interface ProductRepository extends JpaRepository<Product, Long>,"
+                    + " ProductRepositoryCustom {}",
+            "interface ProductRepositoryCustom {\n"
+                    + "  void searchByCategoryAndName(String c, String n);\n"
+                    + "  void countInCategory(String c);\n"
+                    + "}",
+            "class ProductRepositoryImpl implements ProductRepositoryCustom {\n"
+                    + "  public void searchByCategoryAndName(String c, String n) {}\n"
+                    + "  public void countInCategory(String c) {}\n"
+                    + "}",
+            "class Product {}",
+            "import org.springframework.data.jpa.repository.JpaRepository;\n"
+                    + "interface OrderRepository extends JpaRepository<Product, Long>,"
+                    + " OrderRepositoryCustom {}",
+            "interface OrderRepositoryCustom { void search(String q); }",
+            "class OrderRepositoryCustomImpl implements OrderRepositoryCustom {\n"
+                    + "  public void search(String q) {}\n"
+                    + "}",
+            "class ProductService {\n"
+                    + "  ProductRepository repository;\n"
+                    + "  OrderRepository orders;\n"
+                    + "  void search(String c, String n) {\n"
+                    + "    repository.searchByCategoryAndName(c, n);\n"
+                    + "    orders.search(n);\n"
+                    + "  }\n"
+                    + "}"
+        };
+        assertEquals(
+                List.of(6), callersOf("ProductRepositoryImpl", "searchByCategoryAndName", src));
+        assertEquals(List.of(7), callersOf("OrderRepositoryCustomImpl", "search", src));
+    }
+
+    @Test
     void everyDimensionOfAParameterTellsOverloadsApart() throws Exception {
         write(
                 "record Grid(int[][] cells) { Grid {} }",

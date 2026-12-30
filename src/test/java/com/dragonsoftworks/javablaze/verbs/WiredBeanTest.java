@@ -59,4 +59,106 @@ class WiredBeanTest {
         // the three unexcluded fields fold to one row: first line 8, three lines
         assertTrue(out.contains("Login.java:8  Login.run(String) x3"), out);
     }
+
+    private static Grammar senders(Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/NotificationSender.java",
+                "package p; public interface NotificationSender { void send(String m); }");
+        Fixtures.write(
+                root,
+                "p/EmailSender.java",
+                "package p; public class EmailSender implements NotificationSender {"
+                        + " public void send(String m) {} }");
+        Fixtures.write(
+                root,
+                "p/SmsSender.java",
+                "package p; public class SmsSender implements NotificationSender {"
+                        + " public void send(String m) {} }");
+        Fixtures.write(
+                root,
+                "p/SenderConfig.java",
+                "package p; import org.springframework.context.annotation.*;\n"
+                        + "@Configuration public class SenderConfig {\n"
+                        + "  @Bean @Primary public EmailSender emailSender() { return new"
+                        + " EmailSender(); }\n"
+                        + "  @Bean public SmsSender smsSender() { return new SmsSender(); }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/OrderService.java",
+                "package p; public class OrderService {\n"
+                        + "  private final NotificationSender sender;\n"
+                        + "  public OrderService(NotificationSender sender) { this.sender ="
+                        + " sender; }\n"
+                        + "  public void order() { sender.send(\"o\"); }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/SmsNotifyService.java",
+                "package p; import org.springframework.beans.factory.annotation.Qualifier;\n"
+                        + "public class SmsNotifyService {\n"
+                        + "  private final NotificationSender sender;\n"
+                        + "  public SmsNotifyService(@Qualifier(\"smsSender\") NotificationSender"
+                        + " sender) { this.sender = sender; }\n"
+                        + "  public void notifyUser() { sender.send(\"n\"); }\n"
+                        + "}");
+        return new Grammar(SourceIndex.build(root, 2));
+    }
+
+    @Test
+    void aConstructorQualifierAndAPrimaryBeanPickTheSender(@TempDir Path root) throws Exception {
+        Grammar g = senders(root);
+        String sms = g.answer("used_by SmsSender.send(String)");
+        assertTrue(sms.contains("SmsNotifyService.notifyUser"), sms);
+        assertFalse(sms.contains("OrderService.order"), sms);
+        String email = g.answer("used_by EmailSender.send(String)");
+        assertTrue(email.contains("OrderService.order"), email);
+        assertFalse(email.contains("SmsNotifyService.notifyUser"), email);
+    }
+
+    @Test
+    void aClassPrimaryAndALombokConstructorQualifierPickTheSender(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(
+                root,
+                "p/NotificationSender.java",
+                "package p; public interface NotificationSender { void send(String m); }");
+        Fixtures.write(
+                root,
+                "p/EmailSender.java",
+                "package p; import org.springframework.context.annotation.*;\n"
+                        + "@Primary @Component public class EmailSender implements"
+                        + " NotificationSender { public void send(String m) {} }");
+        Fixtures.write(
+                root,
+                "p/SmsSender.java",
+                "package p; import org.springframework.context.annotation.*;\n"
+                        + "@Component public class SmsSender implements NotificationSender {"
+                        + " public void send(String m) {} }");
+        Fixtures.write(
+                root,
+                "p/OrderService.java",
+                "package p; import lombok.*;\n"
+                        + "@RequiredArgsConstructor public class OrderService {\n"
+                        + "  private final NotificationSender sender;\n"
+                        + "  public void order() { sender.send(\"o\"); }\n"
+                        + "}");
+        Fixtures.write(
+                root,
+                "p/SmsNotifyService.java",
+                "package p; import lombok.*; import"
+                        + " org.springframework.beans.factory.annotation.Qualifier;\n"
+                        + "@RequiredArgsConstructor public class SmsNotifyService {\n"
+                        + "  @Qualifier(\"smsSender\") private final NotificationSender sender;\n"
+                        + "  public void notifyUser() { sender.send(\"n\"); }\n"
+                        + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String sms = g.answer("used_by SmsSender.send(String)");
+        assertTrue(sms.contains("SmsNotifyService.notifyUser"), sms);
+        assertFalse(sms.contains("OrderService.order"), sms);
+        String email = g.answer("used_by EmailSender.send(String)");
+        assertTrue(email.contains("OrderService.order"), email);
+        assertFalse(email.contains("SmsNotifyService.notifyUser"), email);
+    }
 }
