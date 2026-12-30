@@ -5,11 +5,14 @@ import com.dragonsoftworks.javablaze.index.web.ts.Project.Symbol;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
@@ -52,14 +55,15 @@ final class Values {
     private int steps;
 
     Values(Project project) {
-        this.project = project;
+        this.project = Objects.requireNonNull(project);
     }
 
     /** The value of an expression. */
     @Nullable Value of(@Nullable Node e, Map<String, Value> env) {
-        if (e == null || depth > DEPTH || ++steps > STEPS) {
+        if (e == null || depth > DEPTH || steps >= STEPS) {
             return null;
         }
+        steps++;
         depth++;
         try {
             return read(e, env);
@@ -108,7 +112,7 @@ final class Values {
     }
 
     private static Value cls(Node d) {
-        return new Cls(d.get("name") == null ? "" : d.get("name").text, d);
+        return new Cls(d.textAt("name"), d);
     }
 
     private @Nullable Value template(Node e, Map<String, Value> env) {
@@ -116,7 +120,9 @@ final class Values {
         for (Node p : e.parts()) {
             if (!p.is("template_substitution")) {
                 b.append(p.text);
-            } else if (of(p.first(), env) instanceof Str s) {
+                continue;
+            }
+            if (of(p.first(), env) instanceof Str s) {
                 b.append(s.text());
             } else {
                 return null;
@@ -181,14 +187,14 @@ final class Values {
     private @Nullable Value binary(Node e, Map<String, Value> env) {
         Value a = of(e.get("left"), env);
         Value b = of(e.get("right"), env);
-        String op = e.get("operator") == null ? "" : e.get("operator").kind;
-        if (op.equals("&&") && a instanceof Bool x) {
+        String op = e.kindAt("operator");
+        if ("&&".equals(op) && a instanceof Bool x) {
             return x.is() ? b : a;
         }
-        if (op.equals("||") && a instanceof Bool x) {
+        if ("||".equals(op) && a instanceof Bool x) {
             return x.is() ? a : b;
         }
-        if (op.equals("??")) {
+        if ("??".equals(op)) {
             return a;
         }
         if (!(a instanceof Str x) || !(b instanceof Str y)) {
@@ -264,7 +270,7 @@ final class Values {
         }
         Node on = f.get("object");
         String name = f.get("property").text;
-        if (on.is("identifier") && on.text.equals("Promise")) {
+        if (on.is("identifier") && "Promise".equals(on.text)) {
             return args.isEmpty() ? null : of(args.get(0), env);
         }
         Value v = of(on, env);
@@ -278,25 +284,17 @@ final class Values {
     /** The methods of strings, arrays and promises that route tables are built with. */
     private @Nullable Value method(Value on, String name, List<Value> args) {
         Value first = args.isEmpty() ? null : args.get(0);
-        if (name.equals("then")) {
-            return apply(first, java.util.Collections.singletonList(on));
+        if ("then".equals(name)) {
+            return apply(first, Collections.singletonList(on));
         }
         if (on instanceof Str s) {
-            boolean two = args.size() == 2 && first instanceof Str && args.get(1) instanceof Str;
-            return name.equals("replace") && two
-                    ? new Str(
-                            s.text()
-                                    .replaceFirst(
-                                            java.util.regex.Pattern.quote(((Str) first).text()),
-                                            java.util.regex.Matcher.quoteReplacement(
-                                                    ((Str) args.get(1)).text())))
-                    : null;
+            return "replace".equals(name) ? replaced(s, args) : null;
         }
         if (!(on instanceof Arr) && !(on instanceof Any)) {
             return null;
         }
         List<Value> all = each(on).toList();
-        Function<Value, Value> run = v -> apply(first, java.util.Collections.singletonList(v));
+        Function<Value, Value> run = v -> apply(first, Collections.singletonList(v));
         return switch (name) {
             case "map" -> arr(all.stream().map(run));
             case "flatMap" -> arr(all.stream().map(run).flatMap(Values::flat));
@@ -311,6 +309,18 @@ final class Values {
             case "slice", "reverse", "toReversed" -> on;
             default -> null;
         };
+    }
+
+    /** {@code text.replace(from, to)} with both ends told. */
+    private static @Nullable Value replaced(Str text, List<Value> args) {
+        if (args.size() == 2 && args.get(0) instanceof Str from && args.get(1) instanceof Str to) {
+            return new Str(
+                    text.text()
+                            .replaceFirst(
+                                    Pattern.quote(from.text()),
+                                    Matcher.quoteReplacement(to.text())));
+        }
+        return null;
     }
 
     private static Stream<Value> flat(@Nullable Value v) {
@@ -348,19 +358,25 @@ final class Values {
         if (pattern.is("identifier")) {
             env.put(pattern.text, v);
         } else if (pattern.is("array_pattern")) {
-            List<Value> items = each(v).toList();
-            List<Node> parts = pattern.parts();
-            for (int i = 0; i < parts.size(); i++) {
-                bind(parts.get(i), i < items.size() ? items.get(i) : null, env);
-            }
+            bindItems(pattern, v, env);
         } else if (pattern.is("object_pattern")) {
-            for (Node p : pattern.parts()) {
-                if (p.is("shorthand_property_identifier_pattern")) {
-                    env.put(p.text, member(v, p.text));
-                } else if (p.is("pair_pattern")) {
-                    bind(p.get("value"), member(v, Scopes.nameText(p.get("key"))), env);
-                }
-            }
+            pattern.parts().forEach(p -> bindProperty(p, v, env));
+        }
+    }
+
+    private void bindItems(Node pattern, @Nullable Value v, Map<String, Value> env) {
+        List<Value> items = each(v).toList();
+        List<Node> parts = pattern.parts();
+        for (int i = 0; i < parts.size(); i++) {
+            bind(parts.get(i), i < items.size() ? items.get(i) : null, env);
+        }
+    }
+
+    private void bindProperty(Node p, @Nullable Value v, Map<String, Value> env) {
+        if (p.is("shorthand_property_identifier_pattern")) {
+            env.put(p.text, member(v, p.text));
+        } else if (p.is("pair_pattern")) {
+            bind(p.get("value"), member(v, Scopes.nameText(p.get("key"))), env);
         }
     }
 }

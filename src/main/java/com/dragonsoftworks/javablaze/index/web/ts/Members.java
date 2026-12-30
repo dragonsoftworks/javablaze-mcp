@@ -1,0 +1,215 @@
+package com.dragonsoftworks.javablaze.index.web.ts;
+
+import com.dragonsoftworks.javablaze.index.web.ts.Types.Base;
+import com.dragonsoftworks.javablaze.index.web.ts.Types.Member;
+
+import org.jspecify.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/** The members, supertypes and elements a type has. */
+final class Members {
+
+    private final Types types;
+    private final Project project;
+
+    Members(Types types, Project project) {
+        this.types = Objects.requireNonNull(types);
+        this.project = Objects.requireNonNull(project);
+    }
+
+    /** What a class extends (and implements), or an interface extends. */
+    List<Base> bases(Node c, Map<String, Ty> env, boolean implemented) {
+        List<Base> out = new ArrayList<>();
+        Node h = c.of("class_heritage");
+        if (h != null) {
+            extended(h.of("extends_clause"), env, out);
+            if (implemented && h.of("implements_clause") != null) {
+                h.of("implements_clause").parts().forEach(p -> addBase(types.type(p, env), out));
+            }
+        }
+        Node e = c.of("extends_type_clause");
+        if (e != null) {
+            e.parts().forEach(p -> addBase(types.type(p, env), out));
+        }
+        return out;
+    }
+
+    /** The class an {@code extends} clause names, with its type arguments. */
+    private void extended(@Nullable Node ext, Map<String, Ty> env, List<Base> out) {
+        if (ext == null || !(types.of(ext.get("value")) instanceof Ty.Stat s)) {
+            return;
+        }
+        List<Ty> args = new ArrayList<>();
+        Node written = ext.get("type_arguments");
+        if (written != null) {
+            written.parts().forEach(p -> args.add(types.type(p, env)));
+        }
+        out.add(new Base(s.decl(), args));
+    }
+
+    private static void addBase(@Nullable Ty t, List<Base> out) {
+        if (t instanceof Ty.Inst i) {
+            out.add(new Base(i.decl(), i.args()));
+        }
+    }
+
+    /** The members a name reaches on a type; several for a union. */
+    List<Member> members(@Nullable Ty t, String name) {
+        List<Member> out = new ArrayList<>();
+        members(t, name, out, 0);
+        return out;
+    }
+
+    private void members(@Nullable Ty t, String name, List<Member> out, int depth) {
+        if (t == null || depth > Types.DEPTH) {
+            return;
+        }
+        switch (t) {
+            case Ty.Union u -> u.of().forEach(x -> members(x, name, out, depth + 1));
+            case Ty.Inst i ->
+                    inherited(
+                            i.decl(),
+                            WrittenTypes.environment(i.decl(), i.args()),
+                            name,
+                            out,
+                            depth);
+            case Ty.Stat s -> inherited(s.decl(), Types.NO_ENV, name, out, depth);
+            case Ty.Obj o -> objectMembers(o, name, out, depth);
+            default -> {}
+        }
+    }
+
+    /** The members of an object by one name; else those its spreads bring in. */
+    private void objectMembers(Ty.Obj o, String name, List<Member> out, int depth) {
+        List<Node> own = Scopes.members(o.node(), name);
+        if (!own.isEmpty()) {
+            out.add(new Member(o.node(), own, o.env()));
+            return;
+        }
+        if (!o.node().is("object")) {
+            return;
+        }
+        for (Node c : o.node().children) {
+            if (c.is("spread_element")) {
+                members(types.of(c.first()), name, out, depth + 1);
+            }
+        }
+    }
+
+    private void inherited(Node c, Map<String, Ty> env, String name, List<Member> out, int depth) {
+        List<Node> own = Scopes.members(c, name);
+        if (!own.isEmpty()) {
+            out.add(new Member(c, own, env));
+            return;
+        }
+        for (Base b : bases(c, env, false)) {
+            int before = out.size();
+            if (depth < Types.DEPTH) {
+                members(new Ty.Inst(b.decl(), b.args()), name, out, depth + 1);
+            }
+            if (out.size() > before) {
+                return;
+            }
+        }
+    }
+
+    @Nullable Ty member(@Nullable Ty t, String name) {
+        if (t == null) {
+            return null;
+        }
+        if (t instanceof Ty.Union u) {
+            Ty out = null;
+            for (Ty x : u.of()) {
+                out = Types.union(out, member(x, name));
+            }
+            return out;
+        }
+        if (t instanceof Ty.Module m) {
+            return types.value(project.export(m.file(), name));
+        }
+        if (t instanceof Ty.Ext e) {
+            return Library.member(types, e, name);
+        }
+        if (t instanceof Ty.Callback) {
+            // an observer object takes in its next what a plain callback takes
+            return "next".equals(name) ? t : null;
+        }
+        Ty out = null;
+        for (Member m : members(t, name)) {
+            out = Types.union(out, memberType(m));
+        }
+        return out;
+    }
+
+    private @Nullable Ty memberType(Member m) {
+        Node d = m.decls().get(0);
+        switch (d.kind) {
+            case "method_definition", "method_signature", "abstract_method_signature":
+                Ty.Fn f = new Ty.Fn(d, m.env());
+                return d.of("get") != null ? types.returned(f) : new Ty.Fn(d, m.env());
+            case "pair":
+                return types.of(d.get("value"));
+            case "shorthand_property_identifier":
+                return types.name(d, d.text);
+            case "enum_assignment", "property_identifier":
+                return new Ty.Inst(m.owner(), List.of());
+            case "public_field_definition",
+            "property_signature",
+            "required_parameter",
+            "optional_parameter":
+                return d.get("type") != null
+                        ? types.type(d.get("type"), m.env())
+                        : types.of(d.get("value"));
+            default:
+                return null;
+        }
+    }
+
+    /** What iterating or indexing a value gives. */
+    @Nullable Ty element(@Nullable Ty t, @Nullable Node index) {
+        if (t instanceof Ty.Union u) {
+            Ty out = null;
+            for (Ty x : u.of()) {
+                out = Types.union(out, element(x, index));
+            }
+            return out;
+        }
+        if (t instanceof Ty.Tuple p) {
+            return tupleElement(p, index);
+        }
+        if (t instanceof Ty.Ext e) {
+            return libraryElement(e, index);
+        }
+        if (t instanceof Ty.Obj o) {
+            Node sig = o.node().of("index_signature");
+            return sig == null ? null : types.type(sig.get("type"), o.env());
+        }
+        return null;
+    }
+
+    /** The item at a one-digit index, else any of the items. */
+    private static @Nullable Ty tupleElement(Ty.Tuple p, @Nullable Node index) {
+        if (index != null && index.is("number") && index.text.matches("\\d")) {
+            int at = Integer.parseInt(index.text);
+            return at < p.of().size() ? p.of().get(at) : null;
+        }
+        Ty out = null;
+        for (Ty x : p.of()) {
+            out = Types.union(out, x);
+        }
+        return out;
+    }
+
+    private static @Nullable Ty libraryElement(Ty.Ext e, @Nullable Node index) {
+        return switch (e.name()) {
+            case "Array", "Set" -> e.arg(0);
+            case "Record" -> e.arg(1);
+            case "Map" -> index == null ? Types.tuple(e.arg(0), e.arg(1)) : null;
+            default -> null;
+        };
+    }
+}
