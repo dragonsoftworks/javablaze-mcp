@@ -155,7 +155,8 @@ public final class SpringRules {
     /** Listener annotations that run on their own, by simple name. */
     public static final Set<String> LISTENERS =
                 Names.words(
-                        "EventListener TransactionalEventListener KafkaListener RabbitListener "
+                        "EventListener TransactionalEventListener ApplicationModuleListener "
+                        + "KafkaListener RabbitListener "
                         + "JmsListener SqsListener Observes ObservesAsync");
 
     /** CDI observer annotations: they sit on the event parameter. */

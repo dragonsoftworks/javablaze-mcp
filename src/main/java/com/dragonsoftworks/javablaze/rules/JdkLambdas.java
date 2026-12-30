@@ -30,6 +30,8 @@ public final class JdkLambdas {
                     "Deque",
                     "ArrayDeque");
 
+    private static final Set<String> FUTURES = Set.of("Future", "CompletableFuture");
+
     private static final Set<String> MAPS =
             Set.of(
                     "Map",
@@ -122,7 +124,14 @@ public final class JdkLambdas {
                     "collection",
                             Map.of(
                                     "stream", new Result("Stream", new int[] {0}),
-                                    "get", new Result(null, new int[] {0})),
+                                    "get", new Result(null, new int[] {0}),
+                                    "getFirst", new Result(null, new int[] {0}),
+                                    "getLast", new Result(null, new int[] {0})),
+                    "Future",
+                            Map.of(
+                                    "get", new Result(null, new int[] {0}),
+                                    "resultNow", new Result(null, new int[] {0}),
+                                    "join", new Result(null, new int[] {0})),
                     "map",
                             Map.of(
                                     "get", new Result(null, new int[] {1}),
@@ -142,7 +151,10 @@ public final class JdkLambdas {
                                     Map.entry("distinct", new Result("Stream", new int[] {0})),
                                     Map.entry("sorted", new Result("Stream", new int[] {0})),
                                     Map.entry("takeWhile", new Result("Stream", new int[] {0})),
-                                    Map.entry("dropWhile", new Result("Stream", new int[] {0}))));
+                                    Map.entry("dropWhile", new Result("Stream", new int[] {0})),
+                                    Map.entry("findFirst", new Result("Optional", new int[] {0})),
+                                    Map.entry("findAny", new Result("Optional", new int[] {0})),
+                                    Map.entry("toList", new Result("List", new int[] {0}))));
 
     private static final Map<String, Map<String, Result>> STATIC_RESULTS =
             Map.of(
@@ -172,6 +184,9 @@ public final class JdkLambdas {
     }
 
     private static String family(String type) {
+        if (FUTURES.contains(type)) {
+            return "Future";
+        }
         return COLLECTIONS.contains(type) ? "collection" : MAPS.contains(type) ? "map" : type;
     }
 }

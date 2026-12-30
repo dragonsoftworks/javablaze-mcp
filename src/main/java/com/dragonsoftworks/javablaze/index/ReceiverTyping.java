@@ -756,9 +756,6 @@ public final class ReceiverTyping {
         if (s.recv instanceof Implicit) {
             return computeImplicit(s);
         }
-        if (s.recv instanceof Name n && lombokLog(n.id(), ctx)) {
-            return new Res(List.of(), "outside sources");
-        }
         List<T> types = typeOf(s.recv, ctx);
         if (types.isEmpty()) {
             // a lambda parameter typed by a library type argument: no by-name guess
@@ -871,22 +868,6 @@ public final class ReceiverTyping {
                         t.decl() == null
                                 && t.simple() != null
                                 && t.simple().matches("[A-Z][A-Z0-9]{0,2}"));
-    }
-
-    private static final Set<String> LOMBOK_LOG =
-            Names.words("Slf4j XSlf4j Log Log4j Log4j2 CommonsLog JBossLog Flogger CustomLog");
-
-    /** Lombok's log field: its declared type is a logger outside the sources. */
-    private boolean lombokLog(String id, Ctx ctx) {
-        if (!"log".equals(id) || ctx.hasLocal(id) || fieldOwner(id, ctx) != null) {
-            return false;
-        }
-        for (FType t = ctx.type; t != null; t = t.outer) {
-            if (t.annotations.stream().anyMatch(LOMBOK_LOG::contains)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static Res one(FMethod m, String how) {

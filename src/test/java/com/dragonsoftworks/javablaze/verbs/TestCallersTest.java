@@ -44,4 +44,25 @@ class TestCallersTest {
             assertTrue(out.contains("RowsTest." + caller + "("), out);
         }
     }
+
+    @Test
+    void generatedLogBuilderAndModuleListenersAreFound(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/Job.java",
+                "package p;\n"
+                        + "import java.util.List;\n"
+                        + "@lombok.extern.slf4j.Slf4j\n"
+                        + "@lombok.Builder\n"
+                        + "class Job {\n"
+                        + "  record Row(String id) {}\n"
+                        + "  void run(List<Row> rows) { log.info(rows.getFirst().id()); }\n"
+                        + "  @ApplicationModuleListener void on(Row changed) {}\n"
+                        + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertTrue(g.answer("used_by Job.log").contains("Job.run("));
+        assertTrue(g.answer("used_by Row.id").contains("Job.run("));
+        assertTrue(g.answer("search JobBuilder").contains("Job.java:4  "));
+        assertTrue(g.answer("entry_points listeners").contains("Job.on("));
+    }
 }
