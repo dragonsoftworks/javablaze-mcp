@@ -72,7 +72,7 @@ public final class InheritedRoutes {
             }
             inherited = true;
             List<FMethod> overrides = overrides(chain.subList(0, at), handler);
-            addServed(index, r, overrides, base, prefixOf(chain, prefixOf), out);
+            addServed(index, r, overrides, base, prefixOf(chain, prefixOf), t, out);
         }
         return inherited ? out.stream().distinct().toList() : List.of(r);
     }
@@ -83,14 +83,15 @@ public final class InheritedRoutes {
             List<FMethod> overrides,
             String base,
             List<String> prefixes,
+            FType controller,
             List<Route> out) {
         if (!overrides.isEmpty() && hasRoute(index, overrides.get(0))) {
             return;
         }
         if (overrides.isEmpty()) {
-            move(r, base, prefixes, out);
+            move(r, base, prefixes, null, controller, out);
         } else {
-            move(r, base, prefixes, overrides.get(0), out);
+            move(r, base, prefixes, overrides.get(0), controller, out);
         }
     }
 
@@ -119,7 +120,7 @@ public final class InheritedRoutes {
                 continue;
             }
             FMethod impl = overrides.isEmpty() ? null : overrides.get(0);
-            move(r, base, prefixOf(chain, prefixOf), impl, out);
+            move(r, base, prefixOf(chain, prefixOf), impl, t, out);
         }
         return implemented ? out.stream().distinct().toList() : List.of(r);
     }
@@ -169,18 +170,30 @@ public final class InheritedRoutes {
         return path.equals(base) || path.startsWith("/".equals(base) ? "/" : base + "/");
     }
 
-    /** Adds the route under each of the prefixes, in place of its base. */
-    private static void move(Route r, String base, List<String> prefixes, List<Route> out) {
-        move(r, base, prefixes, null, out);
-    }
-
     private static void move(
-            Route r, String base, List<String> prefixes, FMethod impl, List<Route> out) {
+            Route r,
+            String base,
+            List<String> prefixes,
+            FMethod impl,
+            FType controller,
+            List<Route> out) {
         String rest = r.path().substring("/".equals(base) ? 0 : base.length());
+        String concrete = controller.fqn;
         for (String prefix : prefixes) {
             String path = Endpoint.joinPath(prefix, rest);
             if (impl == null) {
-                out.add(new Route(r.verb(), path, r.file(), r.line(), r.handler(), r.owner()));
+                out.add(
+                        new Route(
+                                r.verb(),
+                                path,
+                                r.file(),
+                                r.line(),
+                                r.handler(),
+                                r.owner(),
+                                null,
+                                0,
+                                null,
+                                concrete));
             } else {
                 out.add(
                         new Route(
@@ -189,7 +202,11 @@ public final class InheritedRoutes {
                                 impl.owner.file.path,
                                 impl.line,
                                 impl.name,
-                                impl.owner.display()));
+                                impl.owner.display(),
+                                null,
+                                0,
+                                null,
+                                concrete));
             }
         }
     }

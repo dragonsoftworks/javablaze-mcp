@@ -77,7 +77,8 @@ public final class SpringMounts {
                 r.owner(),
                 r.recv(),
                 r.endLine(),
-                r.enclosing());
+                r.enclosing(),
+                r.controller());
     }
 
     private static boolean reaches(Corpus index, FType t, String face, Set<FType> seen) {

@@ -13,11 +13,12 @@ public record Route(
         String owner,
         String recv,
         int endLine,
-        String enclosing) {
+        String enclosing,
+        String controller) {
 
     /** An annotation route: no receiver, lambda range or enclosing method. */
     public Route(String verb, String path, String file, int line, String handler, String owner) {
-        this(verb, path, file, line, handler, owner, null, 0, null);
+        this(verb, path, file, line, handler, owner, null, 0, null, null);
     }
 
     /** A functional route: written as a call chain, not an annotation. */

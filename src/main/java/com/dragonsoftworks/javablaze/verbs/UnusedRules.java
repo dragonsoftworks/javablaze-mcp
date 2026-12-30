@@ -19,6 +19,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
 
@@ -213,8 +214,9 @@ final class UnusedRules {
     private Set<String> routeTypeNames(List<FType> mainTypes) {
         Set<String> names = new HashSet<>();
         for (Route r : lookup.index.routes()) {
+            FType concrete = concreteController(r);
             for (FMethod m : lookup.handlerMethods(r)) {
-                addParamNames(m, names);
+                addParamNames(m, typeVars(concrete, m.owner), names);
             }
         }
         Map<String, List<FType>> bySimple = new HashMap<>();
@@ -246,15 +248,123 @@ final class UnusedRules {
         }
     }
 
-    private static void addParamNames(FMethod m, Set<String> into) {
-        UnusedText.identifiers(m.ret, into);
-        UnusedText.identifiers(m.writtenReturn, into);
+    private FType concreteController(Route r) {
+        String fqn = r.controller();
+        if (fqn == null) {
+            return null;
+        }
+        for (FType t : lookup.index.allTypes()) {
+            if (t.fqn.equals(fqn)) {
+                return t;
+            }
+        }
+        return null;
+    }
+
+    private Map<String, String> typeVars(FType concrete, FType owner) {
+        Map<String, String> empty = new HashMap<>();
+        if (concrete == null || owner == null || concrete == owner) {
+            return empty;
+        }
+        Map<String, String> start = new HashMap<>();
+        for (String p : concrete.typeParams.keySet()) {
+            start.put(p, p);
+        }
+        return carry(concrete, owner, start, Collections.newSetFromMap(new IdentityHashMap<>()))
+                .orElse(empty);
+    }
+
+    private Optional<Map<String, String>> carry(
+            FType from, FType want, Map<String, String> vars, Set<FType> seen) {
+        if (from == want) {
+            return Optional.of(vars);
+        }
+        if (!seen.add(from) || from.supers.isEmpty()) {
+            return Optional.empty();
+        }
+        List<FType> ancestry = lookup.typing.ancestry(from);
+        for (int i = 0; i < from.supers.size(); i++) {
+            FType up = superOn(from, i, ancestry);
+            if (up == null || seen.contains(up)) {
+                continue;
+            }
+            Map<String, String> next = bind(up, from.superArgs.get(i), vars);
+            Optional<Map<String, String>> found = carry(up, want, next, seen);
+            if (found.isPresent()) {
+                return found;
+            }
+        }
+        seen.remove(from);
+        return Optional.empty();
+    }
+
+    private static FType superOn(FType from, int at, List<FType> ancestry) {
+        String path = from.superPaths.get(at);
+        if (path == null) {
+            return null;
+        }
+        String simple = Names.simple(path);
+        for (FType up : ancestry) {
+            if (up == from || !up.simple.equals(simple)) {
+                continue;
+            }
+            if (path.indexOf('.') < 0 || path.equals(up.fqn) || up.fqn.endsWith("." + path)) {
+                return up;
+            }
+        }
+        return null;
+    }
+
+    private static Map<String, String> bind(FType up, List<String> args, Map<String, String> vars) {
+        Map<String, String> out = new HashMap<>();
+        List<String> params = new ArrayList<>(up.typeParams.keySet());
+        for (int i = 0; i < params.size(); i++) {
+            String actual = i < args.size() ? args.get(i) : params.get(i);
+            out.put(params.get(i), substitute(actual, vars));
+        }
+        return out;
+    }
+
+    private static void addParamNames(FMethod m, Map<String, String> vars, Set<String> into) {
+        addNames(m.ret, vars, into);
+        addNames(m.writtenReturn, vars, into);
         for (String p : m.params) {
-            UnusedText.identifiers(p, into);
+            addNames(p, vars, into);
         }
         for (String p : m.writtenParams) {
-            UnusedText.identifiers(p, into);
+            addNames(p, vars, into);
         }
+    }
+
+    private static void addNames(String type, Map<String, String> vars, Set<String> into) {
+        if (type != null) {
+            UnusedText.identifiers(substitute(type, vars), into);
+        }
+    }
+
+    private static String substitute(String text, Map<String, String> vars) {
+        if (vars.isEmpty() || text == null) {
+            return text;
+        }
+        StringBuilder b = new StringBuilder();
+        int i = 0;
+        while (i < text.length()) {
+            char c = text.charAt(i);
+            if (!Character.isJavaIdentifierStart(c)) {
+                b.append(c);
+                i++;
+                continue;
+            }
+            int end = i + 1;
+            while (end < text.length() && Character.isJavaIdentifierPart(text.charAt(end))) {
+                end++;
+            }
+            String word = text.substring(i, end);
+            String known = vars.get(word);
+            b.append(known == null ? word : known);
+            i = end;
+        }
+        return b.toString();
     }
 
     private boolean implementsSerializable(FType t) {
