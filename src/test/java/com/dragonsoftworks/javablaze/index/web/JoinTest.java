@@ -209,4 +209,19 @@ class JoinTest {
         List<Edge> edges = Join.join(List.of(second, first), List.of(r));
         assertEquals(List.of(new Edge(first, r), new Edge(second, r)), edges);
     }
+
+    @Test
+    void catchAllRoutePatternsMatchDeeperPaths() {
+        Route search = route("GET", "/search/**");
+        Route files = route("GET", "/files/{*path}");
+        assertEquals(
+                List.of(new Edge(req("GET", "/search/a/b"), search)),
+                join(req("GET", "/search/a/b"), search));
+        assertEquals(
+                List.of(new Edge(req("GET", "/files/a/b/c"), files)),
+                join(req("GET", "/files/a/b/c"), files));
+        assertEquals(
+                List.of(new Edge(req("GET", "/search"), search)),
+                join(req("GET", "/search"), search));
+    }
 }

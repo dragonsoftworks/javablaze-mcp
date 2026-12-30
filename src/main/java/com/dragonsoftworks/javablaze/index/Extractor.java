@@ -124,7 +124,8 @@ final class Extractor extends TypeVisitor {
                 ex.calls.argValues,
                 ex.cursor.constDefs,
                 ex.cursor.localDefs,
-                ex.cursor.written);
+                ex.cursor.written,
+                ex.cursor.returnDefs);
     }
 
     private static void readImports(FFile file, ImportReference[] imports) {
@@ -193,10 +194,23 @@ final class Extractor extends TypeVisitor {
                         ? new Unknown()
                         : ExpressionReader.declaredOrArray(md.returnType);
         FMethod m = cursor.ctx().method;
+        captureReturn(m, md);
         MapStructExpressions.add(cursor.file, m, calls.sites, names.members);
         boolean bean = m != null && m.annotations.contains(SpringRules.BEAN);
         returned.push(new Body(wanted, bean ? m : null));
         return true;
+    }
+
+    /** Keeps the expression of a method whose body is just one return. */
+    private void captureReturn(@Nullable FMethod method, MethodDeclaration md) {
+        if (method == null
+                || md.statements == null
+                || md.statements.length != 1
+                || !(md.statements[0] instanceof ReturnStatement ret)
+                || ret.expression == null) {
+            return;
+        }
+        cursor.returnDefs.put(method, ArgExpr.of(ret.expression, cursor.src));
     }
 
     /** What the methods and lambdas around the walk give back, the innermost first. */

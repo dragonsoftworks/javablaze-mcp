@@ -22,6 +22,7 @@ final class Cursor {
     final Map<FType, Map<String, ArgExpr>> constDefs = new HashMap<>();
     final Map<FMethod, Map<String, ArgExpr>> localDefs = new HashMap<>();
     final List<WrittenUses.Written> written = new ArrayList<>();
+    final Map<FMethod, ArgExpr> returnDefs = new HashMap<>();
     final List<FType> types = new ArrayList<>();
     final List<Ctx> contexts = new ArrayList<>();
 

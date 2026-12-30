@@ -31,17 +31,19 @@ record RequestRules(
     /** A request as written: the method that holds it, its path, its verb and its line. */
     record Raw(FMethod method, ArgExpr path, ArgExpr verb, int line) {}
 
-    /** The call that writes the request, whose first argument is the path; null when none. */
+    /** The path and verb a request call writes, and whether RestAssured's base path applies. */
+    private record Req(ArgExpr path, ArgExpr verb, boolean based) {
+        Req(ArgExpr path, ArgExpr verb) {
+            this(path, verb, false);
+        }
+    }
+
+    /** Reads the path and verb of one request call; null when it is not a request. */
     private interface Written {
-        @Nullable Site of(RequestRules rules, Site site);
+        @Nullable Req of(RequestRules rules, Site site, FMethod method);
     }
 
-    /** The verb of that call; null when it is not a request. */
-    private interface Verb {
-        @Nullable ArgExpr of(RequestRules rules, Site site, FMethod method);
-    }
-
-    private record Rule(Set<String> methods, Written at, Verb verb) {}
+    private record Rule(Set<String> methods, Written at) {}
 
     private static final Set<String> BUILDER_VERBS =
             Set.of("get", "post", "put", "patch", "delete", "head", "options", "trace");
@@ -51,31 +53,39 @@ record RequestRules(
 
     private static final Set<String> TEMPLATES = Set.of("TestRestTemplate", "RestTemplate");
 
-    private static final Written ITSELF = (r, s) -> s;
+    private static final Set<String> REQUEST_ENTITY_VERBS =
+            Set.of("get", "post", "put", "patch", "delete", "head", "options", "trace");
 
     private static final List<Rule> RULES =
             List.of(
                     // MockMvcTester, WebTestClient, RestTestClient, RestClient
-                    new Rule(Set.of("uri"), ITSELF, (r, s, m) -> r.chainVerb(s.recv)),
+                    new Rule(Set.of("uri"), RequestRules::uri),
                     // MockMvc
-                    new Rule(Set.of("perform"), RequestRules::builderArg, (r, s, m) -> named(s)),
+                    new Rule(Set.of("perform"), RequestRules::builderRequest),
                     // TestRestTemplate, RestTemplate
                     new Rule(
                             Set.of("getForObject", "getForEntity"),
-                            ITSELF,
-                            (r, s, m) -> new ArgExpr.Lit("GET")),
+                            (r, s, m) ->
+                                    s.argc < 1
+                                            ? null
+                                            : new Req(r.arg(s, 0), new ArgExpr.Lit("GET"))),
                     new Rule(
                             Set.of("postForEntity", "postForObject"),
-                            ITSELF,
-                            (r, s, m) -> new ArgExpr.Lit("POST")),
+                            (r, s, m) ->
+                                    s.argc < 1
+                                            ? null
+                                            : new Req(r.arg(s, 0), new ArgExpr.Lit("POST"))),
                     new Rule(
                             Set.of("patchForObject"),
-                            ITSELF,
-                            (r, s, m) -> new ArgExpr.Lit("PATCH")),
-                    new Rule(Set.of("put", "delete"), ITSELF, (r, s, m) -> r.templateVerb(s)),
-                    new Rule(Set.of("exchange"), ITSELF, RequestRules::exchangeVerb),
+                            (r, s, m) ->
+                                    s.argc < 1
+                                            ? null
+                                            : new Req(r.arg(s, 0), new ArgExpr.Lit("PATCH"))),
+                    new Rule(Set.of("put", "delete"), RequestRules::templateRequest),
+                    new Rule(Set.of("exchange"), RequestRules::exchangeRequest),
                     // RestAssured
-                    new Rule(ASSURED_VERBS, ITSELF, (r, s, m) -> r.assuredVerb(s)));
+                    new Rule(ASSURED_VERBS, RequestRules::assuredRequestVerb),
+                    new Rule(Set.of("request"), RequestRules::assuredRequest));
 
     @Nullable Raw read(Site s) {
         FMethod method = s.ctx != null ? s.ctx.method : null;
@@ -83,28 +93,24 @@ record RequestRules(
             return null;
         }
         for (Rule rule : RULES) {
-            Raw raw = rule.methods().contains(s.name) ? apply(rule, s, method) : null;
-            if (raw != null) {
-                return raw;
+            if (!rule.methods().contains(s.name)) {
+                continue;
+            }
+            Req req = rule.at().of(this, s, method);
+            if (req != null) {
+                ArgExpr path = req.based() ? based(s, method, req.path()) : req.path();
+                return new Raw(method, path, req.verb(), s.line);
             }
         }
         return null;
     }
 
-    private @Nullable Raw apply(Rule rule, Site s, FMethod method) {
-        Site at = rule.at().of(this, s);
-        if (at == null || (at.argc < 1 && rule.methods() != ASSURED_VERBS)) {
+    private static @Nullable Req uri(RequestRules r, Site s, FMethod method) {
+        if (s.argc < 1) {
             return null;
         }
-        ArgExpr verb = rule.verb().of(this, at, method);
-        if (verb == null) {
-            return null;
-        }
-        ArgExpr path = at.argc < 1 ? new ArgExpr.Lit("") : arg(at, 0);
-        if (rule.methods() == ASSURED_VERBS) {
-            path = based(at, method, path);
-        }
-        return new Raw(method, path, verb, s.line);
+        ArgExpr verb = r.chainVerb(s.recv);
+        return verb == null ? null : new Req(r.arg(s, 0), verb);
     }
 
     private static ArgExpr named(Site s) {
@@ -112,28 +118,142 @@ record RequestRules(
     }
 
     /** A map or a cache has these names too: only a receiver typed as a template counts. */
-    private @Nullable ArgExpr templateVerb(Site s) {
-        return typing.receiverTypeNames(s).stream().anyMatch(TEMPLATES::contains) ? named(s) : null;
+    private @Nullable Req templateRequest(Site s, FMethod method) {
+        if (s.argc < 1 || typing.receiverTypeNames(s).stream().noneMatch(TEMPLATES::contains)) {
+            return null;
+        }
+        return new Req(arg(s, 0), named(s));
     }
 
-    private @Nullable ArgExpr exchangeVerb(Site s, FMethod method) {
+    /** MockMvc's builder call inside {@code perform}, at its root. */
+    private @Nullable Req builderRequest(Site s, FMethod method) {
+        if (s.args.isEmpty() || !(s.args.get(0) instanceof TExpr.CallOf call)) {
+            return null;
+        }
+        Site builder = builderCall(call.site());
+        return builder == null ? null : builderReq(builder, method);
+    }
+
+    private @Nullable Site builderCall(Site site) {
+        if (BUILDER_VERBS.contains(site.name)
+                || "multipart".equals(site.name)
+                || "request".equals(site.name)) {
+            return site;
+        }
+        return site.recv instanceof TExpr.CallOf call ? builderCall(call.site()) : null;
+    }
+
+    private @Nullable Req builderReq(Site builder, FMethod method) {
+        if (BUILDER_VERBS.contains(builder.name)) {
+            return builder.argc < 1 ? null : new Req(arg(builder, 0), named(builder));
+        }
+        if ("multipart".equals(builder.name)) {
+            if (builder.argc >= 2 && TestValues.plausibleVerb(arg(builder, 0), method, consts)) {
+                return new Req(arg(builder, 1), arg(builder, 0));
+            }
+            return builder.argc < 1 ? null : new Req(arg(builder, 0), new ArgExpr.Lit("POST"));
+        }
+        if ("request".equals(builder.name) && builder.argc >= 2) {
+            return new Req(arg(builder, 1), arg(builder, 0));
+        }
+        return null;
+    }
+
+    private @Nullable Req exchangeRequest(Site s, FMethod method) {
+        if (s.argc < 1) {
+            return null;
+        }
+        Req entity = requestEntity(arg(s, 0), method);
+        if (entity != null) {
+            return entity;
+        }
         if (s.argc < 2) {
             return null;
         }
         ArgExpr verb = arg(s, 1);
-        return TestValues.plausibleVerb(verb, method, consts) ? verb : null;
+        return TestValues.plausibleVerb(verb, method, consts) ? new Req(arg(s, 0), verb) : null;
+    }
+
+    /** The verb and path of a RequestEntity made by its builders or constructor. */
+    private @Nullable Req requestEntity(ArgExpr e, FMethod method) {
+        if (!(e instanceof ArgExpr.Call call)) {
+            return e instanceof ArgExpr.New made ? requestEntityNew(made, method) : null;
+        }
+        if ("build".equals(call.name()) && call.recv() != null) {
+            return requestEntity(call.recv(), method);
+        }
+        if (REQUEST_ENTITY_VERBS.contains(call.name()) && isRequestEntity(call.recv())) {
+            ArgExpr path = call.args().isEmpty() ? new ArgExpr.Unknown() : call.args().get(0);
+            return new Req(
+                    requestPath(path), new ArgExpr.Lit(call.name().toUpperCase(Locale.ROOT)));
+        }
+        if ("method".equals(call.name())
+                && isRequestEntity(call.recv())
+                && call.args().size() >= 2) {
+            return new Req(requestPath(call.args().get(1)), call.args().get(0));
+        }
+        return null;
+    }
+
+    private @Nullable Req requestEntityNew(ArgExpr.New made, FMethod method) {
+        if (!"RequestEntity".equals(Names.simple(made.type()))) {
+            return null;
+        }
+        List<ArgExpr> args = made.args();
+        for (int i = 0; i + 1 < args.size(); i++) {
+            if (TestValues.plausibleVerb(args.get(i), method, consts)) {
+                return new Req(requestPath(args.get(i + 1)), args.get(i));
+            }
+        }
+        return null;
+    }
+
+    private static boolean isRequestEntity(@Nullable ArgExpr recv) {
+        if (recv instanceof ArgExpr.Ref r) {
+            return "RequestEntity".equals(Names.simple(r.id()));
+        }
+        if (recv instanceof ArgExpr.Qual q) {
+            return !q.ids().isEmpty()
+                    && "RequestEntity".equals(Names.simple(q.ids().get(q.ids().size() - 1)));
+        }
+        return false;
+    }
+
+    /** A URI made with {@code URI.create(...)} stands for its argument. */
+    private static ArgExpr requestPath(ArgExpr e) {
+        if (e instanceof ArgExpr.Call call
+                && "create".equals(call.name())
+                && call.recv() instanceof ArgExpr.Ref r
+                && "URI".equals(Names.simple(r.id()))
+                && !call.args().isEmpty()) {
+            return call.args().get(0);
+        }
+        return e;
     }
 
     /** RestAssured's verbs, in a file that imports it, on a receiver that is RestAssured's. */
-    private @Nullable ArgExpr assuredVerb(Site s) {
-        if (!s.ctx.file.restAssured) {
+    private @Nullable Req assuredRequestVerb(Site s, FMethod method) {
+        if (!assured(s)) {
             return null;
         }
-        boolean assured =
-                s.recv instanceof TExpr.Implicit
-                        ? staticallyImported(s) && !helper.test(s)
-                        : fromAssured(s);
-        return assured ? named(s) : null;
+        ArgExpr path = s.argc < 1 ? new ArgExpr.Lit("") : arg(s, 0);
+        return new Req(path, named(s), true);
+    }
+
+    private @Nullable Req assuredRequest(Site s, FMethod method) {
+        if (s.argc < 2 || !assured(s)) {
+            return null;
+        }
+        return new Req(arg(s, 1), arg(s, 0), true);
+    }
+
+    private boolean assured(Site s) {
+        if (!s.ctx.file.restAssured) {
+            return false;
+        }
+        return s.recv instanceof TExpr.Implicit
+                ? staticallyImported(s) && !helper.test(s)
+                : fromAssured(s);
     }
 
     private static boolean staticallyImported(Site s) {
@@ -218,20 +338,6 @@ record RequestRules(
             return arg(site, 0);
         }
         return chainVerb(site.recv);
-    }
-
-    private @Nullable Site builderArg(Site s) {
-        if (s.args.isEmpty() || !(s.args.get(0) instanceof TExpr.CallOf call)) {
-            return null;
-        }
-        return builderCall(call.site());
-    }
-
-    private @Nullable Site builderCall(Site site) {
-        if (BUILDER_VERBS.contains(site.name)) {
-            return site;
-        }
-        return site.recv instanceof TExpr.CallOf call ? builderCall(call.site()) : null;
     }
 
     private ArgExpr arg(Site s, int i) {

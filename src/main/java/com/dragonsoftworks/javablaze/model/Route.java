@@ -21,6 +21,12 @@ public record Route(
         this(verb, path, file, line, handler, owner, null, 0, null, null);
     }
 
+    /** The same route under another path. */
+    public Route withPath(String other) {
+        return new Route(
+                verb, other, file, line, handler, owner, recv, endLine, enclosing, controller);
+    }
+
     /** A functional route: written as a call chain, not an annotation. */
     public boolean functional() {
         return enclosing != null;
