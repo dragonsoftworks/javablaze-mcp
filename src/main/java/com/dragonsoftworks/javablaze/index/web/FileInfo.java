@@ -318,7 +318,7 @@ final class FileInfo {
     }
 
     /** The innermost class around an offset, or null. */
-    private @Nullable Cls classAt(int at) {
+    static @Nullable Cls classAt(List<Cls> classes, int at) {
         Cls in = null;
         for (Cls c : classes) {
             if (c.start() <= at && at < c.end() && (in == null || c.start() > in.start())) {
@@ -330,7 +330,7 @@ final class FileInfo {
 
     /** The value of the one field of the class around {@code at}, or null when not exactly one. */
     @Nullable WebNode field(String name, int at) {
-        Cls in = classAt(at);
+        Cls in = classAt(classes, at);
         if (in == null || assignedFields.contains(name)) {
             return null;
         }
@@ -367,7 +367,7 @@ final class FileInfo {
 
     /** Whether {@code this.name} at an offset is a client: its class declares it as one. */
     boolean isClientField(String name, int at) {
-        Cls in = classAt(at);
+        Cls in = classAt(classes, at);
         return in != null
                 && clients.stream()
                         .anyMatch(c ->
