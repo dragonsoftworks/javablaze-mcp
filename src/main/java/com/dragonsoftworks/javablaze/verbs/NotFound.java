@@ -30,7 +30,7 @@ final class NotFound {
     String reply(String target) {
         StringBuilder out = new StringBuilder("Not found: ").append(target);
         String asked = target.strip();
-        if (lookup.index.onDisk(asked)) {
+        if (lookup.disk().has(asked)) {
             return lookup.noOutline(asked);
         }
         AskedName name = AskedName.read(asked);

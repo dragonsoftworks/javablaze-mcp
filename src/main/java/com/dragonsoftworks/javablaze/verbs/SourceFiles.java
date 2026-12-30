@@ -12,6 +12,9 @@ import java.util.stream.Stream;
 /** The source of a file path: a short file as it is, a longer one as an outline. */
 record SourceFiles(Source source, Lookup lookup) {
 
+    /** The lines a file without an outline gives at once. */
+    private static final int FIRST = 400;
+
     /** The file a path names, or the reply that says why there is none. */
     record FilePath(String file, String problem) {}
 
@@ -87,7 +90,7 @@ record SourceFiles(Source source, Lookup lookup) {
         if (found.isEmpty()) {
             found = ending(test, asked);
         }
-        return found.isEmpty() && isCode(asked) && lookup.index.fileInside(asked)
+        return found.isEmpty() && isCode(asked) && lookup.disk().hasFile(asked)
                 ? List.of(asked)
                 : found;
     }
@@ -108,7 +111,7 @@ record SourceFiles(Source source, Lookup lookup) {
     /** A file nothing can be outlined of, such as a spec: its code, the first lines when long. */
     private String undeclared(String file, int[] budget) {
         int length = source.readLines(file).size();
-        int shown = Math.min(length, Math.min(Source.SHORT, budget[0]));
+        int shown = Math.min(length, Math.min(FIRST, budget[0]));
         StringBuilder out = shown == 0 ? new StringBuilder() : code(file, shown, budget);
         if (shown < length) {
             out.append(length).append(" lines, the next: ");
@@ -127,7 +130,9 @@ record SourceFiles(Source source, Lookup lookup) {
     }
 
     private boolean declares(String file) {
-        return !topTypes(file).isEmpty() || !topWeb(file).isEmpty();
+        // the outline of a spec would be its helpers without its tests
+        boolean spec = lookup.index.webTestFiles().stream().map(Lookup::rel).anyMatch(file::equals);
+        return !spec && (!topTypes(file).isEmpty() || !topWeb(file).isEmpty());
     }
 
     /** One file's top-level types and functions, or the landmarks of a template. */

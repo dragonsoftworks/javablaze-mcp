@@ -1,6 +1,7 @@
 package com.dragonsoftworks.javablaze.verbs;
 
 import com.dragonsoftworks.javablaze.index.ConfigKeys;
+import com.dragonsoftworks.javablaze.index.Disk;
 import com.dragonsoftworks.javablaze.index.ReceiverTyping;
 import com.dragonsoftworks.javablaze.index.SourceIndex;
 import com.dragonsoftworks.javablaze.index.TestRequests;
@@ -17,6 +18,7 @@ import com.dragonsoftworks.javablaze.model.web.WebSymbol;
 import com.dragonsoftworks.javablaze.rules.spring.SpringListeners;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -308,10 +310,15 @@ final class Lookup {
         return new NotFound(this).reply(target);
     }
 
+    /** What stands on the disk under the root, read or not. */
+    Disk disk() {
+        return new Disk(Path.of(index.root));
+    }
+
     /** The reply for a path the index has nothing of; it says so when the file is there. */
     String noOutline(String path) {
         String hint = "\nit is on disk without an outline: read it directly";
-        return "Not found: " + path + (index.onDisk(path) ? hint : "");
+        return "Not found: " + path + (disk().has(path) ? hint : "");
     }
 
     // ---- callers

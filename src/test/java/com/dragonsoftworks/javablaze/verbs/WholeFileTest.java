@@ -17,9 +17,9 @@ class WholeFileTest {
 
     private static final String SPEC =
             "import { add } from './row';\n"
-                + "describe('add', () => {\n"
-                + "  it('adds', () => add(1));\n"
-                + "});\n";
+                    + "describe('add', () => {\n"
+                    + "  it('adds', () => add(1));\n"
+                    + "});\n";
 
     private static Grammar project(Path root) throws Exception {
         Fixtures.write(root, ".gitignore", "Made.java\n");
@@ -39,6 +39,11 @@ class WholeFileTest {
         Fixtures.write(root, "web/package.json", "{\"name\":\"w\"}");
         Fixtures.write(root, "web/src/row.ts", "export const add = (n: number) => n + 1;\n");
         Fixtures.write(root, "web/src/row.spec.ts", SPEC);
+        Fixtures.write(
+                root,
+                "web/src/helped.spec.ts",
+                "function help() {\n  return 1;\n}\n" + "// line\n".repeat(300));
+        Fixtures.write(root, "web/src/empty.spec.ts", "");
         Fixtures.write(root, "web/src/long.spec.ts", "// line\n".repeat(900));
         new ProcessBuilder("git", "init", "-q").directory(root.toFile()).start().waitFor();
         return new Grammar(SourceIndex.build(root, 1));
@@ -50,11 +55,11 @@ class WholeFileTest {
         String small = g.answer("source a/p/Small.java");
         assertEquals(
                 "a/p/Small.java:1-5\n"
-                    + "1: package p;\n"
-                    + "2:\n"
-                    + "3: import java.util.List;\n"
-                    + "4:\n"
-                    + "5: class Small {}\n",
+                        + "1: package p;\n"
+                        + "2:\n"
+                        + "3: import java.util.List;\n"
+                        + "4:\n"
+                        + "5: class Small {}\n",
                 small);
         assertEquals(small, g.answer("source Small.java"));
         assertTrue(g.answer("source row.ts").startsWith("web/src/row.ts:1-1\n1: export const add"));
@@ -83,10 +88,12 @@ class WholeFileTest {
         assertEquals(
                 "web/src/row.spec.ts:3-3\n3:   it('adds', () => add(1));\n",
                 g.answer("source web/src/row.spec.ts:3"));
+        assertTrue(g.answer("source helped.spec.ts").endsWith("\n303: // line\n"));
         String rest = g.answer("source web/src/long.spec.ts");
-        assertTrue(rest.contains("\n200: // line\n"), rest);
+        assertEquals("web/src/empty.spec.ts has 0 lines\n", g.answer("source empty.spec.ts"));
+        assertTrue(rest.contains("\n400: // line\n"), rest);
         assertTrue(
-                rest.endsWith("900 lines, the next: source web/src/long.spec.ts:201-900\n"), rest);
+                rest.endsWith("900 lines, the next: source web/src/long.spec.ts:401-900\n"), rest);
     }
 
     @Test
