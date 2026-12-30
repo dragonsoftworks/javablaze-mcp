@@ -109,4 +109,16 @@ class AngularNotMountedTest {
         assertTrue(out.contains("/legacy -> DefaultPage  [not mounted]"), out);
         assertFalse(out.contains("/spec"), out);
     }
+
+    @Test
+    void filtersFindGuardAndNotMountedTags(@TempDir Path root) throws Exception {
+        Grammar grammar = project(root);
+        String guard = grammar.answer("entry_points signedInGuard");
+        assertTrue(
+                guard.contains("/orders -> OrdersPage  [guard signedInGuard; not mounted]"), guard);
+        String quoted = grammar.answer("entry_points \"not mounted\"");
+        assertTrue(quoted.contains("ui routes (4)"), quoted);
+        assertTrue(quoted.contains("/legacy -> DefaultPage  [not mounted]"), quoted);
+        assertFalse(quoted.contains("/ -> HomePage"), quoted);
+    }
 }

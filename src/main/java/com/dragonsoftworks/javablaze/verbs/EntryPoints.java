@@ -25,7 +25,7 @@ record EntryPoints(Lookup lookup) {
 
     String of(String substring, int page) {
         boolean named = GROUPS.contains(substring);
-        String filter = named ? "" : substring;
+        String filter = named ? "" : unquote(substring);
         List<Route> routes = lookup.routesMatching(filter);
         StringBuilder out = new StringBuilder();
         SortedMap<String, Reply.Row> listeners = new TreeMap<>();
@@ -95,6 +95,15 @@ record EntryPoints(Lookup lookup) {
                 .map(EntryPoints::uiRow)
                 .filter(row -> row.flat().contains(substring))
                 .toList();
+    }
+
+    private static String unquote(String word) {
+        if (word.length() > 1
+                && (word.charAt(0) == '"' || word.charAt(0) == '\'')
+                && word.charAt(word.length() - 1) == word.charAt(0)) {
+            return word.substring(1, word.length() - 1);
+        }
+        return word;
     }
 
     private static Reply.Row uiRow(UiRoute u) {
