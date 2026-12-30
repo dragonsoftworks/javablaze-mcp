@@ -127,7 +127,7 @@ public final class Resolve {
     }
 
     /** The value at the end of a property chain through nested object literals, or null. */
-    private static @Nullable WebNode descend(@Nullable WebNode start, List<String> props) {
+    static @Nullable WebNode descend(@Nullable WebNode start, List<String> props) {
         WebNode value = start;
         for (String p : props) {
             WebNode object = value == null ? null : Fold.unwrap(value);
@@ -137,6 +137,40 @@ public final class Resolve {
                             : Requests.pair(object, p);
         }
         return value;
+    }
+
+    /**
+     * The chain {@code object.key} that names the function starting at an offset, when it is a
+     * value in a top-level constant object literal; else null.
+     */
+    @Nullable String objectKey(String file, int function) {
+        for (Map.Entry<String, WebNode> c : values(file).consts().entrySet()) {
+            String key = objectKey(c.getKey(), c.getValue(), function);
+            if (key != null) {
+                return key;
+            }
+        }
+        return null;
+    }
+
+    private static @Nullable String objectKey(String name, WebNode value, int function) {
+        WebNode object = Fold.unwrap(value);
+        if (!"object".equals(object.kind())) {
+            return FileInfo.isFunction(object) && object.start() == function ? name : null;
+        }
+        return object.children().stream()
+                .map(c -> entryKey(name, c, function))
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(null);
+    }
+
+    /** The same for one property or method of the object {@code name}. */
+    private static @Nullable String entryKey(String name, WebNode entry, int function) {
+        boolean method = "method_definition".equals(entry.kind());
+        String key = Requests.keyOf(entry.child(method ? "name" : "key"));
+        WebNode held = method ? entry : entry.child("value");
+        return key == null || held == null ? null : objectKey(name + "." + key, held, function);
     }
 
     /** The object literal the one top-level {@code return} of a body gives, or null. */
@@ -231,13 +265,23 @@ public final class Resolve {
         return values(b.file()).consts().get(b.name());
     }
 
-    /** The value of a property of a top-level constant object literal, or null. */
+    /** The value of a property of a top-level constant object literal or an enum, or null. */
     @Nullable WebNode property(Binding object, String property) {
         WebNode value = declared(object);
-        WebNode literal = value == null ? null : Fold.unwrap(value);
-        return literal == null || !"object".equals(literal.kind())
-                ? null
-                : Requests.pair(literal, property);
+        return value != null && "enum_declaration".equals(value.kind())
+                ? enumMember(value, property)
+                : descend(value, List.of(property));
+    }
+
+    private static @Nullable WebNode enumMember(WebNode declared, String name) {
+        WebNode body = declared.child("body");
+        for (WebNode c : body == null ? List.<WebNode>of() : body.children()) {
+            if ("enum_assignment".equals(c.kind())
+                    && name.equals(Requests.keyOf(c.child("name")))) {
+                return c.child("value");
+            }
+        }
+        return null;
     }
 
     private @Nullable String constant(Binding b, Set<Binding> active) {

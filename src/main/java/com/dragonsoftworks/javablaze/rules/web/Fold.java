@@ -35,8 +35,8 @@ public final class Fold {
         @Nullable String value(String name);
 
         /**
-         * The string held by {@code object.property} (a namespace import, a barrel, a class or
-         * {@code this}), or null.
+         * The string held by {@code object.property} (a namespace import, a barrel, a class, {@code
+         * this}, or a chain of names {@code a.b}), or null.
          */
         @Nullable String member(String object, String property);
 
@@ -162,15 +162,27 @@ public final class Fold {
     private static @Nullable String member(WebNode node, Scope scope) {
         WebNode object = node.child("object");
         WebNode property = node.child("property");
-        if (object == null
+        String holder = object == null ? null : chain(object);
+        return holder == null || property == null || !named(object, property)
+                ? null
+                : scope.member(holder, property.text());
+    }
+
+    /** The names of a chain {@code a.b.c} as written, or null when a part is no plain name. */
+    private static @Nullable String chain(WebNode node) {
+        if ("identifier".equals(node.kind()) || "this".equals(node.kind())) {
+            return node.text();
+        }
+        WebNode object = node.child("object");
+        WebNode property = node.child("property");
+        if (!"member_expression".equals(node.kind())
+                || object == null
                 || property == null
-                || !("identifier".equals(object.kind()) || "this".equals(object.kind()))
-                || !named(object, property)
-                || object.text() == null
-                || property.text() == null) {
+                || !named(object, property)) {
             return null;
         }
-        return scope.member(object.text(), property.text());
+        String holder = chain(object);
+        return holder == null ? null : holder + "." + property.text();
     }
 
     /** Whether a member is named plainly; only {@code this} has private ones. */
@@ -233,18 +245,7 @@ public final class Fold {
     }
 
     private static @Nullable String calleeName(WebNode callee) {
-        if ("identifier".equals(callee.kind())) {
-            return callee.text();
-        }
-        WebNode object = callee.child("object");
-        WebNode property = callee.child("property");
-        boolean plain =
-                "member_expression".equals(callee.kind())
-                        && object != null
-                        && property != null
-                        && ("identifier".equals(object.kind()) || "this".equals(object.kind()))
-                        && named(object, property);
-        return plain ? object.text() + "." + property.text() : null;
+        return "this".equals(callee.kind()) ? null : chain(callee);
     }
 
     private static @Nullable String template(WebNode node, Scope scope, boolean open) {

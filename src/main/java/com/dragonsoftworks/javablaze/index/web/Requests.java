@@ -221,10 +221,12 @@ final class Requests {
     }
 
     /** What the callers of a function bind to: a method by the class it is called on. */
-    static Resolve.Binding wrapperOf(String file, FileInfo.Fn fn, ClassFacts.@Nullable Type self) {
-        return self == null || fn.owner().isEmpty()
-                ? new Resolve.Binding(file, fn.key())
-                : self.binding(fn.name());
+    Resolve.Binding wrapperOf(String file, FileInfo.Fn fn, ClassFacts.@Nullable Type self) {
+        if (!fn.owner().isEmpty()) {
+            return self == null ? new Resolve.Binding(file, fn.key()) : self.binding(fn.name());
+        }
+        String key = resolve.objectKey(file, fn.start());
+        return new Resolve.Binding(file, key == null ? fn.key() : key);
     }
 
     /** What states a call's options: its config object, or the argument after the URL. */
@@ -396,7 +398,8 @@ final class Requests {
         return null;
     }
 
-    private static @Nullable String keyOf(@Nullable WebNode key) {
+    /** The name a key of an object literal states, or null when it is computed. */
+    static @Nullable String keyOf(@Nullable WebNode key) {
         if (key == null) {
             return null;
         }

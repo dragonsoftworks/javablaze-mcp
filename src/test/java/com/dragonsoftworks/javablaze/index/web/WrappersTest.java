@@ -438,4 +438,127 @@ class WrappersTest {
                         "PUT /api/c src/svc.ts:11 c"),
                 rows("src/env.ts", "src/client.ts", "src/same.ts", "src/svc.ts"));
     }
+
+    @Test
+    void aFunctionOfOneReturnedExpressionBuildsAUrl() throws Exception {
+        write(
+                "src/urls.ts",
+                """
+                const ROOT = '/api';
+                export const userUrl = (id: string) => `${ROOT}/users/${id}`;
+                export const plain = id => `${ROOT}/plain/${id}`;
+                export function orderUrl(id: string) {
+                  const base = `${ROOT}/orders`;
+                  return `${base}/${id}`;
+                }
+                export function either(on: boolean) { if (on) { return '/a'; } return '/b'; }
+                export const endpoints = {
+                  list: '/api/list',
+                  user: (id: string) => `${ROOT}/user/${id}`,
+                  item(id: string) { return `${ROOT}/item/${id}`; },
+                  nested: { one: (id: string) => `${ROOT}/nested/${id}`, all: '/api/nested' },
+                } as const;
+                """);
+        write("src/other.ts", "export const userUrl = (id: string) => `/api/other/${id}`;\n");
+        write(
+                "src/use.ts",
+                """
+                import axios from 'axios';
+                import { userUrl, plain, orderUrl, either, endpoints } from './urls';
+                import { userUrl as otherUrl } from './other';
+                import * as urls from './urls';
+                export function a(id: string) { return axios.delete(userUrl(id)); }
+                export function b(id: string) { return axios.get(plain(id)); }
+                export function c(id: string) { return fetch(orderUrl(id) + '/lines'); }
+                export function d(on: boolean) { return fetch(either(on)); }
+                export function e(id: string) { return axios.get(endpoints.user(id)); }
+                export function f(id: string) { return axios.get(endpoints.item(id)); }
+                export function g(id: string) { return axios.get(endpoints.nested.one(id)); }
+                export function h() { return axios.get(endpoints.nested.all); }
+                export function i(id: string) { return axios.get(otherUrl(id)); }
+                export function j() { return axios.get(urls.userUrl('7')); }
+                """);
+        assertEquals(
+                List.of(
+                        "DELETE /api/users/{} src/use.ts:5 a",
+                        "GET /api/item/{} src/use.ts:10 f",
+                        "GET /api/nested src/use.ts:12 h",
+                        "GET /api/nested/{} src/use.ts:11 g",
+                        "GET /api/orders/{}/lines src/use.ts:7 c",
+                        "GET /api/other/{} src/use.ts:13 i",
+                        "GET /api/plain/{} src/use.ts:6 b",
+                        "GET /api/user/{} src/use.ts:9 e",
+                        "GET /api/users/7 src/use.ts:14 j"),
+                rows("src/urls.ts", "src/other.ts", "src/use.ts"));
+    }
+
+    @Test
+    void anObjectOfWrappersSendsWhatItsCallersPass() throws Exception {
+        write(
+                "src/api.ts",
+                """
+                import axios from 'axios';
+                const http = axios.create({ baseURL: `${import.meta.env.VITE_API_URL}/api` });
+                export const api = {
+                  get: (url: string) => http.get(url),
+                  post: async (url: string, b: unknown) => axios.post(url, b),
+                  put(url: string, b: unknown) { return axios.put(`/api${url}`, b); },
+                  users: { read: (tail: string) => http.get('/users' + tail) },
+                  all() { return this.put('/all', {}); },
+                };
+                export default api;
+                """);
+        write(
+                "src/other.ts",
+                "export const api = { get: (url: string) => cache.get(url), post: 1 };\n");
+        write(
+                "src/use.ts",
+                """
+                import { api } from './api';
+                import client from './api';
+                import { api as other } from './other';
+                export function a() { return api.get('/users'); }
+                export function b() { return api.post('/api/b', {}); }
+                export function c() { return client.put('/c', {}); }
+                export function d() { return api.users.read('/d'); }
+                export function e() { return other.get('/e'); }
+                export function f(api: Cache) { return api.get('/f'); }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/users src/use.ts:4 a",
+                        "GET /api/users/d src/use.ts:7 d",
+                        "POST /api/b src/use.ts:5 b",
+                        "PUT /api/all src/api.ts:8 all",
+                        "PUT /api/c src/use.ts:6 c"),
+                rows("src/api.ts", "src/other.ts", "src/use.ts"));
+    }
+
+    @Test
+    void anEnumMemberIsItsValue() throws Exception {
+        write(
+                "src/paths.ts",
+                """
+                export enum Paths { Users = '/api/users', Orders = `/api/orders`, Count = 1, Next }
+                export const enum Short { A = '/api/a' }
+                """);
+        write(
+                "src/use.ts",
+                """
+                import { Paths, Short } from './paths';
+                enum Own { B = '/api/b' }
+                export function a() { return fetch(Paths.Users); }
+                export function b(id: string) { return fetch(`${Paths.Orders}/${id}`); }
+                export function c() { return fetch(Short.A); }
+                export function d() { return fetch(Own.B); }
+                export function e() { return fetch(Paths.Next); }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/a src/use.ts:5 c",
+                        "GET /api/b src/use.ts:6 d",
+                        "GET /api/orders/{} src/use.ts:4 b",
+                        "GET /api/users src/use.ts:3 a"),
+                rows("src/paths.ts", "src/use.ts"));
+    }
 }

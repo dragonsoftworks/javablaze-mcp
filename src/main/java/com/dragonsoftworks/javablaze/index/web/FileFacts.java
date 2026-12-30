@@ -112,6 +112,8 @@ record FileFacts(
                 + " (_) @xn)])) (program (lexical_declaration (variable_declarator name:"
                 + " (identifier) @n))) (program [(function_declaration name: (_) @n)"
                 + " (class_declaration name: (_) @n) (abstract_class_declaration name: (_) @n)])"
+                + " (program (enum_declaration name: (_) @n)) (program (export_statement"
+                + " declaration: (enum_declaration name: (_) @xn)))"
                 // the default export by the name it declares or names; other values have no name
                 + " (program (export_statement value: (identifier) @xd)) (program"
                 + " (export_statement \"default\" declaration: [(function_declaration name: (_)"
@@ -129,6 +131,8 @@ record FileFacts(
                 + " (variable_declarator name: (identifier) @cn value: ["
                 + FOLDABLE
                 + "] @cv))))"
+                + " (program (enum_declaration name: (_) @cn) @cv) (program (export_statement"
+                + " declaration: (enum_declaration name: (_) @cn) @cv))"
                 // a constant made by calling a function by name, and the functions with a body
                 + " (program (lexical_declaration kind: \"const\" (variable_declarator"
                 + " name: (identifier) @kn value: (call_expression function: (identifier))"

@@ -162,6 +162,8 @@ public final class HttpRules {
                     + " (formal_parameters) @tp body: (statement_block) @tb)"
                     + " (variable_declarator name: (identifier) @tn value: (arrow_function"
                     + " parameters: (formal_parameters) @tp body: (_) @tb))"
+                    + " (variable_declarator name: (identifier) @tn value: (arrow_function"
+                    + " parameter: (identifier) @tp body: (_) @tb))"
                     + " (assignment_expression left: (identifier) @an right: (_) @av)"
                     + " (augmented_assignment_expression left: (identifier) @an operator: \"+=\""
                     + " right: (_) @pv)";

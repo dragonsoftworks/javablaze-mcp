@@ -211,18 +211,51 @@ final class PlaceScope implements Fold.Scope {
             return type == null ? null : own(type, property);
         }
         // a local object is not the one of that name at the top
-        return local(object) ? localMember(object, property) : topMember(object, property);
+        return local(head(object)) ? localMember(object, property) : topMember(object, property);
     }
 
     private @Nullable String localMember(String object, String property) {
-        FileInfo.Decl held = info().object(object, at);
-        WebNode value = held == null ? null : Requests.pair(held.value(), property);
+        WebNode value = inObject(object, property);
         return value == null || FileInfo.isFunction(value)
                 ? null
                 : fold(key(value), value, moved(value.start()));
     }
 
+    /** The first name of a chain {@code a.b.c}. */
+    private static String head(String chain) {
+        int dot = chain.indexOf('.');
+        return dot < 0 ? chain : chain.substring(0, dot);
+    }
+
+    /** What a chain on an object literal of this file holds, or null. */
+    private @Nullable WebNode inObject(String object, String property) {
+        List<String> names = List.of((object + "." + property).split("\\."));
+        FileInfo.Decl held = info().object(names.get(0), at);
+        return held == null ? null : Resolve.descend(held.value(), names.subList(1, names.size()));
+    }
+
+    /** What a chain on a top-level constant holds, in the file that declares it, or null. */
+    private Tokens.@Nullable Value inConstant(String object, String property) {
+        List<String> names = List.of((object + "." + property).split("\\."));
+        Resolve.Binding b = resolve.bind(file, names.get(0));
+        int next = 1;
+        if (b != null && FileFacts.NAMESPACE.equals(b.name())) {
+            b = resolve.export(b.file(), names.get(1));
+            next = 2;
+        }
+        if (b == null || next == names.size()) {
+            return null;
+        }
+        WebNode first = resolve.property(b, names.get(next));
+        WebNode value = Resolve.descend(first, names.subList(next + 1, names.size()));
+        return value == null ? null : new Tokens.Value(b.file(), value);
+    }
+
     private @Nullable String topMember(String object, String property) {
+        if (object.indexOf('.') >= 0) {
+            Tokens.Value held = inConstant(object, property);
+            return held == null ? null : based(held.file(), held.node());
+        }
         Resolve.Binding b = resolve.bind(file, object);
         if (b == null) {
             return null;
@@ -303,19 +336,37 @@ final class PlaceScope implements Fold.Scope {
         if (HttpRules.INJECT.equals(callee) && !args.isEmpty() && !local(callee)) {
             return args.get(0);
         }
-        FileInfo.Function here = dot < 0 ? info().function(name, at) : property(object, name);
+        FileInfo.Function here =
+                dot < 0 ? info().function(name, at) : function(inObject(object, name));
         if (here != null) {
             return run(file, here.params(), here.body(), args, self);
         }
-        ClassFacts.Type type = dot < 0 || local(object) ? null : classNamed(object);
-        return type == null ? null : method(type, name, args, true);
+        if (local(head(callee))) {
+            return null;
+        }
+        ClassFacts.Type type = dot < 0 ? null : classNamed(object);
+        return type == null ? imported(object, name, args) : method(type, name, args, true);
     }
 
-    /** The function a property of an object constant of this file is, or null. */
-    private FileInfo.@Nullable Function property(String object, String name) {
-        FileInfo.Decl held = info().object(object, at);
-        WebNode value = held == null ? null : Requests.pair(held.value(), name);
+    private static FileInfo.@Nullable Function function(@Nullable WebNode value) {
         return value == null ? null : FileInfo.function(value);
+    }
+
+    /** What a function at the top of a file gives, or one a constant object there holds. */
+    private @Nullable String imported(String object, String name, List<String> args) {
+        Tokens.Value held = object.isEmpty() ? null : inConstant(object, name);
+        if (held != null) {
+            FileInfo.Function made = function(held.node());
+            return made == null ? null : run(held.file(), made.params(), made.body(), args, null);
+        }
+        Resolve.Binding b = resolve.bind(file, object.isEmpty() ? name : object);
+        if (b != null && FileFacts.NAMESPACE.equals(b.name())) {
+            b = resolve.export(b.file(), name);
+        } else if (!object.isEmpty()) {
+            return null;
+        }
+        FileInfo.Function made = b == null ? null : requests.info(b.file()).function(b.name(), -1);
+        return made == null ? null : run(b.file(), made.params(), made.body(), args, null);
     }
 
     private ClassFacts.@Nullable Type classNamed(String name) {

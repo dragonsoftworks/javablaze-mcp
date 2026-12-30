@@ -137,7 +137,7 @@ final class Wrappers {
                     frontier.keySet().stream()
                             .map(Resolve.Binding::name)
                             .filter(n -> n.indexOf('.') > 0)
-                            .map(n -> n.substring(n.indexOf('.') + 1))
+                            .map(n -> n.substring(n.lastIndexOf('.') + 1))
                             .collect(Collectors.toCollection(TreeSet::new));
             this.plain = plainNames(frontier);
             this.query = HttpRules.wrapperCalls(plain, Set.of());
@@ -285,11 +285,32 @@ final class Wrappers {
                 site(method, null, call.get("margs"));
                 return;
             }
-            Resolve.Binding t = holder(call, method);
-            if (t != null) {
+            Resolve.Binding held = objectMethod(call, method);
+            Resolve.Binding t = held == null ? holder(call, method) : null;
+            if (held != null) {
+                site(method, held, call.get("margs"));
+            } else if (t != null) {
                 String key = t.name() + "." + method.text();
                 site(method, new Resolve.Binding(t.file(), key), call.get("margs"));
             }
+        }
+
+        /** The wrapper a member call names in a top-level constant object, or null. */
+        private Resolve.@Nullable Binding objectMethod(Map<String, WebNode> call, WebNode method) {
+            WebNode receiver = call.containsKey("mc") ? call.get("mc") : call.get("mr");
+            List<String> chain = receiver == null ? List.of() : chain(receiver);
+            Resolve.Binding b = chain.isEmpty() ? null : resolve.bind(file, chain.get(0));
+            if (b == null) {
+                return null;
+            }
+            List<String> names = new ArrayList<>(chain);
+            names.set(0, b.name());
+            names.add(method.text());
+            Resolve.Binding key = new Resolve.Binding(b.file(), String.join(".", names));
+            boolean known =
+                    pass.frontier.containsKey(key)
+                            && !requests.info(file).scopes().local(chain.get(0), method.start());
+            return known ? key : null;
         }
 
         /** The method {@code this.m} names in an instance of {@code self}, or null. */
@@ -298,9 +319,14 @@ final class Wrappers {
             if (self != null) {
                 return self.binding(method.text());
             }
-            return around == null || around.owner().isEmpty()
+            if (around == null) {
+                return null;
+            }
+            String own = requests.wrapperOf(file, around, null).name();
+            int dot = own.lastIndexOf('.');
+            return dot < 0
                     ? null
-                    : new Resolve.Binding(file, around.owner() + "." + method.text());
+                    : new Resolve.Binding(file, own.substring(0, dot + 1) + method.text());
         }
 
         /**
@@ -476,7 +502,7 @@ final class Wrappers {
                 if (pass.grow && around != null && readable) {
                     String omitted = Requests.omittedVerb(sink, call.args(), around, verb.opts());
                     grown.computeIfAbsent(
-                                    Requests.wrapperOf(file, around, call.self()),
+                                    requests.wrapperOf(file, around, call.self()),
                                     k -> new HashSet<>())
                             .add(
                                     new Sink(
