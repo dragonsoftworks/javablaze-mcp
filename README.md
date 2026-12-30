@@ -166,6 +166,9 @@ args = ["--enable-native-access=ALL-UNNAMED", "-jar", "/Users/you/tools/javablaz
 
 The `--enable-native-access` flag silences a warning from the bundled tree-sitter natives.
 
+To cap its memory, add `-Xmx512m` before `-jar`, or `-Xmx1g` for a repository above a million lines. A cap that is too
+small ends the server.
+
 ### 4. Instruct your AI assistant to use it (optional)
 
 The server already sends the assistant short usage instructions, but a line in your project's instruction file makes it
