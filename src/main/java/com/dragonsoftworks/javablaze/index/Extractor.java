@@ -315,6 +315,8 @@ final class Extractor extends TypeVisitor {
     @Override
     public boolean visit(ForeachStatement f, BlockScope s) {
         eachOf.put(f.elementVariable, f.collection);
+        TExpr over = expressions.read(f.collection);
+        calls.implicitCall("iterator", over, cursor.ctx(), cursor.line(f.collection.sourceStart));
         return open(f);
     }
 
@@ -423,7 +425,7 @@ final class Extractor extends TypeVisitor {
                     entry instanceof LocalDeclaration ld
                             ? ld.initialization
                             : entry instanceof Expression e ? e : null;
-            calls.implicitClose(expressions.read(value), cursor.ctx(), line);
+            calls.implicitCall("close", expressions.read(value), cursor.ctx(), line);
         }
     }
 

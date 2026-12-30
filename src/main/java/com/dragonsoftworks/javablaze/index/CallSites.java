@@ -89,13 +89,16 @@ final class CallSites {
         sites.add(site);
     }
 
-    /** The {@code close()} a try-with-resources runs on each resource when it ends. */
-    void implicitClose(TExpr resource, Ctx ctx, int line) {
+    /**
+     * A call without arguments the language makes with no name written: the {@code close()} of a
+     * try-with-resources, the {@code iterator()} of a for-each.
+     */
+    void implicitCall(String name, TExpr receiver, Ctx ctx, int line) {
         Site site = new Site();
         site.ctx = ctx;
         site.line = line;
-        site.name = "close";
-        site.recv = resource;
+        site.name = name;
+        site.recv = receiver;
         site.unwritten = true;
         sites.add(site);
     }
