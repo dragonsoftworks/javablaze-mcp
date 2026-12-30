@@ -107,6 +107,88 @@ class LibraryConstantTest {
     }
 
     @Test
+    void aStaticImportIsReadBeforeATypeOfThatName(@TempDir Path root) throws Exception {
+        Grammar g =
+                project(
+                        root,
+                        """
+                        package app;
+                        import static java.math.BigDecimal.*;
+                        import static java.util.Map.Entry;
+                        import static java.util.concurrent.TimeUnit.SECONDS;
+                        import static org.springframework.http.HttpStatus.CONFLICT;
+                        import org.springframework.http.HttpStatus;
+                        enum ErrorCode { STALE }
+                        class Err {
+                          Err(ErrorCode code) {}
+                          Err(HttpStatus status) {}
+                          Err(java.util.concurrent.TimeUnit unit) {}
+                          Err(java.math.BigDecimal sum) {}
+                          Err(java.util.Comparator<?> order) {}
+                        }
+                        class SECONDS {}
+                        class Use {
+                          static final ErrorCode Usual = ErrorCode.STALE;
+                          Object a() { return new Err(SECONDS); }
+                          Object b() { return new Err(TEN); }
+                          Object c() { return new Err(Usual); }
+                          Object d() { return new Err(Entry.comparingByKey()); }
+                          Object e() { return new Err(CONFLICT); }
+                        }
+                        """);
+        assertEquals(List.of("Err.<init>(TimeUnit)"), rows(g, "calls Use.a"));
+        assertEquals(List.of("Err.<init>(BigDecimal)"), rows(g, "calls Use.b"));
+        assertEquals(List.of("Err.<init>(ErrorCode)"), rows(g, "calls Use.c"));
+        assertEquals(List.of("Err.<init>(Comparator)"), rows(g, "calls Use.d"));
+        assertEquals(List.of("Use.e()  [or another overload]"), rows(g, "used_by Err(HttpStatus)"));
+        assertEquals(List.of("Use.c()"), rows(g, "used_by Err(ErrorCode)"));
+    }
+
+    @Test
+    void aStaticallyImportedTypeIsStillAType(@TempDir Path root) throws Exception {
+        project(
+                root,
+                """
+                package app;
+                import static lib.Outer.Inner;
+                class Use { void a() { Inner.make(); } }
+                """);
+        Fixtures.write(
+                root,
+                "src/main/java/lib/Outer.java",
+                "package lib; public class Outer { public static class Inner {"
+                        + " public static void make() {} } }");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertEquals(List.of("Use.a()"), rows(g, "used_by Inner"));
+    }
+
+    @Test
+    void aStaticallyImportedConstantOfAnUnknownLibraryIsNoType(@TempDir Path root)
+            throws Exception {
+        String single = "import static org.springframework.http.HttpStatus.CONFLICT;";
+        String error =
+                """
+                package app;
+                import org.springframework.http.HttpStatus;
+                import static org.springframework.http.HttpStatus.CONFLICT;
+                enum ErrorCode { STALE }
+                class ApiException extends RuntimeException {
+                  ApiException(ErrorCode code, String message) { super(message); }
+                  ApiException(HttpStatus status, String message) { super(message); }
+                }
+                class Use { void b() { throw new ApiException(CONFLICT, "stale"); } }
+                """;
+        Grammar g = project(root, error);
+        assertEquals(List.of("ApiException.<init>(HttpStatus,String)"), rows(g, "calls Use.b"));
+        assertEquals(List.of(), rows(g, "used_by ApiException(ErrorCode,String)"));
+        // on demand, the constant may as well come from elsewhere
+        g = project(root, error.replace(single, single.replace("CONFLICT", "*")));
+        List<String> open = List.of("Use.b()  [or another overload]");
+        assertEquals(open, rows(g, "used_by ApiException(HttpStatus,String)"));
+        assertEquals(open, rows(g, "used_by ApiException(ErrorCode,String)"));
+    }
+
+    @Test
     void aPrivateOverloadIsNoChoiceOfAnotherClass(@TempDir Path root) throws Exception {
         Grammar g =
                 project(

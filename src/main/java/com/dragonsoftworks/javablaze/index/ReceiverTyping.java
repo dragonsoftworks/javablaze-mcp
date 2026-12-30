@@ -120,7 +120,7 @@ public final class ReceiverTyping {
         String head = dot < 0 ? u.path() : u.path().substring(0, dot);
         if (u.expression()
                 && (fields.fieldOwner(head, ctx) != null
-                        || ctx.file.staticSingles.containsKey(head))) {
+                        || values.imported(head, ctx).isPresent())) {
             return List.of();
         }
         return dot < 0

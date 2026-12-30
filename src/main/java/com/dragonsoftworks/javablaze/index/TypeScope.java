@@ -270,6 +270,12 @@ final class TypeScope {
         if (single != null) {
             return LibraryTypes.named(single);
         }
+        for (String owner : file.staticSingles.getOrDefault(simple, Set.of())) {
+            FType nested = LibraryTypes.named(owner + "." + simple);
+            if (nested != null) {
+                return nested;
+            }
+        }
         for (String from : file.demand) {
             FType found = LibraryTypes.named(from + "." + simple);
             if (found != null) {
