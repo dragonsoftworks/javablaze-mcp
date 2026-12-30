@@ -233,7 +233,7 @@ record Calls(Lookup lookup) {
     }
 
     private static void walkOn(Called c, Set<FMethod> seen, List<FMethod> next) {
-        if (c.res().candidates().size() == 1 && seen.add(c.res().candidates().get(0))) {
+        if (Lookup.sure(c.res()) && seen.add(c.res().candidates().get(0))) {
             next.add(c.res().candidates().get(0));
         }
     }
