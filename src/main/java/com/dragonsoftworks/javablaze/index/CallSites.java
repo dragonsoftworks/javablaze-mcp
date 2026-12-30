@@ -80,6 +80,7 @@ final class CallSites {
         site.line = line;
         site.name = "<init>";
         site.recv = new Super(null);
+        site.unwritten = true;
         arguments(site, NO_ARGS);
         sites.add(site);
     }

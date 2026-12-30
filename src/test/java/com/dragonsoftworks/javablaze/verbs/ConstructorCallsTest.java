@@ -128,6 +128,10 @@ class ConstructorCallsTest {
         }
         assertFalse(base.contains("Super.") || base.contains("Own."), base);
         assertFalse(base.contains("Base.java:4  Bare\n"), base);
+        // nothing names the type there: the class row alone tells that it extends Base
+        String users = FlatRows.of(g.answer("used_by Base"));
+        assertTrue(users.contains("Base.java:4  Bare"), users);
+        assertFalse(users.contains("Bare.<init>") || users.contains("Written.<init>"), users);
         String op = FlatRows.of(g.answer("used_by Op(String)"));
         assertTrue(op.contains("Op.java:2  Op x2  [also :3]"), op);
         String unused = FlatRows.of(g.answer("unused"));
