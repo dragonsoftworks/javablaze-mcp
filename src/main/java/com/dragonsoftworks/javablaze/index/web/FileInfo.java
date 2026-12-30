@@ -262,7 +262,10 @@ final class FileInfo {
     /** An axios instance ({@code o}) or a name typed as the client. */
     private void receiver(Map<String, WebNode> row) {
         WebNode name = row.get("name");
-        if (row.containsKey("o")) {
+        if (row.containsKey("anon")) {
+            int at = row.get("anon").start();
+            instances.add(new Instance(FileFacts.DEFAULT, at, row.get("config")));
+        } else if (row.containsKey("o")) {
             instances.add(new Instance(name.text(), name.start(), row.get("config")));
         } else {
             boolean field = !"identifier".equals(name.kind());
@@ -447,8 +450,12 @@ final class FileInfo {
         return !instances.isEmpty();
     }
 
+    /** The names of the instances; one that is only the default export has none. */
     Set<String> instanceNames() {
-        return instances.stream().map(Instance::name).collect(Collectors.toSet());
+        return instances.stream()
+                .map(Instance::name)
+                .filter(n -> !FileFacts.DEFAULT.equals(n))
+                .collect(Collectors.toSet());
     }
 
     /** The instance a name means at a use, or null. */

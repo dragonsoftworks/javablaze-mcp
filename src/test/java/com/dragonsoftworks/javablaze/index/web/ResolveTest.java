@@ -156,11 +156,13 @@ class ResolveTest {
                 dir.resolve("fetch.ts"), "export default function apiFetch(url: string) {}\n");
         Files.writeString(dir.resolve("client.ts"), "export default class Client {}\n");
         Files.writeString(dir.resolve("anon.ts"), "export default axios.create();\n");
+        Files.writeString(dir.resolve("list.ts"), "export default [];\n");
         Resolve r = new Resolve(Syntax.standard(), dir);
         assertEquals(new Resolve.Binding("http.ts", "http"), r.export("http.ts", "default"));
         assertEquals(new Resolve.Binding("fetch.ts", "apiFetch"), r.export("fetch.ts", "default"));
         assertEquals(new Resolve.Binding("client.ts", "Client"), r.export("client.ts", "default"));
-        assertNull(r.export("anon.ts", "default"));
+        assertEquals(new Resolve.Binding("anon.ts", "default"), r.export("anon.ts", "default"));
+        assertNull(r.export("list.ts", "default"));
     }
 
     @Test

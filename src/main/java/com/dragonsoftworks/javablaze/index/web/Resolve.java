@@ -202,7 +202,7 @@ public final class Resolve {
         if (own != null) {
             return own(file, own, depth);
         }
-        if ("default".equals(name)) {
+        if (FileFacts.DEFAULT.equals(name)) {
             return null;
         }
         Set<Binding> found = new HashSet<>();

@@ -214,6 +214,15 @@ final class Wrappers {
 
     /** The names a file may call: {@code known} ones, and those it imports from the project. */
     Set<String> called(String file, String text, Set<String> known) {
+        return called(file, text, known, CALLED);
+    }
+
+    /** The names a file imports from the project and uses as group 1 of a pattern. */
+    Set<String> imported(String file, String text, Pattern use) {
+        return called(file, text, Set.of(), use);
+    }
+
+    private Set<String> called(String file, String text, Set<String> known, Pattern use) {
         Set<String> out = new HashSet<>(known);
         Matcher m = IMPORT.matcher(text);
         while (m.find()) {
@@ -221,7 +230,7 @@ final class Wrappers {
                 out.addAll(matches(WORD, m.group(1), 0));
             }
         }
-        out.retainAll(matches(CALLED, text, 1));
+        out.retainAll(matches(use, text, 1));
         return out;
     }
 

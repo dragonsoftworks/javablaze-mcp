@@ -75,9 +75,20 @@ final class Clients {
         }
         Set<String> own =
                 instanceFiles.contains(file) ? requests.info(file).instanceNames() : Set.of();
-        Set<String> out = requests.wrappers().called(file, text, own);
+        Set<String> out = wrappers().called(file, text, own);
         out.removeIf(n -> !own.contains(n) && !isInstance(resolve.bind(file, n)));
         return out;
+    }
+
+    /** Whether a file calls a verb method of an instance it imports, under any name. */
+    boolean imported(String file, String text) {
+        return !instanceFiles.isEmpty()
+                && wrappers().imported(file, text, HttpRules.VERB_CALL).stream()
+                        .anyMatch(n -> isInstance(resolve.bind(file, n)));
+    }
+
+    private Wrappers wrappers() {
+        return requests.wrappers();
     }
 
     /** Whether a name bound at the top of a file is an axios instance. */
@@ -106,9 +117,10 @@ final class Clients {
                 : named(file, recv.text(), recv.start());
     }
 
-    /** {@code axios} or an instance by name. */
+    /** An instance by name, which may be {@code axios} too, or axios itself. */
     private List<String> named(String file, String name, int at) {
-        return HttpRules.AXIOS.equals(name) ? HERE : instance(file, name, at);
+        List<String> made = instance(file, name, at);
+        return made.isEmpty() && HttpRules.AXIOS.equals(name) ? HERE : made;
     }
 
     /** An axios instance by name, here or imported; its base URL is what it folds to. */

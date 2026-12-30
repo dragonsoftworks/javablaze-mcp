@@ -240,14 +240,28 @@ public final class HttpRules {
                     + THIS_FIELD.replace("%s", "@fa")
                     + ")";
 
-    /** {@code const x = axios.create({...})}: the instance and its config. */
-    private static final String INSTANCES =
-            "(variable_declarator name: (identifier) @name value: (call_expression function:"
-                    + " (member_expression object: (identifier) @o property: (property_identifier)"
-                    + " @p) (#eq? @o \""
+    private static final String CREATED =
+            "(call_expression function: (member_expression object: (identifier) @o property:"
+                    + " (property_identifier) @p) (#eq? @o \""
                     + AXIOS
                     + "\") (#eq? @p \"create\") arguments: (arguments"
-                    + " (object)? @config)))";
+                    + " (object)? @config))";
+
+    /**
+     * {@code const x = axios.create({...})}: the instance and its config; {@code anon} is one
+     * exported as the default without a name.
+     */
+    private static final String INSTANCES =
+            "(variable_declarator name: (identifier) @name value: "
+                    + CREATED
+                    + ") (export_statement \"default\" value: "
+                    + CREATED
+                    + " @anon)";
+
+    /** An instance that is the default export of its file and has no other name. */
+    public static String defaultInstance() {
+        return "(program (export_statement \"default\" value: " + CREATED + "))";
+    }
 
     /** The type of an axios instance. */
     public static final String AXIOS_INSTANCE = "AxiosInstance";
@@ -315,6 +329,11 @@ public final class HttpRules {
     public static final Pattern INHERITED_CLIENT =
             // regex: a text test before the parse, not code reading
             Pattern.compile("\\bthis\\s*\\.\\s*#?[\\w$]+\\s*\\.\\s*(" + VERB_METHODS + ")\\b");
+
+    /** A call of a verb method on a name, {@code api.get(}: the name is group 1. */
+    public static final Pattern VERB_CALL =
+            // regex: a text test before the parse, not code reading
+            Pattern.compile("([\\p{L}_$][\\w$]*)\\s*\\.\\s*(?:" + VERB_METHODS + ")\\s*[(<]");
 
     /** A text an axios instance is declared with. */
     public static final String INSTANCE_HINT = AXIOS + ".create";

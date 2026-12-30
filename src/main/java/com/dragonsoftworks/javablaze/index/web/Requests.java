@@ -73,6 +73,7 @@ final class Requests {
     /** Whether a file is worth a parse for the requests it may send. */
     private boolean maySend(String file, String text) {
         return hint.get().matcher(text).find()
+                || clients.imported(file, text)
                 || classes.mayExtend(file) && HttpRules.INHERITED_CLIENT.matcher(text).find();
     }
 
