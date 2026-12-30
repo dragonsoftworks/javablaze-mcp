@@ -30,6 +30,8 @@ final class Uses {
     private final Types types;
     private final Components components;
     private final Symbols symbols;
+    private @Nullable Map<String, Set<String>> renamed;
+    private @Nullable Map<String, Set<String>> references;
 
     Uses(Project project, Types types, Components components, Symbols symbols) {
         this.project = Objects.requireNonNull(project);
@@ -77,26 +79,38 @@ final class Uses {
         return out;
     }
 
+    // regex: a text test; every name found is resolved after
+    private static final Pattern RENAMED =
+            Pattern.compile(
+                    "(?<!"
+                            + WebSymbol.IDENTIFIER_PART
+                            + ")("
+                            + WebSymbol.IDENTIFIER
+                            + ")\\s+as\\s+(?=("
+                            + WebSymbol.IDENTIFIER
+                            + "))");
+
     /** A name and the names some {@code export { name as other }} gives it. */
     private Set<String> exportedAs(String name) {
+        if (renamed == null) {
+            renamed = renamed();
+        }
         Set<String> out = new TreeSet<>(Set.of(name));
-        // regex: a text test; every name found is resolved after
-        Pattern as =
-                Pattern.compile(
-                        "(?<!"
-                                + WebSymbol.IDENTIFIER_PART
-                                + ")"
-                                + Pattern.quote(name)
-                                + "\\s+as\\s+("
-                                + WebSymbol.IDENTIFIER
-                                + ")");
+        out.addAll(renamed.getOrDefault(name, Set.of()));
+        return out;
+    }
+
+    /** The other names each name is given with {@code as}, in all code. */
+    private Map<String, Set<String>> renamed() {
+        Map<String, Set<String>> out = new HashMap<>();
         project.texts.forEach((file, text) -> {
-            if (Project.code(file) && text.contains(name)) {
-                as.matcher(text)
+            if (Project.code(file)) {
+                RENAMED.matcher(text)
                         .results()
-                        .map(m -> m.group(1))
-                        .filter(n -> !"const".equals(n))
-                        .forEach(out::add);
+                        .filter(m -> !"const".equals(m.group(2)))
+                        .forEach(m ->
+                                out.computeIfAbsent(m.group(1), k -> new HashSet<>())
+                                        .add(m.group(2)));
             }
         });
         return out;
@@ -132,7 +146,10 @@ final class Uses {
 
     /** Files that import or re-export the module, or a barrel passing it on. */
     private Set<Source> importing(String targetFile) {
-        Map<String, Set<String>> refs = references();
+        if (references == null) {
+            references = references();
+        }
+        Map<String, Set<String>> refs = references;
         Set<Source> out = new LinkedHashSet<>();
         Set<String> seen = new HashSet<>(Set.of(targetFile));
         Set<String> frontier = new HashSet<>(Set.of(targetFile));

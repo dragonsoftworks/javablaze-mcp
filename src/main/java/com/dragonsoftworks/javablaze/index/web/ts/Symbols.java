@@ -61,6 +61,7 @@ public final class Symbols {
     private final Project project;
     private final Types types;
     private final Components components;
+    private final Uses uses;
     private @Nullable List<WebSymbol> declared;
     private @Nullable List<UiRoute> screens;
 
@@ -78,6 +79,7 @@ public final class Symbols {
                         tests);
         this.types = new Types(project);
         this.components = new Components(project);
+        this.uses = new Uses(project, types, components, this);
     }
 
     /** Every top-level declaration and every member of a class or interface, sorted by place. */
@@ -197,7 +199,7 @@ public final class Symbols {
 
     /** The places that use a declaration: code, tests and templates, one per place, in order. */
     public synchronized List<WebUse> uses(WebSymbol target) {
-        return new Uses(project, types, components, this).of(target);
+        return uses.of(target);
     }
 
     // ---- targets
