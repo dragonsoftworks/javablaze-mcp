@@ -2,7 +2,6 @@ package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
 import com.dragonsoftworks.javablaze.model.FMethod;
-import com.dragonsoftworks.javablaze.model.FType;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TExpr.LambdaParam;
 import com.dragonsoftworks.javablaze.rules.JdkLambdas;
@@ -16,15 +15,21 @@ import java.util.Set;
 /** The type of a lambda parameter, from where the lambda is passed. */
 final class LambdaTypes {
 
-    private final TypeScope scope;
     private final WrittenTypes written;
+    private final TypeArguments arguments;
+    private final CallVariables variables;
     private final ExpressionTypes values;
     private final SiteResolver resolver;
 
     LambdaTypes(
-            TypeScope scope, WrittenTypes written, ExpressionTypes values, SiteResolver resolver) {
-        this.scope = Objects.requireNonNull(scope);
+            WrittenTypes written,
+            TypeArguments arguments,
+            CallVariables variables,
+            ExpressionTypes values,
+            SiteResolver resolver) {
         this.written = Objects.requireNonNull(written);
+        this.arguments = Objects.requireNonNull(arguments);
+        this.variables = Objects.requireNonNull(variables);
         this.values = Objects.requireNonNull(values);
         this.resolver = Objects.requireNonNull(resolver);
     }
@@ -58,33 +63,41 @@ final class LambdaTypes {
         return new ArrayList<>(hit);
     }
 
-    /**
-     * The type the method's functional parameter at the lambda's place hands the lambda's
-     * parameter: a type argument of a JDK interface, or the parameter of a source interface's one
-     * method. Null when neither says.
-     */
+    /** The type the method's functional parameter at the lambda's place hands its parameter. */
     private T takenType(FMethod m, LambdaParam p) {
-        if (p.arg() >= m.params.size() || m.params.get(p.arg()) == null) {
+        if (p.arg() >= m.params.size()) {
             return null;
         }
-        String declared = m.params.get(p.arg());
-        List<FType> own = scope.typeInScope(declared, m.ctx.file, m.owner);
-        if (own.isEmpty()) {
-            int[] idx = JdkLambdas.functionalIndexes(declared);
-            List<String> args = m.paramArgs.get(p.arg());
-            if (p.param() >= idx.length || idx[p.param()] >= args.size()) {
-                return null;
-            }
-            return written.argument(args.get(idx[p.param()]), m, m.ctx.file, m.owner);
+        List<T> taken =
+                written.declared(
+                        m.params.get(p.arg()),
+                        m.argsOf(p.arg()),
+                        m.ctx,
+                        variables.beforeLambdas(m, p.call()));
+        return taken.size() == 1 ? parameterOf(taken.get(0), p.param()) : null;
+    }
+
+    /**
+     * What a functional interface hands a parameter of its lambda: a type argument of a JDK
+     * interface, or the parameter of a source interface's one method. Null when neither says.
+     */
+    private T parameterOf(T function, int param) {
+        if (function.decl() == null) {
+            int[] idx = JdkLambdas.functionalIndexes(function.simple());
+            return param < idx.length ? WrittenTypes.typeArg(function, idx[param]) : null;
         }
-        if (own.size() != 1) {
+        FMethod only = function.decl().functionalMethod().orElse(null);
+        if (only == null || param >= only.params.size()) {
             return null;
         }
-        FType iface = own.get(0);
-        FMethod only = iface.functionalMethod().orElse(null);
-        if (only == null || p.param() >= only.params.size()) {
-            return null;
-        }
-        return written.onlyType(only.params.get(p.param()), only, iface.file, iface);
+        List<T> types =
+                written.declared(
+                        only.params.get(param),
+                        only.argsOf(param),
+                        only.ctx,
+                        arguments.of(function, only.owner));
+        return types.size() == 1 && !WrittenTypes.allTypeVariables(types, only.owner.file)
+                ? types.get(0)
+                : null;
     }
 }

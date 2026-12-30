@@ -126,7 +126,7 @@ final class TypeScope {
     }
 
     /** A written supertype: a qualified one names its outer type first, then the nested type. */
-    private List<FType> superType(FType t, int i) {
+    List<FType> superType(FType t, int i) {
         String simple = t.supers.get(i);
         String path = t.superPaths.get(i);
         if (simple != null && path != null && path.contains(".")) {

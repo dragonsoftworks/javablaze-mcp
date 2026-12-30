@@ -33,6 +33,7 @@ final class ExpressionTypes {
     private final TypeScope scope;
     private final WrittenTypes written;
     private final FieldTypes fields;
+    private final TypeArguments arguments;
     private final LambdaTypes lambdas;
     private final CallResultTypes results;
 
@@ -41,13 +42,16 @@ final class ExpressionTypes {
             TypeScope scope,
             WrittenTypes written,
             FieldTypes fields,
+            TypeArguments arguments,
             SiteResolver resolver) {
         this.index = Objects.requireNonNull(index);
         this.scope = Objects.requireNonNull(scope);
         this.written = Objects.requireNonNull(written);
         this.fields = Objects.requireNonNull(fields);
-        this.lambdas = new LambdaTypes(scope, written, this, resolver);
-        this.results = new CallResultTypes(scope, written, this, resolver);
+        this.arguments = Objects.requireNonNull(arguments);
+        CallVariables variables = new CallVariables(scope, arguments, this);
+        this.lambdas = new LambdaTypes(written, arguments, variables, this, resolver);
+        this.results = new CallResultTypes(written, variables, this, resolver);
     }
 
     /** Static type of an expression; empty = unknown. */
@@ -87,7 +91,7 @@ final class ExpressionTypes {
                 return written.resolveName(qualifier, ctx);
             }
         }
-        return scope.supertypes(of).stream().map(d -> new T(d.simple, d)).toList();
+        return arguments.supertypes(new T(of.simple, of));
     }
 
     /** The type both sides of a choice have, else none. */
@@ -136,7 +140,7 @@ final class ExpressionTypes {
             }
         }
         for (FType o : scope.staticOwnersOf(id, ctx)) {
-            Optional<List<T>> f = fields.fieldTypeIn(o, id);
+            Optional<List<T>> f = fields.fieldTypeIn(new T(o.simple, o), id);
             if (f.isPresent()) {
                 return f.orElseThrow();
             }
@@ -153,7 +157,9 @@ final class ExpressionTypes {
             // a local is typed from its written type or, for `var`, from its initializer
             return Optional.of(local instanceof Unknown ? List.of() : typeOf(local, c));
         }
-        return c.type == null ? Optional.empty() : fields.fieldTypeIn(c.type, id);
+        return c.type == null
+                ? Optional.empty()
+                : fields.fieldTypeIn(new T(c.type.simple, c.type), id);
     }
 
     /** The source types a site's receiver is statically typed as (exact declared types only). */

@@ -34,6 +34,11 @@ public final class FMethod {
     /** The type arguments written on each parameter type, parallel to {@link #params}. */
     public final List<List<String>> paramArgs = new ArrayList<>();
 
+    /** The type arguments of one parameter type; none for a generated parameter without them. */
+    public List<String> argsOf(int param) {
+        return param < paramArgs.size() ? paramArgs.get(param) : List.of();
+    }
+
     /** The type arguments written on the return type (null = unbounded wildcard). */
     public List<String> retArgs = List.of();
 

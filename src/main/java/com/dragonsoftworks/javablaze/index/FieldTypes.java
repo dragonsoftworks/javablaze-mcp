@@ -15,11 +15,13 @@ final class FieldTypes {
     private final SourceIndex index;
     private final TypeScope scope;
     private final WrittenTypes written;
+    private final TypeArguments arguments;
 
-    FieldTypes(SourceIndex index, TypeScope scope, WrittenTypes written) {
+    FieldTypes(SourceIndex index, TypeScope scope, WrittenTypes written, TypeArguments arguments) {
         this.index = Objects.requireNonNull(index);
         this.scope = Objects.requireNonNull(scope);
         this.written = Objects.requireNonNull(written);
+        this.arguments = Objects.requireNonNull(arguments);
     }
 
     List<T> fieldOf(List<T> owners, String field) {
@@ -28,7 +30,7 @@ final class FieldTypes {
             if (o.decl() == null) {
                 continue;
             }
-            Optional<List<T>> f = fieldTypeIn(o.decl(), field);
+            Optional<List<T>> f = fieldTypeIn(o, field);
             if (f.isPresent()) {
                 out.addAll(f.orElseThrow());
             } else {
@@ -44,17 +46,17 @@ final class FieldTypes {
     }
 
     /** Empty when no ancestor declares the field. */
-    Optional<List<T>> fieldTypeIn(FType owner, String field) {
-        return scope.declarer(owner, field).map(a -> typeDeclared(a, field));
+    Optional<List<T>> fieldTypeIn(T owner, String field) {
+        return scope.declarer(owner.decl(), field)
+                .map(a -> typeDeclared(a, field, arguments.of(owner, a)));
     }
 
-    private List<T> typeDeclared(FType a, String field) {
+    private List<T> typeDeclared(FType a, String field, Substitution known) {
         String ty = a.member(field).type();
         if (ty == null) {
             return enumConstantType(a);
         }
-        List<T> held = written.resolveName(ty, new Ctx(a.file, a, null));
-        return written.withArgs(held, a.member(field).args(), a.file, a);
+        return written.declared(ty, a.member(field).args(), new Ctx(a.file, a, null), known);
     }
 
     /** An enum constant (its member type is null) is of its enum's type. */

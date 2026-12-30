@@ -115,4 +115,46 @@ class LambdaTypingTest {
         assertFalse(other.contains("x2") || other.contains("Use.java:5"), other);
         assertFalse(other.contains("Use.java:7"), other);
     }
+
+    @Test
+    void aReceiversTypeArgumentsReachItsMembers(@TempDir Path root) throws Exception {
+        Grammar g =
+                project(
+                        root,
+                        "class Holder<T> { T field; T value() { return field; }\n"
+                                + "  void ifThere(java.util.function.Consumer<T> c) {} }\n"
+                                + "class Base<T> { T first() { return null; } }\n"
+                                + "class Middle<A, B> extends Base<B> {}\n"
+                                + "class Specs extends Middle<Other, Spec> {}\n"
+                                + "class Use {\n"
+                                + "  Holder<Spec> held; Specs specs; Holder<Other> not;\n"
+                                + "  void a() { held.value().publish(); }\n"
+                                + "  void b() { held.field.publish(); }\n"
+                                + "  void c() { held.ifThere(q -> q.publish()); }\n"
+                                + "  void d() { specs.first().publish(); }\n"
+                                + "  void e() { not.value().publish(); }\n"
+                                + "}");
+        String spec = FlatRows.of(g.answer("used_by Spec.publish"));
+        String other = FlatRows.of(g.answer("used_by Other.publish"));
+        for (int line : new int[] {9, 10, 11, 12}) {
+            assertTrue(spec.contains("Use.java:" + line + " "), line + ": " + spec);
+            assertFalse(other.contains("Use.java:" + line + " "), other);
+        }
+        assertTrue(other.contains("Use.java:13 ") && !spec.contains("Use.java:13 "), other);
+    }
+
+    @Test
+    void aSelfTypeKeepsTheTypeOfTheChain(@TempDir Path root) throws Exception {
+        Grammar g =
+                project(
+                        root,
+                        "class Node<S extends Node<S>> { S name() { return null; } }\n"
+                            + "class Panel extends Node<Panel> { Panel pad() { return this; } }\n"
+                            + "class Label extends Node<Label> { Label pad() { return this; } }\n"
+                            + "class Use {\n"
+                            + "  void a() { new Panel().name().pad(); }\n"
+                            + "}");
+        assertTrue(FlatRows.of(g.answer("used_by Panel.pad")).contains("Use.java:6"));
+        assertFalse(FlatRows.of(g.answer("used_by Label.pad")).contains("Use.java:6"));
+    }
 }
