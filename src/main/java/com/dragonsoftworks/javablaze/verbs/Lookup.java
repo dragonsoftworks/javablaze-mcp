@@ -16,12 +16,15 @@ import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TypeUse;
 import com.dragonsoftworks.javablaze.model.web.WebSymbol;
+import com.dragonsoftworks.javablaze.rules.MapStruct;
+import com.dragonsoftworks.javablaze.rules.MapStructCalls;
 import com.dragonsoftworks.javablaze.rules.spring.SpringListeners;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -55,8 +58,33 @@ final class Lookup {
     }
 
     private List<Join.Edge> edges;
+    private List<MapStructCalls.Call> mapperCalls;
     private Map<FMethod, List<Site>> sitesByMethod;
     private Map<Route, List<TestRequests.TestRequest>> testRequests;
+
+    /** The helpers the generated mappers call, found once on the first ask. */
+    synchronized List<MapStructCalls.Call> mapperCalls() {
+        if (mapperCalls == null) {
+            mapperCalls =
+                    index.allTypes().stream()
+                            .filter(MapStruct::mapper)
+                            .flatMap(t -> MapStructCalls.calls(typing.bean(t), typing).stream())
+                            .distinct()
+                            .toList();
+        }
+        return mapperCalls;
+    }
+
+    /** The mapper methods whose generated code calls one of these methods. */
+    List<FMethod> mapperCallers(Collection<FMethod> called) {
+        List<FMethod> callers =
+                mapperCalls().stream()
+                        .filter(c -> called.contains(c.callee()))
+                        .map(MapStructCalls.Call::caller)
+                        .distinct()
+                        .toList();
+        return byPosition(callers, m -> m.owner.file.path, m -> m.line);
+    }
 
     /** The web requests that reach a Java route, joined once on the first ask. */
     synchronized List<Join.Edge> webEdges() {

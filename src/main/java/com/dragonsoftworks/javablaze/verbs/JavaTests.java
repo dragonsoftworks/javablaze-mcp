@@ -259,6 +259,12 @@ final class JavaTests {
             Node from = at.get(to);
             next.add(new Node(by, false, from == null ? 1 : from.depth() + 1, false));
         }
+        for (FMethod by : lookup.mapperCallers(level)) {
+            if (seen.size() < BUDGET && seen.add(by)) {
+                int depth = at.values().stream().mapToInt(Node::depth).min().orElse(0);
+                next.add(new Node(by, false, depth + 1, false));
+            }
+        }
     }
 
     /** Test code at that context uses the step: a test is found, anything else is walked on. */

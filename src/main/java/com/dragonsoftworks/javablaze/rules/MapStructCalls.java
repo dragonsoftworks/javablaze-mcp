@@ -1,6 +1,7 @@
 package com.dragonsoftworks.javablaze.rules;
 
 import com.dragonsoftworks.javablaze.index.ReceiverTyping;
+import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
 import com.dragonsoftworks.javablaze.model.Bean;
 import com.dragonsoftworks.javablaze.model.FMethod;
 import com.dragonsoftworks.javablaze.model.FType;
@@ -9,12 +10,9 @@ import com.dragonsoftworks.javablaze.model.Marker;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -31,216 +29,212 @@ public final class MapStructCalls {
      * unique source and target type, and lifecycle callbacks whose types fit.
      */
     public static List<Call> calls(Bean mapper, ReceiverTyping typing) {
-        List<Call> out = new ArrayList<>();
-        List<FMethod> helpers = helpers(mapper, typing);
+        Mapper m = new Mapper(typing, helpers(mapper, typing), new LinkedHashSet<>());
         List<FMethod> methods = mapper.methods().stream().map(Bean.Declared::method).toList();
         for (Bean.Declared declared : mapper.methods()) {
+            if (declared.method().isAbstract && !callback(declared.method())) {
+                m.map(declared, methods);
+            }
+        }
+        return List.copyOf(m.out());
+    }
+
+    /** One mapper: its typing, the methods it may call and the calls found so far. */
+    private record Mapper(ReceiverTyping typing, List<Bean.Declared> helpers, Set<Call> out) {
+
+        void map(Bean.Declared declared, List<FMethod> methods) {
             FMethod method = declared.method();
-            if (!method.isAbstract || callback(method)) {
-                continue;
+            List<MapStruct.Source> sources = MapStruct.sources(declared.holder(), method);
+            if (mapsElements(declared, sources)) {
+                return;
             }
-            Optional<Bean> written = MapStruct.target(mapper, method);
-            if (written.isEmpty()) {
-                continue;
+            Optional<Bean> target = MapStruct.target(declared.holder(), method);
+            if (target.isEmpty()) {
+                return;
             }
-            Bean target = written.orElseThrow();
-            List<MapStruct.Source> sources = MapStruct.sources(mapper, method);
-            Set<String> overridden = new HashSet<>();
+            Set<String> written = new HashSet<>();
             for (FieldMapping mapping : MapStruct.effectiveMappings(methods, method)) {
-                conversion(method, sources, target, mapping, helpers, overridden, typing, out);
-            }
-            for (MapStruct.Source source : sources) {
-                source.bean()
-                        .ifPresent(b ->
-                                equalNames(b, target, overridden, method, helpers, typing, out));
-            }
-            callbacks(method, sources, target, helpers, typing, out);
-        }
-        return List.copyOf(new LinkedHashSet<>(out));
-    }
-
-    private static void conversion(
-            FMethod method,
-            List<MapStruct.Source> sources,
-            Bean target,
-            FieldMapping mapping,
-            List<FMethod> helpers,
-            Set<String> overridden,
-            ReceiverTyping typing,
-            List<Call> out) {
-        if (mapping.target() == null || mapping.target().isBlank()) {
-            return;
-        }
-        overridden.add(root(mapping.target()));
-        if (mapping.ignore() || mapping.expression() != null) {
-            return;
-        }
-        String sourcePath =
-                mapping.source() == null || mapping.source().isBlank()
-                        ? last(mapping.target())
-                        : mapping.source();
-        Bean.Property source = sourceLeaf(sources, sourcePath);
-        Bean.Property written = leaf(target, mapping.target());
-        if (source == null || written == null) {
-            return;
-        }
-        FMethod helper =
-                pick(
-                        helpers,
-                        mapping.qualifiedByName(),
-                        typing.propertyTypes(source),
-                        typing.propertyTypes(written),
-                        method,
-                        typing);
-        if (helper != null) {
-            out.add(new Call(method, helper));
-        }
-    }
-
-    private static void equalNames(
-            Bean source,
-            Bean target,
-            Set<String> overridden,
-            FMethod method,
-            List<FMethod> helpers,
-            ReceiverTyping typing,
-            List<Call> out) {
-        for (Bean.Property read : source.fields()) {
-            String name = read.member().name();
-            if (overridden.contains(name)) {
-                continue;
-            }
-            for (Bean.Property written : target.fields()) {
-                if (!written.member().name().equals(name)) {
-                    continue;
-                }
-                FMethod helper =
-                        pick(
-                                helpers,
-                                null,
-                                typing.propertyTypes(read),
-                                typing.propertyTypes(written),
-                                method,
-                                typing);
-                if (helper != null) {
-                    out.add(new Call(method, helper));
+                if (mapping.target() != null && !mapping.target().isBlank()) {
+                    written.add(mapping.target().split("\\.")[0].trim());
+                    explicit(declared, sources, target.get(), mapping);
                 }
             }
-        }
-    }
-
-    private static void callbacks(
-            FMethod method,
-            List<MapStruct.Source> sources,
-            Bean target,
-            List<FMethod> helpers,
-            ReceiverTyping typing,
-            List<Call> out) {
-        List<ReceiverTyping.T> sourceTypes = new ArrayList<>();
-        for (MapStruct.Source source : sources) {
-            sourceTypes.addAll(typing.parameterTypes(method, source.at()));
-        }
-        ReceiverTyping.T targetType = typing.type(target.type());
-        for (FMethod helper : helpers) {
-            if ((callback(helper) && fits(helper, sourceTypes, targetType, typing))
-                    && !out.contains(new Call(method, helper))) {
-                out.add(new Call(method, helper));
+            for (Bean.Property property : target.get().fields()) {
+                String name = property.member().name();
+                if (!written.contains(name)) {
+                    convert(
+                            declared,
+                            null,
+                            sourceTypes(declared, sources, name),
+                            typing.propertyTypes(property));
+                }
             }
+            callbacks(declared, sources, target.get());
         }
-    }
 
-    private static boolean fits(
-            FMethod callback,
-            List<ReceiverTyping.T> sources,
-            ReceiverTyping.T target,
-            ReceiverTyping typing) {
-        for (int i = 0; i < callback.params.size(); i++) {
-            List<ReceiverTyping.T> param = typing.parameterTypes(callback, i);
-            if (param.size() != 1) {
+        /** A method from a collection to a collection only calls the method for its elements. */
+        private boolean mapsElements(Bean.Declared declared, List<MapStruct.Source> sources) {
+            if (sources.size() != 1) {
                 return false;
             }
-            Map<String, Integer> annotations = callback.paramAnnotations.get(i);
-            if (annotations.containsKey("MappingTarget")) {
-                if (!typing.assignable(target, param.get(0))) {
+            Optional<T> from =
+                    only(typing.parameterTypes(declared, sources.get(0).at()))
+                            .flatMap(typing::element);
+            Optional<T> to = only(typing.returnTypes(declared)).flatMap(typing::element);
+            return from.isPresent()
+                    && to.isPresent()
+                    && convert(declared, null, List.of(from.get()), List.of(to.get()));
+        }
+
+        private void explicit(
+                Bean.Declared caller,
+                List<MapStruct.Source> sources,
+                Bean target,
+                FieldMapping mapping) {
+            if (mapping.ignore() || mapping.expression() != null) {
+                return;
+            }
+            boolean named = mapping.source() == null || mapping.source().isBlank();
+            convert(
+                    caller,
+                    mapping.qualifiedByName(),
+                    sourceTypes(caller, sources, named ? mapping.target() : mapping.source()),
+                    leaf(target, mapping.target()).map(typing::propertyTypes).orElse(List.of()));
+        }
+
+        /** The types of a property of a source, or of a source parameter itself. */
+        private List<T> sourceTypes(
+                Bean.Declared caller, List<MapStruct.Source> sources, String path) {
+            int dot = path.indexOf('.');
+            String first = (dot < 0 ? path : path.substring(0, dot)).trim();
+            for (MapStruct.Source source : sources) {
+                if (source.name().equals(first)) {
+                    return dot < 0
+                            ? typing.parameterTypes(caller, source.at())
+                            : source.bean()
+                                    .flatMap(b -> leaf(b, path.substring(dot + 1)))
+                                    .map(typing::propertyTypes)
+                                    .orElse(List.of());
+                }
+            }
+            return sources.stream()
+                    .flatMap(s -> s.bean().stream())
+                    .flatMap(b -> leaf(b, path).stream())
+                    .findFirst()
+                    .map(typing::propertyTypes)
+                    .orElse(List.of());
+        }
+
+        /** Adds the one helper that turns the source into the target, when there is one. */
+        private boolean convert(
+                Bean.Declared caller, String qualifier, List<T> source, List<T> target) {
+            List<Bean.Declared> fits = converters(qualifier);
+            if (qualifier == null || fits.size() > 1) {
+                Optional<T> from = only(source);
+                Optional<T> to = only(target);
+                if (from.isEmpty() || to.isEmpty()) {
                     return false;
                 }
-            } else if (nonSource(annotations)) {
-                continue;
-            } else if (sources.stream()
-                    .noneMatch(source -> typing.assignable(source, param.get(0)))) {
-                return false;
+                if (qualifier == null && typing.assignable(from.get(), to.get())) {
+                    return false;
+                }
+                fits = fitting(fits, from.get(), to.get());
             }
-        }
-        return true;
-    }
-
-    private static boolean nonSource(Map<String, Integer> annotations) {
-        for (String name : annotations.keySet()) {
-            String simple = Names.simple(name);
-            if (Set.of("Context", "TargetType", "TargetPropertyName", "SourcePropertyName")
-                    .contains(simple)) {
+            if (fits.size() == 1 && fits.get(0).method() != caller.method()) {
+                out.add(new Call(caller.method(), fits.get(0).method()));
                 return true;
             }
+            return false;
         }
-        return false;
+
+        /** The helpers for these types, else for what both hold. */
+        private List<Bean.Declared> fitting(List<Bean.Declared> among, T from, T to) {
+            List<Bean.Declared> fits =
+                    among.stream()
+                            .filter(h ->
+                                    only(typing.parameterTypes(h, converted(h.method())))
+                                                    .filter(p -> typing.assignable(from, p))
+                                                    .isPresent()
+                                            && only(typing.returnTypes(h))
+                                                    .filter(r -> typing.assignable(r, to))
+                                                    .isPresent())
+                            .toList();
+            Optional<T> held = typing.element(from);
+            Optional<T> wanted = typing.element(to);
+            return fits.isEmpty() && held.isPresent() && wanted.isPresent()
+                    ? fitting(among, held.get(), wanted.get())
+                    : fits;
+        }
+
+        private List<Bean.Declared> converters(String qualifier) {
+            return helpers.stream()
+                    .filter(h -> converted(h.method()) >= 0)
+                    .filter(h -> h.method().ret != null && !callback(h.method()))
+                    .filter(h ->
+                            qualifier == null
+                                    ? names(h.method()).isEmpty()
+                                    : names(h.method()).contains(qualifier))
+                    .toList();
+        }
+
+        private void callbacks(Bean.Declared caller, List<MapStruct.Source> sources, Bean target) {
+            List<T> given =
+                    sources.stream()
+                            .flatMap(s -> typing.parameterTypes(caller, s.at()).stream())
+                            .toList();
+            for (Bean.Declared helper : helpers) {
+                if (callback(helper.method()) && fits(helper, given, typing.type(target.type()))) {
+                    out.add(new Call(caller.method(), helper.method()));
+                }
+            }
+        }
+
+        private boolean fits(Bean.Declared callback, List<T> sources, T target) {
+            FMethod method = callback.method();
+            for (int i = 0; i < method.params.size(); i++) {
+                Set<String> annotations = method.paramAnnotations.get(i).keySet();
+                List<T> given = annotations.contains(MapStruct.TARGET) ? List.of(target) : sources;
+                boolean other = given == sources && !MapStruct.source(method, i);
+                Optional<T> param = only(typing.parameterTypes(callback, i));
+                if (!other
+                        && (param.isEmpty()
+                                || given.stream()
+                                        .noneMatch(t -> typing.assignable(t, param.get())))) {
+                    return false;
+                }
+            }
+            return true;
+        }
     }
 
-    private static FMethod pick(
-            List<FMethod> helpers,
-            String qualifier,
-            List<ReceiverTyping.T> source,
-            List<ReceiverTyping.T> target,
-            FMethod caller,
-            ReceiverTyping typing) {
-        if (source.size() != 1 || target.size() != 1) {
-            return null;
-        }
-        ReceiverTyping.T from = source.get(0);
-        ReceiverTyping.T to = target.get(0);
-        boolean qualified = qualifier != null && !qualifier.isBlank();
-        if (!qualified && typing.assignable(from, to)) {
-            return null;
-        }
-        List<FMethod> fits = new ArrayList<>();
-        for (FMethod helper : helpers) {
-            if (helper == caller
-                    || callback(helper)
-                    || helper.ret == null
-                    || helper.params.size() != 1
-                    || (qualified && !named(helper, qualifier))) {
-                continue;
-            }
-            List<ReceiverTyping.T> param = typing.parameterTypes(helper, 0);
-            List<ReceiverTyping.T> result = typing.returnTypes(helper);
-            if (param.size() != 1
-                    || result.size() != 1
-                    || !typing.assignable(from, param.get(0))
-                    || !typing.assignable(result.get(0), to)) {
-                continue;
-            }
-            fits.add(helper);
-        }
-        return fits.size() == 1 ? fits.get(0) : null;
+    private static Optional<T> only(List<T> types) {
+        return types.size() == 1 ? Optional.ofNullable(types.get(0)) : Optional.empty();
     }
 
-    private static List<FMethod> helpers(Bean mapper, ReceiverTyping typing) {
-        List<FMethod> out = new ArrayList<>();
-        Set<FMethod> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        mapper.methods()
-                .forEach(d -> {
-                    if (seen.add(d.method())) {
-                        out.add(d.method());
-                    }
-                });
+    /** The one parameter a converter converts; -1 when it has none, several or a target. */
+    private static int converted(FMethod method) {
+        int found = -1;
+        for (int i = 0; i < method.params.size(); i++) {
+            if (method.paramAnnotations.get(i).containsKey(MapStruct.TARGET)) {
+                return -1;
+            }
+            if (MapStruct.source(method, i)) {
+                if (found >= 0) {
+                    return -1;
+                }
+                found = i;
+            }
+        }
+        return found;
+    }
+
+    /** The mapper's own methods and those of the classes it uses. */
+    private static List<Bean.Declared> helpers(Bean mapper, ReceiverTyping typing) {
+        List<Bean.Declared> out = new ArrayList<>(mapper.methods());
         for (String name : mapperUses(mapper)) {
             List<FType> used = typing.namedTypes(name, mapper.type());
-            if (used.size() != 1) {
-                continue;
-            }
-            for (Bean.Declared declared : typing.bean(used.get(0)).methods()) {
-                if (seen.add(declared.method())) {
-                    out.add(declared.method());
-                }
+            if (used.size() == 1) {
+                out.addAll(typing.bean(used.get(0)).methods());
             }
         }
         return out;
@@ -265,81 +259,27 @@ public final class MapStructCalls {
         return out;
     }
 
-    private static boolean named(FMethod method, String qualifier) {
-        for (Marker marker : method.markers) {
-            if (!"Named".equals(marker.simple())) {
-                continue;
-            }
-            for (String value : marker.values().getOrDefault("value", List.of())) {
-                String name = Marker.isString(value) ? value.substring(1) : value;
-                if (qualifier.equals(name)) {
-                    return true;
-                }
-            }
-        }
-        return false;
+    /** The names {@code @Named} gives a method: it is then called only by a qualifier. */
+    private static List<String> names(FMethod method) {
+        return method.markers.stream()
+                .filter(m -> "Named".equals(m.simple()))
+                .flatMap(m -> m.values().getOrDefault("value", List.of()).stream())
+                .map(v -> Marker.isString(v) ? v.substring(1) : v)
+                .toList();
     }
 
     private static boolean callback(FMethod method) {
-        for (String name : method.annotationLines.keySet()) {
-            String simple = Names.simple(name);
-            if ("BeforeMapping".equals(simple) || "AfterMapping".equals(simple)) {
-                return true;
-            }
-        }
-        return false;
+        return method.annotationLines.keySet().stream()
+                .map(Names::simple)
+                .anyMatch(Set.of("BeforeMapping", "AfterMapping")::contains);
     }
 
-    private static String root(String dotted) {
-        int dot = dotted.indexOf('.');
-        return dot < 0 ? dotted.trim() : dotted.substring(0, dot).trim();
-    }
-
-    private static String last(String dotted) {
-        int dot = dotted.lastIndexOf('.');
-        return dot < 0 ? dotted.trim() : dotted.substring(dot + 1).trim();
-    }
-
-    private static Bean.Property sourceLeaf(List<MapStruct.Source> sources, String path) {
-        if (path == null || path.isBlank()) {
-            return null;
-        }
-        if (sources.size() == 1) {
-            Bean.Property direct = leaf(sources.get(0).bean().orElse(null), path);
-            if (direct != null) {
-                return direct;
-            }
-        }
-        int dot = path.indexOf('.');
-        if (dot < 0) {
-            return null;
-        }
-        String name = path.substring(0, dot).trim();
-        String rest = path.substring(dot + 1);
-        for (MapStruct.Source source : sources) {
-            if (source.name().equals(name) && source.bean().isPresent()) {
-                return leaf(source.bean().orElseThrow(), rest);
-            }
-        }
-        return null;
-    }
-
-    private static Bean.Property leaf(Bean root, String dotted) {
-        if (root == null || dotted == null || dotted.isBlank()) {
-            return null;
-        }
-        Bean current = root;
-        Bean.Property last = null;
+    private static Optional<Bean.Property> leaf(Bean root, String dotted) {
+        Optional<Bean> current = Optional.of(root);
+        Optional<Bean.Property> last = Optional.empty();
         for (String part : dotted.split("\\.")) {
-            if (current == null) {
-                return null;
-            }
-            Optional<Bean.Property> found = current.property(part.trim());
-            if (found.isEmpty()) {
-                return null;
-            }
-            last = found.orElseThrow();
-            current = last.type().orElse(null);
+            last = current.flatMap(b -> b.property(part.trim()));
+            current = last.flatMap(Bean.Property::type);
         }
         return last;
     }

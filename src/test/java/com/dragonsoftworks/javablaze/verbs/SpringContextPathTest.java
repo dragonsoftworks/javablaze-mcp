@@ -156,4 +156,14 @@ class SpringContextPathTest {
         String tests = FlatRows.of(g.answer("tests GET /orders"));
         assertTrue(tests.contains("OrderTest.java") && tests.contains("mockMvc, +2"), tests);
     }
+
+    @Test
+    void aValueThatNamesItselfEndsWithTheBarePath(@TempDir Path root) throws Exception {
+        Grammar g =
+                shop(
+                        root,
+                        "server.servlet.context-path: ${app.path}\napp.path: ${app.path}\n",
+                        "export const all = () => fetch(\"/orders\");\n");
+        assertTrue(FlatRows.of(g.answer("used_by GET /orders")).contains("web/orders.ts:1"));
+    }
 }

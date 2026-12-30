@@ -94,6 +94,12 @@ final class PersistenceSignatures {
 
             jakarta.persistence.criteria.CriteriaQuery<T>
               jakarta.persistence.criteria.CriteriaQuery<T> select(jakarta.persistence.criteria.Selection<? extends T>)
+              jakarta.persistence.criteria.CriteriaQuery<T> multiselect(Object...)
+              jakarta.persistence.criteria.CriteriaQuery<T> where(Object...)
+              jakarta.persistence.criteria.CriteriaQuery<T> groupBy(Object...)
+              jakarta.persistence.criteria.CriteriaQuery<T> having(Object...)
+              jakarta.persistence.criteria.CriteriaQuery<T> orderBy(Object...)
+              jakarta.persistence.criteria.CriteriaQuery<T> distinct(boolean)
               <X> jakarta.persistence.criteria.Root<X> from(Class<X>)
 
             jakarta.persistence.criteria.CriteriaUpdate<T>
@@ -109,6 +115,12 @@ final class PersistenceSignatures {
 
             javax.persistence.criteria.CriteriaQuery<T>
               javax.persistence.criteria.CriteriaQuery<T> select(javax.persistence.criteria.Selection<? extends T>)
+              javax.persistence.criteria.CriteriaQuery<T> multiselect(Object...)
+              javax.persistence.criteria.CriteriaQuery<T> where(Object...)
+              javax.persistence.criteria.CriteriaQuery<T> groupBy(Object...)
+              javax.persistence.criteria.CriteriaQuery<T> having(Object...)
+              javax.persistence.criteria.CriteriaQuery<T> orderBy(Object...)
+              javax.persistence.criteria.CriteriaQuery<T> distinct(boolean)
               <X> javax.persistence.criteria.Root<X> from(Class<X>)
 
             javax.persistence.criteria.CriteriaUpdate<T>

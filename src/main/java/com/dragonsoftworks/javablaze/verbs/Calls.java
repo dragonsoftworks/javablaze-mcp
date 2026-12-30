@@ -10,7 +10,6 @@ import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.web.Request;
 import com.dragonsoftworks.javablaze.model.web.WebCall;
 import com.dragonsoftworks.javablaze.model.web.WebSymbol;
-import com.dragonsoftworks.javablaze.rules.MapStruct;
 import com.dragonsoftworks.javablaze.rules.MapStructCalls;
 import com.dragonsoftworks.javablaze.rules.support.Names;
 
@@ -192,7 +191,9 @@ record Calls(Lookup lookup) {
                 }
             }
             // a mapper's generated implementation calls its helpers and callbacks
-            if (t.isAbstract && t.owner != null && MapStruct.mapper(t.owner) && seen.add(t)) {
+            if (t.isAbstract
+                    && lookup.mapperCalls().stream().anyMatch(c -> c.caller() == t)
+                    && seen.add(t)) {
                 level.add(t);
             }
         }
@@ -336,14 +337,9 @@ record Calls(Lookup lookup) {
 
     /** The helpers MapStruct calls from an abstract mapping method, with a by-name tag. */
     private List<Called> mapStructCalls(FMethod method) {
-        if (!method.isAbstract || method.owner == null || !MapStruct.mapper(method.owner)) {
-            return List.of();
-        }
         List<Called> out = new ArrayList<>();
-        Set<FMethod> seen = new HashSet<>();
-        for (MapStructCalls.Call call :
-                MapStructCalls.calls(lookup.typing.bean(method.owner), lookup.typing)) {
-            if (call.caller() != method || !seen.add(call.callee())) {
+        for (MapStructCalls.Call call : lookup.mapperCalls()) {
+            if (call.caller() != method) {
                 continue;
             }
             Site site = new Site();

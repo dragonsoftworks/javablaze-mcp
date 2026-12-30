@@ -102,4 +102,26 @@ class CriteriaTest {
         assertTrue(out.contains("SessionDao.criteria"), out);
         assertFalse(out.contains("SessionDao.update"), out);
     }
+
+    @Test
+    void aQueryBuiltInsideTheCallKeepsTheType(@TempDir Path root) throws Exception {
+        Grammar g =
+                project(
+                        root,
+                        """
+                        package app;
+                        import jakarta.persistence.EntityManager;
+                        import jakarta.persistence.criteria.*;
+                        class Note { String title; String getTitle() { return title; } }
+                        class NoteDao {
+                            EntityManager em;
+                            String first(CriteriaBuilder cb, CriteriaQuery<Note> q, Root<Note> r) {
+                                return em.createQuery(q.select(r).distinct(true).where(cb.isNull(r)).orderBy(cb.asc(r)))
+                                    .getSingleResult().getTitle();
+                            }
+                        }
+                        """);
+        String out = FlatRows.of(g.answer("used_by Note.getTitle"));
+        assertTrue(out.contains("NoteDao.first"), out);
+    }
 }

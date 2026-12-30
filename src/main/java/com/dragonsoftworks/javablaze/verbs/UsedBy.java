@@ -318,17 +318,6 @@ record UsedBy(Lookup lookup) {
                                 true));
                 later(w, m);
             }
-            for (FMethod m : new NamedUses(lookup).methodUsers(r.methods())) {
-                w.rows.add(
-                        new Reach(
-                                Lookup.rel(m.owner.file.path),
-                                m.line,
-                                m.display(),
-                                1,
-                                NamedUses.TAG,
-                                true));
-                later(w, m);
-            }
         }
         w.seen.addAll(w.frontier);
     }
@@ -671,6 +660,19 @@ record UsedBy(Lookup lookup) {
                     routeRows(by, h.site().line, depth + 1, w);
                     handlerRequests(by, depth + 1, max, w);
                 }
+            }
+        }
+        for (FMethod by : w.tests ? List.<FMethod>of() : lookup.mapperCallers(level)) {
+            w.rows.add(
+                    new Reach(
+                            Lookup.rel(by.owner.file.path),
+                            by.line,
+                            by.display(),
+                            depth,
+                            NamedUses.TAG,
+                            true));
+            if (w.seen.add(by)) {
+                next.add(by);
             }
         }
     }

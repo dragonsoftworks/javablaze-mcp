@@ -35,7 +35,7 @@ public final class MapStruct {
     private static final String INHERIT_INVERSE = "InheritInverseConfiguration";
     private static final String INHERIT_CONFIGURATION = "InheritConfiguration";
 
-    private static final String TARGET = "MappingTarget";
+    static final String TARGET = "MappingTarget";
 
     /** Parameters with one of these are handed on or filled, not read. */
     private static final Set<String> NO_SOURCE =
@@ -335,10 +335,15 @@ public final class MapStruct {
         return mapper.returned(method);
     }
 
+    /** Whether a parameter is mapped from: no target, context or name of what is mapped. */
+    static boolean source(FMethod method, int at) {
+        return Collections.disjoint(method.paramAnnotations.get(at).keySet(), NO_SOURCE);
+    }
+
     static List<Source> sources(Bean mapper, FMethod method) {
         List<Source> out = new ArrayList<>();
         for (int i = 0; i < method.params.size(); i++) {
-            if (Collections.disjoint(method.paramAnnotations.get(i).keySet(), NO_SOURCE)) {
+            if (source(method, i)) {
                 out.add(new Source(mapper, method, i));
             }
         }

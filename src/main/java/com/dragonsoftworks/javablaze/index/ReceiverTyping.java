@@ -15,10 +15,9 @@ import com.dragonsoftworks.javablaze.model.MemberUse;
 import com.dragonsoftworks.javablaze.model.Site;
 import com.dragonsoftworks.javablaze.model.TypeUse;
 
-import org.jspecify.annotations.Nullable;
-
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /** Resolves each call site to at most one target, by the receiver's written type. */
 public final class ReceiverTyping {
@@ -64,12 +63,11 @@ public final class ReceiverTyping {
     private final CallTargets targets;
     private final Dispatch dispatch;
     private final TypedBean.Typing beans;
-    private final WrittenTypes written;
 
     public ReceiverTyping(SourceIndex index) {
         Objects.requireNonNull(index);
         scope = new TypeScope(index);
-        written = new WrittenTypes(scope);
+        WrittenTypes written = new WrittenTypes(scope);
         TypeArguments arguments = new TypeArguments(scope, written);
         fields = new FieldTypes(index, scope, written, arguments);
         beans = new TypedBean.Typing(scope, written, arguments, fields);
@@ -113,50 +111,26 @@ public final class ReceiverTyping {
         return new T(type.simple, type);
     }
 
-    /** The types a written type name stands for inside a method. */
-    public List<T> writtenTypes(String path, List<String> args, FMethod method) {
-        if (path == null) {
-            return List.of();
-        }
-        return written.declared(path, args, method.ctx, Substitution.NONE);
+    /** The types of a parameter, read through the type arguments of the bean that declares it. */
+    public List<T> parameterTypes(Bean.Declared method, int at) {
+        return ((TypedBean) method.holder()).types(method.method(), at);
     }
 
-    /** The parameter types a method declares, as written. */
-    public List<T> parameterTypes(FMethod method, int at) {
-        return at < 0 || at >= method.params.size()
-                ? List.of()
-                : written.declared(
-                        method.pathOf(at), method.argsOf(at), method.ctx, Substitution.NONE);
+    /** The types a method returns, read through the bean that declares it; none for void. */
+    public List<T> returnTypes(Bean.Declared method) {
+        return ((TypedBean) method.holder()).returnTypes(method.method());
     }
 
-    /** The return type a method declares, as written; empty for a constructor or void. */
-    public List<T> returnTypes(FMethod method) {
-        return method.ret == null
-                ? List.of()
-                : written.declared(method.ret, method.retArgs, method.ctx, Substitution.NONE);
-    }
-
-    /** The types a property of a bean holds, resolved where the property is declared. */
+    /** The types of a property, read through the bean that declares it. */
     public List<T> propertyTypes(Bean.Property property) {
-        if (property.member() != null) {
-            String path = property.member().type();
-            if (path == null) {
-                return List.of();
-            }
-            return written.declared(
-                    path,
-                    property.member().args(),
-                    new Ctx(property.owner().file, property.owner(), null),
-                    Substitution.NONE);
-        }
-        FMethod accessor = property.accessor();
-        if (accessor == null) {
-            return List.of();
-        }
-        if (accessor.params.isEmpty()) {
-            return returnTypes(accessor);
-        }
-        return parameterTypes(accessor, 0);
+        return ((TypedBean) property.holder()).types(property);
+    }
+
+    /** What an array, a collection or a map holds; empty for another type. */
+    public Optional<T> element(T type) {
+        return type.decl() == null && !type.args().isEmpty()
+                ? Optional.ofNullable(type.args().getLast())
+                : Optional.empty();
     }
 
     /** The types a written name stands for inside a type. */
@@ -165,22 +139,24 @@ public final class ReceiverTyping {
     }
 
     /** Whether a value of one written type can be passed where the other is expected. */
-    public boolean assignable(T from, @Nullable T to) {
-        if (from == null || to == null) {
-            return false;
+    public boolean assignable(T from, T to) {
+        FType source = from.type();
+        FType target = to.type();
+        boolean erased =
+                source != null && target != null
+                        ? source.fqn.equals(target.fqn) || scope.isSubtype(source, target)
+                        : boxed(from.simple()).equals(boxed(to.simple()));
+        if (!erased || from.args().size() != to.args().size()) {
+            return erased;
         }
-        if (boxed(from.simple()).equals(boxed(to.simple()))) {
-            return true;
+        for (int i = 0; i < from.args().size(); i++) {
+            T a = from.args().get(i);
+            T b = to.args().get(i);
+            if (a != null && b != null && !assignable(a, b)) {
+                return false;
+            }
         }
-        FType source = from.decl() != null ? from.decl() : from.library();
-        FType target = to.decl() != null ? to.decl() : to.library();
-        if (source != null && target != null && source.fqn.equals(target.fqn)) {
-            return true;
-        }
-        if (source != null && target != null && !source.file.library && !target.file.library) {
-            return scope.isSubtype(source, target);
-        }
-        return false;
+        return true;
     }
 
     private static String boxed(String primitive) {

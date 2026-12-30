@@ -209,7 +209,7 @@ final class TypedBean implements Bean {
         return typing.only(types);
     }
 
-    private List<T> types(Property property) {
+    List<T> types(Property property) {
         FMethod accessor = property.accessor();
         if (accessor == null) {
             return typing.fields.fieldTypeIn(self, property.member().name()).orElseGet(List::of);
@@ -229,7 +229,11 @@ final class TypedBean implements Bean {
         return typing.element(types(method, at));
     }
 
-    private List<T> types(FMethod method, int param) {
+    List<T> returnTypes(FMethod method) {
+        return method.ret == null ? List.of() : types(method.ret, method.retArgs, method);
+    }
+
+    List<T> types(FMethod method, int param) {
         List<String> paths = method.paramPaths.isEmpty() ? method.params : method.paramPaths;
         return types(paths.get(param), method.argsOf(param), method);
     }

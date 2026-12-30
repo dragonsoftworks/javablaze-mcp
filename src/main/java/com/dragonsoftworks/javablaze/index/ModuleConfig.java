@@ -87,11 +87,14 @@ public final class ModuleConfig {
         return out;
     }
 
-    /**
-     * The value the module's own config sets, else the one all other modules agree on; a
-     * placeholder with a default keeps its default when no key gives it a value.
-     */
+    /** The value of a key for a module, its placeholders filled. */
     private static @Nullable String value(String key, String module, List<FileConfig> configs) {
+        String found = written(key, module, configs);
+        return found == null ? null : resolve(found, module, configs);
+    }
+
+    /** The value the module's own config sets, else the one all other modules agree on. */
+    private static @Nullable String written(String key, String module, List<FileConfig> configs) {
         String name = ConfigKeys.norm(key);
         String found = null;
         Set<String> others = new HashSet<>();
@@ -109,7 +112,7 @@ public final class ModuleConfig {
         if (found == null) {
             found = others.size() == 1 ? others.iterator().next() : null;
         }
-        return found == null ? null : resolve(found, module, configs);
+        return found;
     }
 
     /** The value with its placeholders filled, the default where one is written. */
@@ -121,7 +124,7 @@ public final class ModuleConfig {
                             .matcher(current)
                             .replaceAll(m -> {
                                 String name = m.group(1).trim();
-                                String resolved = value(name, module, configs);
+                                String resolved = written(name, module, configs);
                                 String filled = resolved != null ? resolved : m.group(2);
                                 return Matcher.quoteReplacement(
                                         filled != null ? filled : m.group());

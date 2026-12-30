@@ -148,4 +148,95 @@ class MapStructCallsTest {
                         && calls.contains("Hooks.afterOther"),
                 calls);
     }
+
+    private static final String LISTS =
+            """
+            package app;
+            import org.mapstruct.*;
+            import java.util.*;
+            class Item { String name; }
+            class ItemDto { String name; }
+            class Order { List<Item> items; Set<Item> extras; }
+            class OrderDto { List<ItemDto> items; List<ItemDto> extras; }
+            class Label { static String of(String s) { return s; } }
+            interface EntityMapper<D, E> { D toDto(E entity); List<D> toDtos(List<E> entities); }
+            @Mapper interface ItemMapper extends EntityMapper<ItemDto, Item> {
+                @AfterMapping default void label(@MappingTarget ItemDto dto) { Label.of(""); }
+            }
+            @Mapper(uses = ItemMapper.class) interface OrderMapper { OrderDto toOrder(Order order); }
+            class Orders { OrderMapper mapper; OrderDto get(Order o) { return mapper.toOrder(o); } }
+            """;
+
+    @Test
+    void theElementsOfAListAreMappedByTheMethodForThem(@TempDir Path root) throws Exception {
+        Grammar g = project(root, LISTS);
+        String one = FlatRows.of(g.answer("used_by EntityMapper.toDto"));
+        assertTrue(one.contains("EntityMapper.toDtos"), one);
+        String many = FlatRows.of(g.answer("used_by EntityMapper.toDtos"));
+        assertTrue(many.contains("OrderMapper.toOrder"), many);
+    }
+
+    @Test
+    void aHelperIsFollowedAtEveryDepthAndByTheTestsTool(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/test/java/app/OrdersTest.java",
+                "package app; import org.junit.jupiter.api.Test; class OrdersTest {\n"
+                        + " @Test void gets() { new Orders().get(new Order()); }\n}\n");
+        Grammar g = project(root, LISTS);
+        String up = FlatRows.of(g.answer("used_by Label.of depth 5"));
+        assertTrue(up.contains("EntityMapper.toDto"), up);
+        assertTrue(up.contains("Orders.get"), up);
+        String tests = g.answer("tests EntityMapper.toDtos");
+        assertTrue(tests.contains("OrdersTest"), tests);
+    }
+
+    @Test
+    void aQualifierPicksItsMethodWhateverTheTypes(@TempDir Path root) throws Exception {
+        Grammar g =
+                project(
+                        root,
+                        """
+                        package app;
+                        import org.mapstruct.*;
+                        class Form { String name; }
+                        class Team { String name; }
+                        class User { String name; Team team; Object raw; }
+                        @Mapper interface UserMapper {
+                            @Mapping(target = "team", source = "teamId", qualifiedByName = "load")
+                            @Mapping(target = "raw", source = "form.name", qualifiedByName = "raw")
+                            User toUser(Form form, Long teamId);
+                            @Named("load") default Team load(Number id, @Context Object db) { return null; }
+                            @Named("raw") default Object raw(Object any) { return any; }
+                        }
+                        """);
+        String calls = FlatRows.of(g.answer("calls UserMapper.toUser"));
+        assertTrue(calls.contains("UserMapper.load"), calls);
+        assertTrue(calls.contains("UserMapper.raw"), calls);
+    }
+
+    @Test
+    void typesOfOneNameInTwoPackagesAreConverted(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root, "src/main/java/dto/Item.java", "package dto; public class Item { int n; }");
+        Fixtures.write(
+                root,
+                "src/main/java/dto/Order.java",
+                "package dto; public class Order { Item item; }");
+        Grammar g =
+                project(
+                        root,
+                        """
+                        package app;
+                        import org.mapstruct.*;
+                        class Item { int n; }
+                        class Order { Item item; }
+                        @Mapper interface OrderMapper {
+                            dto.Order toOrder(Order order);
+                            dto.Item toItem(Item item);
+                        }
+                        """);
+        String calls = FlatRows.of(g.answer("calls OrderMapper.toOrder"));
+        assertTrue(calls.contains("OrderMapper.toItem"), calls);
+    }
 }
