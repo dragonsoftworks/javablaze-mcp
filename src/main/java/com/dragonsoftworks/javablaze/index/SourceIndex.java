@@ -77,6 +77,7 @@ import org.eclipse.jdt.internal.compiler.ast.ParameterizedQualifiedTypeReference
 import org.eclipse.jdt.internal.compiler.ast.ParameterizedSingleTypeReference;
 import org.eclipse.jdt.internal.compiler.ast.QualifiedNameReference;
 import org.eclipse.jdt.internal.compiler.ast.QualifiedTypeReference;
+import org.eclipse.jdt.internal.compiler.ast.RecordComponent;
 import org.eclipse.jdt.internal.compiler.ast.ReferenceExpression;
 import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
 import org.eclipse.jdt.internal.compiler.ast.SingleTypeReference;
@@ -655,17 +656,73 @@ public final class SourceIndex implements Corpus {
         }
 
         private void addMethods(FType t, TypeDeclaration td) {
-            if (td.methods == null) {
-                return;
-            }
-            for (AbstractMethodDeclaration md : td.methods) {
-                if (!md.isClinit() && !md.isDefaultConstructor()) {
-                    addMethod(t, md);
+            if (td.methods != null) {
+                for (AbstractMethodDeclaration md : td.methods) {
+                    if (!md.isClinit() && !md.isDefaultConstructor()) {
+                        addMethod(t, td, md);
+                    }
                 }
+            }
+            int kind = TypeDeclaration.kind(td.modifiers);
+            if (kind == TypeDeclaration.RECORD_DECL) {
+                List<String> canonical = recordParams(td.recordComponents, null);
+                boolean present =
+                        t.methods.stream()
+                                .anyMatch(m -> m.name.equals("<init>") && m.params.equals(canonical));
+                if (!present) {
+                    addImplicitConstructor(t, canonical, recordArgs(td.recordComponents));
+                }
+            } else if (kind == TypeDeclaration.CLASS_DECL
+                    && t.simple != null
+                    && !t.simple.startsWith("<anon")
+                    && t.methods.stream().noneMatch(m -> m.name.equals("<init>"))) {
+                addImplicitConstructor(t, List.of(), List.of());
             }
         }
 
-        private void addMethod(FType t, AbstractMethodDeclaration md) {
+        private static List<String> recordParams(RecordComponent[] components, List<List<String>> args) {
+            List<String> out = new ArrayList<>();
+            if (components != null) {
+                for (RecordComponent rc : components) {
+                    if (args != null) {
+                        args.add(Names.typeArgs(rc.type));
+                    }
+                    out.add(recordType(rc));
+                }
+            }
+            return out;
+        }
+
+        private static List<List<String>> recordArgs(RecordComponent[] components) {
+            List<List<String>> out = new ArrayList<>();
+            recordParams(components, out);
+            return out;
+        }
+
+        private static String recordType(RecordComponent rc) {
+            String type = Names.typeName(rc.type);
+            if (type == null) {
+                return null;
+            }
+            return rc.type.dimensions() > 0 ? type + "[]" : type;
+        }
+
+        private void addImplicitConstructor(
+                FType t, List<String> params, List<List<String>> paramArgs) {
+            FMethod m = new FMethod();
+            m.owner = t;
+            m.name = "<init>";
+            m.params.addAll(params);
+            m.paramArgs.addAll(paramArgs);
+            m.line = t.line;
+            m.firstLine = t.line;
+            m.lastLine = t.line;
+            m.implicit = true;
+            m.ctx = new Ctx(file, t, m);
+            t.methods.add(m);
+        }
+
+        private void addMethod(FType t, TypeDeclaration td, AbstractMethodDeclaration md) {
             FMethod m = new FMethod();
             m.owner = t;
             m.name = md instanceof ConstructorDeclaration ? "<init>" : new String(md.selector);
@@ -674,9 +731,19 @@ public final class SourceIndex implements Corpus {
                 m.retArgs = m.ret == null ? List.of() : Names.typeArgs(mdd.returnType);
             }
             addParams(m, md);
+            if (md instanceof ConstructorDeclaration
+                    && td.recordComponents != null
+                    && md.arguments == null) {
+                m.params.clear();
+                m.paramArgs.clear();
+                recordParams(td.recordComponents, m.paramArgs);
+                m.params.addAll(recordParams(td.recordComponents, null));
+            }
             m.typeParams.putAll(Names.typeParams(md.typeParameters()));
             m.isStatic = md.isStatic();
             m.line = line(md.sourceStart);
+            m.firstLine = line(md.declarationSourceStart);
+            m.lastLine = line(md.declarationSourceEnd);
             m.annotations.addAll(Names.annotationNames(md.annotations));
             if (md.annotations != null) {
                 for (Annotation a : md.annotations) {
@@ -1042,6 +1109,37 @@ public final class SourceIndex implements Corpus {
                 return new Named("Class");
             }
             return new Unknown();
+        }
+
+        /** A constructor call {@code new T(...)} is a call site named {@code <init>}. */
+        private void allocation(AllocationExpression a) {
+            Site site = new Site();
+            site.ctx = ctx();
+            site.line = line(a.type != null ? a.type.sourceStart : a.sourceStart);
+            site.name = "<init>";
+            site.argc = a.arguments == null ? 0 : a.arguments.length;
+            site.recv =
+                    a.type == null
+                            ? new Unknown()
+                            : new Named(Names.typeName(a.type));
+            if (a.arguments != null) {
+                for (int i = 0; i < a.arguments.length; i++) {
+                    Expression arg = a.arguments[i];
+                    site.args.add(expr(arg));
+                    if (arg instanceof LambdaExpression l) {
+                        lambdaAt.put(l, new Object[] {site, i});
+                    }
+                }
+            }
+            sites.add(site);
+        }
+
+        @Override
+        public boolean visit(AllocationExpression a, BlockScope s) {
+            if (!ctxStack.isEmpty()) {
+                allocation(a);
+            }
+            return true;
         }
 
         @Override

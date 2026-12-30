@@ -33,6 +33,14 @@ public final class FMethod {
     public String lombokField;
 
     public int line;
+
+    /** The first and last source line of the declaration; 0 for a generated member. */
+    public int firstLine;
+    public int lastLine;
+
+    /** True for an implicit default or record canonical constructor. */
+    public boolean implicit;
+
     public final Set<String> annotations = new LinkedHashSet<>();
 
     /** The line of each written annotation, by simple name. */

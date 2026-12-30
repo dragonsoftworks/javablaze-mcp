@@ -102,6 +102,12 @@ final class Lookup {
 
     /** The target split at its last dot; null when it has no owner part or an open parenthesis. */
     private static Target split(String target) {
+        if (target.endsWith("::new")) {
+            String head = target.substring(0, target.length() - "::new".length()).strip();
+            if (!head.isEmpty() && !head.contains("(")) {
+                return new Target(head, "<init>", null);
+            }
+        }
         int paren = target.indexOf('(');
         if (paren >= 0 && !target.endsWith(")")) {
             return null;

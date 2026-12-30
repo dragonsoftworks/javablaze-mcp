@@ -83,7 +83,10 @@ record Calls(Lookup lookup) {
 
     private List<FMethod> targetsOf(String target, List<Route> routes, List<FType> types) {
         if (!types.isEmpty()) {
-            return types.stream().flatMap(t -> t.methods.stream()).toList();
+            return types.stream()
+                    .flatMap(t -> t.methods.stream())
+                    .filter(m -> !m.implicit)
+                    .toList();
         }
         if (routes.isEmpty()) {
             return lookup.findMethods(target);
