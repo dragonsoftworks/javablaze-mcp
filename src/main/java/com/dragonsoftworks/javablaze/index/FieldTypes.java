@@ -2,6 +2,7 @@ package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
 import com.dragonsoftworks.javablaze.model.Ctx;
+import com.dragonsoftworks.javablaze.model.FMember;
 import com.dragonsoftworks.javablaze.model.FType;
 
 import java.util.ArrayList;
@@ -43,6 +44,20 @@ final class FieldTypes {
             }
         }
         return out;
+    }
+
+    /** The type of a record's component at that place. */
+    List<T> component(List<T> records, int at) {
+        if (records.size() != 1 || records.get(0).decl() == null) {
+            return List.of();
+        }
+        FType type = records.get(0).decl();
+        List<String> names =
+                type.members.stream()
+                        .map(FMember::name)
+                        .filter(n -> !type.statics.contains(n))
+                        .toList();
+        return type.isRecord && at < names.size() ? fieldOf(records, names.get(at)) : List.of();
     }
 
     /** Empty when no ancestor declares the field. */

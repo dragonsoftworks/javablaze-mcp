@@ -8,6 +8,7 @@ import com.dragonsoftworks.javablaze.model.TExpr;
 import com.dragonsoftworks.javablaze.model.TExpr.Applied;
 import com.dragonsoftworks.javablaze.model.TExpr.Array;
 import com.dragonsoftworks.javablaze.model.TExpr.CallOf;
+import com.dragonsoftworks.javablaze.model.TExpr.Component;
 import com.dragonsoftworks.javablaze.model.TExpr.Either;
 import com.dragonsoftworks.javablaze.model.TExpr.Element;
 import com.dragonsoftworks.javablaze.model.TExpr.FieldOf;
@@ -76,6 +77,7 @@ final class ExpressionTypes {
             case FieldOf f -> fields.fieldOf(typeOf(f.recv(), ctx), f.field());
             case CallOf c -> results.callResultType(c.site());
             case Element el -> elementOf(typeOf(el.array(), ctx));
+            case Component c -> fields.component(typeOf(c.of(), ctx), c.index());
             case Array a -> List.of(WrittenTypes.arrayOf(typeOf(a.elem(), ctx)));
             case Either x -> agreed(x, ctx);
             default -> List.of();

@@ -2,6 +2,7 @@ package com.dragonsoftworks.javablaze.index;
 
 import com.dragonsoftworks.javablaze.model.FFile;
 import com.dragonsoftworks.javablaze.model.TExpr;
+import com.dragonsoftworks.javablaze.model.TExpr.Component;
 import com.dragonsoftworks.javablaze.model.TExpr.Element;
 import com.dragonsoftworks.javablaze.model.TExpr.LambdaParam;
 import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
@@ -38,6 +39,7 @@ import org.eclipse.jdt.internal.compiler.ast.ParameterizedQualifiedTypeReference
 import org.eclipse.jdt.internal.compiler.ast.ParameterizedSingleTypeReference;
 import org.eclipse.jdt.internal.compiler.ast.QualifiedNameReference;
 import org.eclipse.jdt.internal.compiler.ast.QualifiedTypeReference;
+import org.eclipse.jdt.internal.compiler.ast.RecordPattern;
 import org.eclipse.jdt.internal.compiler.ast.ReferenceExpression;
 import org.eclipse.jdt.internal.compiler.ast.ReturnStatement;
 import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
@@ -46,6 +48,7 @@ import org.eclipse.jdt.internal.compiler.ast.SwitchExpression;
 import org.eclipse.jdt.internal.compiler.ast.SwitchStatement;
 import org.eclipse.jdt.internal.compiler.ast.TryStatement;
 import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.TypePattern;
 import org.eclipse.jdt.internal.compiler.batch.CompilationUnit;
 import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
 import org.eclipse.jdt.internal.compiler.lookup.ClassScope;
@@ -391,7 +394,7 @@ final class Extractor extends TypeVisitor {
             // nothing is expected of its initializer: that gives the type
             te =
                     over == null
-                            ? expressions.read(ld.initialization)
+                            ? componentOf.getOrDefault(ld, expressions.read(ld.initialization))
                             : new Element(expressions.read(over));
         } else {
             te = ExpressionReader.declared(ld.type);
@@ -413,6 +416,20 @@ final class Extractor extends TypeVisitor {
             local(new String(a.name), new Unknown(), a.sourceStart);
         } else {
             local(new String(a.name), ExpressionReader.declaredOrArray(a.type), a.sourceStart);
+        }
+        return true;
+    }
+
+    /** The component each variable of a record pattern takes. */
+    private final Map<LocalDeclaration, TExpr> componentOf = new IdentityHashMap<>();
+
+    @Override
+    public boolean visit(RecordPattern r, BlockScope s) {
+        TExpr type = ExpressionReader.declared(r.type);
+        for (int i = 0; i < r.patterns.length; i++) {
+            if (r.patterns[i] instanceof TypePattern p && p.local != null) {
+                componentOf.put(p.local, new Component(type, i));
+            }
         }
         return true;
     }

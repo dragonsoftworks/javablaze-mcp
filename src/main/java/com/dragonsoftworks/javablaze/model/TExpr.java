@@ -47,6 +47,9 @@ public sealed interface TExpr {
     /** An element of an array, or of the collection a for-each goes over. */
     record Element(TExpr array) implements TExpr {}
 
+    /** The component at a place of a record: what a record pattern takes out of it. */
+    record Component(TExpr of, int index) implements TExpr {}
+
     /** A lambda or a method reference that gives back {@code result}. */
     record Function(TExpr result) implements TExpr {}
 
