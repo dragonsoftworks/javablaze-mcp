@@ -253,4 +253,37 @@ class WebCallsTest {
         String count = FlatRows.of(g.answer("used_by LocalStore.count"));
         assertTrue(count.contains("web/src/page.component.ts:3  XComponent  [template]"), count);
     }
+
+    @Test
+    void searchListsSignalStoreMembersAndSourceShowsThem(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"@angular/core\": \"20.0.0\","
+                        + " \"@ngrx/signals\": \"20.0.0\" } }");
+        Fixtures.write(
+                root,
+                "web/src/store.ts",
+                "import { signalStore, withMethods, withState, withComputed, patchState } from"
+                        + " '@ngrx/signals';\n"
+                        + "import { computed } from '@angular/core';\n"
+                        + "export function save(x: string) { return x; }\n"
+                        + "export const BigStore = signalStore(\n"
+                        + "  withState({ items: [] as string[], busy: false }),\n"
+                        + "  withComputed((store) => ({ total: computed(() =>"
+                        + " store.items().length) })),\n"
+                        + "  withMethods((store) => ({ add(x: string) { patchState(store, { busy:"
+                        + " true }); save(x); }, clear: () => 1 }))\n"
+                        + ");\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String search = FlatRows.of(g.answer("search BigStore.*"));
+        assertTrue(search.contains("web/src/store.ts:5  BigStore.items"), search);
+        assertTrue(search.contains("web/src/store.ts:5  BigStore.busy"), search);
+        assertTrue(search.contains("web/src/store.ts:6  BigStore.total"), search);
+        assertTrue(search.contains("web/src/store.ts:7  BigStore.add"), search);
+        assertTrue(search.contains("web/src/store.ts:7  BigStore.clear"), search);
+        String source = FlatRows.of(g.answer("source BigStore.add"));
+        assertTrue(source.contains("web/src/store.ts:7-7  BigStore.add"), source);
+        assertTrue(source.contains("save(x)"), source);
+    }
 }

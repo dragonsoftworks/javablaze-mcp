@@ -91,13 +91,24 @@ public final class Symbols {
         this.uses = new Uses(project, types, components, this);
     }
 
-    /** Every top-level declaration and every member of a class or interface, sorted by place. */
+    /**
+     * Every top-level declaration, every member of a class or interface, and every member a
+     * constant gathers, sorted by place.
+     */
     public synchronized List<WebSymbol> declared() {
         if (declared == null) {
-            declared =
+            List<WebSymbol> base =
                     project.texts.entrySet().parallelStream()
                             .filter(e -> Project.code(e.getKey()))
                             .flatMap(e -> declaredIn(e.getKey(), e.getValue()).stream())
+                            .distinct()
+                            .toList();
+            List<WebSymbol> all = new ArrayList<>(base);
+            for (WebSymbol d : base) {
+                all.addAll(gathered(d));
+            }
+            declared =
+                    all.stream()
                             .distinct()
                             .sorted(
                                     Comparator.comparing(WebSymbol::file)
@@ -106,6 +117,48 @@ public final class Symbols {
                             .toList();
         }
         return declared;
+    }
+
+    /** The members a constant gathers from its value, or none. */
+    private List<WebSymbol> gathered(WebSymbol d) {
+        if (!"const".equals(d.kind())) {
+            return List.of();
+        }
+        List<WebSymbol> out = new ArrayList<>();
+        for (Node decl : project.decls(new Symbol(d.file(), d.name(), false))) {
+            addMemberSymbols(d.name(), types.pattern(decl), out, 0);
+        }
+        return out;
+    }
+
+    private void addMemberSymbols(String owner, @Nullable Ty t, List<WebSymbol> out, int depth) {
+        if (t == null || depth > Types.DEPTH) {
+            return;
+        }
+        if (t instanceof Ty.Union u) {
+            u.of().forEach(x -> addMemberSymbols(owner, x, out, depth + 1));
+        } else if (t instanceof Ty.Group g) {
+            addMemberSymbols(owner, g.decls(), out);
+        } else if (t instanceof Ty.Obj o) {
+            if (o.node().is("object", "object_type")) {
+                addMemberSymbols(owner, Scopes.members(o.node()), out);
+            }
+        } else if (t instanceof Ty.Fn f) {
+            addMemberSymbols(owner, types.returned(f), out, depth + 1);
+        }
+    }
+
+    private static void addMemberSymbols(String owner, List<Node> decls, List<WebSymbol> out) {
+        for (Node m : decls) {
+            Node n = Scopes.memberName(m);
+            if (n == null) {
+                continue;
+            }
+            String name = Scopes.nameText(n);
+            if (!"constructor".equals(name)) {
+                out.add(new WebSymbol(owner + "." + name, n.source.path, n.line, "member"));
+            }
+        }
     }
 
     private List<WebSymbol> declaredIn(String file, String text) {
