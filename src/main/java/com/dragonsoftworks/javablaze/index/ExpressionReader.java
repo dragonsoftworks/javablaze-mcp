@@ -6,8 +6,8 @@ import com.dragonsoftworks.javablaze.model.TExpr.Applied;
 import com.dragonsoftworks.javablaze.model.TExpr.Array;
 import com.dragonsoftworks.javablaze.model.TExpr.Binary;
 import com.dragonsoftworks.javablaze.model.TExpr.CallOf;
+import com.dragonsoftworks.javablaze.model.TExpr.Choice;
 import com.dragonsoftworks.javablaze.model.TExpr.Diamond;
-import com.dragonsoftworks.javablaze.model.TExpr.Either;
 import com.dragonsoftworks.javablaze.model.TExpr.Element;
 import com.dragonsoftworks.javablaze.model.TExpr.FieldOf;
 import com.dragonsoftworks.javablaze.model.TExpr.Function;
@@ -38,6 +38,7 @@ import org.eclipse.jdt.internal.compiler.ast.Expression;
 import org.eclipse.jdt.internal.compiler.ast.FalseLiteral;
 import org.eclipse.jdt.internal.compiler.ast.FieldReference;
 import org.eclipse.jdt.internal.compiler.ast.FloatLiteral;
+import org.eclipse.jdt.internal.compiler.ast.IfStatement;
 import org.eclipse.jdt.internal.compiler.ast.InstanceOfExpression;
 import org.eclipse.jdt.internal.compiler.ast.IntLiteral;
 import org.eclipse.jdt.internal.compiler.ast.LambdaExpression;
@@ -56,10 +57,12 @@ import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
 import org.eclipse.jdt.internal.compiler.ast.Statement;
 import org.eclipse.jdt.internal.compiler.ast.StringLiteral;
 import org.eclipse.jdt.internal.compiler.ast.SuperReference;
+import org.eclipse.jdt.internal.compiler.ast.SwitchExpression;
 import org.eclipse.jdt.internal.compiler.ast.ThisReference;
 import org.eclipse.jdt.internal.compiler.ast.TrueLiteral;
 import org.eclipse.jdt.internal.compiler.ast.TypeReference;
 import org.eclipse.jdt.internal.compiler.ast.UnaryExpression;
+import org.eclipse.jdt.internal.compiler.ast.YieldStatement;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -129,10 +132,15 @@ final class ExpressionReader {
         return null;
     }
 
-    /** A choice, allocation, unary, binary or comparison; null when {@code e} is none. */
+    /** A choice, switch, allocation, unary, binary or comparison; null when {@code e} is none. */
     private TExpr compound(Expression e) {
         if (e instanceof ConditionalExpression c) {
-            return choice(c);
+            return new Choice(List.of(read(c.valueIfTrue), read(c.valueIfFalse)));
+        }
+        if (e instanceof SwitchExpression s) {
+            List<TExpr> arms = new ArrayList<>();
+            collectResults(s.statements, arms);
+            return arms.isEmpty() ? new Unknown() : new Choice(List.copyOf(arms));
         }
         if (e instanceof QualifiedAllocationExpression q) {
             if (q.enclosingInstance != null) {
@@ -242,14 +250,33 @@ final class ExpressionReader {
         return new Function(back, params, LambdaBody.gives(l));
     }
 
-    /** Either branch of a conditional; a null branch says nothing about the type. */
-    private TExpr choice(ConditionalExpression c) {
-        TExpr a = read(c.valueIfTrue);
-        TExpr b = read(c.valueIfFalse);
-        if (c.valueIfTrue instanceof NullLiteral) {
-            return b;
+    /** The result expressions of a switch block's yields, blocks and ifs included. */
+    private void collectResults(Statement[] statements, List<TExpr> out) {
+        if (statements == null) {
+            return;
         }
-        return c.valueIfFalse instanceof NullLiteral ? a : new Either(a, b);
+        for (ASTNode statement : statements) {
+            collectResult(statement, out);
+        }
+    }
+
+    private void collectResult(ASTNode statement, List<TExpr> out) {
+        if (statement instanceof YieldStatement y) {
+            if (y.expression != null) {
+                out.add(read(y.expression));
+            }
+        } else if (statement instanceof Block b) {
+            collectResults(b.statements, out);
+        } else if (statement instanceof IfStatement i) {
+            collectBranch(i.thenStatement, out);
+            collectBranch(i.elseStatement, out);
+        }
+    }
+
+    private void collectBranch(ASTNode branch, List<TExpr> out) {
+        if (branch != null) {
+            collectResult(branch, out);
+        }
     }
 
     /** What a lambda gives back: its expression, or that of the one return that ends its block. */
@@ -329,8 +356,9 @@ final class ExpressionReader {
         if (e instanceof StringLiteral) {
             return new Named("String");
         }
-        if (e instanceof IntLiteral) {
-            return new Named("int");
+        if (e instanceof IntLiteral i) {
+            i.computeConstant();
+            return new TExpr.IntConst(i.constant == null ? 0 : i.constant.longValue());
         }
         if (e instanceof LongLiteral) {
             return new Named("long");
