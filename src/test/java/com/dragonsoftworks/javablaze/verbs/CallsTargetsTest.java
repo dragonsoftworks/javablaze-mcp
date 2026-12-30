@@ -256,8 +256,8 @@ class CallsTargetsTest {
     void notFoundSuggestsNamesWithSmallEditDistance(@TempDir Path root) throws Exception {
         assertEquals(
                 "Not found: adget\n"
-                        + "did you mean  src/main/java/w/Gadget.java:1  w.Gadget\n"
-                        + "did you mean  src/main/java/w/Widget.java:1  w.Widget",
+                        + "did you mean  src/main/java/w/Gadget.java:1  Gadget\n"
+                        + "did you mean  src/main/java/w/Widget.java:1  Widget",
                 project(root).answer("calls adget"));
     }
 
@@ -265,11 +265,11 @@ class CallsTargetsTest {
     void notFoundSuggestsAtMostFiveNames(@TempDir Path root) throws Exception {
         assertEquals(
                 "Not found: idget\n"
-                        + "did you mean  src/main/java/w/Widget.java:1  w.Widget\n"
-                        + "did you mean  src/main/java/w/Gadget.java:1  w.Gadget\n"
-                        + "did you mean  src/main/java/w/WidgetA.java:1  w.WidgetA\n"
-                        + "did you mean  src/main/java/w/WidgetB.java:1  w.WidgetB\n"
-                        + "did you mean  src/main/java/w/WidgetC.java:1  w.WidgetC",
+                        + "did you mean  src/main/java/w/Widget.java:1  Widget\n"
+                        + "did you mean  src/main/java/w/Gadget.java:1  Gadget\n"
+                        + "did you mean  src/main/java/w/WidgetA.java:1  WidgetA\n"
+                        + "did you mean  src/main/java/w/WidgetB.java:1  WidgetB\n"
+                        + "did you mean  src/main/java/w/WidgetC.java:1  WidgetC",
                 project(root).answer("calls idget"));
     }
 

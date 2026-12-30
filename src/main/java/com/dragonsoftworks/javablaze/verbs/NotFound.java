@@ -29,7 +29,21 @@ final class NotFound {
 
     String reply(String target) {
         StringBuilder out = new StringBuilder("Not found: ").append(target);
-        for (Pick p : suggestions(target.strip())) {
+        String asked = target.strip();
+        if (lookup.index.onDisk(asked)) {
+            return lookup.noOutline(asked);
+        }
+        AskedName name = AskedName.read(asked);
+        List<Pick> picks = suggestions(asked, name);
+        boolean own = picks.stream().anyMatch(p -> p.s().ownedBy(name.owner()));
+        if (name.owner() != null && name.typeExists() && !own) {
+            // the type is real and has nothing like it: what it does have beats strangers
+            picks = picks.stream().filter(p -> p.tier() < Pick.FAR).toList();
+            if (!"*".equals(name.member())) {
+                out.append("\nmembers: search ").append(name.owner()).append(".*");
+            }
+        }
+        for (Pick p : picks) {
             Suggestion s = p.s();
             out.append('\n')
                     .append("did you mean  ")
@@ -42,7 +56,7 @@ final class NotFound {
         return out.toString();
     }
 
-    private List<Pick> suggestions(String asked) {
+    private List<Pick> suggestions(String asked, AskedName name) {
         List<Pick> keys = nearKeys(asked);
         if (!keys.isEmpty()) {
             return keys;
@@ -51,10 +65,9 @@ final class NotFound {
         if (space > 0 && asked.startsWith("/", space + 1)) {
             return nearRoutes(asked.substring(0, space), asked.substring(space + 1));
         }
-        AskedName name = AskedName.read(asked);
         List<FType> main = lookup.findTypes(name.typeQuery());
         List<FType> test = main.isEmpty() ? lookup.findTestTypes(name.typeQuery()) : List.of();
-        Stream.concat(main.stream(), test.stream()).forEach(t -> name.typeNames().add(t.fqn));
+        Stream.concat(main.stream(), test.stream()).forEach(t -> name.typeNames().add(t.display()));
         NameRanking ranking = new NameRanking(name);
         if (!test.isEmpty()) {
             // a test type is asked: its own members, no strangers from main code
@@ -83,7 +96,9 @@ final class NotFound {
             if (t.simple.startsWith("<anon")) {
                 continue;
             }
-            all.add(new Suggestion(t.fqn, t.file.path, t.line, true, t.simple, null, null, null));
+            all.add(
+                    new Suggestion(
+                            t.display(), t.file.path, t.line, true, t.simple, null, null, null));
             for (FMethod m : t.methods) {
                 all.add(
                         new Suggestion(

@@ -83,9 +83,9 @@ class SuggestionsTest {
                 root, "p/OrderService.java", "package p; class OrderService { void run() {} }");
         Fixtures.write(root, "p/Ordre.java", "package p; class Ordre { void run() {} }");
         String out = new Grammar(SourceIndex.build(root, 2)).answer("calls Order");
-        assertTrue(out.contains("did you mean  p/Ordre.java:1  p.Ordre"), out);
-        assertTrue(out.contains("did you mean  p/OrderService.java:1  p.OrderService"), out);
-        assertTrue(out.indexOf("p.Ordre") < out.indexOf("p.OrderService"), out);
+        assertTrue(out.contains("did you mean  p/Ordre.java:1  Ordre"), out);
+        assertTrue(out.contains("did you mean  p/OrderService.java:1  OrderService"), out);
+        assertTrue(out.indexOf("Ordre.java") < out.indexOf("OrderService.java"), out);
     }
 
     @Test
@@ -106,7 +106,7 @@ class SuggestionsTest {
                 out);
         assertFalse(
                 FlatRows.of(out)
-                        .contains("did you mean  p/ConnectionService.java:1  p.ConnectionService"),
+                        .contains("did you mean  p/ConnectionService.java:1  ConnectionService"),
                 out);
     }
 
@@ -114,7 +114,7 @@ class SuggestionsTest {
     void sameTypeOrMemberIgnoringCaseComesNext(@TempDir Path root) throws Exception {
         Grammar g = project(root);
         String type = g.answer("calls order");
-        assertTrue(type.contains("did you mean  p/Order.java:1  p.Order"), type);
+        assertTrue(type.contains("did you mean  p/Order.java:1  Order"), type);
         String member = g.answer("calls Order.PLACE");
         assertTrue(member.contains("did you mean  p/Order.java:3  Order.place(int)"), member);
     }
@@ -133,7 +133,7 @@ class SuggestionsTest {
         String out = project(root).answer("used_by Ordr.place(long)");
         assertTrue(out.startsWith("Not found: Ordr.place(long)\n"), out);
         assertFalse(out.contains("used_by ("), out);
-        assertTrue(out.indexOf("Order.place") < out.indexOf("p.Order"), out);
+        assertTrue(out.indexOf("Order.place") < out.indexOf("java:1  Order"), out);
         int rows = out.split("did you mean  ", -1).length - 1;
         assertTrue(rows > 0 && rows <= 5, out);
     }
@@ -182,5 +182,38 @@ class SuggestionsTest {
 
         int main = out.indexOf("OrderLifeSet");
         assertTrue(main >= 0 && main < out.indexOf("OrderLifeTest"), out);
+    }
+
+    @Test
+    void aRealTypeWithoutTheMemberPointsToItsMembersNotToStrangers(@TempDir Path root)
+            throws Exception {
+        Grammar g = project(root);
+        assertEquals(
+                "Not found: Invoice.stats\nmembers: search Invoice.*",
+                g.answer("used_by Invoice.stats"));
+        String part = g.answer("used_by Invoice.placeOrder");
+        assertTrue(part.contains("Invoice.place(int)") && !part.contains("members:"), part);
+    }
+
+    @Test
+    void theMembersOfAMisspeltTypeSuggestTheType(@TempDir Path root) throws Exception {
+        String out = project(root).answer("search Ordr.*");
+        assertTrue(out.startsWith("Not found: Ordr.*\ndid you mean  p/Order.java:1  Order"), out);
+    }
+
+    @Test
+    void aFileWithoutAnOutlineIsReadDirectly(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "docs/notes.md", "# Notes");
+        Grammar g = project(root);
+        String hint = "\nit is on disk without an outline: read it directly";
+        assertEquals("Not found: docs/notes.md" + hint, g.answer("source docs/notes.md"));
+        assertEquals("Not found: ../notes.md", g.answer("source ../notes.md"));
+    }
+
+    @Test
+    void aRecordComponentAndItsAccessorAreOneSuggestion(@TempDir Path root) throws Exception {
+        Fixtures.write(root, "p/Item.java", "package p; record Item(String title) {}");
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("used_by Item.titel");
+        assertEquals(2, out.split("did you mean  ", -1).length, out);
     }
 }

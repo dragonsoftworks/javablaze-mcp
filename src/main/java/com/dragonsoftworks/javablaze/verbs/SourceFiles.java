@@ -45,7 +45,7 @@ record SourceFiles(Source source, Lookup lookup) {
         // without a folder the text may still be a name such as Config.html
         return files.isEmpty() && asked.indexOf('/') < 0
                 ? null
-                : new FilePath(null, "Not found: " + asked);
+                : new FilePath(null, lookup.noOutline(asked));
     }
 
     static String several(String asked, List<String> files) {

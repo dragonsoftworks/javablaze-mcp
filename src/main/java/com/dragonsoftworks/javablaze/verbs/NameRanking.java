@@ -37,7 +37,8 @@ final class NameRanking {
         List<Pick> out = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (Pick p : picks) {
-            String key = p.s().name() + "|" + p.s().file() + "|" + p.s().line();
+            // a record component and its accessor are one place
+            String key = p.s().name().replace("()", "") + "|" + p.s().file() + "|" + p.s().line();
             if (seen.add(key)) {
                 out.add(p);
                 if (out.size() == Pick.SHOWN) {
@@ -121,13 +122,23 @@ final class NameRanking {
         }
         boolean sameIgnoringCase = s.member().equalsIgnoreCase(memberLow);
         boolean near = NameDistance.smallDistance(memberLow, s.member());
+        String is = s.member().toLowerCase(Locale.ROOT);
+        if (own && !sameIgnoringCase && !near && partOf(memberLow, is)) {
+            return new Pick(s, 2, 2, NameDistance.distance(memberLow, is), 0);
+        }
         if (!sameIgnoringCase && !near) {
             return null;
         }
-        int dist = NameDistance.distance(memberLow, s.member().toLowerCase(Locale.ROOT));
+        int dist = NameDistance.distance(memberLow, is);
         if (own) {
             return new Pick(s, 2, s.member().equalsIgnoreCase(asked.member()) ? 0 : 1, dist, 0);
         }
         return sameIgnoringCase ? new Pick(s, 3, 0, 0, 0) : new Pick(s, 4, 0, dist, 0);
+    }
+
+    /** Whether one of the names is part of the other, as ship is of shipOrder. */
+    private static boolean partOf(String asked, String is) {
+        return Math.min(asked.length(), is.length()) >= 3
+                && (asked.contains(is) || is.contains(asked));
     }
 }

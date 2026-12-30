@@ -105,6 +105,15 @@ public final class SourceIndex implements Corpus {
     /** The endpoint interpreter every file is read with. */
     private final Endpoint endpoint;
 
+    /** Whether a path relative to the root names a file or folder, read or not. */
+    public boolean onDisk(String path) {
+        if (path.isBlank() || path.indexOf('\0') >= 0) {
+            return false;
+        }
+        Path file = rootPath.resolve(path).normalize();
+        return file.startsWith(rootPath) && !file.equals(rootPath) && Files.exists(file);
+    }
+
     private SourceIndex(Path root, Endpoint endpoint, Syntax syntax, Snapshot snapshot) {
         this.endpoint = endpoint;
         this.syntax = syntax;

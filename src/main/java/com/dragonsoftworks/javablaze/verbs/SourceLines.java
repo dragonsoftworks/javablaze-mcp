@@ -67,7 +67,7 @@ record SourceLines(Source source, Lookup lookup) {
         int first = Integer.parseInt(target.group(2));
         int last = target.group(3) == null ? first : Integer.parseInt(target.group(3));
         if (files.isEmpty() || first < 1 || last < first) {
-            return new Read(null, "Not found: " + asked, "");
+            return new Read(null, lookup.noOutline(asked), "");
         }
         String file = files.get(0);
         int length = source.readLines(file).size();
