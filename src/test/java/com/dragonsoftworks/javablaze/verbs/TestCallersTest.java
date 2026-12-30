@@ -57,11 +57,13 @@ class TestCallersTest {
                         + "class Job {\n"
                         + "  record Row(String id) {}\n"
                         + "  void run(List<Row> rows) { log.info(rows.getFirst().id()); }\n"
+                        + "  String last(Page<Row> page) { return page.getContent().getLast().id(); }\n"
                         + "  @ApplicationModuleListener void on(Row changed) {}\n"
                         + "}");
         Grammar g = new Grammar(SourceIndex.build(root, 2));
         assertTrue(g.answer("used_by Job.log").contains("Job.run("));
         assertTrue(g.answer("used_by Row.id").contains("Job.run("));
+        assertTrue(g.answer("used_by Row.id").contains("Job.last("));
         assertTrue(g.answer("search JobBuilder").contains("Job.java:4  "));
         assertTrue(g.answer("entry_points listeners").contains("Job.on("));
     }

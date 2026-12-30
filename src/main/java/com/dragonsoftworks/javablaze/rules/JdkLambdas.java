@@ -127,6 +127,8 @@ public final class JdkLambdas {
                                     "get", new Result(null, new int[] {0}),
                                     "getFirst", new Result(null, new int[] {0}),
                                     "getLast", new Result(null, new int[] {0})),
+                    "Page", Map.of("getContent", new Result("List", new int[] {0})),
+                    "Slice", Map.of("getContent", new Result("List", new int[] {0})),
                     "Future",
                             Map.of(
                                     "get", new Result(null, new int[] {0}),
