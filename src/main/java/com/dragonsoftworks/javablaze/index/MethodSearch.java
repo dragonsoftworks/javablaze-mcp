@@ -89,8 +89,6 @@ final class MethodSearch {
     /** One argument's types; empty types means an unknown argument, nil the null literal. */
     private record Arg(List<T> types, boolean unknown, boolean nil) {}
 
-    private final Map<Site, Optional<List<Arg>>> expected = new IdentityHashMap<>();
-
     /** Whether a reference has no expected functional type to tell the arguments it hands. */
     private boolean noReferenceArgs(Site s) {
         return s.methodRef && referenceArgs(s).isEmpty();
@@ -104,13 +102,7 @@ final class MethodSearch {
         if (!s.methodRef || s.wanted == null) {
             return Optional.empty();
         }
-        if (expected.containsKey(s)) {
-            return expected.get(s);
-        }
-        Optional<List<Arg>> out =
-                values.functionalParams(s.wanted, s.ctx).map(params -> referenceArgs(params, s));
-        expected.put(s, out);
-        return out;
+        return values.functionalParams(s.wanted, s.ctx).map(params -> referenceArgs(params, s));
     }
 
     private List<Arg> referenceArgs(List<List<T>> params, Site s) {
