@@ -104,8 +104,16 @@ async function ask(name, args) {
     const r = await rpc('tools/call', { name, arguments: { ...args, root, ...(page > 1 ? { page } : {}) } });
     const text = r.content?.map((c) => c.text).join('\n') ?? '';
     if (text.startsWith('Check failed')) throw new Error(`${name} ${JSON.stringify(args)}: ${text}`);
+    let tests = false;
+    let file = '';
     for (const l of text.split('\n')) {
-      const m = /^ {2}(\S+):(\d+) {2}(.*)$/.exec(l);
+      tests ||= l.startsWith('tests (');
+      // the tests below the users only reach the target through other code
+      if (tests) break;
+      // rows of one file stand below its name
+      const under = /^ {2}(\S+)$/.exec(l);
+      if (under) file = under[1];
+      const m = /^ {2}(\S+):(\d+) {2}(.*)$/.exec(/^ {4}:\d/.test(l) ? `  ${file}${l.trim()}` : l);
       // a part left out of the whole has no judge
       if (!m || (overlay && !inParts.has(m[1]))) continue;
       rows.push({ file: m[1], line: Number(m[2]), text: m[3] });

@@ -17,6 +17,9 @@ final class CallLists {
 
     private static final int DEFAULT_DEPTH = 3;
 
+    /** What the compiler writes into every record. */
+    private static final Set<String> OF_OBJECT = Set.of("equals", "hashCode", "toString");
+
     private final Truth truth;
     private final Answers answers;
     private final Score direct = new Score("calls depth 1");
@@ -45,16 +48,32 @@ final class CallLists {
                         .map(CallLists::callee)
                         .collect(Collectors.toSet());
         Set<Element> level = next(all);
+        // a call of an interface method goes on into what implements it
+        Set<Element> below = next(withImplementations(all));
+        Set<String> nearby = names(withImplementations(below));
+        nearby.addAll(overrides);
         String q = "calls " + name;
         String one = q + " depth 1";
-        direct.add(one, names(level), overrides, answers.called(one));
+        direct.add(one, names(level), nearby, answers.called(one));
         Set<Element> seen = new LinkedHashSet<>(level);
         for (int depth = 2; depth <= DEFAULT_DEPTH; depth++) {
             level = next(level);
             level.removeAll(seen);
             seen.addAll(level);
+            below.addAll(next(withImplementations(below)));
         }
-        deep.add(q, names(seen), overrides, answers.called(q));
+        nearby.addAll(names(withImplementations(below)));
+        deep.add(q, names(seen), nearby, answers.called(q));
+    }
+
+    private Set<Element> withImplementations(Collection<? extends Element> level) {
+        Set<Element> out = new LinkedHashSet<>(level);
+        level.forEach(e -> {
+            if (e instanceof ExecutableElement m) {
+                out.addAll(truth.related(m));
+            }
+        });
+        return out;
     }
 
     private Set<Element> next(Collection<? extends Element> level) {
@@ -67,6 +86,7 @@ final class CallLists {
     private Set<String> names(Collection<Element> list) {
         return list.stream()
                 .filter(e -> truth.declared(e.getEnclosingElement()))
+                .filter(e -> truth.declared(e) || !OF_OBJECT.contains(e.getSimpleName().toString()))
                 .map(CallLists::callee)
                 .collect(Collectors.toCollection(TreeSet::new));
     }
