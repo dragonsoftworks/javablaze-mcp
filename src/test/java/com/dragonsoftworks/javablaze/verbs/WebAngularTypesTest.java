@@ -332,6 +332,43 @@ class WebAngularTypesTest {
         assertTrue(!lines(g, "Other.total", "code.ts").contains(6));
     }
 
+    @Test
+    void aStructuralDirectiveGivesItsVariablesTheirTypes(@TempDir Path root) throws Exception {
+        Grammar g =
+                page(
+                        root,
+                        """
+                        import { Directive, Input } from '@angular/core';
+                        import { Line, Other } from './line';
+                        interface Context { $implicit: Line; other: Other; }
+                        export class Guarded {
+                          static ngTemplateContextGuard(dir: Guarded, ctx: unknown): ctx is Context { return true; }
+                        }
+                        @Directive({ selector: '[appCtx]' })
+                        export class Ctx extends Guarded { @Input() appCtx: any; }
+                        @Directive({ selector: 'ng-template[appInline]' })
+                        export class Inline {
+                          @Input() appInline: any;
+                          static ngTemplateContextGuard(dir: Inline, ctx: unknown): ctx is { $implicit: Other } { return true; }
+                        }
+                        @Directive({ selector: '[appPlain]' })
+                        export class Plain { @Input() appPlain: any; }
+                        """,
+                        "Ctx, Inline, Plain",
+                        """
+                        <p *appCtx="last; let o">{{ o.total }}</p>
+                        <p *appCtx="let o; let e = other">{{ o.total }}
+                          {{ e.total }}</p>
+                        <p *appInline="last; let o">{{ o.total }}</p>
+                        <p *appPlain="last; let o">{{ o.total }}</p>
+                        <ng-template [appCtx]="last" let-o let-e="other">{{ o.total }}
+                          {{ e.total }}</ng-template>
+                        <p *ngFor="let l of lines; let other = index">{{ l.total }} {{ other.total }}</p>
+                        """);
+        assertEquals(Set.of(1, 2, 6, 8), lines(g, "Line.total"));
+        assertEquals(Set.of(3, 4, 7), lines(g, "Other.total"));
+    }
+
     /** A project of one file beside the lines. */
     private static Grammar code(Path root, String text) throws Exception {
         Fixtures.write(root, "web/package.json", "{ \"name\": \"w\" }");

@@ -19,6 +19,9 @@ final class Template {
     /** Stands before the number of an event binding in the written text. */
     private static final String EVENT = "$event_";
 
+    /** Stands before the number of a context in the written text. */
+    private static final String CONTEXT = "$context_";
+
     /** An attribute as written, brackets included. */
     record Attribute(String name, String value, int line) {}
 
@@ -41,7 +44,8 @@ final class Template {
     private static final Pattern FOR = Pattern.compile("(?s)\\s*([\\w$]+)\\s+of\\s+(.*)");
     private static final Pattern AS = Pattern.compile("(?s)(.*?)\\s*\\bas\\s+([\\w$]+)\\s*");
     private static final Pattern NAMED =
-            Pattern.compile("(?s)\\s*let\\s+([\\w$]+)(?:\\s*=\\s*[\\w$]+)?\\s*");
+            Pattern.compile("(?s)\\s*let\\s+([\\w$]+)(?:\\s*=\\s*([\\w$]+))?\\s*");
+    private static final Pattern KEY = Pattern.compile("[\\w$]+");
     private static final Pattern EACH = Pattern.compile("(?s)\\s*let\\s+([\\w$]+)\\s+of\\s+(.*)");
     private static final String VOID =
             "area base br col embed hr img input link meta param source track wbr";
@@ -51,6 +55,9 @@ final class Template {
 
     /** The event bindings by the name their event has in the written text. */
     final Map<String, Event> events = new HashMap<>();
+
+    /** The elements whose directives give a context to a {@code let}, by its written name. */
+    final Map<String, Element> contexts = new HashMap<>();
 
     private final String text;
     private final List<String> statements = new ArrayList<>();
@@ -475,7 +482,7 @@ final class Template {
         }
         for (Attribute a : e.attributes()) {
             if (a.name().startsWith("let-")) {
-                emit("let " + a.name().substring(4) + ";", a.line());
+                variable(a.name().substring(4), a.value(), e, a.line());
             } else if (a.name().startsWith("*")) {
                 structural(a);
             }
@@ -530,13 +537,29 @@ final class Template {
      * y"}.
      */
     private void structural(Attribute a) {
-        for (String part : split(a.value(), ';')) {
-            structural(part, a.line());
+        // Angular reads *own="..." as an ng-template with the attribute own, and ownOf for "of"
+        String name = Selector.plain(a.name());
+        List<Attribute> on = new ArrayList<>(List.of(new Attribute(name, a.value(), a.line())));
+        List<String> parts = split(a.value(), ';');
+        if (EACH.matcher(parts.get(0)).matches()) {
+            on.add(new Attribute(name + "Of", "", a.line()));
+        }
+        Element template = new Element("ng-template", on, a.line());
+        for (String part : parts) {
+            structural(part, template, a.line());
         }
     }
 
+    /** A {@code let}: what the context of a directive holds under a key, or by default. */
+    private void variable(String name, String key, Element on, int from) {
+        String context = CONTEXT + contexts.size();
+        contexts.put(context, on);
+        String member = KEY.matcher(key).matches() ? key : "$implicit";
+        emit("let " + name + " = " + context + "." + member + ";", from);
+    }
+
     /** One part of a structural directive, between its semicolons. */
-    private void structural(String part, int from) {
+    private void structural(String part, Element on, int from) {
         Matcher each = EACH.matcher(part);
         if (each.matches()) {
             String items = code(each.group(2), from);
@@ -546,7 +569,7 @@ final class Template {
         }
         Matcher named = NAMED.matcher(part);
         if (named.matches()) {
-            emit("let " + named.group(1) + ";", from);
+            variable(named.group(1), Objects.requireNonNullElse(named.group(2), ""), on, from);
             return;
         }
         Matcher as = AS.matcher(part);

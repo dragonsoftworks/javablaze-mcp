@@ -286,6 +286,7 @@ final class Components {
         }
         t.events.forEach(
                 (name, e) -> s.events.put(name, new Source.Event(on(c, e.on()), e.name())));
+        t.contexts.forEach((name, e) -> s.contexts.put(name, on(c, e)));
         return s;
     }
 
