@@ -383,6 +383,14 @@ class ClientsTest {
             assertEquals(served("/api"), intercepted(plain, FUNCTIONAL), plain);
         }
         assertEquals(
+                served("/api"),
+                intercepted(
+                        """
+                        export const prefix = (req, next) => next(req.clone({ url: '/api' + req.url }));
+                        export const Prefix = [prefix];
+                        """,
+                        "provideHttpClient(withInterceptors(Prefix))"));
+        assertEquals(
                 served("/v1"),
                 intercepted(
                         """
