@@ -117,4 +117,116 @@ class WrappersTest {
                 List.of("GET /api/default src/renamed.ts:2 b", "GET /api/named src/named.ts:2 a"),
                 rows("src/http.ts", "src/named.ts", "src/renamed.ts").stream().sorted().toList());
     }
+
+    @Test
+    void aNameIsTheInnermostDeclarationAroundItsUse() throws Exception {
+        write(
+                "src/api.ts",
+                """
+                const url = '/api/right';
+                export function outer() {
+                  function inner() { const url = '/api/wrong'; return url; }
+                  return fetch(url);
+                }
+                export function after() {
+                  const done = fetch(url);
+                  if (done) { const url = '/api/block'; }
+                }
+                export function nested() {
+                  const base = '/api/closure';
+                  return () => fetch(base);
+                }
+                export function shadowed(ids: string[]) {
+                  ids.forEach((url) => fetch(url));
+                  const { url: other } = window;
+                  return fetch(other);
+                }
+                export function hoisted(on: boolean) {
+                  if (on) { var url = '/api/var'; }
+                  return fetch(url);
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/closure src/api.ts:12 nested",
+                        "GET /api/right src/api.ts:4 outer",
+                        "GET /api/right src/api.ts:7 after",
+                        "GET /api/var src/api.ts:21 hoisted"),
+                rows("src/api.ts"));
+    }
+
+    @Test
+    void theArgumentsOfAWrapperCallReadTheirOwnScope() throws Exception {
+        apiFetch();
+        write(
+                "src/use.ts",
+                """
+                import { apiFetch } from './http';
+                const url = '/api/right';
+                export function outer() {
+                  function inner() { const url = '/api/wrong'; return url; }
+                  return apiFetch(url);
+                }
+                export function f() {
+                  const urls = { item: '/api/orders' };
+                  return apiFetch(urls.item);
+                }
+                export function g() {
+                  const urls = { item: '/api/users' };
+                  return apiFetch(urls.item);
+                }
+                export function h(urls: Urls) { return apiFetch(urls.item); }
+                export function i() {
+                  const urlFor = (id: string) => `/api/i/${id}`;
+                  return apiFetch(urlFor('1'));
+                }
+                export function j() {
+                  function urlFor(id: string) { return `/api/j/${id}`; }
+                  return apiFetch(urlFor('1'));
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/i/1 src/use.ts:18 i",
+                        "GET /api/j/1 src/use.ts:22 j",
+                        "GET /api/orders src/use.ts:9 f",
+                        "GET /api/right src/use.ts:5 outer",
+                        "GET /api/users src/use.ts:13 g"),
+                rows("src/http.ts", "src/use.ts"));
+    }
+
+    @Test
+    void anInstanceAndAClientAreSeenOnlyInTheirScope() throws Exception {
+        write(
+                "src/api.ts",
+                """
+                import axios from 'axios';
+                import { HttpClient } from '@angular/common/http';
+                export function f() {
+                  const api = axios.create({ baseURL: '/v1' });
+                  return api.get('/a');
+                }
+                export function g() {
+                  const api = axios.create({ baseURL: '/v2' });
+                  return api.get('/b');
+                }
+                export function h(api: Cache) { return api.get('/none'); }
+                export class Svc {
+                  constructor(private http: HttpClient) {}
+                  load() { return this.http.get('/api/field'); }
+                }
+                export function cached(http: Cache) { return http.get('/api/key'); }
+                export class Other {
+                  load() { return this.http.get('/api/key2'); }
+                }
+                export function typed(client: HttpClient) { return client.get('/api/param'); }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/field src/api.ts:14 load",
+                        "GET /api/param src/api.ts:20 typed",
+                        "GET /v1/a src/api.ts:5 f",
+                        "GET /v2/b src/api.ts:9 g"),
+                rows("src/api.ts"));
+    }
 }
