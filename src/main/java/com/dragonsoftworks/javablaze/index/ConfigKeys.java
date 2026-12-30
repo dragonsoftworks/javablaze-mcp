@@ -171,10 +171,20 @@ public final class ConfigKeys {
 
     /** Key spelling as Spring binds it: case, dashes and underscores do not count. */
     public static String norm(String key) {
-        return key.toLowerCase(Locale.ROOT)
-                .replace("-", "")
-                .replace("_", "")
-                .replaceAll("\\[\\d*]", "");
+        return key.toLowerCase(Locale.ROOT).replace("-", "").replace("_", "");
+    }
+
+    /**
+     * Whether two normalized keys name the same property; indices match only when both write them.
+     */
+    private static boolean sameKey(String want, String key) {
+        return want.contains("[") && key.contains("[")
+                ? want.equals(key)
+                : baseNorm(want).equals(baseNorm(key));
+    }
+
+    private static String baseNorm(String key) {
+        return key.replaceAll("\\[\\d*]", "");
     }
 
     private static boolean accessor(FMethod m, String field) {
@@ -191,7 +201,7 @@ public final class ConfigKeys {
     /** Every field bound to the key, in file order. */
     public List<Bound> boundTo(String key) {
         String want = norm(key);
-        return bound().stream().filter(b -> norm(b.bind().key()).equals(want)).toList();
+        return bound().stream().filter(b -> sameKey(want, norm(b.bind().key()))).toList();
     }
 
     /** Every binding, those of the types nested in a bound type included. */
@@ -256,7 +266,7 @@ public final class ConfigKeys {
         String want = norm(key);
         List<Line> out = new ArrayList<>();
         for (Line l : all()) {
-            if (l.set() ? norm(l.key()).equals(want) : l.key().equals(want)) {
+            if (sameKey(want, norm(l.key()))) {
                 out.add(new Line(l.file(), l.line(), key, l.set()));
             }
         }
