@@ -128,6 +128,128 @@ class ConfigTest {
         assertTrue(out.contains("src/main/resources/application.yml:3"), out);
     }
 
+    @Test
+    void aBomCommentAndContinuedPropertiesLineAreRead(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/resources/application.properties",
+                "\uFEFFapp.name=first \\\n"
+                        + "  second\n"
+                        + "# comment\n"
+                        + "! another comment\n"
+                        + "#---\n"
+                        + "app.url=http://${app.host}/x\n"
+                        + "app.literal=one\\\\\n"
+                        + "app.after=two\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String name = FlatRows.of(g.answer("used_by app.name"));
+        assertTrue(name.contains("application.properties:1  app.name"), name);
+        assertFalse(name.contains("application.properties:2"), name);
+        assertTrue(FlatRows.of(g.answer("used_by app.host")).contains("application.properties:6"));
+        assertTrue(
+                FlatRows.of(g.answer("used_by app.literal")).contains("application.properties:7"));
+        assertTrue(FlatRows.of(g.answer("used_by app.after")).contains("application.properties:8"));
+    }
+
+    @Test
+    void yamlProfilesListsQuotedKeysAndMergesAreRead(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/resources/application.yaml",
+                """
+                # profile defaults
+                base: &base
+                  host: localhost
+                  port: 8080
+                "app.name": quoted
+                app:
+                  <<: *base
+                  list:
+                    - one
+                    - two
+                  block: |
+                    line one
+                    line two
+                  empty:
+                ---
+                spring:
+                  profiles:
+                    active: dev
+                app:
+                  name: dev
+                ---
+                ~
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String name = FlatRows.of(g.answer("used_by app.name"));
+        assertTrue(name.contains("application.yaml:5  app.name"), name);
+        assertTrue(name.contains("application.yaml:20  app.name"), name);
+        String host = FlatRows.of(g.answer("used_by app.host"));
+        assertTrue(host.contains("application.yaml:3  app.host"), host);
+        assertFalse(host.contains("application.yaml:7"), host);
+        assertTrue(
+                FlatRows.of(g.answer("used_by app.port")).contains("application.yaml:4  app.port"));
+        String zero = FlatRows.of(g.answer("used_by app.list[0]"));
+        assertTrue(zero.contains("application.yaml:9  app.list[0]"), zero);
+        assertFalse(zero.contains("application.yaml:10"), zero);
+        assertTrue(FlatRows.of(g.answer("used_by app.list[1]")).contains("application.yaml:10"));
+        assertTrue(FlatRows.of(g.answer("used_by app.block")).contains("application.yaml:11"));
+        assertTrue(FlatRows.of(g.answer("used_by app.empty")).contains("application.yaml:14"));
+        assertTrue(
+                FlatRows.of(g.answer("used_by spring.profiles.active"))
+                        .contains("application.yaml:18  spring.profiles.active"));
+    }
+
+    @Test
+    void aFallbackYamlKeepsItsOrdinaryKeys(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/resources/application.yml",
+                """
+                version: @project.version@
+                # comment
+
+                app:
+                  name: "hello # ${app.fromQuoted}"
+                  plain: world # ${app.fromComment}
+                  broken: "unclosed ${app.fromBroken}
+                  deeper: demo
+                    ignored: ${app.fromDeep}
+                  desc: |
+                    first: skipped
+                    second: skipped
+                  folded: >
+                    folded: skipped
+                  list:
+                    - one
+                    - two
+                  next: kept
+                \tignored: x
+                ---
+                app:
+                  later: value
+                ...
+                """);
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertTrue(FlatRows.of(g.answer("used_by app.fromQuoted")).contains("application.yml:5"));
+        assertTrue(
+                FlatRows.of(g.answer("used_by app.fromComment"))
+                        .startsWith("Not found: app.fromComment"));
+        assertTrue(
+                FlatRows.of(g.answer("used_by app.fromBroken"))
+                        .startsWith("Not found: app.fromBroken"));
+        assertTrue(
+                FlatRows.of(g.answer("used_by app.fromDeep"))
+                        .startsWith("Not found: app.fromDeep"));
+        assertTrue(FlatRows.of(g.answer("used_by ignored")).startsWith("Not found: ignored"));
+        assertTrue(FlatRows.of(g.answer("used_by app.name")).contains("application.yml:5"));
+        assertTrue(FlatRows.of(g.answer("used_by app.plain")).contains("application.yml:6"));
+        assertTrue(FlatRows.of(g.answer("used_by app.first")).startsWith("Not found: app.first"));
+        assertTrue(FlatRows.of(g.answer("used_by app.folded")).startsWith("Not found: app.folded"));
+        assertTrue(FlatRows.of(g.answer("used_by app.next")).contains("application.yml:18"));
+        assertTrue(FlatRows.of(g.answer("used_by app.later")).contains("application.yml:22"));
+    }
+
     private static Grammar nested(Path root) throws Exception {
         Fixtures.write(
                 root,

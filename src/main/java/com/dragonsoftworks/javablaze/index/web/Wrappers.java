@@ -620,8 +620,8 @@ final class Wrappers {
         private void send(Sink sink, Call call, String rel, Map<String, List<String>> paths) {
             FileInfo.Fn around = call.around();
             int lead = Slots.leading(rel);
-            // a glued wrapper passed its caller's own parameter makes that caller one too
-            int slot = lead < 0 && Slots.glued(sink.template()) >= 0 ? Slots.glued(rel) : lead;
+            // a wrapper that ends in its parameter makes its caller one for that parameter too
+            int slot = lead >= 0 ? lead : Slots.glued(rel);
             Verb verb = verb(sink, call.args(), around, slot);
             boolean through =
                     sink.through() && call.own() && around != null && !around.owner().isEmpty();
