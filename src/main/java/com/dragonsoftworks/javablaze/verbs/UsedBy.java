@@ -101,6 +101,9 @@ record UsedBy(Lookup lookup) {
         }
     }
 
+    /** A web declaration to walk from at a depth; null when a use stands in none. */
+    private record Queued(WebSymbol by, int depth) {}
+
     private Resolved resolve(String target) {
         List<Route> routes = Grammar.isRoute(target) ? lookup.routesAt(target) : List.of();
         List<FMethod> methods = methodsOf(target, routes);
@@ -135,27 +138,69 @@ record UsedBy(Lookup lookup) {
             return lookup.notFound(target);
         }
         StringBuilder out = new StringBuilder();
-        if (r.routes().isEmpty()) {
-            if (r.types().size() > 1) {
-                r.types().forEach(t -> out.append(Lookup.targetRow(t.fqn, t.file.path, t.line)));
-            } else if (!r.methods().isEmpty() && !r.key()) {
-                out.append(Lookup.methodTargets(target, r.methods()));
-            }
-        } else {
-            out.append(lookup.routeTargets(r.routes()));
-        }
-        if (r.members().size() > 1 && !r.key()) {
-            r.members()
-                    .forEach(m ->
-                            out.append(
-                                    Lookup.targetRow(
-                                            m.display(), m.owner().file.path, m.member().line())));
-        }
+        targetLines(out, target, r);
         if (r.none() && webTypes.isEmpty() && web.size() > 1) {
             web.forEach(d -> out.append(Lookup.targetRow(d.name(), d.file(), d.line())));
         }
         List<FMethod> generated = generatedFor(r.members());
         Walk w = new Walk();
+        seeds(target, r, generated, w);
+        walkUp(w, max);
+        requestRows(r.routes(), w);
+        typedRows(target, w);
+        webTypeRows(target, webTypes, w);
+        pathRefRows(r.routes()::contains, 1, w);
+        r.methods().forEach(m -> handlerRequests(m, 1, max, w));
+        webUses(web, webTypes, max, w);
+        if (r.key()) {
+            keyRows(target, w);
+        }
+        List<Reach> rows = fold(w.rows);
+        rows.sort(
+                Comparator.comparingInt(Reach::depth)
+                        .thenComparing(Reach::file)
+                        .thenComparingInt(Reach::line)
+                        .thenComparing(Reach::who));
+        rows.addAll(fold(testRows(r, generated, w)));
+        if (rows.isEmpty()) {
+            unusedTarget(out, r, web);
+        }
+        Reply.sectionOrZero(out, "used_by", rows.stream().map(UsedBy::text).toList(), page);
+        return out.toString();
+    }
+
+    /** The lines that say what the typed name resolved to, where that is not plain. */
+    private void targetLines(StringBuilder out, String target, Resolved r) {
+        boolean methods = r.routes().isEmpty() && r.types().size() <= 1;
+        out.append(lookup.routeTargets(r.routes()));
+        if (r.routes().isEmpty() && r.types().size() > 1) {
+            r.types().forEach(t -> out.append(Lookup.targetRow(t.fqn, t.file.path, t.line)));
+        }
+        if (methods && !r.methods().isEmpty() && !r.key()) {
+            out.append(Lookup.methodTargets(target, r.methods()));
+        }
+        if (r.members().size() > 1 && !r.key()) {
+            r.members().forEach(m -> out.append(memberTarget(m)));
+        }
+    }
+
+    /** With no rows at all, a single target still shows where it is. */
+    private static void unusedTarget(StringBuilder out, Resolved r, List<WebSymbol> web) {
+        if (r.none() && web.size() == 1) {
+            WebSymbol d = web.get(0);
+            out.append(Lookup.targetRow(d.name(), d.file(), d.line()));
+        }
+        if (r.members().size() == 1 && r.methods().isEmpty()) {
+            out.append(memberTarget(r.members().get(0)));
+        }
+    }
+
+    private static String memberTarget(Lookup.Member m) {
+        return Lookup.targetRow(m.display(), m.owner().file.path, m.member().line());
+    }
+
+    /** The first level of the walk: the methods to walk up from and the direct rows. */
+    private void seeds(String target, Resolved r, List<FMethod> generated, Walk w) {
         w.frontier.addAll(r.methods());
         if (r.routes().isEmpty()) {
             w.named = lookup.inheritingOwners(target);
@@ -174,34 +219,25 @@ record UsedBy(Lookup lookup) {
             }
         }
         w.seen.addAll(w.frontier);
-        walkUp(w, max);
-        requestRows(r.routes(), w);
-        typedRows(target, w);
-        webTypeRows(target, webTypes, w);
-        pathRefRows(r.routes()::contains, 1, w);
-        r.methods().forEach(m -> handlerRequests(m, 1, max, w));
-        webUses(web, webTypes, max, w);
-        if (r.key()) {
-            for (ConfigKeys.Bound b : lookup.config.boundTo(target)) {
-                w.rows.add(
-                        new Reach(
-                                Lookup.rel(b.owner().file.path),
-                                b.bind().line(),
-                                Lookup.boundName(b),
-                                1,
-                                null));
-            }
-            lookup.config
-                    .linesOf(target)
-                    .forEach(l ->
-                            w.rows.add(new Reach(Lookup.rel(l.file()), l.line(), target, 1, null)));
+    }
+
+    private void keyRows(String key, Walk w) {
+        for (ConfigKeys.Bound b : lookup.config.boundTo(key)) {
+            w.rows.add(
+                    new Reach(
+                            Lookup.rel(b.owner().file.path),
+                            b.bind().line(),
+                            Lookup.boundName(b),
+                            1,
+                            null));
         }
-        List<Reach> rows = fold(w.rows);
-        rows.sort(
-                Comparator.comparingInt(Reach::depth)
-                        .thenComparing(Reach::file)
-                        .thenComparingInt(Reach::line)
-                        .thenComparing(Reach::who));
+        lookup.config
+                .linesOf(key)
+                .forEach(l -> w.rows.add(new Reach(Lookup.rel(l.file()), l.line(), key, 1, null)));
+    }
+
+    /** The users in test code, kept apart from the production rows. */
+    private List<Reach> testRows(Resolved r, List<FMethod> generated, Walk w) {
         List<Reach> tests = new ArrayList<>();
         lookup.narrowed(lookup.testCallers(r.methods()), w.named)
                 .forEach(h -> tests.add(Reach.at(h.site(), 1, "test")));
@@ -212,17 +248,7 @@ record UsedBy(Lookup lookup) {
                 .forEach(t ->
                         lookup.typeUses(List.of(t), t.simple, true)
                                 .forEach(u -> tests.add(Reach.at(u, "test"))));
-        rows.addAll(fold(tests));
-        if (rows.isEmpty() && r.none() && web.size() == 1) {
-            WebSymbol d = web.get(0);
-            out.append(Lookup.targetRow(d.name(), d.file(), d.line()));
-        }
-        if (rows.isEmpty() && r.members().size() == 1 && r.methods().isEmpty()) {
-            Lookup.Member m = r.members().get(0);
-            out.append(Lookup.targetRow(m.display(), m.owner().file.path, m.member().line()));
-        }
-        Reply.sectionOrZero(out, "used_by", rows.stream().map(UsedBy::text).toList(), page);
-        return out.toString();
+        return tests;
     }
 
     /**
@@ -343,36 +369,56 @@ record UsedBy(Lookup lookup) {
         Set<WebSymbol> seen = new HashSet<>(level);
         Map<Integer, List<WebSymbol>> byDepth = new HashMap<>();
         byDepth.put(1, level);
-        if (max > 1) {
-            // the functions that send a request the Java walk reached
-            for (Reach r : List.copyOf(w.rows)) {
-                WebSymbol by = r.depth() < max ? symbols.around(r.file(), r.line()) : null;
-                if (by != null && seen.add(by)) {
-                    byDepth.computeIfAbsent(r.depth() + 1, k -> new ArrayList<>()).add(by);
-                }
-            }
-        }
+        queueSenders(w, max, seen, byDepth);
         for (int depth = 1; depth <= max && w.rows.size() <= ROW_BUDGET; depth++) {
             for (WebSymbol t : byDepth.getOrDefault(depth, List.of())) {
                 String of =
                         targets.size() > 1 && depth == 1 ? "of " + t.file() + ":" + t.line() : null;
-                for (WebUse u : symbols.uses(t)) {
-                    String how =
-                            join(of, u.template() ? "template" : null, u.test() ? "test" : null);
-                    Reach row = new Reach(u.file(), u.line(), u.who(), depth, how, true);
-                    if (u.test()) {
-                        if (depth == 1) {
-                            w.webTests.add(row);
-                        }
-                        continue;
-                    }
-                    w.rows.add(row);
-                    WebSymbol by = depth < max ? symbols.around(u) : null;
-                    if (by != null && seen.add(by)) {
-                        byDepth.computeIfAbsent(depth + 1, k -> new ArrayList<>()).add(by);
-                    }
-                }
+                usesOf(t, depth, of, w, max).forEach(by -> queue(by, seen, byDepth));
             }
+        }
+    }
+
+    /** The functions that send a request the Java walk reached walk on from the next depth. */
+    private void queueSenders(
+            Walk w, int max, Set<WebSymbol> seen, Map<Integer, List<WebSymbol>> byDepth) {
+        Symbols symbols = lookup.index.symbols();
+        for (Reach r : List.copyOf(w.rows)) {
+            if (r.depth() < max) {
+                queue(new Queued(symbols.around(r.file(), r.line()), r.depth() + 1), seen, byDepth);
+            }
+        }
+    }
+
+    /** Adds the uses of a declaration as rows; answers what walks on at the next depth. */
+    private List<Queued> usesOf(WebSymbol t, int depth, String of, Walk w, int max) {
+        Symbols symbols = lookup.index.symbols();
+        List<Queued> onward = new ArrayList<>();
+        for (WebUse u : symbols.uses(t)) {
+            useRow(u, depth, of, w);
+            if (!u.test() && depth < max) {
+                onward.add(new Queued(symbols.around(u), depth + 1));
+            }
+        }
+        return onward;
+    }
+
+    private static void queue(
+            Queued next, Set<WebSymbol> seen, Map<Integer, List<WebSymbol>> byDepth) {
+        if (next.by() != null && seen.add(next.by())) {
+            byDepth.computeIfAbsent(next.depth(), k -> new ArrayList<>()).add(next.by());
+        }
+    }
+
+    /** A use in test code counts only for the target itself. */
+    private static void useRow(WebUse u, int depth, String of, Walk w) {
+        String how = join(of, u.template() ? "template" : null, u.test() ? "test" : null);
+        Reach row = new Reach(u.file(), u.line(), u.who(), depth, how, true);
+        if (u.test() && depth == 1) {
+            w.webTests.add(row);
+        }
+        if (!u.test()) {
+            w.rows.add(row);
         }
     }
 
@@ -498,13 +544,7 @@ record UsedBy(Lookup lookup) {
 
     /** Adds the callers of the level as rows and the walkable ones to next. */
     private void callerRows(List<FMethod> level, int depth, int max, Walk w, List<FMethod> next) {
-        List<Lookup.Hit> hits;
-        try {
-            hits = directAt(level, depth, w);
-        } catch (RuntimeException e) {
-            return;
-        }
-        for (Lookup.Hit h : hits) {
+        for (Lookup.Hit h : directAt(level, depth, w)) {
             boolean sure = Lookup.sure(h.res());
             // an unsure caller past the first level is never walked
             if (!sure && depth > 1) {

@@ -1,0 +1,89 @@
+package com.dragonsoftworks.javablaze.index;
+
+import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
+import com.dragonsoftworks.javablaze.model.Ctx;
+import com.dragonsoftworks.javablaze.model.FMethod;
+import com.dragonsoftworks.javablaze.model.Site;
+import com.dragonsoftworks.javablaze.model.TExpr;
+import com.dragonsoftworks.javablaze.model.TExpr.CallOf;
+import com.dragonsoftworks.javablaze.model.TExpr.Implicit;
+import com.dragonsoftworks.javablaze.model.TExpr.LambdaParam;
+import com.dragonsoftworks.javablaze.model.TExpr.Name;
+import com.dragonsoftworks.javablaze.model.TExpr.Super;
+import com.dragonsoftworks.javablaze.model.TExpr.This;
+import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
+import com.dragonsoftworks.javablaze.rules.JdkLambdas;
+
+import java.util.List;
+import java.util.Objects;
+
+/** Tells a receiver that holds a library value, where a by-name guess would be wrong. */
+final class LibraryValues {
+
+    private final TypeScope scope;
+    private final ExpressionTypes values;
+    private final SiteResolver resolver;
+
+    LibraryValues(TypeScope scope, ExpressionTypes values, SiteResolver resolver) {
+        this.scope = Objects.requireNonNull(scope);
+        this.values = Objects.requireNonNull(values);
+        this.resolver = Objects.requireNonNull(resolver);
+    }
+
+    /**
+     * A value a chain of calls without arguments takes out of a library type that holds no source
+     * type ({@code ex.getBindingResult().getFieldErrors().stream()}): it is no source type either.
+     */
+    boolean fromLibrary(TExpr e, Ctx ctx, int depth) {
+        if (depth > 12) {
+            return false;
+        }
+        if (e instanceof CallOf c) {
+            Site s = c.site();
+            return s.argc == 0 && !s.methodRef && libraryValue(s.recv, s.ctx, depth + 1);
+        }
+        return e instanceof Name n
+                && ctx.localAt(n.id(), n.pos()) instanceof LambdaParam p
+                && JdkLambdas.handsElements(p.call().name)
+                && p.call().argc == 1
+                && libraryValue(p.call().recv, p.call().ctx, depth + 1);
+    }
+
+    private boolean libraryValue(TExpr e, Ctx ctx, int depth) {
+        if (e instanceof Implicit
+                || e instanceof This
+                || e instanceof Super
+                || e instanceof Unknown) {
+            return false;
+        }
+        List<T> types = values.typeOf(e, ctx);
+        return types.isEmpty()
+                ? fromLibrary(e, ctx, depth)
+                : types.stream()
+                        .allMatch(t ->
+                                t.decl() == null
+                                        && t.args().isEmpty()
+                                        && t.simple() != null
+                                        && t.simple().length() > 2
+                                        && !JdkLambdas.holds(t.simple()));
+    }
+
+    /**
+     * A lambda parameter whose type the called source method writes as a library type argument
+     * ({@code Consumer<Map.Entry<K, V>>}): it names no source type, so no by-name guess.
+     */
+    boolean untypedLocal(Name n, Ctx ctx) {
+        if (!(ctx.localAt(n.id(), n.pos()) instanceof LambdaParam p)) {
+            return false;
+        }
+        List<FMethod> called = resolver.resolve(p.call()).candidates();
+        if (called.size() != 1 || p.arg() >= called.get(0).paramArgs.size()) {
+            return false;
+        }
+        List<String> args = called.get(0).paramArgs.get(p.arg());
+        String arg = p.param() < args.size() ? args.get(p.param()) : null;
+        return arg != null
+                && !WrittenTypes.allTypeVariables(List.of(new T(arg, null)), ctx.file)
+                && scope.typeInScope(arg, ctx.file, ctx.type).isEmpty();
+    }
+}

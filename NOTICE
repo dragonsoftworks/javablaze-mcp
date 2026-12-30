@@ -3,7 +3,8 @@ Copyright 2026 Dimitrios Bouzoukas (Dragon Softworks)
 
 Licensed under the Apache License, Version 2.0 (see LICENSE).
 
-The type-resolution logic in src/main/java/com/dragonsoftworks/javablaze/index/ReceiverTyping.java is ported from
+The type-resolution logic in ReceiverTyping.java and the classes it delegates to (CallTargets, MethodSearch,
+NameGuess, TypeScope), in src/main/java/com/dragonsoftworks/javablaze/index/, is ported from
 codegraph (https://github.com/colbymchenry/codegraph), MIT License, Copyright (c) 2026 Colby Mchenry. The MIT licence
 text is in THIRD-PARTY-NOTICES.md.
 

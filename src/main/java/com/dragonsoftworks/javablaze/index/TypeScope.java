@@ -1,0 +1,217 @@
+package com.dragonsoftworks.javablaze.index;
+
+import com.dragonsoftworks.javablaze.model.Ctx;
+import com.dragonsoftworks.javablaze.model.FFile;
+import com.dragonsoftworks.javablaze.model.FMethod;
+import com.dragonsoftworks.javablaze.model.FType;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+
+/** Which source types a written name can mean from one place, and how they inherit. */
+final class TypeScope {
+
+    private final SourceIndex index;
+
+    TypeScope(SourceIndex index) {
+        this.index = Objects.requireNonNull(index);
+    }
+
+    private final Map<FType, List<FType>> supersMemo = new IdentityHashMap<>();
+
+    /**
+     * javaClassInScope: own file, single import, same package, on-demand import; several equally
+     * near = all.
+     */
+    List<FType> typeInScope(String simple, FFile file, FType from) {
+        List<FType> all = index.types(simple, file);
+        if (all.isEmpty()) {
+            return List.of();
+        }
+        List<FType> enclosing = memberOfEnclosing(all, from);
+        if (!enclosing.isEmpty()) {
+            return enclosing;
+        }
+        List<FType> own = all.stream().filter(t -> t.file == file && t.outer == null).toList();
+        if (!own.isEmpty()) {
+            return own;
+        }
+        String single = file.single.get(simple);
+        if (single != null) {
+            return Optional.ofNullable(index.type(single, file)).map(List::of).orElseGet(List::of);
+        }
+        return samePackageOrDemand(all, file);
+    }
+
+    /** A candidate nested in an enclosing type or in one of its supertypes. */
+    private List<FType> memberOfEnclosing(List<FType> all, FType from) {
+        for (FType t = from; t != null; t = t.outer) {
+            List<FType> hit = nestedIn(all, t);
+            if (hit.isEmpty()) {
+                for (FType sup : supertypes(t)) {
+                    hit = nestedIn(all, sup);
+                    if (!hit.isEmpty()) {
+                        break;
+                    }
+                }
+            }
+            if (!hit.isEmpty()) {
+                return hit;
+            }
+        }
+        return List.of();
+    }
+
+    private static List<FType> nestedIn(List<FType> all, FType owner) {
+        for (FType m : all) {
+            if (m.outer == owner) {
+                return List.of(m);
+            }
+        }
+        return List.of();
+    }
+
+    private static List<FType> samePackageOrDemand(List<FType> all, FFile file) {
+        List<FType> local =
+                all.stream().filter(t -> t.outer == null && t.file.pkg.equals(file.pkg)).toList();
+        if (!local.isEmpty()) {
+            return local;
+        }
+        return all.stream()
+                .filter(t -> file.demand.contains(t.outer == null ? t.file.pkg : t.outer.fqn))
+                .toList();
+    }
+
+    /** javaSupertypesOf, resolved in the declaring file's scope. */
+    List<FType> supertypes(FType t) {
+        List<FType> hit = supersMemo.get(t);
+        if (hit != null) {
+            return hit;
+        }
+        supersMemo.put(t, List.of());
+        List<FType> out = new ArrayList<>();
+        for (int i = 0; i < t.supers.size(); i++) {
+            out.addAll(superType(t, i));
+        }
+        supersMemo.put(t, out);
+        return out;
+    }
+
+    /** A written supertype: a qualified one names its outer type first, then the nested type. */
+    private List<FType> superType(FType t, int i) {
+        String simple = t.supers.get(i);
+        String path = t.superPaths.get(i);
+        if (simple != null && path != null && path.contains(".")) {
+            // regex: splits a written dotted type name
+            List<FType> qualified = qualified(path.split("\\."), t.file, t.outer);
+            if (!qualified.isEmpty()) {
+                return qualified;
+            }
+        }
+        return typeInScope(simple, t.file, t.outer);
+    }
+
+    List<FType> qualified(String[] ids, FFile file, FType from) {
+        FType whole = index.type(String.join(".", ids), file);
+        if (whole != null) {
+            return List.of(whole);
+        }
+        List<FType> cur = typeInScope(ids[0], file, from);
+        for (int k = 1; k < ids.length && !cur.isEmpty(); k++) {
+            List<FType> next = new ArrayList<>();
+            List<FType> all = index.types(ids[k], file);
+            for (FType o : cur) {
+                // the type's own, else one it inherits
+                ancestry(o).stream()
+                        .map(a -> nestedIn(all, a))
+                        .filter(hit -> !hit.isEmpty())
+                        .findFirst()
+                        .ifPresent(next::addAll);
+            }
+            cur = next;
+        }
+        return cur.size() == 1 && ids.length > 1 ? cur : List.of();
+    }
+
+    /** The types a written name stands for there, dotted or not. */
+    List<FType> named(String name, FFile file, FType from) {
+        return name.indexOf('.') < 0
+                ? typeInScope(name, file, from)
+                // regex: splits a written dotted type name
+                : qualified(name.split("\\."), file, from);
+    }
+
+    List<FType> typeInScopeStatic(String simple, Ctx ctx) {
+        List<FType> out = new ArrayList<>(index.types(simple, ctx.file));
+        return out.size() <= 1 ? out : typeInScope(simple, ctx.file, ctx.type);
+    }
+
+    /** Type and all its source ancestors, nearest first. */
+    List<FType> ancestry(FType t) {
+        List<FType> out = new ArrayList<>();
+        Deque<FType> q = new ArrayDeque<>(List.of(t));
+        Set<FType> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        while (!q.isEmpty() && seen.size() < 40) {
+            FType x = q.poll();
+            if (seen.add(x)) {
+                out.add(x);
+                q.addAll(supertypes(x));
+            }
+        }
+        return out;
+    }
+
+    boolean isSubtype(FType sub, FType sup) {
+        return ancestry(sub).contains(sup);
+    }
+
+    /** Supertypes every class or record has, which declare no call target of the project type. */
+    private static final Set<String> IMPLICIT_OUTSIDE_SUPERS =
+            Set.of("Object", "Record", "Enum", "Serializable", "Cloneable");
+
+    /**
+     * True when a source type inherits from a type outside the sources (a library supertype whose
+     * methods have no declaration in the checkout).
+     */
+    boolean hasOutsideSuper(FType t) {
+        if (t == null) {
+            return false;
+        }
+        for (FType a : ancestry(t)) {
+            for (String s : a.supers) {
+                if (s != null
+                        && !IMPLICIT_OUTSIDE_SUPERS.contains(s)
+                        && typeInScope(s, a.file, a.outer).isEmpty()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A call on a source type that names a method no source type of its hierarchy declares, while
+     * the hierarchy inherits from a library supertype: it is a library call on the receiver type.
+     */
+    boolean librarySupertypeCall(FType t, String name) {
+        if (t == null || !hasOutsideSuper(t)) {
+            return false;
+        }
+        for (FType a : ancestry(t)) {
+            for (FMethod m : a.methods) {
+                if (m.name.equals(name)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+}

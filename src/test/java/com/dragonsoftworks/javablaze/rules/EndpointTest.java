@@ -1,9 +1,8 @@
 package com.dragonsoftworks.javablaze.rules;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.dragonsoftworks.javablaze.model.FFile;
-import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.model.Rule;
 
 import org.eclipse.jdt.internal.compiler.CompilationResult;
@@ -60,7 +59,7 @@ class EndpointTest {
     }
 
     @Test
-    void aThrowingMethodIsSkippedAndCounted() {
+    void aThrowingRuleSurfacesAsABug() {
         Rule rule = Rule.endpoint(List.of("jakarta.ws.rs.GET"), "GET", null, null, new Throwing());
         Endpoint endpoint = new Endpoint(List.of(rule), r -> false);
         CompilationResult cr =
@@ -71,14 +70,17 @@ class EndpointTest {
         td.methods = new AbstractMethodDeclaration[] {method(cr, "broken"), method(cr, "fine")};
         FFile file = new FFile("A.java");
         file.single.put("GET", "jakarta.ws.rs.GET");
-        List<Route> out = new ArrayList<>();
-        endpoint.routes(
-                td,
-                "A",
-                List.of(""),
-                new Endpoint.Source(file, new HashMap<>(), new char[0], "A.java", p -> 1),
-                new LinkedHashSet<>(),
-                out);
-        assertEquals(List.of("fine"), out.stream().map(Route::handler).toList());
+        Endpoint.Source source =
+                new Endpoint.Source(file, new HashMap<>(), new char[0], "A.java", p -> 1);
+        assertThrows(
+                IllegalStateException.class,
+                () ->
+                        endpoint.routes(
+                                td,
+                                "A",
+                                List.of(""),
+                                source,
+                                new LinkedHashSet<>(),
+                                new ArrayList<>()));
     }
 }

@@ -1,0 +1,139 @@
+package com.dragonsoftworks.javablaze.index;
+
+import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
+import com.dragonsoftworks.javablaze.model.Ctx;
+import com.dragonsoftworks.javablaze.model.FFile;
+import com.dragonsoftworks.javablaze.model.FMethod;
+import com.dragonsoftworks.javablaze.model.FType;
+import com.dragonsoftworks.javablaze.rules.support.Names;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+
+/** Turns a type as written, type arguments and type variables included, into a {@link T}. */
+final class WrittenTypes {
+
+    private final TypeScope scope;
+
+    WrittenTypes(TypeScope scope) {
+        this.scope = Objects.requireNonNull(scope);
+    }
+
+    static final String ARRAY = "[]";
+
+    static T arrayOf(List<T> elem) {
+        return new T(ARRAY, null, Collections.singletonList(elem.size() == 1 ? elem.get(0) : null));
+    }
+
+    List<T> resolveName(String simple, Ctx ctx) {
+        if (simple == null) {
+            return List.of();
+        }
+        String bound = boundOf(simple, ctx.method, ctx.type);
+        if (bound != null) {
+            return resolveName(bound, ctx);
+        }
+        if (simple.endsWith("[]")) {
+            List<T> elem = resolveName(simple.substring(0, simple.length() - 2), ctx);
+            return List.of(arrayOf(elem));
+        }
+        List<FType> decls = scope.named(simple, ctx.file, ctx.type);
+        return decls.isEmpty()
+                ? List.of(new T(Names.simple(simple), null))
+                : decls.stream().map(d -> new T(d.simple, d)).toList();
+    }
+
+    /** The types with their written type arguments resolved in the declaring scope. */
+    List<T> withArgs(List<T> types, List<String> args, FFile file, FType from) {
+        if (args.isEmpty() || types.isEmpty()) {
+            return types;
+        }
+        List<T> resolved = new ArrayList<>();
+        for (String name : args) {
+            resolved.add(argument(name, null, file, from));
+        }
+        return types.stream().map(t -> new T(t.simple(), t.decl(), resolved)).toList();
+    }
+
+    /** A type argument as written, its own arguments included; null when it names no one type. */
+    T argument(String written, FMethod method, FFile file, FType from) {
+        if (written == null || "?".equals(written)) {
+            return null;
+        }
+        if (written.endsWith("[]")) {
+            T elem = argument(written.substring(0, written.length() - 2), method, file, from);
+            return new T(ARRAY, null, Collections.singletonList(elem));
+        }
+        int open = written.indexOf('<');
+        T head = onlyType(open < 0 ? written : written.substring(0, open), method, file, from);
+        if (head == null || open < 0) {
+            return head;
+        }
+        List<T> inner = new ArrayList<>();
+        for (String part : topLevelArguments(written, open)) {
+            inner.add(argument(part, method, file, from));
+        }
+        return new T(head.simple(), head.decl(), inner);
+    }
+
+    /** The arguments between the outer angle brackets, each as written. */
+    private static List<String> topLevelArguments(String written, int open) {
+        List<String> parts = new ArrayList<>();
+        int depth = 0;
+        int start = open + 1;
+        for (int i = start; i < written.length(); i++) {
+            char c = written.charAt(i);
+            if (depth == 0 && (c == ',' || i == written.length() - 1)) {
+                parts.add(written.substring(start, i));
+                start = i + 1;
+            }
+            depth += c == '<' ? 1 : c == '>' ? -1 : 0;
+        }
+        return parts;
+    }
+
+    /** The one type a written name stands for there; a type variable stands for none. */
+    T onlyType(String name, FMethod method, FFile file, FType from) {
+        if (name == null || boundOf(name, method, from) != null) {
+            return null;
+        }
+        List<FType> d = scope.named(name, file, from);
+        if (d.size() == 1) {
+            return new T(d.get(0).simple, d.get(0));
+        }
+        return d.isEmpty() && name.length() > 2 ? new T(Names.simple(name), null) : null;
+    }
+
+    /**
+     * The bound written on a type variable in scope (the method's, then the enclosing types'), else
+     * null: a bounded type variable is typed as its bound.
+     */
+    private static String boundOf(String name, FMethod method, FType type) {
+        if (method != null && method.typeParams.containsKey(name)) {
+            return method.typeParams.get(name);
+        }
+        for (FType t = type; t != null; t = t.outer) {
+            if (t.typeParams.containsKey(name)) {
+                return t.typeParams.get(name);
+            }
+        }
+        return null;
+    }
+
+    static T typeArg(T r, int i) {
+        return i >= 0 && i < r.args().size() ? r.args().get(i) : null;
+    }
+
+    static boolean allTypeVariables(List<T> types, FFile file) {
+        // regex: matches a Java type-variable name read from the index, not code text.
+        return types.stream()
+                .allMatch(t ->
+                        t.decl() == null
+                                && t.simple() != null
+                                // an imported one is a class: URI
+                                && !file.single.containsKey(t.simple())
+                                && t.simple().matches("[A-Z][A-Z0-9]{0,2}"));
+    }
+}

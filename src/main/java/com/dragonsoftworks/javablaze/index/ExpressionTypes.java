@@ -1,0 +1,150 @@
+package com.dragonsoftworks.javablaze.index;
+
+import com.dragonsoftworks.javablaze.index.ReceiverTyping.T;
+import com.dragonsoftworks.javablaze.model.Ctx;
+import com.dragonsoftworks.javablaze.model.FType;
+import com.dragonsoftworks.javablaze.model.Site;
+import com.dragonsoftworks.javablaze.model.TExpr;
+import com.dragonsoftworks.javablaze.model.TExpr.Applied;
+import com.dragonsoftworks.javablaze.model.TExpr.Array;
+import com.dragonsoftworks.javablaze.model.TExpr.CallOf;
+import com.dragonsoftworks.javablaze.model.TExpr.Either;
+import com.dragonsoftworks.javablaze.model.TExpr.Element;
+import com.dragonsoftworks.javablaze.model.TExpr.FieldOf;
+import com.dragonsoftworks.javablaze.model.TExpr.Implicit;
+import com.dragonsoftworks.javablaze.model.TExpr.LambdaParam;
+import com.dragonsoftworks.javablaze.model.TExpr.Name;
+import com.dragonsoftworks.javablaze.model.TExpr.Named;
+import com.dragonsoftworks.javablaze.model.TExpr.QName;
+import com.dragonsoftworks.javablaze.model.TExpr.Super;
+import com.dragonsoftworks.javablaze.model.TExpr.This;
+import com.dragonsoftworks.javablaze.model.TExpr.Unknown;
+import com.dragonsoftworks.javablaze.rules.JdkLambdas;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+
+/** The static type of a written expression, as far as names reach. */
+final class ExpressionTypes {
+
+    private final SourceIndex index;
+    private final TypeScope scope;
+    private final WrittenTypes written;
+    private final FieldTypes fields;
+    private final LambdaTypes lambdas;
+    private final CallResultTypes results;
+
+    ExpressionTypes(
+            SourceIndex index,
+            TypeScope scope,
+            WrittenTypes written,
+            FieldTypes fields,
+            SiteResolver resolver) {
+        this.index = Objects.requireNonNull(index);
+        this.scope = Objects.requireNonNull(scope);
+        this.written = Objects.requireNonNull(written);
+        this.fields = Objects.requireNonNull(fields);
+        this.lambdas = new LambdaTypes(scope, written, this, resolver);
+        this.results = new CallResultTypes(scope, written, this, resolver);
+    }
+
+    /** Static type of an expression; empty = unknown. */
+    List<T> typeOf(TExpr e, Ctx ctx) {
+        if (e instanceof Implicit || e instanceof This) {
+            return List.of(new T(ctx.type.simple, ctx.type));
+        }
+        if (e instanceof Super) {
+            return scope.supertypes(ctx.type).stream().map(d -> new T(d.simple, d)).toList();
+        }
+        return switch (e) {
+            case Named n -> written.resolveName(n.simple(), ctx);
+            case Applied a ->
+                    written.withArgs(
+                            written.resolveName(a.simple(), ctx), a.args(), ctx.file, ctx.type);
+            case LambdaParam p -> lambdas.lambdaParamType(p);
+            case Name n -> nameType(n.id(), n.pos(), ctx);
+            case QName q -> qualifiedType(q, ctx);
+            case FieldOf f -> fields.fieldOf(typeOf(f.recv(), ctx), f.field());
+            case CallOf c -> results.callResultType(c.site());
+            case Element el -> elementOf(typeOf(el.array(), ctx));
+            case Array a -> List.of(WrittenTypes.arrayOf(typeOf(a.elem(), ctx)));
+            case Either x -> agreed(x, ctx);
+            default -> List.of();
+        };
+    }
+
+    /** The type both sides of a choice have, else none. */
+    private List<T> agreed(Either x, Ctx ctx) {
+        List<T> a = typeOf(x.a(), ctx);
+        return a.equals(typeOf(x.b(), ctx)) ? a : List.of();
+    }
+
+    /** What an array or a JDK collection holds. */
+    private static List<T> elementOf(List<T> of) {
+        if (of.size() != 1 || of.get(0).decl() != null) {
+            return List.of();
+        }
+        T t = of.get(0);
+        T held =
+                WrittenTypes.ARRAY.equals(t.simple())
+                        ? WrittenTypes.typeArg(t, 0)
+                        : WrittenTypes.typeArg(t, JdkLambdas.element(t.simple()));
+        return held == null ? List.of() : List.of(held);
+    }
+
+    private List<T> qualifiedType(QName q, Ctx ctx) {
+        List<T> cur = nameType(q.ids().get(0), q.pos(), ctx);
+        int i = 1;
+        if (cur.isEmpty()) {
+            // package-qualified type: longest dotted prefix that is a source type
+            for (int k = q.ids().size(); k > 1 && cur.isEmpty(); k--) {
+                FType t = index.type(String.join(".", q.ids().subList(0, k)), ctx.file);
+                if (t != null) {
+                    cur = List.of(new T(t.simple, t));
+                    i = k;
+                }
+            }
+        }
+        for (; i < q.ids().size() && !cur.isEmpty(); i++) {
+            cur = fields.fieldOf(cur, q.ids().get(i));
+        }
+        return cur;
+    }
+
+    private List<T> nameType(String id, int pos, Ctx ctx) {
+        TExpr local = ctx.localAt(id, pos);
+        if (local != null) {
+            // a local is typed from its written type or, for `var`, from what its initializer is
+            return local instanceof Unknown ? List.of() : typeOf(local, ctx);
+        }
+        for (FType t = ctx.type; t != null; t = t.outer) {
+            Optional<List<T>> f = fields.fieldTypeIn(t, id);
+            if (f.isPresent()) {
+                return f.orElseThrow();
+            }
+        }
+        for (FType o : fields.staticOwnersOf(id, ctx)) {
+            Optional<List<T>> f = fields.fieldTypeIn(o, id);
+            if (f.isPresent()) {
+                return f.orElseThrow();
+            }
+        }
+        if (!id.isEmpty() && Character.isUpperCase(id.charAt(0))) {
+            return written.resolveName(id, ctx);
+        }
+        return List.of();
+    }
+
+    /** The source types a site's receiver is statically typed as (exact declared types only). */
+    List<FType> receiverTypes(Site s) {
+        List<FType> out = new ArrayList<>();
+        for (T t : typeOf(s.recv, s.ctx)) {
+            if (t.decl() != null) {
+                out.add(t.decl());
+            }
+        }
+        return out;
+    }
+}

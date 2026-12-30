@@ -177,17 +177,7 @@ record Calls(Lookup lookup) {
                         if (q.file().equals(span.file())
                                 && span.first() <= q.line()
                                 && q.line() <= span.last()) {
-                            Route r = e.route();
-                            String to =
-                                    r.verb()
-                                            + " "
-                                            + r.path()
-                                            + (r.handler() == null
-                                                    ? ""
-                                                    : " -> "
-                                                            + Names.simple(r.owner())
-                                                            + "."
-                                                            + r.handler());
+                            String to = routeText(e.route());
                             found.add(new WebCall(q.file(), q.line(), to, depth, false));
                             sent.add(q.file() + ":" + q.line());
                         }
@@ -197,6 +187,18 @@ record Calls(Lookup lookup) {
         symbols.calls(targets, max).stream()
                 .filter(c -> !(c.generated() && sent.contains(c.file() + ":" + c.line())))
                 .forEach(found::add);
+        Reply.sectionOrZero(out, title, webRows(found), page);
+        return out.toString();
+    }
+
+    private static String routeText(Route r) {
+        String handler =
+                r.handler() == null ? "" : " -> " + Names.simple(r.owner()) + "." + r.handler();
+        return r.verb() + " " + r.path() + handler;
+    }
+
+    /** One row per callee: its first call, and the other lines of that file that call it. */
+    private static List<String> webRows(List<WebCall> found) {
         found.sort(
                 Comparator.comparingInt(WebCall::depth)
                         .thenComparing(WebCall::file)
@@ -221,8 +223,7 @@ record Calls(Lookup lookup) {
                             c.depth() > 1 ? "depth " + c.depth() : null,
                             Lookup.also(also)));
         });
-        Reply.sectionOrZero(out, title, rows, page);
-        return out.toString();
+        return rows;
     }
 
     private static Row mergeRows(Row old, Row one) {

@@ -145,11 +145,7 @@ public final class Endpoint {
             if (md.annotations == null || md instanceof ConstructorDeclaration || md.isClinit()) {
                 continue;
             }
-            try {
-                inheritedOf(md, td.annotations, s, out);
-            } catch (RuntimeException ignored) {
-                // an unreadable method hands nothing down; the other methods still count
-            }
+            inheritedOf(md, td.annotations, s, out);
         }
         return out;
     }
@@ -171,7 +167,7 @@ public final class Endpoint {
 
     /**
      * The routes of a type's methods under the given prefixes, with routes inherited by signature
-     * from its supertypes. A method whose reading throws is skipped.
+     * from its supertypes.
      */
     public void routes(
             TypeDeclaration td,
@@ -199,20 +195,20 @@ public final class Endpoint {
             if (md instanceof ConstructorDeclaration || md.isClinit()) {
                 continue;
             }
-            try {
-                method(md, td.annotations, owner, prefixes, inherited, s, seen, out);
-            } catch (RuntimeException ignored) {
-                // an unreadable method is left out; the other methods still count
-            }
+            method(md, new Declaring(td.annotations, owner, prefixes, inherited), s, seen, out);
         }
     }
 
-    private void method(
-            AbstractMethodDeclaration md,
-            Annotation[] ownerAnns,
+    /** What a method takes from the type that declares it. */
+    private record Declaring(
+            Annotation[] anns,
             String owner,
             List<String> prefixes,
-            Map<String, List<Inherited>> inherited,
+            Map<String, List<Inherited>> inherited) {}
+
+    private void method(
+            AbstractMethodDeclaration md,
+            Declaring type,
             Source s,
             Set<String> seen,
             List<Route> out) {
@@ -227,12 +223,12 @@ public final class Endpoint {
             Rule r = rule(a, s.file(), Rule.ENDPOINT);
             if (r != null
                     && !(r.inherited() && !hasBody(md))
-                    && !clientOwner(r, ownerAnns, s.file())) {
-                found.addAll(verbRoutes(a, r, md, owner, prefixes, s, seen));
+                    && !clientOwner(r, type.anns(), s.file())) {
+                found.addAll(verbRoutes(a, r, md, type.owner(), type.prefixes(), s, seen));
             }
         }
         if (!mapped && hasBody(md)) {
-            inheritedRoutes(md, inherited, owner, prefixes, s, seen, found);
+            inheritedRoutes(md, type.inherited(), type.owner(), type.prefixes(), s, seen, found);
         }
         out.addAll(found);
     }

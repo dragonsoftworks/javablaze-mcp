@@ -40,7 +40,10 @@ Stored per file and looked up by simple name:
 
 A receiver stays a written type expression (`TExpr`). `ReceiverTyping` resolves a call site or member use to at most
 one target from the receiver's written type: locals in scope, fields, parameters, imports, supertypes. Resolution runs
-at query time and is memoised per site. A lambda parameter is typed from the declared type arguments of the receiver
+at query time and is memoised per site. It is the front of the classes that do the work: `TypeScope`, `WrittenTypes`,
+`FieldTypes` and `MemberOwners` (names to types), `ExpressionTypes`, `LambdaTypes`, `CallResultTypes` and
+`LibraryResultTypes` (types of expressions), `CallTargets`, `MethodSearch`, `NameGuess` and `LibraryValues` (the target
+of a site), and `Dispatch` (overrides, overloads, bean wiring). A lambda parameter is typed from the declared type arguments of the receiver
 it is passed to (the small JDK table `rules/JdkLambdas`), else from the functional interface a project method takes
 there. A method's own type variable is read from the call's arguments: a value, a `Class`, or what a lambda gives back.
 A site with no single target stays unresolved and gives no row. A name declared in a supertype resolves up the
@@ -78,7 +81,7 @@ record Rule(String means, List<String> fqns, Set<On> on, String httpMethod,
 A rule says what an annotation means (`endpoint`, `endpoint-base`, `endpoint-path`) and where it may stand (`On`).
 `Rules.TABLES` lists the tables and fails at class load when one FQN is in two of them. One interpreter reads each
 meaning: `Endpoint` reads the three endpoint meanings, matching an annotation by written name, imports and package.
-Code shapes that are not one annotation have their own interpreter: `spring/SpringRules` (routes, `@Value` bindings),
+Code shapes that are not one annotation have their own interpreter: `spring/SpringRules` (routes, `@Value` bindings; `UnitDeclarations` gathers the types and annotations it reads),
 `SpringFunctional`, `SpringMounts`, `SpringListeners`, `Lombok` (generated members), `support/GeneratedSources`. Web:
 `web/HttpRules` (client calls), `web/ReactRouter`, `web/AngularRouter`, `web/Schemas` (schema libraries),
 `web/Fold` (folds a string expression, or gives null). A new framework is a new table; a new meaning is a new
@@ -91,7 +94,8 @@ interpreter, never a branch in the index.
 (), <> or {} do not split): one name answers as before; several answer each name under `== name`, in the asked
 order, a repeated name once, with the tool's own limits applied to each; an unknown name leaves the others
 answered, and more than 10 says so in one line and answers the first 10. `Lookup` owns target resolution and how a
-hit reads. A constructor is named `Type(A,B)`, `Type()` or `Type::new` as `Type.<init>(A,B)` is; a nested type
+hit reads; `NotFound` answers a name that resolves to nothing, with `NameRanking` and `NameDistance` choosing the
+real names it could mean. A constructor is named `Type(A,B)`, `Type()` or `Type::new` as `Type.<init>(A,B)` is; a nested type
 `Outer.Inner(A)` too, and a method that really has that name wins; type arguments written on a parameter are
 ignored. A record compact constructor takes the component types; a record without a canonical constructor and a
 class without any constructor get an implicit one at the type's line, as targets only, never as `search` rows. A
