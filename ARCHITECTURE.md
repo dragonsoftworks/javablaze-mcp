@@ -197,7 +197,9 @@ A field's users include the call sites of its Lombok getter, setter and builder 
   call is the request, one for each function it makes. A call whose path is not known at all gives none.
 - `Clients` tells what a call goes to: axios or an instance of it by name, or a field. A field is a client by its type
   (`HttpClient`, `AxiosInstance`) or by its value: `axios.create(...)`, an instance, or a constructor parameter, which
-  holds what `super(...)`, the code that makes the class, or its default gives it. A base that is not found is left out.
+  holds what `super(...)`, the code that makes the class, or its default gives it. A base that is not found is left out;
+  but an instance whose `baseURL` is a constructor parameter that nothing gives a readable value sends nothing, and so
+  does a function parameter typed `AxiosInstance`, whose base is not known.
 - A route matches when the verb and segment count agree and no literal segment faces a different literal. The route
   with the most agreeing literal segments wins. Routes of one verb and path that tie are all joined; a tie between
   different paths gives no edge.
