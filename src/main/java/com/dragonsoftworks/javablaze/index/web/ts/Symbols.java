@@ -15,10 +15,12 @@ import org.jspecify.annotations.Nullable;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -72,6 +74,7 @@ public final class Symbols {
     private final Components components;
     private final Uses uses;
     private @Nullable List<WebSymbol> declared;
+    private @Nullable Set<String> listed;
     private @Nullable List<UiRoute> screens;
 
     public Symbols(Syntax syntax, Path root, List<String> files, List<String> tests) {
@@ -186,6 +189,21 @@ public final class Symbols {
         }
     }
 
+    /** Whether a name node is a member declaration that search lists. */
+    boolean listed(Node name, String member) {
+        if (listed == null) {
+            Set<String> keys = new HashSet<>();
+            for (WebSymbol d : declared()) {
+                int dot = d.name().lastIndexOf('.');
+                if (dot > 0) {
+                    keys.add(d.file() + "\0" + d.line() + "\0" + d.name().substring(dot + 1));
+                }
+            }
+            listed = keys;
+        }
+        return listed.contains(name.source.path + "\0" + name.line + "\0" + member);
+    }
+
     /** Whether a declaration stands in test code. */
     public boolean test(WebSymbol d) {
         return project.test(d.file());
@@ -220,7 +238,7 @@ public final class Symbols {
         while (leaf.first() != null) {
             leaf = leaf.first();
         }
-        return named(file, Uses.who(leaf));
+        return named(file, uses.who(leaf));
     }
 
     /** The member of a top-level class that starts last at or before a line, else the whole. */
@@ -317,13 +335,13 @@ public final class Symbols {
 
     /** What the code of declarations calls, and what that calls, down to a depth. */
     public synchronized List<WebCall> calls(List<WebSymbol> targets, int max) {
-        return new Callees(project, types).walk(nodes(targets), max).calls();
+        return new Callees(project, types, uses).walk(nodes(targets), max).calls();
     }
 
     /** The lines of the declarations a walk of calls enters, by depth. */
     public synchronized Map<WebSpan, Integer> entered(List<WebSymbol> targets, int max) {
         Map<WebSpan, Integer> out = new LinkedHashMap<>();
-        new Callees(project, types)
+        new Callees(project, types, uses)
                 .walk(nodes(targets), max)
                 .reached()
                 .forEach(r -> out.putIfAbsent(r.span(), r.depth()));
@@ -383,7 +401,7 @@ public final class Symbols {
 
     /** The lines of each declaration, its comment and decorators included. */
     public synchronized List<WebSpan> spans(WebSymbol target) {
-        Callees c = new Callees(project, types);
+        Callees c = new Callees(project, types, uses);
         return nodes(List.of(target)).stream().map(n -> c.span(target.name(), n)).toList();
     }
 

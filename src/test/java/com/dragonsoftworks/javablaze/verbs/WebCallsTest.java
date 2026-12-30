@@ -346,4 +346,99 @@ class WebCallsTest {
         String calls = FlatRows.of(g.answer("calls LogComponent.ngOnInit"));
         assertTrue(calls.contains("LoggedStore.log"), calls);
     }
+
+    @Test
+    void callsInUnlistedObjectMembersAreHeldByTheDeclarationAround(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"@tanstack/react-query\": \"5.0.0\" } }");
+        Fixtures.write(
+                root,
+                "web/src/a.tsx",
+                "import { useMutation } from '@tanstack/react-query';\n"
+                    + "export function save(x: string) { return x; }\n"
+                    + "export function useSave() { return useMutation({ mutationFn: (x: string) =>"
+                    + " save(x), onSuccess() { done(); } }); }\n"
+                    + "export function done() {}\n"
+                    + "export function useForm() { const submit = () => save('s'); return { submit,"
+                    + " reset() { done(); } }; }\n"
+                    + "export function Page() { const m = useSave(); const f = useForm();"
+                    + " f.reset(); return <button onClick={() => m.mutate('q')}>x</button>; }\n"
+                    + "export const columns = [{ id: 'a', cell: () => save('c') }];\n"
+                    + "export const handlers = { click: () => save('h') };\n"
+                    + "export function App() { return <Page />; }\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String done = FlatRows.of(g.answer("used_by done depth 3"));
+        assertTrue(done.contains("web/src/a.tsx:3  useSave\n"), done);
+        assertTrue(done.contains("web/src/a.tsx:5  useForm\n"), done);
+        assertTrue(done.contains("web/src/a.tsx:6  Page  [depth 2]"), done);
+        assertTrue(done.contains("web/src/a.tsx:9  App  [depth 3]"), done);
+        assertFalse(done.contains("onSuccess"), done);
+        assertFalse(done.contains("reset"), done);
+        String save = FlatRows.of(g.answer("used_by save"));
+        assertTrue(save.contains("web/src/a.tsx:3  useSave\n"), save);
+        assertTrue(save.contains("web/src/a.tsx:7  columns\n"), save);
+        assertTrue(save.contains("web/src/a.tsx:8  handlers.click"), save);
+        assertFalse(save.contains("mutationFn"), save);
+        assertFalse(save.contains("columns.cell"), save);
+    }
+
+    @Test
+    void callsInAStoreOrObjectAreHeldBySearchableMembers(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"@angular/core\": \"20.0.0\","
+                        + " \"@ngrx/signals\": \"20.0.0\" } }");
+        Fixtures.write(
+                root,
+                "web/src/state.ts",
+                "export interface CartState { lines: string[]; busy: boolean }\n"
+                        + "export const initialState: CartState = { lines: [], busy: false };\n");
+        Fixtures.write(
+                root,
+                "web/src/feature.ts",
+                "import { signalStoreFeature, withMethods, withState } from '@ngrx/signals';\n"
+                        + "export function withLog() { return"
+                        + " signalStoreFeature(withState({ logs: 0 }), withMethods(() => ({ log()"
+                        + " { audit(); } }))); }\n"
+                        + "export const withPager = () => signalStoreFeature(withState({ pageNo:"
+                        + " 1 }));\n"
+                        + "export function audit() {}\n");
+        Fixtures.write(
+                root,
+                "web/src/store.ts",
+                "import { signalStore, withMethods, withState, withProps, withHooks } from"
+                    + " '@ngrx/signals';\n"
+                    + "import { inject } from '@angular/core';\n"
+                    + "import { initialState } from './state';\n"
+                    + "import { withLog, withPager } from './feature';\n"
+                    + "export class Api { send() {} }\n"
+                    + "export function save(x: string) { return x; }\n"
+                    + "export const CartStore = signalStore(withState(initialState), withProps(()"
+                    + " => ({ api: inject(Api) })), withLog(), withPager(),\n"
+                    + "  withMethods(({ api, ...store }) => ({ add(x: string) { save(x);"
+                    + " api.send(); }, clear: () => { save(''); } })),\n"
+                    + "  withHooks({ onInit() { save('i'); } }));\n"
+                    + "export const plain = { run() { save('p'); }, deep: { go() { save('d'); } }"
+                    + " };\n"
+                    + "export function outer() { const o = { inner() { save('o'); } }; return o;"
+                    + " }\n"
+                    + "export function opts() { const o = { onClick: save }; return o; }\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String save = FlatRows.of(g.answer("used_by save"));
+        assertTrue(save.contains("web/src/store.ts:8  CartStore.add"), save);
+        assertTrue(save.contains("web/src/store.ts:8  CartStore.clear"), save);
+        assertTrue(save.contains("web/src/store.ts:9  CartStore\n"), save);
+        assertTrue(save.contains("web/src/store.ts:10  plain\n"), save);
+        assertTrue(save.contains("web/src/store.ts:10  plain.run"), save);
+        assertTrue(save.contains("web/src/store.ts:11  outer\n"), save);
+        assertTrue(save.contains("web/src/store.ts:12  opts\n"), save);
+        assertFalse(save.contains("onInit"), save);
+        assertFalse(save.contains("plain.deep"), save);
+        assertFalse(save.contains("outer.inner"), save);
+        assertFalse(save.contains("opts.onClick"), save);
+    }
 }
