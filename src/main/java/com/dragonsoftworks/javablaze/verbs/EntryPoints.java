@@ -92,9 +92,21 @@ record EntryPoints(Lookup lookup) {
                         lookup.index.web().uiRoutes().stream(),
                         lookup.index.symbols().screens().stream())
                 .sorted(Comparator.comparing(UiRoute::file).thenComparingInt(UiRoute::line))
-                .map(u -> Lookup.row(u.file(), u.line(), u.path() + " -> " + u.component()))
+                .map(EntryPoints::uiRow)
                 .filter(row -> row.flat().contains(substring))
                 .toList();
+    }
+
+    private static Reply.Row uiRow(UiRoute u) {
+        List<String> tags = new ArrayList<>();
+        if (!u.guards().isEmpty()) {
+            tags.add("guard " + String.join(", ", u.guards()));
+        }
+        if (u.notMounted()) {
+            tags.add("not mounted");
+        }
+        return Lookup.row(
+                u.file(), u.line(), u.path() + " -> " + u.component(), tags.toArray(String[]::new));
     }
 
     private static void group(StringBuilder out, String label, List<Reply.Row> rows, int page) {
