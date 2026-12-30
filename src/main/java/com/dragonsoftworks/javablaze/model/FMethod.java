@@ -79,6 +79,12 @@ public final class FMethod {
     /** On a constructor with {@code @Builder}: the generated {@code build()} that calls it. */
     public FMethod builtBy;
 
+    /**
+     * The value an annotation member declares after {@code default}, as {@link Marker} holds
+     * values; null when it declares none.
+     */
+    public List<String> defaultValue;
+
     public int line;
 
     /** The first and last source line of the declaration; 0 for a generated member. */

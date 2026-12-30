@@ -188,27 +188,35 @@ final class Qualifiers {
         members.addAll(other.keySet());
         Match all = Match.YES;
         for (String member : members) {
-            List<String> x = of.get(member);
-            List<String> y = other.get(member);
-            // a member left out has its default
+            FMethod declared = member(a.type(), member);
+            List<String> byDefault = declared == null ? null : declared.defaultValue;
+            List<String> x = of.getOrDefault(member, byDefault);
+            List<String> y = other.getOrDefault(member, byDefault);
             all =
                     all.and(
                             x == null || y == null
                                     ? Match.MAYBE
-                                    : sameValues(x, y, mayBeConstant(a.type(), member)));
+                                    : sameValues(x, y, mayBeConstant(declared)));
         }
         return all;
     }
 
-    /** Whether the value of a member may be written by the name of a constant that holds it. */
-    private static boolean mayBeConstant(FType annotation, String member) {
+    private static @Nullable FMethod member(FType annotation, String name) {
         for (FMethod m : annotation.methods) {
-            if (m.name.equals(member) && m.ret != null) {
-                String type = m.ret.replace("[]", "");
-                return "String".equals(type) || Primitives.is(type);
+            if (m.name.equals(name) && m.ret != null) {
+                return m;
             }
         }
-        return true;
+        return null;
+    }
+
+    /** Whether the value of a member may be written by the name of a constant that holds it. */
+    private static boolean mayBeConstant(@Nullable FMethod member) {
+        if (member == null) {
+            return true;
+        }
+        String type = member.ret.replace("[]", "");
+        return "String".equals(type) || Primitives.is(type);
     }
 
     private static Match sameValues(List<String> a, List<String> b, boolean constants) {
