@@ -20,6 +20,11 @@ public interface Bean {
         public Optional<Bean> type() {
             return holder.typeOf(this);
         }
+
+        /** As #type, but what a collection, a map or another library type holds. */
+        public Optional<Bean> held() {
+            return holder.heldBy(this);
+        }
     }
 
     /** A method and the bean that declares it. */
@@ -53,4 +58,7 @@ public interface Bean {
 
     /** The type of a property the type itself declares; of an array, its element. */
     Optional<Bean> typeOf(Property property);
+
+    /** As #typeOf, but what a collection, a map or another library type holds. */
+    Optional<Bean> heldBy(Property property);
 }

@@ -122,9 +122,11 @@ public final class SpringData {
                 .toList();
     }
 
-    /** Whether a method is a derived query: a repository method name and not annotated Query. */
+    /**
+     * Whether a method is a derived query: named as one, without a body and not annotated Query.
+     */
     public static boolean derived(FMethod method) {
-        if (method == null || method.name == null || "<init>".equals(method.name)) {
+        if (method == null || method.name == null || !method.isAbstract) {
             return false;
         }
         for (String a : method.annotationLines.keySet()) {
@@ -227,14 +229,14 @@ public final class SpringData {
             if (match.prop.member() != null) {
                 out.add(new Step(match.prop.owner(), match.prop.member()));
             }
-            left = left.substring(match.length);
+            left = afterProperty(left, match);
             if (left.isEmpty() || startsOperator(left)) {
                 break;
             }
-            if (match.prop.type().isEmpty()) {
+            if (match.prop.held().isEmpty()) {
                 break;
             }
-            cur = match.prop.type().orElseThrow();
+            cur = match.prop.held().orElseThrow();
         }
         return out;
     }
@@ -261,16 +263,22 @@ public final class SpringData {
             if (match.prop.member() != null) {
                 out.add(new Step(match.prop.owner(), match.prop.member()));
             }
-            left = left.substring(match.length);
+            left = afterProperty(left, match);
             if (left.isEmpty() || left.startsWith("Asc") || left.startsWith("Desc")) {
                 continue;
             }
-            if (match.prop.type().isEmpty()) {
+            if (match.prop.held().isEmpty()) {
                 break;
             }
-            cur = match.prop.type().orElseThrow();
+            cur = match.prop.held().orElseThrow();
         }
         return out;
+    }
+
+    /** What follows a property; an underscore may mark where the next one of the path begins. */
+    private static String afterProperty(String left, Match match) {
+        String rest = left.substring(match.length);
+        return rest.startsWith("_") ? rest.substring(1) : rest;
     }
 
     private static boolean startsOperator(String left) {

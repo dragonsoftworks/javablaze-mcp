@@ -102,6 +102,33 @@ class UsedByTestsTest {
     }
 
     @Test
+    void aDerivedQueryReadsWhatACollectionHoldsAndHasNoBody(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/p/User.java",
+                "package p; import java.util.*;\n"
+                    + "class User { List<Role> roles; Map<String, Group> groups; String mail; }\n"
+                    + "class Role { String name; }\n"
+                    + "class Group { String label; }");
+        Fixtures.write(
+                root,
+                "src/main/java/p/UserRepo.java",
+                "package p; import org.springframework.data.jpa.repository.*;\n"
+                        + "interface UserRepo extends JpaRepository<User, Long> {\n"
+                        + "  java.util.List<User> findByRolesName(String n);\n"
+                        + "  boolean existsByGroupsLabel(String l);\n"
+                        + "  long countByRoles_NameOrderByGroups_LabelAsc(String n);\n"
+                        + "  default User findByMail(String m) { return null; }\n"
+                        + "}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertTrue(g.answer("used_by Role.name").contains("UserRepo.findByRolesName"));
+        assertTrue(g.answer("used_by Group.label").contains("UserRepo.existsByGroupsLabel"));
+        assertTrue(g.answer("used_by Role.name").contains("UserRepo.countByRoles_Name"));
+        assertTrue(g.answer("used_by Group.label").contains("UserRepo.countByRoles_Name"));
+        assertFalse(g.answer("used_by User.mail").contains("findByMail"));
+    }
+
+    @Test
     void aDerivedQueryUsesTheEntityFieldByName(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,

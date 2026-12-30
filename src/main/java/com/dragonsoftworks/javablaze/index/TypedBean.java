@@ -8,6 +8,7 @@ import com.dragonsoftworks.javablaze.model.FType;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
@@ -170,11 +171,30 @@ final class TypedBean implements Bean {
 
     @Override
     public Optional<Bean> typeOf(Property property) {
-        FMethod accessor = property.accessor();
-        if (accessor != null) {
-            return accessor.params.isEmpty() ? returned(accessor) : parameter(accessor, 0);
+        return typing.only(types(property));
+    }
+
+    @Override
+    public Optional<Bean> heldBy(Property property) {
+        List<T> types = types(property);
+        // the elements of a collection and the values of a map are the last type argument
+        while (types.size() == 1
+                && types.get(0) != null
+                && types.get(0).decl() == null
+                && !types.get(0).args().isEmpty()) {
+            types = Collections.singletonList(types.get(0).args().getLast());
         }
-        return typing.fields.fieldTypeIn(self, property.member().name()).flatMap(typing::only);
+        return typing.only(types);
+    }
+
+    private List<T> types(Property property) {
+        FMethod accessor = property.accessor();
+        if (accessor == null) {
+            return typing.fields.fieldTypeIn(self, property.member().name()).orElseGet(List::of);
+        }
+        return accessor.params.isEmpty()
+                ? types(accessor.ret, accessor.retArgs, accessor)
+                : types(accessor, 0);
     }
 
     @Override
