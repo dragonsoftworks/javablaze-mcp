@@ -223,17 +223,21 @@ public final class Syntax {
             }
             return List.copyOf(out);
         } catch (LinkageError e) {
-            // UnsatisfiedLinkError, or the class-init error after it: no native on this platform
-            off.compareAndSet(
-                    null,
-                    "no native for "
-                            + System.getProperty("os.name").toLowerCase(Locale.ROOT)
-                            + "-"
-                            + System.getProperty("os.arch"));
+            turnOff();
             return List.of();
         } catch (TSException | IllegalStateException | IndexOutOfBoundsException e) {
             return List.of();
         }
+    }
+
+    private void turnOff() {
+        // UnsatisfiedLinkError, or the class-init error after it: no native on this platform
+        off.compareAndSet(
+                null,
+                "no native for "
+                        + System.getProperty("os.name").toLowerCase(Locale.ROOT)
+                        + "-"
+                        + System.getProperty("os.arch"));
     }
 
     /** What a walk over a whole tree is told: a node opens, its children follow, it closes. */
@@ -273,7 +277,10 @@ public final class Syntax {
                         visitor);
             }
             return true;
-        } catch (LinkageError | TSException | IllegalStateException | IndexOutOfBoundsException e) {
+        } catch (LinkageError e) {
+            turnOff();
+            return false;
+        } catch (TSException | IllegalStateException | IndexOutOfBoundsException e) {
             return false;
         }
     }
