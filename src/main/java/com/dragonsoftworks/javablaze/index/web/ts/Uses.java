@@ -616,18 +616,20 @@ final class Uses {
     }
 
     /** The class member or top-level declaration around a node, or the file's name. */
-    static String who(Node n) {
+    String who(Node n) {
         if (n.source.component != null) {
             return n.source.component.textAt("name");
         }
         String member = "";
         String top = "";
         for (Node p = n; p != null; p = p.parent) {
+            String owned = memberOf(p, n);
+            if (owned != null) {
+                member = owned;
+                continue;
+            }
             Node name = p.get("name");
-            boolean inClass = p.parent != null && p.parent.is("class_body", "interface_body");
-            if (inClass && name != null) {
-                member = Scopes.nameText(name);
-            } else if (name != null && namesTop(p, name)) {
+            if (name != null && namesTop(p, name)) {
                 top = name.text;
             }
         }
@@ -636,6 +638,41 @@ final class Uses {
             return f.substring(f.lastIndexOf('/') + 1);
         }
         return member.isEmpty() ? top : top + "." + member;
+    }
+
+    /** The listed member a node declares in a class, interface or object, or null. */
+    private @Nullable String memberOf(Node p, Node n) {
+        if (p.parent == null) {
+            return null;
+        }
+        Node name;
+        if (p.parent.is("class_body", "interface_body")) {
+            name = p.get("name");
+        } else if (p.parent.is("object")) {
+            if (p.is("method_definition")) {
+                name = p.get("name");
+            } else if (p.is("pair") && holdsFunction(p, n)) {
+                name = p.get("key");
+            } else {
+                return null;
+            }
+        } else {
+            return null;
+        }
+        if (name == null) {
+            return null;
+        }
+        String owned = Scopes.nameText(name);
+        return symbols.listed(name, owned) ? owned : null;
+    }
+
+    /** Whether a pair's value is a function that holds a node. */
+    private static boolean holdsFunction(Node pair, Node n) {
+        Node value = pair.get("value");
+        return value != null
+                && value.is("arrow_function", "function_expression")
+                && value.start <= n.start
+                && n.end <= value.end;
     }
 
     /** Whether a node with this name declares a top-level name. */

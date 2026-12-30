@@ -187,32 +187,103 @@ final class Library {
                     Types.ext("Observable", Types.unwrap(types.returnedBy(args, 0), "Observable"));
             case "merge", "concat", "race" -> observable(first);
             case "untracked", "runInInjectionContext" -> ran(types, args, first);
-            case SignalStore.STORE -> store(call);
+            case SignalStore.STORE -> store(types, call);
             default -> react(types, name, args, typed, first);
         };
     }
 
     /** The members a signal store gathers from the feature calls it is built with. */
-    private static @Nullable Ty store(Node call) {
+    private static @Nullable Ty store(Types types, Node call) {
         List<Node> members = new ArrayList<>();
-        for (Node arg : Types.arguments(call)) {
+        addFeatures(types, Types.arguments(call), members, 0);
+        if (members.isEmpty()) {
+            return null;
+        }
+        return new Ty.Group(ownerOf(call), List.copyOf(members));
+    }
+
+    private static Node ownerOf(Node call) {
+        return call.parent != null && call.parent.is("variable_declarator") ? call.parent : call;
+    }
+
+    private static void addFeatures(Types types, List<Node> args, List<Node> out, int depth) {
+        if (depth > Types.DEPTH) {
+            return;
+        }
+        for (Node arg : args) {
             Node fn = arg.is("call_expression") ? arg.get("function") : null;
             if (fn == null || !fn.is("identifier")) {
                 continue;
             }
             String name = fn.text;
             if (SignalStore.STATE.contains(name)) {
-                Types.arguments(arg).forEach(a -> addObject(a, members));
+                Types.arguments(arg).forEach(a -> addState(types, a, out));
             } else if (SignalStore.COMPUTED.contains(name) || SignalStore.METHODS.contains(name)) {
-                Types.arguments(arg).forEach(a -> addReturned(a, members));
+                Types.arguments(arg).forEach(a -> addReturned(a, out));
+            } else {
+                addProjectFeature(types, fn, out, depth);
             }
         }
-        if (members.isEmpty()) {
-            return null;
+    }
+
+    /** The members a project function's returned {@code signalStoreFeature} calls give. */
+    private static void addProjectFeature(Types types, Node fn, List<Node> out, int depth) {
+        if (!(types.of(fn) instanceof Ty.Fn f)) {
+            return;
         }
-        Node owner =
-                call.parent != null && call.parent.is("variable_declarator") ? call.parent : call;
-        return new Ty.Group(owner, List.copyOf(members));
+        Node body = f.node().get("body");
+        if (body == null) {
+            return;
+        }
+        List<Node> returns = new ArrayList<>();
+        if (body.is("statement_block")) {
+            Types.returns(body, returns);
+        } else {
+            returns.add(body);
+        }
+        for (Node r : returns) {
+            Node expr = unwrap(r);
+            if (expr == null || !expr.is("call_expression")) {
+                continue;
+            }
+            Node call = expr.get("function");
+            if (call != null && call.is("identifier") && SignalStore.FEATURE.equals(call.text)) {
+                addFeatures(types, Types.arguments(expr), out, depth + 1);
+            }
+        }
+    }
+
+    /**
+     * The members a state feature holds: from an object, a constant or a function returning one.
+     */
+    private static void addState(Types types, Node n, List<Node> out) {
+        addState(types, types.of(n), out, 0);
+    }
+
+    private static void addState(Types types, @Nullable Ty t, List<Node> out, int depth) {
+        if (t == null || depth > Types.DEPTH) {
+            return;
+        }
+        switch (t) {
+            case Ty.Union u -> u.of().forEach(x -> addState(types, x, out, depth + 1));
+            case Ty.Group g -> out.addAll(g.decls());
+            case Ty.Inst i -> addInstanceState(types, i, out, depth);
+            case Ty.Obj o -> {
+                if (o.node().is("object", "object_type")) {
+                    out.addAll(Scopes.members(o.node()));
+                }
+            }
+            case Ty.Fn f -> addState(types, types.returned(f), out, depth + 1);
+            default -> {}
+        }
+    }
+
+    private static void addInstanceState(Types types, Ty.Inst i, List<Node> out, int depth) {
+        out.addAll(Scopes.members(i.decl()));
+        Map<String, Ty> env = WrittenTypes.environment(i.decl(), i.args());
+        for (Types.Base b : types.bases(i.decl(), env, false)) {
+            addState(types, new Ty.Inst(b.decl(), b.args()), out, depth + 1);
+        }
     }
 
     private static void addObject(Node n, List<Node> out) {
@@ -324,6 +395,10 @@ final class Library {
     /** What a library function hands to the callback at a place. */
     static @Nullable Ty libraryArgument(
             Types types, String name, Node call, List<Node> args, int at) {
+        if (at == 0
+                && (SignalStore.COMPUTED.contains(name) || SignalStore.METHODS.contains(name))) {
+            return membersBefore(types, call);
+        }
         List<Ty> given = types.typeArguments(call);
         return switch (name) {
             case "signal", "input", "model" -> at == 0 && !given.isEmpty() ? given.get(0) : null;
@@ -333,6 +408,27 @@ final class Library {
             case "of" -> given.isEmpty() ? null : given.get(0);
             default -> null;
         };
+    }
+
+    /** The store members gathered by the feature calls before this call. */
+    private static @Nullable Ty membersBefore(Types types, Node call) {
+        Node arguments = call.parent;
+        if (arguments == null
+                || arguments.parent == null
+                || !arguments.parent.is("call_expression")) {
+            return null;
+        }
+        Node owner = arguments.parent;
+        Node fn = owner.get("function");
+        if (fn == null
+                || !fn.is("identifier")
+                || !SignalStore.STORE.equals(fn.text) && !SignalStore.FEATURE.equals(fn.text)) {
+            return null;
+        }
+        List<Node> args = Types.arguments(owner);
+        List<Node> members = new ArrayList<>();
+        addFeatures(types, args.subList(0, args.indexOf(call)), members, 0);
+        return members.isEmpty() ? null : callback(new Ty.Group(ownerOf(owner), members));
     }
 
     private static Ty linkedOptions(Types types, List<Node> args) {

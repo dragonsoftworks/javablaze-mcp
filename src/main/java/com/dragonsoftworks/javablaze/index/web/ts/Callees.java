@@ -19,10 +19,12 @@ final class Callees {
 
     private final Project project;
     private final Types types;
+    private final Uses uses;
 
-    Callees(Project project, Types types) {
+    Callees(Project project, Types types, Uses uses) {
         this.project = Objects.requireNonNull(project);
         this.types = Objects.requireNonNull(types);
+        this.uses = Objects.requireNonNull(uses);
     }
 
     /** The calls and the walked declarations of a question. */
@@ -129,7 +131,7 @@ final class Callees {
             Node d = m.decls().get(m.decls().size() - 1);
             Node owner = m.owner().get("name");
             Target t =
-                    new Target(d, (owner == null ? Uses.who(m.owner()) : owner.text) + "." + name);
+                    new Target(d, (owner == null ? uses.who(m.owner()) : owner.text) + "." + name);
             if (!out.contains(t)) {
                 out.add(t);
             }
