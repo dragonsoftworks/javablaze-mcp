@@ -31,6 +31,8 @@ final class Requests {
     /** What a name is as the value of a property: written out, or the shorthand. */
     private static final Set<String> NAMES = Set.of("identifier", "shorthand_property_identifier");
 
+    private static final String UNDEFINED = "undefined";
+
     private final Syntax syntax;
     private final Resolve resolve;
     private final Path root;
@@ -145,7 +147,10 @@ final class Requests {
             String file, FileInfo info, Map<String, WebNode> call, Map<Integer, String> typed) {
         WebNode fn = call.containsKey("fn") ? call.get("fn") : call.get("span_fn");
         WebNode word = call.get("verb");
-        WebNode arg = call.get("url");
+        WebNode arg = given(call.get("url"));
+        if (arg == null) {
+            return List.of();
+        }
         WebNode stated = call.get("rm");
         boolean config = "object".equals(arg.kind());
         FileInfo.Fn around = info.enclosing(fn.start());
@@ -173,6 +178,24 @@ final class Requests {
             }
         }
         return Classes.kept(running, out);
+    }
+
+    /**
+     * The URL or config an argument gives: itself, or what a function returns, where a side that is
+     * {@code undefined} sends nothing; null when that cannot be read.
+     */
+    private static @Nullable WebNode given(WebNode argument) {
+        FileInfo.Function made = FileInfo.function(argument);
+        if (made == null) {
+            return argument;
+        }
+        WebNode at = made.body() == null ? null : Fold.unwrap(made.body());
+        if (at == null || !"ternary_expression".equals(at.kind())) {
+            return at;
+        }
+        WebNode one = Fold.unwrap(at.child("consequence"));
+        WebNode other = Fold.unwrap(at.child("alternative"));
+        return UNDEFINED.equals(other.text()) ? one : UNDEFINED.equals(one.text()) ? other : at;
     }
 
     /** The paths among these, each once: two that differ in their query are one request. */
@@ -249,7 +272,8 @@ final class Requests {
             return false;
         }
         List<String> params = around == null ? List.of() : around.params();
-        boolean config = "object".equals(call.get("url").kind());
+        WebNode arg = given(call.get("url"));
+        boolean config = arg != null && "object".equals(arg.kind());
         WebNode stated = call.get("rm");
         int opts =
                 stated == null
@@ -305,7 +329,7 @@ final class Requests {
 
     /** What states a call's options: its config object, or the argument after the URL. */
     private static @Nullable WebNode options(Map<String, WebNode> call, boolean config) {
-        return config ? call.get("url") : call.get("opts");
+        return config ? given(call.get("url")) : call.get("opts");
     }
 
     /**

@@ -270,6 +270,40 @@ class ClientsTest {
                 typed("src/base.ts", "src/orders.ts", "src/environment.ts"));
     }
 
+    @Test
+    void anHttpResourceSendsWhatItsFunctionGives() throws Exception {
+        write(
+                "src/page.ts",
+                """
+                import { httpResource } from '@angular/common/http';
+                import { signal } from '@angular/core';
+                export class Page {
+                  id = signal(1);
+                  orders = httpResource<Order[]>(() => '/api/orders');
+                  one = httpResource<Order>(() => `/api/orders/${this.id()}`);
+                  found = httpResource<Order[]>(() => ({ url: '/api/find', method: 'POST' }));
+                  asked = httpResource<Order[]>(() => ({ url: '/api/asked', params: { q: 1 } }));
+                  maybe = httpResource<Order>(() => (this.id() ? '/api/maybe' : undefined));
+                  block = httpResource<Order>(() => { return '/api/block'; });
+                  either = httpResource<Order>(() => this.id() ? { url: '/api/either' } : undefined);
+                  text = httpResource.text(() => '/api/text');
+                  other = resource(() => '/api/no');
+                }
+                """);
+        write("src/own.ts", "function httpResource(f) {}\nhttpResource(() => '/api/no');\n");
+        assertEquals(
+                List.of(
+                        "GET /api/asked src/page.ts:8  Order",
+                        "GET /api/block src/page.ts:10  Order",
+                        "GET /api/either src/page.ts:11  Order",
+                        "GET /api/maybe src/page.ts:9  Order",
+                        "GET /api/orders src/page.ts:5  Order",
+                        "GET /api/orders/{} src/page.ts:6  Order",
+                        "GET /api/text src/page.ts:12  null",
+                        "POST /api/find src/page.ts:7  Order"),
+                typed("src/page.ts", "src/own.ts"));
+    }
+
     private List<String> typed(String... files) {
         return WebIndex.build(Syntax.standard(), root, List.of(files)).requests().stream()
                 .map(r ->

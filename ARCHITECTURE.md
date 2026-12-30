@@ -246,7 +246,7 @@ recorded in `corpus/LIMITS.md`. Plain `mvn verify` never runs it.
   several is unresolved.
 - A path or constant that is neither a literal nor a same-file or imported constant gives no route.
 - Generated sources are read when their folder is kept by the ignore rules.
-- Web: `fetch`, `axios` and Angular client calls, React Router and Angular route tables; no dynamic URLs; no Next.js file routes; no Vue.
+- Web: `fetch`, `axios`, Angular client and `httpResource` calls, React Router and Angular route tables; no dynamic URLs; no Next.js file routes; no Vue.
 - Angular guards are named, not judged; one that cannot be read, or a spread that may hold one, prints `unread`.
 - `search @Name` matches an annotation as it is written: the simple name, or the full name only where the code has it.
 - Test files give callers and type users, tagged `[test]`. A name only Java test code has is resolved on test types by

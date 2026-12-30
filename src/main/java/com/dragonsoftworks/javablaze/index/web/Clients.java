@@ -109,7 +109,9 @@ final class Clients {
     List<String> of(String file, Map<String, WebNode> call, ClassFacts.@Nullable Type self) {
         if (!call.containsKey("verb")) {
             WebNode fn = call.get("fn");
-            return HttpRules.FETCH.equals(fn.text()) ? HERE : named(file, fn.text(), fn.start());
+            return HttpRules.FETCH.equals(fn.text()) || isResource(file, fn)
+                    ? HERE
+                    : named(file, fn.text(), fn.start());
         }
         if (call.containsKey("self")) {
             return HERE;
@@ -125,6 +127,13 @@ final class Clients {
         }
         // the base of an instance handed in is not known here: a guess would be a wrong request
         return HttpRules.AXIOS_INSTANCE.equals(type) ? List.of() : HERE;
+    }
+
+    /** Whether a name is angular's {@code httpResource}, not one of the project. */
+    private boolean isResource(String file, WebNode fn) {
+        return HttpRules.HTTP_RESOURCE.equals(fn.text())
+                && !requests.info(file).scopes().local(fn.text(), fn.start())
+                && resolve.bind(file, fn.text()) == null;
     }
 
     /** An instance by name, which may be {@code axios} too, or axios itself. */

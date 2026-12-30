@@ -51,6 +51,9 @@ public final class HttpRules {
     /** The angular client type, found by the type a field or parameter states. */
     public static final String HTTP_CLIENT = "HttpClient";
 
+    /** The angular function that sends what the function it is given returns: a URL or a config. */
+    public static final String HTTP_RESOURCE = "httpResource";
+
     /** A request given as one config object: {@code axios({url, method})}, {@code x.request}. */
     public static final String REQUEST = "request";
 
@@ -107,6 +110,9 @@ public final class HttpRules {
                                     + REQUEST
                                     + "\")) @span_fn")
                     + " arguments: (arguments . [(string) (identifier)] @rm . %1$s @url))"
+                    // httpResource(() => url), httpResource.text(() => url)
+                    + resource("(identifier) @fn")
+                    + resource("(member_expression object: (identifier) @fn)")
                     // request by object: this.request({path, method, ...}) in a client class
                     + " (call_expression "
                     + called(
@@ -115,6 +121,12 @@ public final class HttpRules {
                                     + REQUEST
                                     + "\")) @span_fn")
                     + " arguments: (arguments . (object) @url))";
+
+    private static String resource(String function) {
+        return " (call_expression "
+                + called(function + " (#eq? @fn \"" + HTTP_RESOURCE + "\")")
+                + " arguments: (arguments . [(arrow_function) (function_expression)] @url))";
+    }
 
     /**
      * A generated client method: its {@code localVarPath}, the verb in its options or in {@code
@@ -310,6 +322,8 @@ public final class HttpRules {
                         + REQUEST
                         + "\\b|"
                         + HTTP_CLIENT
+                        + "|"
+                        + HTTP_RESOURCE
                         + (names.isEmpty() ? "" : "|\\b(?:" + names + ")\\b"));
     }
 
