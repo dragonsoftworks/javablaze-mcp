@@ -47,6 +47,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -151,31 +152,30 @@ public final class SourceIndex implements Corpus {
         List<Parsed> parsed = new ArrayList<>();
         List<Parsed> generated = new ArrayList<>();
         try (ExecutorService pool = Executors.newFixedThreadPool(threads)) {
-            List<Future<Parsed>> futures = new ArrayList<>();
+            Map<String, Future<Parsed>> reads = new LinkedHashMap<>();
             for (String rel : listing.sources()) {
-                futures.add(pool.submit(() -> index.parseListed(rel)));
+                reads.put(rel, pool.submit(() -> index.parseListed(rel)));
             }
-            for (Future<Parsed> f : futures) {
-                index.sort(f, parsed, generated);
+            for (Map.Entry<String, Future<Parsed>> read : reads.entrySet()) {
+                Parsed p = result(read.getKey(), read.getValue());
+                if (p != null) {
+                    (Sources.isGenerated(p.file().path) ? generated : parsed).add(p);
+                }
             }
         }
         index.assemble(parsed, generated);
         return index;
     }
 
-    /** Files a parsed result into project or generated; a failed parse is unknown and left out. */
-    private void sort(Future<Parsed> f, List<Parsed> parsed, List<Parsed> generated)
-            throws InterruptedException {
-        Parsed p;
+    /**
+     * What a file parsed to; a failure names the file, as a silent gap would look like an answer.
+     */
+    private static Parsed result(String rel, Future<Parsed> read) throws InterruptedException {
         try {
-            p = f.get();
+            return read.get();
         } catch (ExecutionException e) {
-            return;
+            throw new IllegalStateException("reading " + rel + " failed: " + e.getCause(), e);
         }
-        if (p == null) {
-            return;
-        }
-        (Sources.isGenerated(p.file().path) ? generated : parsed).add(p);
     }
 
     /**
