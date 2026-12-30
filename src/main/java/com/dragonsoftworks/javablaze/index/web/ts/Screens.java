@@ -307,6 +307,10 @@ final class Screens {
                 readGuard(f.at(), names);
             }
         }
+        if (o.fields().containsKey(Values.UNREAD_SPREAD)) {
+            // the spread may bring a guard: without a word the route would read as open
+            names.add("unread");
+        }
         return names;
     }
 

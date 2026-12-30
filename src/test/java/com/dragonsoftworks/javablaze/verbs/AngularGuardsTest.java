@@ -105,4 +105,31 @@ class AngularGuardsTest {
         assertTrue(
                 out.contains("/weird -> HomePage  [guard signedInGuard, getWhere, unread]"), out);
     }
+
+    @Test
+    void aSpreadGivesItsGuardsOrSaysUnread(@TempDir Path root) throws Exception {
+        pages(root);
+        Fixtures.write(
+                root,
+                "web/src/app/routes.ts",
+                """
+                import { Routes } from '@angular/router';
+                import { HomePage } from './home.page';
+                import { lib } from 'some-lib';
+                const secured = { canMatch: [signedInGuard] };
+                export const routes: Routes = [
+                  { ...secured, path: 'known', component: HomePage },
+                  { ...lib, path: 'library', component: HomePage },
+                  { ...(on ? secured : {}), path: 'choice', component: HomePage },
+                  { ...lib, path: 'parent', children: [{ path: 'kid', component: HomePage }] },
+                  { path: 'open', component: HomePage },
+                ];
+                """);
+        String out = new Grammar(SourceIndex.build(root, 2)).answer("entry_points ui routes");
+        assertTrue(out.contains("/known -> HomePage  [guard signedInGuard]"), out);
+        assertTrue(out.contains("/library -> HomePage  [guard unread]"), out);
+        assertTrue(out.contains("/choice -> HomePage  [guard unread]"), out);
+        assertTrue(out.contains("/parent/kid -> HomePage  [guard unread]"), out);
+        assertFalse(out.contains("/open -> HomePage  ["), out);
+    }
 }
