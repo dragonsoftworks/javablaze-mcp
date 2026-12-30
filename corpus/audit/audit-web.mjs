@@ -103,6 +103,7 @@ async function ask(name, args) {
   for (let page = 1; page < 40; page++) {
     const r = await rpc('tools/call', { name, arguments: { ...args, root, ...(page > 1 ? { page } : {}) } });
     const text = r.content?.map((c) => c.text).join('\n') ?? '';
+    if (text.startsWith('Check failed')) throw new Error(`${name} ${JSON.stringify(args)}: ${text}`);
     for (const l of text.split('\n')) {
       const m = /^ {2}(\S+):(\d+) {2}(.*)$/.exec(l);
       // a part left out of the whole has no judge
@@ -317,6 +318,39 @@ if (angular) {
         s.add(`used_by ${q}`, main, tests, webKeys((await ask('used_by', { target: q })).filter((r) => !r.text.includes('[path reference'))));
       }
     }
+  }
+  s.print();
+}
+
+// ---- A2. an app without a generated client: the declarations that hold a URL of the route, whatever the verb
+if (!angular) {
+  const s = new Score('web route callers');
+  const verbs = new Map();
+  for (const r of await ask('entry_points', { filter: 'routes' })) {
+    const [, verb, url] = /^(\S+) (\S+)/.exec(r.text) ?? [];
+    if (url?.startsWith('/api/')) verbs.set(url, new Set([...(verbs.get(url) ?? []), verb]));
+  }
+  const shape = (u) => u.replace(/\{[^}]*\}/g, '*');
+  const main = new Map();
+  for (const f of own.filter((x) => !spec(x.fileName) && !x.fileName.includes('/src/test/'))) {
+    const go = (n) => {
+      let text = ts.isStringLiteralLike(n) ? n.text : undefined;
+      if (ts.isTemplateExpression(n)) text = n.head.text + n.templateSpans.map((x) => '*' + x.literal.text).join('');
+      if (text?.startsWith('/api/')) {
+        // what follows a whole path, as in `/api/x${query}`, is its query
+        const url = text.replace(/\?.*/, '').replace(/([^/*])\*$/, '$1').replace(/\/$/, '');
+        const key = around(rel(f.fileName), line(f, n.getStart(f)));
+        main.set(url, new Set([...(main.get(url) ?? []), key]));
+      }
+      ts.forEachChild(n, go);
+    };
+    go(f);
+  }
+  for (const [url, all] of verbs) {
+    const got = new Set();
+    for (const v of all) webKeys(await ask('used_by', { target: `${v} ${url}` })).forEach((k) => got.add(k));
+    const want = main.get(shape(url)) ?? new Set();
+    if (want.size || got.size) s.add(`used_by ${url}`, want, new Set(), got);
   }
   s.print();
 }

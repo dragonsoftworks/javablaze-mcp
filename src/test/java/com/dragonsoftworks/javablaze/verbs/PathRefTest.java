@@ -73,4 +73,50 @@ class PathRefTest {
         String got = project(root).answer("used_by GET /api/a/{id}");
         assertTrue(got.contains("web/src/reg.ts:3  /api/a/{id}  [path reference]"), got);
     }
+
+    @Test
+    void aTemplateIsAReferenceAndAScreenAddressIsNot(@TempDir Path root) throws Exception {
+        project(root);
+        Fixtures.write(
+                root,
+                "web/src/tpl.ts",
+                "const at = (id: string) => `/api/a/${id}?full=1`;\n"
+                        + "const link = { to: \"/api/a/settings\" };\n"
+                        + "const conf = { \"x-y\": \"/other\", baseUrl: \"/api/a/settings\" };\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertTrue(g.answer("used_by GET /api/a/{id}").contains("web/src/tpl.ts:1"));
+        String got = g.answer("used_by GET /api/a/settings");
+        assertTrue(got.contains("web/src/tpl.ts:3"), got);
+        assertFalse(got.contains("web/src/tpl.ts:2"), got);
+    }
+
+    @Test
+    void aConfigObjectIsARequestWithTheVerbItStatesOrItsFunctionDefaultsTo(@TempDir Path root)
+            throws Exception {
+        project(root);
+        Fixtures.write(
+                root,
+                "web/src/hooks.ts",
+                "export function useQuery({ url }: { url: string }) {\n"
+                        + "  return run(() => fetch(url, { method: \"GET\" }));\n"
+                        + "}\n"
+                        + "export function useSend({ url, method = \"POST\" }: Conf) {\n"
+                        + "  return run(() => fetch(url, { method }));\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "web/src/page.ts",
+                "import { useQuery, useSend } from './hooks';\n"
+                        + "export function Page() {\n"
+                        + "  useQuery({ url: \"/api/a/settings\" });\n"
+                        + "  useSend({ url: \"/api/a/settings\", method: \"PUT\" });\n"
+                        + "}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String get = g.answer("used_by GET /api/a/settings");
+        assertTrue(get.contains("web/src/page.ts:3"), get);
+        assertFalse(get.contains("web/src/page.ts:4"), get);
+        String put = g.answer("used_by PUT /api/a/settings");
+        assertTrue(put.contains("web/src/page.ts:4"), put);
+        assertFalse(put.contains("web/src/page.ts:3"), put);
+    }
 }

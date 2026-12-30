@@ -98,14 +98,19 @@ public final class Resolve {
         return name;
     }
 
-    /** The one file that shares the longest tail, of two parts or more, with a path that is no file. */
-    private @Nullable String byTail(@Nullable String path) {
+    /**
+     * The one file that shares the longest tail, of two parts or more, with a path that is no file; of
+     * several the one nearest to the importing file.
+     */
+    private @Nullable String byTail(String from, @Nullable String path) {
         if (path == null) {
             return null;
         }
         String[] want = stem(path).split("/");
+        String[] near = from.split("/");
         String best = null;
         int most = 1;
+        int nearest = 0;
         boolean tie = false;
         for (String f : byName.getOrDefault(want[want.length - 1], List.of())) {
             String[] is = stem(f).split("/");
@@ -114,10 +119,20 @@ public final class Resolve {
                     && want[want.length - 1 - same].equals(is[is.length - 1 - same])) {
                 same++;
             }
-            tie = same == most ? best != null : same < most && tie;
-            if (same > most) {
+            if (same < 2 || same < most) {
+                continue;
+            }
+            int lead = 0;
+            while (lead < Math.min(near.length, is.length) && near[lead].equals(is[lead])) {
+                lead++;
+            }
+            if (same > most || lead > nearest) {
                 best = f;
                 most = same;
+                nearest = lead;
+                tie = false;
+            } else {
+                tie |= lead == nearest;
             }
         }
         return tie ? null : best;
@@ -139,7 +154,7 @@ public final class Resolve {
                 || "..".equals(spec)) {
             String path = join(dir(from), spec);
             String hit = file(path);
-            return hit != null ? hit : byTail(path);
+            return hit != null ? hit : byTail(from, path);
         }
         Config config = configFor(dir(from));
         if (config == null) {

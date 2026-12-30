@@ -219,6 +219,19 @@ final class FileInfo {
         return Optional.ofNullable(enclosing(offset)).map(Fn::name).orElse("");
     }
 
+    /** The text of the one top-level function of a name, or null when none or several have it. */
+    @Nullable String textOf(String name, String text) {
+        List<Fn> named = fns.stream().filter(f -> f.owner().isEmpty() && f.name().equals(name)).toList();
+        if (named.size() != 1) {
+            return null;
+        }
+        // the parser counts bytes
+        byte[] all = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        Fn f = named.getFirst();
+        return new String(
+                all, f.start(), f.end() - f.start(), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
     /** The values declared for a name inside a function. */
     List<WebNode> declared(String name, Fn around) {
         return decls.stream()

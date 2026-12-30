@@ -4,6 +4,9 @@ import com.dragonsoftworks.javablaze.model.Route;
 import com.dragonsoftworks.javablaze.model.web.PathRef;
 import com.dragonsoftworks.javablaze.model.web.Request;
 import com.dragonsoftworks.javablaze.model.web.WebNode;
+import com.dragonsoftworks.javablaze.rules.web.Fold;
+
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -11,22 +14,44 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * String literals of web code (an argument, an array element or a constant value) that equal the
- * path of a Java route. The verb is unknown, so a reference is no verified call. Only whole-path
- * equality counts; a literal whose routes belong to several owners gives none.
+ * Strings and templates of web code that equal the path of a Java route. The verb is unknown, so a
+ * reference is no verified call. Only whole-path equality counts, an unknown part of a template
+ * against a path variable; a literal whose routes belong to several owners gives none.
  */
 public final class PathRefs {
 
+    private static final String TEXT = "[(string) (template_string)] @f";
+
+    /** Where a value may be a URL; an attribute of an element is a link, not a request. */
     private static final String PATTERN =
-            "(arguments (string . (string_fragment) @f .))"
-                    + " (array (string . (string_fragment) @f .))"
-                    + " (variable_declarator value: (string . (string_fragment) @f .))";
+            "(arguments " + TEXT + ")"
+                    + " (array " + TEXT + ")"
+                    + " (variable_declarator value: " + TEXT + ")"
+                    + " (pair key: (_) @k value: " + TEXT + ")"
+                    + " (ternary_expression consequence: " + TEXT + ")"
+                    + " (ternary_expression alternative: " + TEXT + ")"
+                    + " (return_statement " + TEXT + ")"
+                    + " (arrow_function body: " + TEXT + ")"
+                    + " (parenthesized_expression " + TEXT + ")"
+                    + " (assignment_pattern right: " + TEXT + ")"
+                    + " (object_assignment_pattern right: " + TEXT + ")";
+
+    /** Keys whose value is a screen's address. */
+    private static final Set<String> SCREEN_KEYS = Set.of("path", "to", "href", "pathname", "redirectTo");
+
+    /** How far under the line of its call a request's URL may stand. */
+    private static final int NEAR = 6;
+
+    /** A path a file already sends a request to, and where. */
+    private record Sent(int line, @Nullable String path) {}
+
+    /** The variable a generated client method holds its path in: a definition, not a use. */
+    private static final String GENERATED = "localVarPath";
 
     private PathRefs() {}
 
@@ -47,10 +72,13 @@ public final class PathRefs {
         if (byPath.isEmpty()) {
             return List.of();
         }
-        Set<String> sent = new HashSet<>();
-        requests.forEach(q -> sent.add(q.file() + ":" + q.line()));
+        Map<String, List<Sent>> sent = new HashMap<>();
+        for (Request q : requests) {
+            sent.computeIfAbsent(q.file(), k -> new ArrayList<>())
+                    .add(new Sent(q.line(), path(q.url())));
+        }
         return files.parallelStream()
-                        .flatMap(f -> of(syntax, root, f, byPath, sent).stream())
+                        .flatMap(f -> of(syntax, root, f, byPath, sent.getOrDefault(f, List.of())).stream())
                         .sorted(
                                 Comparator.comparing(PathRef::file)
                                         .thenComparingInt(PathRef::line)
@@ -63,7 +91,7 @@ public final class PathRefs {
             Path root,
             String file,
             Map<String, List<Route>> byPath,
-            Set<String> sent) {
+            List<Sent> sent) {
         String text;
         try {
             text = Files.readString(root.resolve(file));
@@ -76,7 +104,8 @@ public final class PathRefs {
     /** Cheap prefilter: parse only a script file that holds a quoted slash. */
     private static boolean quoted(String file, String text) {
         return Syntax.langOf(file) != Syntax.Lang.HTML
-                && (text.contains("\"/") || text.contains("'/"));
+                && (text.contains("\"/") || text.contains("'/") || text.contains("`/"))
+                && !text.contains(GENERATED);
     }
 
     private static List<PathRef> read(
@@ -84,20 +113,41 @@ public final class PathRefs {
             String file,
             String text,
             Map<String, List<Route>> byPath,
-            Set<String> sent) {
+            List<Sent> sent) {
         List<PathRef> out = new ArrayList<>();
         for (Map<String, WebNode> row : syntax.query(file, text, PATTERN)) {
             WebNode f = row.get("f");
-            String key = f == null || f.text() == null ? null : Join.normal(f.text());
+            WebNode k = row.get("k");
+            // a quoted key has no text of its own
+            boolean screen = k != null && k.text() != null && SCREEN_KEYS.contains(k.text());
+            String folded = screen ? null : Fold.foldOpen(f, Fold.Scope.NONE);
+            String key = folded == null ? null : path(folded);
             List<Route> hit = key == null ? null : byPath.get(key);
-            if (hit == null || sent.contains(file + ":" + f.line()) || ambiguous(hit)) {
+            if (hit == null || ambiguous(hit) || sent.stream().anyMatch(s -> covers(s, key, f.line()))) {
                 continue;
             }
             for (Route r : hit) {
-                out.add(new PathRef(f.text(), file, f.line(), r));
+                out.add(new PathRef(folded, file, f.line(), r));
             }
         }
-        return out;
+        return out.stream().distinct().toList();
+    }
+
+    private static boolean covers(Sent s, String key, int line) {
+        return s.line() == line
+                || key.equals(s.path()) && s.line() < line && line - s.line() <= NEAR;
+    }
+
+    /** The path of a URL as {@link Join#normal} has it, without its query. */
+    private static @Nullable String path(String url) {
+        int query = url.indexOf('?');
+        String p = query < 0 ? url : url.substring(0, query);
+        int slash = p.lastIndexOf('/');
+        // an unknown part glued to the last literal is the query
+        while (p.endsWith(Fold.ANY) && p.length() - Fold.ANY.length() > slash + 1) {
+            p = p.substring(0, p.length() - Fold.ANY.length());
+        }
+        return Join.normal(p);
     }
 
     /** Routes of one path under different owners: the literal cannot be told to one controller. */

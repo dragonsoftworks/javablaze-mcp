@@ -23,9 +23,14 @@ public record WebIndex(List<Request> requests, List<UiRoute> uiRoutes) {
                         });
         Requests reader = new Requests(syntax, resolve, root);
         reader.prepare(files);
+        ConfigCalls configs = new ConfigCalls(syntax, resolve, reader);
         List<Request> literal = files.parallelStream().flatMap(f -> reader.of(f).stream()).toList();
         List<Request> found =
-                Stream.concat(literal.stream(), reader.wrappers().rows(files).stream())
+                Stream.of(
+                                literal,
+                                reader.wrappers().rows(files),
+                                files.parallelStream().flatMap(f -> configs.of(f).stream()).toList())
+                        .flatMap(List::stream)
                         .distinct()
                         .sorted(
                                 Comparator.comparing(Request::file)

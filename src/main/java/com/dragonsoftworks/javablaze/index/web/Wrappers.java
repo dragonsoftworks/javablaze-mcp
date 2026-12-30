@@ -619,7 +619,7 @@ final class Wrappers {
     }
 
     /** The one expression a function body returns, or null when it does anything else. */
-    private static @Nullable WebNode returned(@Nullable WebNode body) {
+    static @Nullable WebNode returned(@Nullable WebNode body) {
         if (body == null || !"statement_block".equals(body.kind())) {
             return body;
         }

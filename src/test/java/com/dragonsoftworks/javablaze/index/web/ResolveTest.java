@@ -46,6 +46,7 @@ class ResolveTest {
         String from = "modules/a/src/app/page.ts";
         assertEquals("presets/core/auth/session.ts", parts.module(from, "../core/auth/session"));
         assertNull(parts.module(from, "../util/text"));
+        assertEquals("one/util/text.ts", parts.module("one/app/page.ts", "../core/util/text"));
         assertNull(parts.module(from, "./solo"));
     }
 

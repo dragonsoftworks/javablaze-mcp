@@ -1,0 +1,131 @@
+package com.dragonsoftworks.javablaze.index.web;
+
+import com.dragonsoftworks.javablaze.model.web.Request;
+import com.dragonsoftworks.javablaze.model.web.WebNode;
+import com.dragonsoftworks.javablaze.rules.web.Fold;
+import com.dragonsoftworks.javablaze.rules.web.HttpRules;
+
+import org.jspecify.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * The requests stated as a config object to a project function: {@code useQuery({url: '/api/x'})},
+ * {@code send({url, method: 'PUT'})}. A config without a method takes the one the function itself
+ * defaults to or sends; when that cannot be read there is no request.
+ */
+final class ConfigCalls {
+
+    // regex: text tests before the parse
+    private static final Pattern HINT = Pattern.compile("\\burl\\s*:");
+    // regex: a default for a destructured or declared method, then a method a request states
+    private static final Pattern DEFAULT = Pattern.compile("\\bmethod\\s*(?::[^=;,)}]{0,80})?=\\s*['\"](\\w+)['\"]");
+    private static final Pattern STATED = Pattern.compile("\\bmethod\\s*:\\s*['\"](\\w+)['\"]");
+
+    private final Syntax syntax;
+    private final Resolve resolve;
+    private final Requests requests;
+    private final Map<Resolve.Binding, Optional<String>> verbs = new ConcurrentHashMap<>();
+
+    ConfigCalls(Syntax syntax, Resolve resolve, Requests requests) {
+        this.syntax = Objects.requireNonNull(syntax);
+        this.resolve = Objects.requireNonNull(resolve);
+        this.requests = Objects.requireNonNull(requests);
+    }
+
+    List<Request> of(String file) {
+        Syntax.Lang lang = Syntax.langOf(file);
+        String text = lang == null || lang == Syntax.Lang.HTML ? null : requests.text(file);
+        if (text == null || !HINT.matcher(text).find()) {
+            return List.of();
+        }
+        List<Request> out = new ArrayList<>();
+        for (Map<String, WebNode> row : syntax.query(file, text, HttpRules.configCalls())) {
+            WebNode fn = row.get("fn");
+            Resolve.Binding callee = resolve.bind(file, fn.text());
+            if (callee == null) {
+                continue;
+            }
+            for (WebNode config : branches(row.get("cfg"))) {
+                WebNode url = "object".equals(config.kind()) ? Requests.pair(config, "url") : null;
+                String verb = url == null ? null : verb(config, callee);
+                for (WebNode one : verb == null ? List.<WebNode>of() : branches(url)) {
+                    String folded = Fold.foldOpen(one, requests.urlScope(file));
+                    String path = folded == null ? null : Requests.full("", folded);
+                    if (path != null) {
+                        out.add(new Request(verb, path, file, one.line(), requests.functionAt(file, fn.start())));
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private @Nullable String verb(WebNode config, Resolve.Binding callee) {
+        boolean stated = Requests.pair(config, "method") != null;
+        String verb = Requests.verbOf(config);
+        // verbOf reads no method as GET; here the function that takes the config decides
+        return stated || verb == null ? verb : verbs.computeIfAbsent(callee, this::own).orElse(null);
+    }
+
+    /** The method a function defaults to, or the only one it states. */
+    private Optional<String> own(Resolve.Binding callee) {
+        String text = requests.text(callee.file());
+        String body = text == null ? null : requests.source(callee.file(), callee.name(), text);
+        if (body == null) {
+            return Optional.empty();
+        }
+        Set<String> found = methods(DEFAULT, body);
+        if (found.isEmpty()) {
+            found = methods(STATED, body);
+        }
+        return found.size() == 1 ? Optional.of(found.iterator().next()) : Optional.empty();
+    }
+
+    private static Set<String> methods(Pattern pattern, String text) {
+        Set<String> out = new HashSet<>();
+        Matcher m = pattern.matcher(text);
+        while (m.find()) {
+            if (HttpRules.METHODS.contains(m.group(1))) {
+                out.add(m.group(1));
+            }
+        }
+        return out;
+    }
+
+    /** What an expression may stand for: both sides of a conditional, what an arrow returns. */
+    static List<WebNode> branches(WebNode node) {
+        List<WebNode> out = new ArrayList<>();
+        switch (node.kind()) {
+            case "ternary_expression" -> {
+                for (String side : List.of("consequence", "alternative")) {
+                    WebNode n = node.child(side);
+                    if (n != null) {
+                        out.addAll(branches(n));
+                    }
+                }
+            }
+            case "arrow_function" -> {
+                WebNode body = Wrappers.returned(node.child("body"));
+                if (body != null) {
+                    out.addAll(branches(body));
+                }
+            }
+            case "parenthesized_expression" ->
+                node.children().stream()
+                        .filter(WebNode::named)
+                        .forEach(c -> out.addAll(branches(c)));
+            default -> out.add(node);
+        }
+        return out;
+    }
+}

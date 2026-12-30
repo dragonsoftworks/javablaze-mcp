@@ -247,6 +247,12 @@ public final class HttpRules {
                 + (methods.isEmpty() ? "" : " " + memberCalls(methods));
     }
 
+    /** The calls of a plain name with a config object, or a conditional one, as their argument. */
+    public static String configCalls() {
+        return "(call_expression function: (identifier) @fn (#not-match? @fn \"^(fetch|axios)$\")"
+                + " arguments: (arguments . [(object) (ternary_expression)] @cfg))";
+    }
+
     /** The functions and locals around wrapper calls: fixed text, so compiled once ahead of use. */
     public static String wrapperContext() {
         return FUNCTIONS + " " + LOCALS;

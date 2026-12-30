@@ -373,6 +373,16 @@ final class Requests {
                 : null;
     }
 
+    /** The name of the function around an offset, "" when none. */
+    String functionAt(String file, int at) {
+        return info(file).functionAt(at);
+    }
+
+    /** The text of the one function of that name in a file, or null. */
+    @Nullable String source(String file, String name, String text) {
+        return info(file).textOf(name, text);
+    }
+
     /** The wrappers found so far and what finds the rest. */
     Wrappers wrappers() {
         return wrappers;
