@@ -33,7 +33,7 @@ final class CallTargets {
         this.scope = Objects.requireNonNull(scope);
         this.values = Objects.requireNonNull(values);
         this.methods = Objects.requireNonNull(methods);
-        this.guess = new NameGuess(index, methods);
+        this.guess = new NameGuess(index, methods, scope);
         this.libraries = new LibraryValues(scope, values, this::resolve);
     }
 
