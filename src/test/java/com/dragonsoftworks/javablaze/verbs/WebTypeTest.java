@@ -317,6 +317,21 @@ class WebTypeTest {
         assertTrue(subtitle.contains("web/src/page.ts:3  Page  [template]"), subtitle);
     }
 
+    @Test
+    void aCycleOfBarrelsHidesNoName(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{ \"name\": \"w\", \"dependencies\": { \"react\": \"18.0.0\" } }");
+        Fixtures.write(root, "web/src/a.ts", "export * from './b';\nexport * from './c';\n");
+        Fixtures.write(root, "web/src/b.ts", "export * from './a';\n");
+        Fixtures.write(root, "web/src/c.ts", "export function deep() {}\n");
+        Fixtures.write(
+                root, "web/src/use.ts", "import { deep } from './a';\nexport const x = deep();\n");
+        String got = new Grammar(SourceIndex.build(root, 2)).answer("used_by deep");
+        assertTrue(got.contains("web/src/use.ts:2  x"), got);
+    }
+
     private static String component(String name, String selector, String uses, String template) {
         String imported =
                 uses.isEmpty()
