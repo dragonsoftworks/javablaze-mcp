@@ -141,7 +141,7 @@ final class Clients {
             return List.of();
         }
         WebNode config = made.config();
-        WebNode value = config == null ? null : Requests.pair(config, "baseURL");
+        WebNode value = config == null ? null : Requests.stated(config, "baseURL");
         return value == null ? HERE : bases(value, requests.at(where, value, null));
     }
 

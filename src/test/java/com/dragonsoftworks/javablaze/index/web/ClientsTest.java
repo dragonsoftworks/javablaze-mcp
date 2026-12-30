@@ -152,4 +152,17 @@ class ClientsTest {
                         "GET /api/users src/resolvers.ts:5 usersResolver"),
                 rows("src/resolvers.ts"));
     }
+
+    @Test
+    void aBaseUrlWrittenAsShorthandIsRead() throws Exception {
+        write(
+                "src/api.ts",
+                """
+                import axios from 'axios';
+                const baseURL = '/api';
+                export default axios.create({ baseURL });
+                """);
+        write("src/a.ts", "import api from './api';\nexport const a = () => api.get('/items');\n");
+        assertEquals(List.of("GET /api/items src/a.ts:2 a"), rows("src/api.ts", "src/a.ts"));
+    }
 }
