@@ -81,6 +81,12 @@ record FileFacts(
             String name = row.get("xn").text();
             exports.put(name, new Exp(null, name));
             decls.add(name);
+        } else if (row.containsKey("xd")) {
+            WebNode name = row.get("xd");
+            exports.put("default", new Exp(null, name.text()));
+            if (row.containsKey("xf")) {
+                decls.add(name.text());
+            }
         } else if (row.containsKey("n")) {
             decls.add(row.get("n").text());
         }
@@ -104,7 +110,12 @@ record FileFacts(
                 + " @xn)))) (program (export_statement declaration: [(function_declaration name:"
                 + " (_) @xn) (class_declaration name: (_) @xn)])) (program (lexical_declaration"
                 + " (variable_declarator name: (identifier) @n))) (program [(function_declaration"
-                + " name: (_) @n) (class_declaration name: (_) @n)])";
+                + " name: (_) @n) (class_declaration name: (_) @n)])"
+                // the default export by the name it declares or names; other values have no name
+                + " (program (export_statement value: (identifier) @xd)) (program"
+                + " (export_statement \"default\" declaration: [(function_declaration name: (_)"
+                + " @xd) (generator_function_declaration name: (_) @xd) (class_declaration name:"
+                + " (_) @xd)] @xf))";
     }
 
     /** The values and bodies of a file, read only for a file whose values are asked. */

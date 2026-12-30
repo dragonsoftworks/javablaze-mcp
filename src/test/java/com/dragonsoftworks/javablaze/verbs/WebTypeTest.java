@@ -5,11 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.dragonsoftworks.javablaze.index.SourceIndex;
+import com.dragonsoftworks.javablaze.index.web.Decls;
+import com.dragonsoftworks.javablaze.index.web.Syntax;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Locale;
 
 /** TS types and schema consts are targets by name; a joined call that names a type says so. */
@@ -377,5 +380,39 @@ class WebTypeTest {
                 + " })\nexport class "
                 + name
                 + " {}\n";
+    }
+
+    @Test
+    void aLocalAliasSaysNothingAboutTheTopLevelNameItShadows(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "types.ts",
+                "import { z } from 'zod';\n"
+                        + "export interface Order { id: string }\n"
+                        + "function h() { type Order = z.infer<typeof Local>; }\n"
+                        + "export type User = z.infer<typeof UserSchema>;\n"
+                        + "type Item = z.infer<typeof ItemSchema>;\n");
+        assertEquals(List.of("Order null", "User UserSchema", "Item ItemSchema"), declared(root));
+    }
+
+    @Test
+    void aBuilderImportedByNameDeclaresASchemaAndAReaderDoesNot(@TempDir Path root)
+            throws Exception {
+        Fixtures.write(
+                root,
+                "types.ts",
+                "import { object, string as text, parse } from 'valibot';\n"
+                        + "import { array } from './lists';\n"
+                        + "export const UserSchema = object({ id: text() });\n"
+                        + "const Name = text();\n"
+                        + "export const user = parse(UserSchema, {});\n"
+                        + "export const all = array([]);\n");
+        assertEquals(List.of("UserSchema null", "Name null"), declared(root));
+    }
+
+    private static List<String> declared(Path root) {
+        return Decls.find(Syntax.standard(), root, List.of("types.ts")).stream()
+                .map(d -> d.name() + " " + d.of())
+                .toList();
     }
 }

@@ -13,6 +13,43 @@ public final class Schemas {
      */
     public static final Set<String> LIBRARIES = Set.of("zod", "yup", "joi", "valibot");
 
+    /**
+     * The functions of the libraries that build a schema, by the name they are exported under. A
+     * bare call of one imported by name declares a schema; other bare calls ({@code parse}) do not.
+     */
+    public static final Set<String> BUILDERS =
+            Set.of(
+                    "array",
+                    "bigint",
+                    "boolean",
+                    "custom",
+                    "date",
+                    "discriminatedUnion",
+                    "enum",
+                    "instance",
+                    "intersect",
+                    "intersection",
+                    "lazy",
+                    "literal",
+                    "looseObject",
+                    "map",
+                    "mixed",
+                    "nativeEnum",
+                    "nullable",
+                    "nullish",
+                    "number",
+                    "object",
+                    "optional",
+                    "picklist",
+                    "pipe",
+                    "record",
+                    "set",
+                    "strictObject",
+                    "string",
+                    "tuple",
+                    "union",
+                    "variant");
+
     /** Generic types that only wrap the type a call names: the name is inside. */
     public static final Set<String> WRAPPERS =
             Set.of(

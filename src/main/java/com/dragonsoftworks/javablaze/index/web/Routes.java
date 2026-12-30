@@ -297,6 +297,8 @@ final class Routes {
         if (parent != null) {
             join(parent, parent.peers);
             above = parent.full;
+            // one of two parents' paths is no answer for what hangs below either
+            it.conflict |= parent.conflict;
         }
         it.full = fullPath(it, above);
         it.joining = false;
