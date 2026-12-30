@@ -176,6 +176,7 @@ Use the `javablaze` MCP tools before `grep` or reading files for Java questions:
 - `search` to find a type, method, route or config key by name.
 - `used_by` before changing anything: who calls or uses it, up to routes and listeners.
 - `calls` to see what a method or route handler calls, down to repositories.
+- `source` to read a method, constructor, field or type declaration without opening the file.
 - `entry_points` to list routes, listeners and scheduled jobs.
 Rows are `file:line`: read only those lines. A missing row means "not found by name", not "does not exist". Use
 `grep` for string literals, config values and non-Java files.
@@ -183,24 +184,29 @@ Rows are `file:line`: read only those lines. A missing row means "not found by n
 
 ## MCP tools
 
-Four tools, one row shape: `file:line  Subject  [tag]`, 100 rows per page.
+Five tools, one row shape: `file:line  Subject  [tag]`, 100 rows per page (`source` returns code lines instead and
+caps a reply at 400 code lines).
 
 | Tool | When to use it | Example |
 |---|---|---|
-| `search` | Where is it: types, members, routes and config keys by name. `*` and `?` match, case-blind; `Type.*` lists members. | `search("Order*")` |
-| `used_by` | Before changing a type, method, constructor, field, constant, route or config key: who uses it, level by level up to routes and listeners (`depth` 1 to 5). A constructor is `Type(A,B)` or `Type()`; up to 10 names may be comma-separated. | `used_by("Order.status")` |
-| `calls` | What a method, constructor or route handler calls, down to repositories (`depth` 1 to 3). An interface method lists its implementations. A constructor is `Type(A,B)` or `Type()`; up to 10 names may be comma-separated. | `calls("OrderController.create(Order)")` |
+| `search` | Where is it: types, members, routes and config keys by name. `*` and `?` match, case-blind; `Type.*` lists members. Up to 10 patterns may be comma-separated. | `search("Order*")` |
+| `used_by` | Before changing a type, method, constructor, field, constant, route or config key: who uses it, level by level up to routes and listeners (`depth` 1 to 5). A constructor is `Type(A,B)`, `Type()` or `Type::new`; up to 10 names may be comma-separated. | `used_by("Order.status")` |
+| `calls` | What a method, constructor or route handler calls, down to repositories (`depth` 1 to 3). An interface method lists its implementations. A constructor is `Type(A,B)`, `Type()` or `Type::new`; up to 10 names may be comma-separated. | `calls("OrderController.create(Order)")` |
+| `source` | Read the source of a method, constructor, field or type: declaration lines with annotations and Javadoc, a `uses` section for fields of its own type it reads or writes, interface implementations, or a type's member rows. Up to 10 names may be comma-separated; no `page` or `depth`. | `source("OrderService.place(Order)")` |
 | `entry_points` | What runs on its own: routes, listeners, scheduled jobs, UI routes. Takes an optional filter word. | `entry_points("scheduled")` |
 
-All tools take `page` and `root` (another repository to query). A tag prints only where it changes how far a row is
-trusted: `depth N`, `test`, `outside sources`, `library supertype`, `ambiguous`. Several comma-separated targets on
-`used_by` or `calls` (up to 10, commas inside (), <> or {} not splitting) each answer under `== name`; one target
-answers as before. A name not found prints `Not found: X` and up to five `did you mean  file:line  name` rows of real
-names from the index, in fixed order: same member name with other parameters or on another type, same type or
-member ignoring case, then a small edit distance. A suggestion never answers for the name asked.
+All tools take `root` (another repository to query). All except `source` take `page`. A tag prints only where it
+changes how far a row is trusted: `depth N`, `test`, `outside sources`, `library supertype`, `ambiguous`. An `xN`
+row names its other lines in the bracket as `also :a, :b`, at most five then `+N`. Several comma-separated targets
+on `used_by`, `calls`, `search` or `source` (up to 10, commas inside (), <> or {} not splitting) each answer under
+`== name`; one target answers as before. A name not found prints `Not found: X` and up to five
+`did you mean  file:line  name` rows of real names from the index: same member name with other parameters or on a
+related type (sharing a camel-case word or a small edit away, closest first), same type or member ignoring case,
+then a small edit distance, then a type whose name contains the asked type name. A suggestion never answers for the
+name asked.
 
-Ask these before `grep` for who-uses and where-is questions. `grep` and `Read` stay right for source text, string
-literals and copying a code pattern.
+Ask these before `grep` for who-uses and where-is questions, and use `source` for a known method, field or type.
+`grep` and `Read` stay right for other source text, string literals and copying a code pattern.
 
 ## Further reading
 
