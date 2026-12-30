@@ -549,13 +549,26 @@ class LambdaTypingTest {
             Assertions.assertThat(o.ls()).first().satisfies(l -> l.t());
             assertThat(raw).asInstanceOf(type(Line.class)).satisfies(l -> l.t());
             assertThat(raw).asInstanceOf(InstanceOfAssertFactories.list(Line.class)).first().satisfies(l -> l.t());
+            assertThat(raw).isInstanceOfSatisfying(Line.class, l -> l.t());
+            assertThatThrownBy(() -> o.line()).isInstanceOfSatisfying(Line.class, l -> l.t());
+            assertThatThrownBy(() -> o.line()).hasMessage("x").isInstanceOfSatisfying(Line.class, l -> l.t());
+            assertThatExceptionOfType(Line.class).isThrownBy(() -> o.line()).satisfies(l -> l.t());
+            assertThatExceptionOfType(Line.class).isThrownBy(() -> o.line()).withMessage("x").matches(l -> l.t() > 0);
+            catchThrowableOfType(Line.class, () -> o.line()).t();
+            catchThrowableOfType(() -> o.line(), Line.class).t();
+            assertThat(o.ls()).extracting(l -> l.t(), l -> 1).containsExactly(tuple(1, 1));
+            assertThat(o.line()).isNotEqualTo(null).isExactlyInstanceOf(Line.class).satisfies(l -> l.t());
+            assertThat(o.line()).returns(1, l -> l.t());
+            assertThat(o.ls()).isNotNull().doesNotContainNull().hasSizeGreaterThan(1).first().satisfies(l -> l.t());
+            assertThat(o.ls()).withFailMessage("x").zipSatisfy(o.ls(), (l, m) -> l.t());
+            assertThat(o.ls()).flatExtracting(l -> List.of(l.t()));
             """;
 
     @Test
     void assertionsOfAssertJKeepTheTypeOfWhatTheyAreHanded(@TempDir Path root) throws Exception {
         String members =
                 """
-                import static org.assertj.core.api.Assertions.assertThat;
+                import static org.assertj.core.api.Assertions.*;
                 import static org.assertj.core.api.InstanceOfAssertFactories.type;
                 import org.assertj.core.api.*; import java.util.*;
                 class Line { int t() { return 1; } } class Noise { int t() { return 2; } }

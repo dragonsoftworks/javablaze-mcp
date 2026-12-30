@@ -1,8 +1,10 @@
 package com.dragonsoftworks.javablaze.rules;
 
 /**
- * The signatures of AssertJ's assertions of values and of what holds them. A member that returns
- * its own type is written so: AssertJ's self types tell nothing more.
+ * The signatures of AssertJ's assertions of values, of what holds them and of exceptions. As in
+ * AssertJ, {@code S} is the assertion's own type: what a chain goes on with. {@code extracting} of
+ * any number of functions is written with two or more, as Java prefers the one of a single
+ * function.
  */
 final class AssertSignatures {
 
@@ -18,64 +20,135 @@ final class AssertSignatures {
               static <E> ListAssert<E> assertThat(Stream<E>)
               static <E> IterableAssert<E> assertThat(Iterable<E>)
               static <K, V> MapAssert<K, V> assertThat(Map<K, V>)
+              static ThrowableAssert assertThatThrownBy(ThrowableAssert.ThrowingCallable)
+              static ThrowableAssert assertThatThrownBy(ThrowableAssert.ThrowingCallable, String, Object...)
+              static ThrowableAssert assertThatCode(ThrowableAssert.ThrowingCallable)
+              static <X> ThrowableTypeAssert<X> assertThatExceptionOfType(Class<X>)
+              static <X> X catchThrowableOfType(Class<X>, ThrowableAssert.ThrowingCallable)
+              static <X> X catchThrowableOfType(ThrowableAssert.ThrowingCallable, Class<X>)
 
-            org.assertj.core.api.ObjectAssert<T>
-              ObjectAssert<T> isNotNull()
-              ObjectAssert<T> isEqualTo(Object)
-              ObjectAssert<T> isInstanceOf(Class<?>)
-              ObjectAssert<T> as(String, Object...)
-              ObjectAssert<T> describedAs(String, Object...)
-              ObjectAssert<T> satisfies(Consumer<T>...)
-              ObjectAssert<T> matches(Predicate<T>)
-              ObjectAssert<T> matches(Predicate<T>, String)
-              <V> ObjectAssert<V> extracting(Function<T, V>)
-              <A> A extracting(Function<T, Object>, InstanceOfAssertFactory<Object, A>)
-              <A> A asInstanceOf(InstanceOfAssertFactory<Object, A>)
+            org.assertj.core.api.ThrowableAssert.ThrowingCallable
+              abstract void call()
 
-            org.assertj.core.api.IterableAssert<E>
-              IterableAssert<E> isNotNull()
-              IterableAssert<E> isNotEmpty()
-              IterableAssert<E> hasSize(int)
-              IterableAssert<E> as(String, Object...)
-              IterableAssert<E> describedAs(String, Object...)
-              IterableAssert<E> contains(E...)
-              IterableAssert<E> containsExactly(E...)
-              IterableAssert<E> containsExactlyInAnyOrder(E...)
-              IterableAssert<E> filteredOn(Predicate<E>)
-              IterableAssert<E> allMatch(Predicate<E>)
-              IterableAssert<E> anyMatch(Predicate<E>)
-              IterableAssert<E> noneMatch(Predicate<E>)
-              IterableAssert<E> allSatisfy(Consumer<E>)
-              IterableAssert<E> anySatisfy(Consumer<E>)
-              IterableAssert<E> noneSatisfy(Consumer<E>)
-              IterableAssert<E> satisfiesExactly(Consumer<E>...)
-              IterableAssert<E> satisfiesExactlyInAnyOrder(Consumer<E>...)
+            org.assertj.core.api.AbstractAssert<S, A>
+              S as(String, Object...)
+              S describedAs(String, Object...)
+              S withFailMessage(String, Object...)
+              S overridingErrorMessage(String, Object...)
+              S isNotNull()
+              S isEqualTo(Object)
+              S isNotEqualTo(Object)
+              S isSameAs(Object)
+              S isNotSameAs(Object)
+              S isIn(Object...)
+              S isInstanceOf(Class<?>)
+              S isExactlyInstanceOf(Class<?>)
+              S isNotInstanceOf(Class<?>)
+              S hasToString(String)
+              S satisfies(Consumer<A>...)
+              S satisfiesAnyOf(Consumer<A>...)
+              S matches(Predicate<A>)
+              S matches(Predicate<A>, String)
+              <X> S isInstanceOfSatisfying(Class<X>, Consumer<X>)
+              <X> X asInstanceOf(InstanceOfAssertFactory<Object, X>)
+              A actual()
+
+            org.assertj.core.api.AbstractObjectAssert<S, A> : AbstractAssert<S, A>
+              S returns(Object, Function<A, Object>)
+              S doesNotReturn(Object, Function<A, Object>)
+              S hasNoNullFieldsOrProperties()
+              S hasFieldOrPropertyWithValue(String, Object)
+              <V> ObjectAssert<V> extracting(Function<A, V>)
+              <X> X extracting(Function<A, Object>, InstanceOfAssertFactory<Object, X>)
+              ListAssert<Object> extracting(Function<A, Object>, Function<A, Object>, Function<A, Object>...)
+
+            org.assertj.core.api.ObjectAssert<T> : AbstractObjectAssert<ObjectAssert<T>, T>
+
+            org.assertj.core.api.ThrowableAssert : AbstractAssert<ThrowableAssert, Throwable>
+              ThrowableAssert hasMessage(String, Object...)
+              ThrowableAssert hasMessageContaining(String, Object...)
+              ThrowableAssert hasMessageStartingWith(String, Object...)
+              ThrowableAssert hasNoCause()
+              ThrowableAssert hasCauseInstanceOf(Class<?>)
+              ThrowableAssert hasRootCauseInstanceOf(Class<?>)
+              ThrowableAssert cause()
+              ThrowableAssert rootCause()
+
+            org.assertj.core.api.ThrowableTypeAssert<T>
+              ThrowableAssertAlternative<T> isThrownBy(ThrowableAssert.ThrowingCallable)
+
+            org.assertj.core.api.ThrowableAssertAlternative<T> : AbstractObjectAssert<ThrowableAssertAlternative<T>, T>
+              ThrowableAssertAlternative<T> withMessage(String, Object...)
+              ThrowableAssertAlternative<T> withMessageContaining(String, Object...)
+              ThrowableAssertAlternative<T> withMessageStartingWith(String, Object...)
+              ThrowableAssertAlternative<T> withNoCause()
+              ThrowableAssertAlternative<T> withCauseInstanceOf(Class<?>)
+
+            org.assertj.core.api.AbstractIterableAssert<S, A, E> : AbstractAssert<S, A>
+              S isNotEmpty()
+              S hasSize(int)
+              S hasSizeGreaterThan(int)
+              S hasSizeGreaterThanOrEqualTo(int)
+              S hasSizeLessThan(int)
+              S hasSameSizeAs(Iterable<?>)
+              S contains(E...)
+              S containsOnly(E...)
+              S containsExactly(E...)
+              S containsExactlyInAnyOrder(E...)
+              S containsAll(Iterable<E>)
+              S containsExactlyElementsOf(Iterable<E>)
+              S doesNotContain(E...)
+              S doesNotContainNull()
+              S doesNotHaveDuplicates()
+              S startsWith(E...)
+              S filteredOn(Predicate<E>)
+              S allMatch(Predicate<E>)
+              S allMatch(Predicate<E>, String)
+              S anyMatch(Predicate<E>)
+              S noneMatch(Predicate<E>)
+              S allSatisfy(Consumer<E>)
+              S anySatisfy(Consumer<E>)
+              S noneSatisfy(Consumer<E>)
+              S satisfiesOnlyOnce(Consumer<E>)
+              S satisfiesExactly(Consumer<E>...)
+              S satisfiesExactlyInAnyOrder(Consumer<E>...)
+              <O> S zipSatisfy(Iterable<O>, BiConsumer<E, O>)
+              S usingRecursiveFieldByFieldElementComparator()
+              S usingRecursiveFieldByFieldElementComparatorIgnoringFields(String...)
               ObjectAssert<E> singleElement()
               ObjectAssert<E> first()
               ObjectAssert<E> last()
               ObjectAssert<E> element(int)
-              <A> A singleElement(InstanceOfAssertFactory<Object, A>)
-              <A> A first(InstanceOfAssertFactory<Object, A>)
+              <X> X singleElement(InstanceOfAssertFactory<Object, X>)
+              <X> X first(InstanceOfAssertFactory<Object, X>)
               <V> ListAssert<V> extracting(Function<E, V>)
+              ListAssert<Object> extracting(Function<E, Object>, Function<E, Object>, Function<E, Object>...)
               <V> ListAssert<V> map(Function<E, V>)
+              <V> ListAssert<V> flatExtracting(Function<E, Collection<V>>)
+              <V> ListAssert<V> flatMap(Function<E, Collection<V>>)
 
-            org.assertj.core.api.ListAssert<E> : IterableAssert<E>
+            org.assertj.core.api.IterableAssert<E> : AbstractIterableAssert<IterableAssert<E>, Iterable<E>, E>
 
-            org.assertj.core.api.OptionalAssert<V>
-              OptionalAssert<V> isNotNull()
+            org.assertj.core.api.ListAssert<E> : AbstractIterableAssert<ListAssert<E>, List<E>, E>
+              ListAssert<E> isSortedAccordingTo(Comparator<E>)
+
+            org.assertj.core.api.OptionalAssert<V> : AbstractAssert<OptionalAssert<V>, Optional<V>>
               OptionalAssert<V> isPresent()
               OptionalAssert<V> isNotEmpty()
-              OptionalAssert<V> as(String, Object...)
               OptionalAssert<V> contains(V)
+              OptionalAssert<V> hasValue(V)
               OptionalAssert<V> hasValueSatisfying(Consumer<V>)
               ObjectAssert<V> get()
-              <A> A get(InstanceOfAssertFactory<Object, A>)
+              <X> X get(InstanceOfAssertFactory<Object, X>)
+              <W> OptionalAssert<W> map(Function<V, W>)
 
-            org.assertj.core.api.MapAssert<K, V>
-              MapAssert<K, V> isNotNull()
+            org.assertj.core.api.MapAssert<K, V> : AbstractAssert<MapAssert<K, V>, Map<K, V>>
               MapAssert<K, V> isNotEmpty()
               MapAssert<K, V> hasSize(int)
-              MapAssert<K, V> as(String, Object...)
+              MapAssert<K, V> containsKey(K)
+              MapAssert<K, V> containsKeys(K...)
+              MapAssert<K, V> containsOnlyKeys(K...)
+              MapAssert<K, V> containsEntry(K, V)
               MapAssert<K, V> allSatisfy(BiConsumer<K, V>)
               MapAssert<K, V> anySatisfy(BiConsumer<K, V>)
               MapAssert<K, V> hasEntrySatisfying(K, Consumer<V>)
