@@ -2,7 +2,11 @@ package com.dragonsoftworks.javablaze.verbs;
 
 import com.dragonsoftworks.javablaze.index.web.Jsonc;
 
+import org.w3c.dom.Node;
+import org.w3c.dom.NodeList;
+
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -15,6 +19,8 @@ import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+
+import javax.xml.parsers.DocumentBuilderFactory;
 
 /** The shell commands that run test files, one for each module they stand in. */
 record TestRun(Path root) {
@@ -141,10 +147,9 @@ record TestRun(Path root) {
     }
 
     private String maven(Path module, TreeSet<String> files) {
-        Path build =
-                above(module, d -> has(d, "pom.xml") && text(d, "pom.xml").contains("<module>"));
+        Path build = build(module);
         String tests = files.stream().map(TestRun::className).collect(Collectors.joining(","));
-        if (build == null || build.equals(module)) {
+        if (build.equals(module)) {
             return in(module) + tool(module, "mvnw", "mvn") + " test -Dtest=" + tests;
         }
         return in(build)
@@ -154,6 +159,89 @@ record TestRun(Path root) {
                 + " -am test -Dtest="
                 + tests
                 + " -Dsurefire.failIfNoSpecifiedTests=false";
+    }
+
+    /** The outermost ancestor pom whose modules, including profiles and nested ones, hold it. */
+    private Path build(Path module) {
+        Path current = module.normalize();
+        while (true) {
+            Path next = null;
+            for (Path d = current.getParent();
+                    d != null && d.startsWith(root);
+                    d = d.getParent().normalize()) {
+                if (lists(d, current)) {
+                    next = d;
+                }
+            }
+            if (next == null) {
+                return current;
+            }
+            current = next.normalize();
+        }
+    }
+
+    private static boolean lists(Path folder, Path module) {
+        if (!has(folder, "pom.xml")) {
+            return false;
+        }
+        Path target = module.normalize();
+        for (String entry : poms(folder)) {
+            try {
+                Path child = folder.resolve(entry.replace('\\', '/')).normalize();
+                if (child.getFileName() != null
+                        && "pom.xml".equals(child.getFileName().toString())) {
+                    child = child.getParent();
+                }
+                if (child.equals(target)) {
+                    return true;
+                }
+            } catch (RuntimeException e) {
+                // an invalid module entry lists nothing
+            }
+        }
+        return false;
+    }
+
+    /** The module entries of a pom under modules, profiles included; comments do not count. */
+    private static List<String> poms(Path folder) {
+        List<String> out = new ArrayList<>();
+        try (InputStream in = Files.newInputStream(folder.resolve("pom.xml"))) {
+            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+            factory.setNamespaceAware(true);
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+            factory.setFeature(
+                    "http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+            factory.setXIncludeAware(false);
+            factory.setExpandEntityReferences(false);
+            collect(factory.newDocumentBuilder().parse(in).getDocumentElement(), out);
+        } catch (Exception e) {
+            return List.of();
+        }
+        return out;
+    }
+
+    private static void collect(Node node, List<String> out) {
+        if (node.getNodeType() == Node.ELEMENT_NODE) {
+            String name = local(node);
+            if ("module".equals(name)
+                    && node.getParentNode() != null
+                    && "modules".equals(local(node.getParentNode()))) {
+                String text = node.getTextContent().trim();
+                if (!text.isEmpty()) {
+                    out.add(text);
+                }
+            }
+            NodeList children = node.getChildNodes();
+            for (int i = 0; i < children.getLength(); i++) {
+                collect(children.item(i), out);
+            }
+        }
+    }
+
+    private static String local(Node node) {
+        return node.getLocalName() != null ? node.getLocalName() : node.getNodeName();
     }
 
     private String gradle(Gradle key, TreeSet<String> files) {

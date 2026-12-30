@@ -264,4 +264,101 @@ class TestsToolTest {
                 r);
         assertFalse(r.contains("ExtraOrderTest"), r);
     }
+
+    @Test
+    void aModuleInACommentDoesNotMakeTheParentABuildRoot(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "pom.xml",
+                "<project>\n" + "  <!-- example: <module>foo</module> -->\n" + "</project>\n");
+        Fixtures.write(root, "sub/pom.xml", "<project/>");
+        Fixtures.write(
+                root,
+                "sub/src/main/java/p/Solo.java",
+                "package p; public class Solo { public void run() {} }");
+        Fixtures.write(
+                root,
+                "sub/src/test/java/p/SoloTest.java",
+                "package p; class SoloTest {\n"
+                        + "  @org.junit.jupiter.api.Test void t() { new Solo().run(); }\n"
+                        + "}\n");
+        String r = new Grammar(SourceIndex.build(root, 2)).answer("tests Solo.run");
+        assertTrue(r.endsWith("run  cd sub && mvn test -Dtest=SoloTest\n"), r);
+    }
+
+    @Test
+    void aParentThatDoesNotListTheModuleIsNoBuildRoot(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root, "pom.xml", "<project><modules><module>other</module></modules></project>");
+        Fixtures.write(root, "other/pom.xml", "<project/>");
+        Fixtures.write(
+                root,
+                "sub/pom.xml",
+                "<project><parent><groupId>g</groupId><artifactId>a</artifactId>"
+                        + "<relativePath>../pom.xml</relativePath></parent></project>");
+        Fixtures.write(
+                root,
+                "sub/src/main/java/p/Solo.java",
+                "package p; public class Solo { public void run() {} }");
+        Fixtures.write(
+                root,
+                "sub/src/test/java/p/SoloTest.java",
+                "package p; class SoloTest {\n"
+                        + "  @org.junit.jupiter.api.Test void t() { new Solo().run(); }\n"
+                        + "}\n");
+        String r = new Grammar(SourceIndex.build(root, 2)).answer("tests Solo.run");
+        assertTrue(r.endsWith("run  cd sub && mvn test -Dtest=SoloTest\n"), r);
+    }
+
+    @Test
+    void modulesOfModulesAndProfileModulesClimbToTheOuterPom(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "back/pom.xml",
+                "<project><modules><module>core</module></modules>\n"
+                        + "  <profiles><profile><modules><module>extra</module></modules>"
+                        + "</profile></profiles></project>");
+        Fixtures.write(root, "back/mvnw", "");
+        Fixtures.write(
+                root,
+                "back/core/pom.xml",
+                "<project><modules><module>service</module></modules></project>");
+        Fixtures.write(root, "back/core/service/pom.xml", "<project/>");
+        Fixtures.write(root, "back/extra/pom.xml", "<project/>");
+        Fixtures.write(
+                root,
+                "back/core/service/src/main/java/p/Svc.java",
+                "package p; public class Svc { public void go() {} }");
+        Fixtures.write(
+                root,
+                "back/core/service/src/test/java/p/SvcTest.java",
+                "package p; class SvcTest {\n"
+                        + "  @org.junit.jupiter.api.Test void t() { new Svc().go(); }\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "back/extra/src/main/java/q/Extra.java",
+                "package q; public class Extra { public void go() {} }");
+        Fixtures.write(
+                root,
+                "back/extra/src/test/java/q/ExtraTest.java",
+                "package q; class ExtraTest {\n"
+                        + "  @org.junit.jupiter.api.Test void t() { new Extra().go(); }\n"
+                        + "}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertTrue(
+                g.answer("tests Svc.go")
+                        .endsWith(
+                                "run  cd back && ./mvnw -pl core/service -am test"
+                                        + " -Dtest=SvcTest"
+                                        + " -Dsurefire.failIfNoSpecifiedTests=false\n"),
+                g.answer("tests Svc.go"));
+        assertTrue(
+                g.answer("tests Extra.go")
+                        .endsWith(
+                                "run  cd back && ./mvnw -pl extra -am test"
+                                        + " -Dtest=ExtraTest"
+                                        + " -Dsurefire.failIfNoSpecifiedTests=false\n"),
+                g.answer("tests Extra.go"));
+    }
 }
