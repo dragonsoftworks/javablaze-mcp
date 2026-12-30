@@ -143,6 +143,8 @@ final class Types {
                 Node p = e.get("property");
                 yield p == null ? null : property(e.get("object"), p.text);
             }
+            case "nested_identifier" -> property(e.get("object"), e.get("property").text);
+            case "type_assertion" -> type(e.first().first(), NO_ENV);
             case "subscript_expression" -> {
                 Ty o = of(e.get("object"));
                 String key = e.stringAt("index");
@@ -166,6 +168,7 @@ final class Types {
             case "arrow_function",
                     "function_expression",
                     "function_declaration",
+                    "generator_function",
                     "generator_function_declaration" ->
                     new Ty.Fn(e, NO_ENV);
             case "class", "class_declaration", "abstract_class_declaration" -> new Ty.Stat(e);
@@ -184,9 +187,19 @@ final class Types {
         return new Ty.Ext(name, a);
     }
 
-    private @Nullable Ty self(Node e) {
+    /** What {@code this} is: the instance, or the class itself in a static member. */
+    private static @Nullable Ty self(Node e) {
         Node c = Scopes.self(e);
-        return c == null ? null : new Ty.Inst(c, List.of());
+        if (c == null) {
+            return null;
+        }
+        Node member = e;
+        while (member.parent != null && !member.parent.is("class_body")) {
+            member = member.parent;
+        }
+        return member.of("static") != null || member.is("class_static_block")
+                ? new Ty.Stat(c)
+                : new Ty.Inst(c, List.of());
     }
 
     private @Nullable Ty binary(Node e) {
@@ -254,7 +267,7 @@ final class Types {
     private @Nullable Ty property(Node object, String name) {
         Symbol named =
                 object.is("identifier") && Scopes.local(object, object.text) == null
-                        ? project.reactMember(project.top(object.source, object.text), name)
+                        ? project.libraryMember(project.top(object.source, object.text), name)
                         : null;
         return named != null ? value(named) : member(of(object), name);
     }
@@ -458,7 +471,9 @@ final class Types {
 
     /** The return type a function or a signature writes, or null. */
     static @Nullable Node returnType(Node f) {
-        return f.is("construct_signature") ? f.get("type") : f.get("return_type");
+        return f.is("construct_signature", "constructor_type")
+                ? f.get("type")
+                : f.get("return_type");
     }
 
     /** What a function gives back: its annotation, else its body. */
@@ -472,7 +487,7 @@ final class Types {
         if (body == null || n.busy) {
             return null;
         }
-        return inClass(n, f.env(), () -> inferred(n, body));
+        return inClass(n, f.env(), () -> inferred(n, body, f.env().get(THIS)));
     }
 
     /** Reads a part of a class while its type parameters stand for what an environment says. */
@@ -510,14 +525,20 @@ final class Types {
         return out;
     }
 
-    private @Nullable Ty inferred(Node n, Node body) {
+    /** Stands in the environment of a member for the value it is read off. */
+    static final String THIS = "this";
+
+    private @Nullable Ty inferred(Node n, Node body, @Nullable Ty receiver) {
+        if (n.of("*") != null) {
+            return yielded(body);
+        }
         boolean async = n.of("async") != null;
         Ty out = null;
         if (body.is("statement_block")) {
             List<Node> found = new ArrayList<>();
             returns(body, found);
             for (Node r : found) {
-                out = union(out, of(r));
+                out = union(out, receiver != null && r.is("this") ? receiver : of(r));
             }
         } else {
             out = of(body);
@@ -525,14 +546,31 @@ final class Types {
         return async ? ext("Promise", unwrap(out, "Promise")) : out;
     }
 
+    /** What a generator without an annotation hands out. */
+    private Ty yielded(Node body) {
+        List<Node> found = new ArrayList<>();
+        given(body, "yield_expression", found);
+        Ty out = null;
+        for (Node y : found) {
+            Ty one = y.first() == null ? null : of(y.first());
+            out = union(out, y.of("*") == null ? one : element(one, null));
+        }
+        return ext("Generator", out);
+    }
+
     static void returns(Node n, List<Node> out) {
+        List<Node> found = new ArrayList<>();
+        given(n, "return_statement", found);
+        found.stream().map(Node::first).filter(Objects::nonNull).forEach(out::add);
+    }
+
+    /** The statements of a kind that belong to a function itself, not to one inside it. */
+    private static void given(Node n, String kind, List<Node> out) {
         for (Node c : n.children) {
-            if (c.is("return_statement")) {
-                if (c.first() != null) {
-                    out.add(c.first());
-                }
+            if (c.is(kind)) {
+                out.add(c);
             } else if (!c.is(Scopes.FUNCTIONS) && !c.is(Scopes.CLASSES)) {
-                returns(c, out);
+                given(c, kind, out);
             }
         }
     }
@@ -579,8 +617,8 @@ final class Types {
     }
 
     /** The class, interface or alias a type name stands for where it is written, or null. */
-    @Nullable Node declaration(Node at, String name) {
-        return written.declaration(at, name);
+    @Nullable Node declaration(Node name) {
+        return written.declaration(name);
     }
 
     /** A value as the class or interface it is or extends, with its arguments, or null. */

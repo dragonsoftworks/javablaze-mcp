@@ -131,7 +131,7 @@ final class Uses {
         }
         for (Source s : files) {
             useLeaves(s, localNames(s, target, wanted), out);
-            moduleUses(s, target.name(), wanted, out);
+            names.forEach(n -> moduleUses(s, n, wanted, out));
             if (byDefault) {
                 moduleUses(s, "default", wanted, out);
             }
@@ -318,12 +318,6 @@ final class Uses {
         if (p == null) {
             return null;
         }
-        if (p.is("nested_type_identifier") && "name".equals(n.field) && p.get("module") != null) {
-            Symbol m = project.top(n.source, p.get("module").text);
-            return m != null && !m.library() && "*".equals(m.name())
-                    ? project.export(m.file(), n.text)
-                    : null;
-        }
         Ty on = takenApart(n) ? readFrom(n) : null;
         return on instanceof Ty.Module m ? project.export(m.file(), n.text) : null;
     }
@@ -364,7 +358,8 @@ final class Uses {
             return;
         }
         for (Source s : mentioning(name)) {
-            for (Node n : s.leaves(name)) {
+            for (Node leaf : s.leaves(name)) {
+                Node n = spelled(leaf);
                 if (!isDeclaration(n) && reaches(n, name, owners, decls)) {
                     add(n, out);
                 }
@@ -374,6 +369,11 @@ final class Uses {
         if ("transform".equals(name)) {
             transformUses(owners, out);
         }
+    }
+
+    /** A name as it stands in the tree: a text that is all of a string stands for the string. */
+    private static Node spelled(Node leaf) {
+        return leaf.is("string_fragment") && leaf.parent.parts().size() == 1 ? leaf.parent : leaf;
     }
 
     /** The templates that call the method of a pipe by the name of the pipe. */
@@ -465,19 +465,37 @@ final class Uses {
         return false;
     }
 
-    /** Whether a name is read off a value: a member access, or a pattern taking it apart. */
+    /** Whether a name is read off a value or a type: an access, or a pattern taking it apart. */
     private static boolean takenApart(Node n) {
         Node p = n.parent;
         return p.is("member_expression") && "property".equals(n.field)
+                || p.is("subscript_expression") && "index".equals(n.field) && n.is("string")
+                || p.is("nested_type_identifier") && "name".equals(n.field)
+                || lookedUp(n)
                 || n.is("shorthand_property_identifier_pattern")
                 || p.is("pair_pattern") && "key".equals(n.field);
+    }
+
+    /** Whether a string is the key in {@code T['key']}. */
+    private static boolean lookedUp(Node n) {
+        Node literal = n.parent;
+        return n.is("string")
+                && literal.is("literal_type")
+                && literal.parent.is("lookup_type")
+                && literal.parent.first() != literal;
     }
 
     /** The type of the value such a name is read off. */
     private @Nullable Ty readFrom(Node n) {
         Node p = n.parent;
-        if (p.is("member_expression")) {
+        if (p.is("member_expression", "subscript_expression")) {
             return types.of(p.get("object"));
+        }
+        if (p.is("nested_type_identifier")) {
+            return types.of(p.get("module"));
+        }
+        if (p.is("literal_type")) {
+            return types.type(p.parent.first(), Types.NO_ENV);
         }
         if (n.is("shorthand_property_identifier_pattern")) {
             return types.pattern(p.is("object_pattern") ? p : p.parent);
@@ -488,7 +506,9 @@ final class Uses {
     /** Whether a name stands in an object literal, where the type wanted there declares it. */
     private static boolean inObject(Node n) {
         Node p = n.parent;
-        return p.is("pair", "method_definition") && p.parent.is("object")
+        return (p.is("pair") && "key".equals(n.field)
+                                || p.is("method_definition") && "name".equals(n.field))
+                        && p.parent.is("object")
                 || n.is("shorthand_property_identifier");
     }
 

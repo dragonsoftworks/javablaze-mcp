@@ -38,6 +38,7 @@ final class Places {
                             : types.of(up.get("value"));
             case "for_in_statement" -> loopVariable(up);
             case "arrow_function" -> parameter(p);
+            case "assignment_expression" -> types.of(up.get("right"));
             default -> null;
         };
     }
@@ -164,7 +165,7 @@ final class Places {
                     e.is("method_definition")
                             ? types.member(expected(up, asking), Scopes.nameText(e.get("name")))
                             : null;
-            case "array" -> types.element(expected(up, asking), null);
+            case "array" -> item(expected(up, asking), up.parts().indexOf(e));
             case "variable_declarator",
                     "public_field_definition",
                     "required_parameter",
@@ -174,11 +175,19 @@ final class Places {
                     passedOn(e, up, asking);
             case "binary_expression" -> operand(e, up, asking);
             case "as_expression", "satisfies_expression" -> asserted(up);
+            case "type_assertion" -> types.type(up.first().first(), Types.NO_ENV);
             case "return_statement" -> returnedTo(up);
             case "arrow_function" -> "body".equals(e.field) ? wanted(up) : null;
             case "assignment_expression" -> assigned(e, up);
             default -> null;
         };
+    }
+
+    /** What a list asks of the item at a place. */
+    private @Nullable Ty item(@Nullable Ty list, int at) {
+        return list instanceof Ty.Tuple t && at < t.of().size()
+                ? t.of().get(at)
+                : types.element(list, null);
     }
 
     private @Nullable Ty pairValue(Node e, Node pair, Node asking) {
@@ -221,7 +230,7 @@ final class Places {
         Ty out;
         if (f.get("return_type") != null) {
             out = types.type(f.get("return_type"), Types.NO_ENV);
-        } else if (f.is("arrow_function", "function_expression")
+        } else if (f.is("arrow_function", "function_expression", "method_definition")
                 && expected(f) instanceof Ty.Fn g
                 && g.node().get("return_type") != null) {
             out = types.type(g.node().get("return_type"), g.env());

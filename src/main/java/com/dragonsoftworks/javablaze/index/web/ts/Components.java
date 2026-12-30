@@ -438,12 +438,20 @@ final class Components {
                 "satisfies_expression")) {
             open(e.first(), out, depth + 1, modules, seen);
         } else if (e.is("call_expression")) {
-            // forwardRef(() => X)
-            List<Node> args = Types.arguments(e);
-            open(args.isEmpty() ? null : args.get(0).get("body"), out, depth + 1, modules, seen);
+            open(handedOut(e), out, depth + 1, modules, seen);
         } else if (e.is("identifier")) {
             openName(e, out, depth, modules, seen);
         }
+    }
+
+    /** The class that {@code forwardRef(() => X)} or {@code X.forRoot()} stands for, or null. */
+    private static @Nullable Node handedOut(Node call) {
+        Node f = call.get("function");
+        if (f.is("member_expression")) {
+            return f.get("object");
+        }
+        List<Node> args = Types.arguments(call);
+        return args.isEmpty() ? null : args.get(0).get("body");
     }
 
     /** A name in {@code imports}: a class, a module, or a constant that lists more. */

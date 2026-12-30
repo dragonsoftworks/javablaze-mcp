@@ -276,16 +276,16 @@ final class Project {
     }
 
     /**
-     * {@code React.x} of a default or namespace import stands for what {@code import {x}} gives;
-     * null for any other whole import.
+     * {@code rx.x} of a library's namespace import, and {@code React.x} of its default import too,
+     * stands for what {@code import {x}} gives; null for any other whole import.
      */
-    @Nullable Symbol reactMember(@Nullable Symbol whole, String name) {
-        boolean react =
+    @Nullable Symbol libraryMember(@Nullable Symbol whole, String name) {
+        boolean all =
                 whole != null
                         && whole.library()
-                        && "react".equals(whole.file())
-                        && ("default".equals(whole.name()) || "*".equals(whole.name()));
-        return react ? new Symbol(whole.file(), name, true) : null;
+                        && ("*".equals(whole.name())
+                                || "default".equals(whole.name()) && "react".equals(whole.file()));
+        return all ? new Symbol(whole.file(), name, true) : null;
     }
 
     /** The whole file a specifier names, or null. */

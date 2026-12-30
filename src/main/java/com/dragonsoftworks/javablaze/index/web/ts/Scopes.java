@@ -25,6 +25,7 @@ final class Scopes {
         "abstract_method_signature",
         "function_signature",
         "construct_signature",
+        "constructor_type",
         "call_signature"
     };
 

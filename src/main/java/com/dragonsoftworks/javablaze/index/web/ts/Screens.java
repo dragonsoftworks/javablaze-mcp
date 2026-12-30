@@ -15,6 +15,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -51,6 +52,7 @@ final class Screens {
             for (Node root : roots) {
                 routes(tableValue(root), "", 0, List.of(), false, out);
             }
+            started().forEach(m -> module(m, "", 0, List.of(), false, out));
             addTables(tables, true, places(out));
         }
         return out.stream()
@@ -159,6 +161,7 @@ final class Screens {
                     && !project.test(file)
                     && (text.contains("Routes")
                             || text.contains("Route[]")
+                            || text.contains("<Route>")
                             || text.contains("export default"))) {
                 files.add(file);
             }
@@ -218,7 +221,7 @@ final class Screens {
         if (t != null && t.is("type_annotation")) {
             t = t.first();
         }
-        if (t != null && t.is("parenthesized_type")) {
+        while (t != null && t.is("parenthesized_type", "readonly_type")) {
             t = t.first();
         }
         if (t == null) {
@@ -226,6 +229,10 @@ final class Screens {
         }
         if (t.is("array_type")) {
             return isTypeName(t.first(), "Route");
+        }
+        if (t.is("generic_type")) {
+            return Set.of("Array", "ReadonlyArray").contains(t.textAt("name"))
+                    && isTypeName(t.firstAt("type_arguments"), "Route");
         }
         return isTypeName(t, "Routes");
     }
@@ -276,7 +283,7 @@ final class Screens {
         } else if (v instanceof Any any) {
             any.options().forEach(i -> routes(i, base, depth, inherited, notMounted, sink));
         } else if (v instanceof Cls c) {
-            module(c, base, depth + 1, inherited, notMounted, sink);
+            module(c.decl(), base, depth + 1, inherited, notMounted, sink);
         } else if (v instanceof Obj o) {
             route(o, base, depth, inherited, notMounted, sink);
         }
@@ -403,8 +410,7 @@ final class Screens {
             return "inline";
         }
         if (e.is("member_expression")) {
-            Node prop = e.get("property");
-            return prop != null && prop.is("identifier") ? prop.text : null;
+            return e.get("property").text;
         }
         if (e.is("call_expression")) {
             return guardName(unwrap(e.get("function")));
@@ -454,53 +460,92 @@ final class Screens {
         }
     }
 
+    /** The modules an app starts with: the routes of what they import stand at the root. */
+    private List<Node> started() {
+        List<Node> found = new ArrayList<>();
+        project.texts.forEach((file, text) -> {
+            if (Project.code(file)
+                    && !project.test(file)
+                    && text.contains("@NgModule(")
+                    && text.contains("bootstrap:")) {
+                Source s = project.source(file);
+                (s == null ? List.<Node>of() : s.root.children)
+                        .stream()
+                                .map(c -> c.is("export_statement") ? c.get("declaration") : c)
+                                .filter(c -> c != null && metadata(c, "bootstrap") != null)
+                                .forEach(found::add);
+            }
+        });
+        return found;
+    }
+
     /** The tables of an NgModule: its own {@code forChild} and those of the modules it imports. */
     private void module(
-            Cls c,
+            @Nullable Node d,
             String base,
             int depth,
             List<String> inherited,
             boolean notMounted,
             Set<UiRoute> sink) {
-        Node d = c.decl();
         if (d == null || depth > DEPTH) {
             return;
         }
-        Node holder = d.parent.is("export_statement") ? d.parent : d;
-        for (Node deco :
-                Stream.concat(holder.children.stream(), d.children.stream()).distinct().toList()) {
-            Node call = deco.is("decorator") ? deco.first() : null;
-            if (call == null || !call.is("call_expression") || Types.arguments(call).isEmpty()) {
-                continue;
-            }
-            Node imports = Components.value(Types.arguments(call).get(0), "imports");
-            for (Node i : imports == null ? List.<Node>of() : imports.parts()) {
-                imported(i, base, depth, inherited, notMounted, sink);
-            }
+        List<Node> tables = new ArrayList<>();
+        imported(metadata(d, "imports"), tables, new HashSet<>(Set.of(d)));
+        for (Node table : tables) {
+            routes(tableValue(table), base, depth + 1, inherited, notMounted, sink);
         }
     }
 
-    /** One import of a module: its {@code forChild} table, or the tables of a further module. */
-    private void imported(
-            Node i,
-            String base,
-            int depth,
-            List<String> inherited,
-            boolean notMounted,
-            Set<UiRoute> sink) {
-        Node f = i.is("call_expression") ? i.get("function") : null;
-        boolean child =
-                f != null && f.is("member_expression") && "forChild".equals(f.get("property").text);
-        if (child && !Types.arguments(i).isEmpty()) {
-            routes(
-                    values.of(Types.arguments(i).get(0), Map.of()),
-                    base,
-                    depth + 1,
-                    inherited,
-                    notMounted,
-                    sink);
-        } else if (i.is("identifier") && values.of(i, Map.of()) instanceof Cls next) {
-            module(next, base, depth + 1, inherited, notMounted, sink);
+    /** What the decorator of a class says under a name, or null. */
+    private static @Nullable Node metadata(Node d, String name) {
+        Node holder = d.parent.is("export_statement") ? d.parent : d;
+        for (Node c : Stream.concat(holder.children.stream(), d.children.stream()).toList()) {
+            Node call = c.is("decorator") ? c.first() : null;
+            List<Node> args =
+                    call != null && call.is("call_expression") ? Types.arguments(call) : List.of();
+            Node said = args.isEmpty() ? null : Components.value(args.get(0), name);
+            if (said != null) {
+                return said;
+            }
+        }
+        return null;
+    }
+
+    /** Adds the {@code forChild} tables that the imports of a module bring in, each module once. */
+    private void imported(@Nullable Node e, List<Node> tables, Set<Node> seen) {
+        Node i = e != null && e.is("spread_element") ? unwrap(e.first()) : unwrap(e);
+        if (i == null) {
+            return;
+        }
+        if (i.is("array")) {
+            i.parts().forEach(p -> imported(p, tables, seen));
+        } else if (i.is("identifier")) {
+            project.decls(project.top(i.source, i.text)).stream()
+                    .filter(seen::add)
+                    .forEach(d -> imported(listed(d), tables, seen));
+        } else if (i.is("call_expression")) {
+            handedOut(i, tables, seen);
+        }
+    }
+
+    /** The list a constant holds, or the imports of a module. */
+    private static @Nullable Node listed(Node d) {
+        return d.is("identifier") && d.parent.is("variable_declarator")
+                ? d.parent.get("value")
+                : metadata(d, "imports");
+    }
+
+    /** {@code RouterModule.forChild(table)}, or a module that a static method hands out. */
+    private void handedOut(Node call, List<Node> tables, Set<Node> seen) {
+        Node f = call.get("function");
+        if (!f.is("member_expression")) {
+            return;
+        }
+        if ("forChild".equals(f.get("property").text)) {
+            tables.addAll(Types.arguments(call).stream().limit(1).toList());
+        } else {
+            imported(f.get("object"), tables, seen);
         }
     }
 

@@ -46,6 +46,7 @@ final class WrittenTypes {
                     "parenthesized_type",
                     "readonly_type",
                     "asserts_annotation",
+                    "omitting_type_annotation",
                     "opting_type_annotation" ->
                     type(t.first(), env, depth + 1);
             case "predefined_type" -> predefined(t);
@@ -56,14 +57,22 @@ final class WrittenTypes {
             case "array_type" -> new Ty.Ext("Array", Types.listOf(type(t.first(), env, depth + 1)));
             case "tuple_type" -> tuple(t, env, depth);
             case "union_type", "intersection_type" -> union(t, env, depth);
-            case "function_type" -> new Ty.Fn(t, env);
+            case "function_type", "constructor_type" -> new Ty.Fn(t, env);
             case "object_type" -> mapped(t, env, depth);
             case "conditional_type" -> conditional(t, env, depth);
             case "type_query" -> queried(t);
             case "lookup_type" -> lookup(t, env, depth);
+            case "this_type" -> self(t, env);
             case "type_predicate_annotation", "type_predicate" -> Types.ext("boolean");
             default -> null;
         };
+    }
+
+    /** The type {@code this}: the value a member is read off, else the class it stands in. */
+    private static @Nullable Ty self(Node t, Map<String, Ty> env) {
+        Node c = Scopes.self(t);
+        Ty own = c == null ? null : new Ty.Inst(c, List.of());
+        return env.getOrDefault(Types.THIS, own);
     }
 
     private static @Nullable Ty predefined(Node t) {
@@ -88,10 +97,33 @@ final class WrittenTypes {
         if (!name.is("type_identifier")) {
             return nested(name, args, depth);
         }
-        if (a != null && "ReturnType".equals(name.text) && !args.isEmpty()) {
-            return args.get(0) instanceof Ty.Fn f ? types.returned(f) : null;
+        if (OF_A_FUNCTION.contains(name.text) && !args.isEmpty()) {
+            return ofFunction(name.text, args.get(0));
         }
         return named(t, name.text, args, env, depth);
+    }
+
+    /** The library types that take a function or a class apart. */
+    private static final Set<String> OF_A_FUNCTION =
+            Set.of("ReturnType", "Parameters", "InstanceType");
+
+    private @Nullable Ty ofFunction(String name, @Nullable Ty of) {
+        if ("InstanceType".equals(name) && of instanceof Ty.Stat) {
+            return Types.instance(of);
+        }
+        boolean made = "InstanceType".equals(name);
+        Ty.Fn f = types.callable(of, made ? "construct_signature" : "call_signature");
+        if (f == null) {
+            return null;
+        }
+        if (!"Parameters".equals(name)) {
+            return types.returned(f);
+        }
+        List<Ty> all = new ArrayList<>();
+        for (int i = 0; i < Scopes.parameters(f.node()).size(); i++) {
+            all.add(types.parameter(f, i));
+        }
+        return new Ty.Tuple(all);
     }
 
     private Ty tuple(Node t, Map<String, Ty> env, int depth) {
@@ -125,6 +157,9 @@ final class WrittenTypes {
                 return at(o, at);
             }
         }
+        if (p.size() > 1 && p.get(1).is("literal_type") && p.get(1).first().is("number")) {
+            return types.element(o, p.get(1).first());
+        }
         String key = p.size() < 2 ? null : p.get(1).string();
         return key == null ? types.element(o, null) : types.member(o, key);
     }
@@ -148,19 +183,19 @@ final class WrittenTypes {
     private @Nullable Ty nested(Node t, List<Ty> args, int depth) {
         Node module = t.get("module");
         Node name = t.get("name");
-        if (module == null || name == null || !module.is("identifier")) {
+        if (module == null || name == null) {
             return null;
         }
-        Symbol m = project.top(t.source, module.text);
-        Symbol react = project.reactMember(m, name.text);
-        if (react != null) {
-            return symbol(react, args, depth);
+        Symbol m = module.is("identifier") ? project.top(t.source, module.text) : null;
+        Symbol library = project.libraryMember(m, name.text);
+        if (library != null) {
+            return symbol(library, args, depth);
         }
         if (m != null && "*".equals(m.name()) && !m.library()) {
             return symbol(project.export(m.file(), name.text), args, depth);
         }
         // Enum.MEMBER as a type
-        return types.value(m) instanceof Ty.Stat s && s.decl().is("enum_declaration")
+        return types.of(module) instanceof Ty.Stat s && s.decl().is("enum_declaration")
                 ? new Ty.Inst(s.decl(), List.of())
                 : null;
     }
@@ -206,16 +241,27 @@ final class WrittenTypes {
     }
 
     /** The class, interface or alias a type name stands for where it is written, or null. */
-    @Nullable Node declaration(Node at, String name) {
-        Node local = Scopes.local(at, name);
-        List<Node> all =
-                local == null ? project.known(project.top(at.source, name)) : List.of(local);
+    @Nullable Node declaration(Node name) {
+        Node local = Scopes.local(name, name.text);
+        List<Node> all = local == null ? project.known(topLevel(name)) : List.of(local);
         for (Node d : all) {
             if (d.is(Scopes.CLASSES) || d.is("interface_declaration", "type_alias_declaration")) {
                 return d;
             }
         }
         return null;
+    }
+
+    /** What a type name, alone or read off a whole module, stands for at the top of a file. */
+    private @Nullable Symbol topLevel(Node name) {
+        if (!name.is("nested_type_identifier")) {
+            return project.top(name.source, name.text);
+        }
+        Symbol m = project.top(name.source, name.textAt("module"));
+        Symbol library = project.libraryMember(m, name.textAt("name"));
+        return library != null || m == null || m.library() || !"*".equals(m.name())
+                ? library
+                : project.export(m.file(), name.textAt("name"));
     }
 
     // ---- types made from types
@@ -308,11 +354,16 @@ final class WrittenTypes {
         if (new Unifier(types, open, own, null).unify(t.get("right"), left)) {
             return type(t.get("consequence"), own, depth + 1);
         }
-        // only the name of a library type tells for sure that a type is another one
+        // only a list or the name of a library type tells for sure that a type is another one
         Node right = t.get("right");
-        Node d = right.is("generic_type") ? declaration(t, right.textAt("name")) : null;
+        while (right.is("parenthesized_type", "readonly_type")) {
+            right = right.first();
+        }
+        Node d = right.is("generic_type") ? declaration(right.get("name")) : null;
         boolean certain =
-                right.is("generic_type") && (d == null || Declarations.holds(d.source.path));
+                right.is("array_type")
+                        || right.is("generic_type")
+                                && (d == null || Declarations.holds(d.source.path));
         return certain ? type(t.get("alternative"), own, depth + 1) : null;
     }
 
