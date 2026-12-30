@@ -121,6 +121,46 @@ class InheritedRoutesTest {
     }
 
     @Test
+    void aPathlessInterfaceServesUnderThePathOfItsController(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "p/ItemApi.java",
+                WEB + "interface ItemApi {\n  @GetMapping(\"/{id}\") String get(long id);\n}\n");
+        Fixtures.write(
+                root,
+                "p/ItemController.java",
+                WEB
+                        + "@RestController @RequestMapping(\"/items\") class ItemController"
+                        + " implements ItemApi {\n"
+                        + "  public String get(long id) { return \"\"; }\n"
+                        + "}\n");
+        String out =
+                FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("entry_points routes"));
+        assertTrue(out.contains("GET /items/{id} -> ItemController.get"), out);
+        assertFalse(out.contains("ItemApi."), out);
+    }
+
+    @Test
+    void twoInterfacesOfOneNameKeepTheirRoutes(@TempDir Path root) throws Exception {
+        for (String p : new String[] {"a", "b"}) {
+            Fixtures.write(
+                    root,
+                    p + "/UserApi.java",
+                    "package "
+                            + p
+                            + "; import org.springframework.web.bind.annotation.*;\n"
+                            + "@RequestMapping(\"/"
+                            + p
+                            + "\") interface UserApi {\n"
+                            + "  @GetMapping(\"/x\") String get();\n"
+                            + "}\n");
+        }
+        String out =
+                FlatRows.of(new Grammar(SourceIndex.build(root, 2)).answer("entry_points routes"));
+        assertTrue(out.contains("GET /a/x") && out.contains("GET /b/x"), out);
+    }
+
+    @Test
     void anUnimplementedInterfaceKeepsItsPrefixedRoute(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,

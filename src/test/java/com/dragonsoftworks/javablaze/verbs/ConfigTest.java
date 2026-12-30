@@ -145,6 +145,7 @@ class ConfigTest {
                         + "  @Value(\"#{'${app.x-y}'.split(',')}\") java.util.List<String> xs;\n"
                         + "  @Value(\"http://${app.host}/x\") String url;\n"
                         + "  @Value(\"${app.port:8080}\") int port;\n"
+                        + "  @Value(\"${app.scheme}://${app.name}\") String site;\n"
                         + "}\n");
         Fixtures.write(
                 root, "src/main/resources/application.properties", "app.x-y=a,b\napp.host=h\n");
@@ -152,6 +153,8 @@ class ConfigTest {
         assertTrue(FlatRows.of(g.answer("used_by app.x-y")).contains("Conf.xs"));
         assertTrue(FlatRows.of(g.answer("used_by app.host")).contains("Conf.url"));
         assertTrue(FlatRows.of(g.answer("used_by app.port")).contains("Conf.port"));
+        assertTrue(FlatRows.of(g.answer("used_by app.scheme")).contains("Conf.site"));
+        assertTrue(FlatRows.of(g.answer("used_by app.name")).contains("Conf.site"));
     }
 
     @Test

@@ -80,7 +80,7 @@ public final class InheritedRoutes {
         List<String> written = prefixOf(chain(index, owner), prefixOf);
         String base = baseOf(r.path(), written);
         if (base == null) {
-            return List.of();
+            return List.of(r);
         }
         FMethod handler = owner.methodAt(r.handler(), r.line());
         boolean implemented = false;
