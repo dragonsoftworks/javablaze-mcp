@@ -67,6 +67,31 @@ class InheritedCallersTest {
     }
 
     @Test
+    void sameNamedTypesAnswerInASectionPerTarget(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root, "a/Thing.java", "package a; public class Thing { public void act() {} }");
+        Fixtures.write(
+                root, "b/Thing.java", "package b; public class Thing { public void act() {} }");
+        Fixtures.write(
+                root,
+                "p/Caller.java",
+                "package p;\nclass Caller {\n  void run(a.Thing x, b.Thing y) {\n"
+                        + "    x.act();\n    y.act();\n  }\n}");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        String out = FlatRows.of(g.answer("used_by Thing.act"));
+        int a = out.indexOf("== a.Thing.act()\n");
+        int b = out.indexOf("\n== b.Thing.act()\n");
+        assertTrue(a >= 0 && b > a, out);
+        String aSection = out.substring(a, b);
+        String bSection = out.substring(b);
+        assertTrue(aSection.contains("Caller.java:4  Caller.run(Thing,Thing)"), aSection);
+        assertFalse(aSection.contains("Caller.java:5"), aSection);
+        assertTrue(bSection.contains("Caller.java:5  Caller.run(Thing,Thing)"), bSection);
+        assertFalse(bSection.contains("Caller.java:4"), bSection);
+        assertFalse(out.contains("x2"), out);
+    }
+
+    @Test
     void aSameNamedTypeIsNotASupertypeOfTheReceiver(@TempDir Path root) throws Exception {
         Fixtures.write(
                 root,

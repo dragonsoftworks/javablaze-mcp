@@ -169,8 +169,10 @@ final class Dispatch {
         if (c == target || c.owner == target.owner) {
             return true;
         }
-        // the receiver's own declaration is the one credited, not the ancestor it overrides
-        if (scope.isSubtype(c.owner, target.owner) && values.receiverTypes(s).contains(c.owner)) {
+        // the nearest declaration on the receiver's ancestry is the one credited, not the
+        // ancestor it overrides
+        if (scope.isSubtype(c.owner, target.owner)
+                && values.receiverTypes(s).stream().anyMatch(r -> scope.isSubtype(r, c.owner))) {
             return false;
         }
         if (!scope.isSubtype(target.owner, c.owner)) {

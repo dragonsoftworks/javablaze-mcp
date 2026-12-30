@@ -15,6 +15,7 @@ import com.dragonsoftworks.javablaze.model.web.WebDecl;
 import com.dragonsoftworks.javablaze.model.web.WebSymbol;
 import com.dragonsoftworks.javablaze.model.web.WebUse;
 import com.dragonsoftworks.javablaze.rules.spring.SpringListeners;
+import com.dragonsoftworks.javablaze.verbs.UsedTargets.Resolved;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -57,63 +58,43 @@ record UsedBy(Lookup lookup) {
         }
     }
 
-    /** What a target names: a route, methods, types, inherited library calls or a config key. */
-    private record Resolved(
-            List<Route> routes,
-            List<FMethod> methods,
-            List<FType> types,
-            List<Lookup.Hit> inherited,
-            List<Lookup.Member> members,
-            boolean key) {
-
-        boolean none() {
-            return routes.isEmpty()
-                    && methods.isEmpty()
-                    && types.isEmpty()
-                    && inherited.isEmpty()
-                    && members.isEmpty()
-                    && !key;
-        }
-    }
-
     /** A web declaration to walk from at a depth; null when a use stands in none. */
     private record Queued(WebSymbol by, int depth) {}
 
-    private Resolved resolve(String target) {
-        List<Route> routes = Grammar.isRoute(target) ? lookup.routesAt(target) : List.of();
-        List<FMethod> methods = methodsOf(target, routes);
-        boolean plain = methods.isEmpty() && routes.isEmpty();
-        List<FType> types = plain ? lookup.findTypes(target) : List.of();
-        List<Lookup.Member> members = memberTargets(target, routes, types);
-        boolean bare = plain && types.isEmpty() && members.isEmpty();
-        List<Lookup.Hit> inherited = bare ? lookup.inheritedHits(target) : List.of();
-        boolean key = bare && inherited.isEmpty() && lookup.config.known(target);
-        return new Resolved(
-                routes,
-                key ? lookup.accessors(target) : methods,
-                types,
-                inherited,
-                key ? lookup.boundMembers(target) : members,
-                key);
-    }
-
-    /** Members a target names. A name without parameters stands for a field and a method alike. */
-    private List<Lookup.Member> memberTargets(
-            String target, List<Route> routes, List<FType> types) {
-        boolean free = routes.isEmpty() && types.isEmpty();
-        return free && target.indexOf('(') < 0 ? lookup.findMembers(target) : List.of();
-    }
-
     String of(String target, int depth, int page) {
         int max = Math.max(1, Math.min(depth == 0 ? 1 : depth, DEPTH));
-        Resolved r = resolve(target);
+        UsedTargets targets = new UsedTargets(lookup);
+        Resolved r = targets.resolve(target);
         List<WebDecl> webTypes = webTypes(target, r);
         List<WebSymbol> web = webSymbols(target, r);
         if (r.none() && webTypes.isEmpty() && web.isEmpty()) {
             // test code answers only for a name main code does not have, parameters aside
-            Resolved test = lookup.inMain(target) ? r : resolveTest(target);
+            Resolved test = lookup.inMain(target) ? r : targets.resolveTest(target);
             return test.none() ? lookup.notFound(target) : ofTest(target, test, max, page);
         }
+        List<UsedTargets.Group> groups = targets.groups(r);
+        if (groups.size() > 1) {
+            return sections(groups, max, page);
+        }
+        return reply(target, r, max, page);
+    }
+
+    private String sections(List<UsedTargets.Group> groups, int max, int page) {
+        StringBuilder out = new StringBuilder();
+        for (UsedTargets.Group g : groups) {
+            out.append("== ").append(g.label()).append('\n');
+            String reply = reply(g.label(), g.resolved(), max, page);
+            out.append(reply);
+            if (!reply.endsWith("\n")) {
+                out.append('\n');
+            }
+        }
+        return out.toString();
+    }
+
+    private String reply(String target, Resolved r, int max, int page) {
+        List<WebDecl> webTypes = webTypes(target, r);
+        List<WebSymbol> web = webSymbols(target, r);
         StringBuilder out = new StringBuilder();
         targetLines(out, target, r);
         boolean shown = r.none() && webTypes.isEmpty() && webTargetLines(out, target, web);
@@ -158,7 +139,7 @@ record UsedBy(Lookup lookup) {
     }
 
     Brief.Uses uses(String name) {
-        Resolved r = resolve(name);
+        Resolved r = new UsedTargets(lookup).resolve(name);
         return uses(name, r, webTypes(name, r), webSymbols(name, r));
     }
 
@@ -230,19 +211,25 @@ record UsedBy(Lookup lookup) {
         return r.key() || r.methods().stream().allMatch(m -> m.recordAccessor);
     }
 
-    /** As #resolve, among the test types; a route or a config key is never one. */
-    private Resolved resolveTest(String target) {
-        List<FMethod> methods = lookup.findMethods(target, lookup::findTestTypes);
-        List<FType> types = methods.isEmpty() ? lookup.findTestTypes(target) : List.of();
-        List<Lookup.Member> members =
-                methods.isEmpty() && types.isEmpty() && target.indexOf('(') < 0
-                        ? lookup.findMembers(target, lookup::findTestTypes)
-                        : List.of();
-        return new Resolved(List.of(), methods, types, List.of(), members, false);
-    }
-
     /** The users of a test target: main code cannot name test code, so every row is a test one. */
     private String ofTest(String target, Resolved r, int max, int page) {
+        List<UsedTargets.Group> groups = new UsedTargets(lookup).groups(r);
+        if (groups.size() > 1) {
+            StringBuilder all = new StringBuilder();
+            for (UsedTargets.Group g : groups) {
+                all.append("== ").append(g.label()).append('\n');
+                String reply = replyTest(g.label(), g.resolved(), max, page);
+                all.append(reply);
+                if (!reply.endsWith("\n")) {
+                    all.append('\n');
+                }
+            }
+            return all.toString();
+        }
+        return replyTest(target, r, max, page);
+    }
+
+    private String replyTest(String target, Resolved r, int max, int page) {
         StringBuilder out = new StringBuilder();
         targetLines(out, target, r);
         Walk w = new Walk();
@@ -585,13 +572,6 @@ record UsedBy(Lookup lookup) {
                 }
             }
         }
-    }
-
-    private List<FMethod> methodsOf(String target, List<Route> routes) {
-        if (routes.isEmpty()) {
-            return lookup.findMethods(target);
-        }
-        return routes.stream().flatMap(r -> lookup.handlerMethods(r).stream()).toList();
     }
 
     /** One row per using method: its first line, with {@code xN} when it uses it on N lines. */
