@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -79,15 +80,34 @@ final class TypeScope {
         return List.of();
     }
 
-    private static List<FType> samePackageOrDemand(List<FType> all, FFile file) {
+    private List<FType> samePackageOrDemand(List<FType> all, FFile file) {
         List<FType> local =
                 all.stream().filter(t -> t.outer == null && t.file.pkg.equals(file.pkg)).toList();
         if (!local.isEmpty()) {
-            return local;
+            return onePerFullName(local, file);
         }
-        return all.stream()
-                .filter(t -> file.demand.contains(t.outer == null ? t.file.pkg : t.outer.fqn))
-                .toList();
+        List<FType> demand =
+                all.stream()
+                        .filter(t ->
+                                file.demand.contains(t.outer == null ? t.file.pkg : t.outer.fqn))
+                        .toList();
+        return onePerFullName(demand, file);
+    }
+
+    /** The nearest copy for each full name; different full names all stay. */
+    private List<FType> onePerFullName(List<FType> candidates, FFile file) {
+        Map<String, List<FType>> byFqn = new LinkedHashMap<>();
+        for (FType t : candidates) {
+            byFqn.computeIfAbsent(t.fqn, k -> new ArrayList<>()).add(t);
+        }
+        List<FType> out = new ArrayList<>();
+        for (List<FType> group : byFqn.values()) {
+            FType pick = group.size() == 1 ? group.get(0) : index.nearest(group, file);
+            if (pick != null) {
+                out.add(pick);
+            }
+        }
+        return out;
     }
 
     /** javaSupertypesOf, resolved in the declaring file's scope. */

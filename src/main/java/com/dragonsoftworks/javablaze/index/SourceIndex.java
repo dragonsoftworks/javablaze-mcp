@@ -85,7 +85,7 @@ public final class SourceIndex implements Corpus {
     private final List<String> configFiles;
 
     final Map<String, List<FType>> typesBySimple = new HashMap<>();
-    final Map<String, FType> typesByFqn = new HashMap<>();
+    final Map<String, List<FType>> typesByFqn = new HashMap<>();
     final Map<String, List<FMethod>> methodsByName = new HashMap<>();
     final Map<String, List<Site>> sitesByName = new HashMap<>();
     final Map<String, List<Site>> testSitesByName = new HashMap<>();
@@ -98,7 +98,7 @@ public final class SourceIndex implements Corpus {
     /** Types of test files: seen only when resolving inside a test file, never as targets. */
     private final Map<String, List<FType>> testTypesBySimple = new HashMap<>();
 
-    private final Map<String, FType> testTypesByFqn = new HashMap<>();
+    private final Map<String, List<FType>> testTypesByFqn = new HashMap<>();
 
     /** The endpoint interpreter every file is read with. */
     private final Endpoint endpoint;
@@ -440,7 +440,7 @@ public final class SourceIndex implements Corpus {
             keepUses(p, memberNames, testMemberUses);
             for (FType t : file.types) {
                 testTypesBySimple.computeIfAbsent(t.simple, k -> new ArrayList<>()).add(t);
-                testTypesByFqn.put(t.fqn, t);
+                testTypesByFqn.computeIfAbsent(t.fqn, k -> new ArrayList<>()).add(t);
             }
             return;
         }
@@ -450,7 +450,7 @@ public final class SourceIndex implements Corpus {
         }
         for (FType t : file.types) {
             typesBySimple.computeIfAbsent(t.simple, k -> new ArrayList<>()).add(t);
-            typesByFqn.put(t.fqn, t);
+            typesByFqn.computeIfAbsent(t.fqn, k -> new ArrayList<>()).add(t);
             for (FMethod m : t.methods) {
                 methodsByName.computeIfAbsent(m.name, k -> new ArrayList<>()).add(m);
             }
@@ -496,9 +496,78 @@ public final class SourceIndex implements Corpus {
         return all;
     }
 
+    /** The one copy of that full name without a file; several copies are ambiguous. */
+    FType type(String fqn) {
+        List<FType> all = typesByFqn.get(fqn);
+        return all != null && all.size() == 1 ? all.get(0) : null;
+    }
+
+    /** The copy of that full name a file means; null when two are equally near. */
     FType type(String fqn, FFile from) {
-        FType t = typesByFqn.get(fqn);
-        return t != null || !from.test ? t : testTypesByFqn.get(fqn);
+        List<FType> all = new ArrayList<>(typesByFqn.getOrDefault(fqn, List.of()));
+        if (from.test) {
+            all.addAll(testTypesByFqn.getOrDefault(fqn, List.of()));
+        }
+        return nearest(all, from);
+    }
+
+    /**
+     * The only candidate, else the one in the file's source root, else the one whose path shares
+     * the longest run of leading folders with it; null when two are equally near.
+     */
+    FType nearest(List<FType> all, FFile from) {
+        if (all.size() <= 1) {
+            return all.isEmpty() ? null : all.get(0);
+        }
+        String root = sourceRoot(from);
+        String[] folders = folders(from.path);
+        FType best = null;
+        int bestSame = -1;
+        int bestRun = -1;
+        boolean tied = false;
+        for (FType t : all) {
+            int same = sourceRoot(t.file).equals(root) ? 1 : 0;
+            int run = commonFolders(folders, folders(t.file.path));
+            int order =
+                    same == bestSame
+                            ? Integer.compare(run, bestRun)
+                            : Integer.compare(same, bestSame);
+            if (order > 0) {
+                best = t;
+                bestSame = same;
+                bestRun = run;
+                tied = false;
+            } else if (order == 0) {
+                tied = true;
+            }
+        }
+        return tied ? null : best;
+    }
+
+    /** A file's path without its package folders and file name. */
+    private static String sourceRoot(FFile f) {
+        String path = f.path.replace('\\', '/');
+        String dir = path.substring(0, path.lastIndexOf('/') + 1);
+        String pkg = f.pkg.isEmpty() ? "" : f.pkg.replace('.', '/') + "/";
+        if (!pkg.isEmpty() && dir.endsWith(pkg)) {
+            return dir.substring(0, dir.length() - pkg.length());
+        }
+        return dir;
+    }
+
+    private static String[] folders(String path) {
+        String p = path.replace('\\', '/');
+        int slash = p.lastIndexOf('/');
+        return slash < 0 ? new String[0] : p.substring(0, slash).split("/");
+    }
+
+    private static int commonFolders(String[] a, String[] b) {
+        int n = Math.min(a.length, b.length);
+        int i = 0;
+        while (i < n && a[i].equals(b[i])) {
+            i++;
+        }
+        return i;
     }
 
     @Override
