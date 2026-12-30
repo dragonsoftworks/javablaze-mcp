@@ -86,6 +86,38 @@ class WebTypeTest {
     }
 
     @Test
+    void aQualifiedJavaTypeFindsTheWebRowsOfItsSimpleName(@TempDir Path root) throws Exception {
+        Fixtures.write(
+                root,
+                "src/main/java/shop/OrderDto.java",
+                "package shop; public class OrderDto { private String id; public String getId() {"
+                        + " return id; } }");
+        Fixtures.write(
+                root,
+                "src/main/java/shop/OrderController.java",
+                "package shop;\n"
+                        + "import org.springframework.web.bind.annotation.*;\n"
+                        + "@RestController public class OrderController {\n"
+                        + "  @GetMapping(\"/order\") public OrderDto get() { return new"
+                        + " OrderDto(); }\n"
+                        + "}\n");
+        Fixtures.write(
+                root,
+                "web/package.json",
+                "{\"name\": \"w\", \"dependencies\": {\"@angular/core\": \"20\"}}");
+        Fixtures.write(
+                root,
+                "web/src/api.ts",
+                "import { HttpClient } from '@angular/common/http';\n"
+                        + "export interface OrderDto { id: string; }\n"
+                        + "export class Api { constructor(private http: HttpClient) {}\n"
+                        + "  getItem() { return this.http.get<OrderDto>('/order'); }\n"
+                        + "}\n");
+        Grammar g = new Grammar(SourceIndex.build(root, 2));
+        assertEquals(g.answer("used_by OrderDto"), g.answer("used_by shop.OrderDto"));
+    }
+
+    @Test
     void aTypedResultAndAnInferredSchemaNameTheirType(@TempDir Path root) throws Exception {
         Grammar g = project(root);
         assertTrue(
