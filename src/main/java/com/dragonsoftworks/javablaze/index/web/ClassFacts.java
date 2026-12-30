@@ -37,6 +37,7 @@ record ClassFacts(List<Type> types) {
             int index,
             List<String> params,
             Map<Integer, WebNode> defaults,
+            Map<String, FileInfo.Property> properties,
             @Nullable WebNode node) {}
 
     /** What the constructor of a class takes and what it passes on to {@code super}. */
@@ -172,9 +173,9 @@ record ClassFacts(List<Type> types) {
 
         private void member(Map<String, WebNode> row) {
             if (mine(row.get("fd"))) {
-                add(row.get("fd"), Kind.FIELD, List.of(), Map.of(), row.get("fv"));
+                add(row.get("fd"), Kind.FIELD, List.of(), Map.of(), Map.of(), row.get("fv"));
             } else if (mine(row.get("ca"))) {
-                add(row.get("ca"), Kind.ASSIGNED, List.of(), Map.of(), row.get("cv"));
+                add(row.get("ca"), Kind.ASSIGNED, List.of(), Map.of(), Map.of(), row.get("cv"));
             } else if (mine(row.get("mv"))) {
                 WebNode name = row.get("mn");
                 Kind kind = getters.contains(name.start()) ? Kind.GETTER : Kind.METHOD;
@@ -183,6 +184,7 @@ record ClassFacts(List<Type> types) {
                         kind,
                         FileInfo.paramNames(row.get("mp")),
                         FileInfo.paramDefaults(row.get("mp")),
+                        FileInfo.paramProperties(row.get("mp")),
                         row.get("mv"));
             } else if (mine(row.get("method"))) {
                 methods.add(row.get("method").text());
@@ -196,9 +198,11 @@ record ClassFacts(List<Type> types) {
                 Kind kind,
                 List<String> given,
                 Map<Integer, WebNode> defaults,
+                Map<String, FileInfo.Property> properties,
                 WebNode node) {
             boolean isStatic = statics.contains(name.start());
-            members.add(new Member(name.text(), kind, isStatic, -1, given, defaults, node));
+            members.add(
+                    new Member(name.text(), kind, isStatic, -1, given, defaults, properties, node));
         }
 
         /** A parameter with a modifier declares a field. */
@@ -218,6 +222,7 @@ record ClassFacts(List<Type> types) {
                                 false,
                                 index,
                                 List.of(),
+                                Map.of(),
                                 Map.of(),
                                 null));
             }

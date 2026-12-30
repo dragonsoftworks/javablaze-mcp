@@ -8,6 +8,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.stream.Stream;
 
 /** The clients a project makes once and calls elsewhere: exported instances, factories of calls. */
 class ClientsTest {
@@ -151,6 +152,103 @@ class ClientsTest {
                         "GET /api/me src/resolvers.ts:9 authGuard",
                         "GET /api/users src/resolvers.ts:5 usersResolver"),
                 rows("src/resolvers.ts"));
+    }
+
+    @Test
+    void shorthandPropertiesInConstantObjectsFold() throws Exception {
+        write(
+                "src/urls.service.ts",
+                """
+                import { HttpClient } from '@angular/common/http';
+                const ROOT_BASE = '/api/v1';
+                const SHORTHAND = { ROOT_BASE };
+                export class UrlsService {
+                  constructor(private http: HttpClient) {}
+                  get() { return this.http.get(`${SHORTHAND.ROOT_BASE}/shorthand`); }
+                }
+                """);
+        assertEquals(
+                List.of("GET /api/v1/shorthand src/urls.service.ts:6 get"),
+                rows("src/urls.service.ts"));
+    }
+
+    @Test
+    void branchedAndDestructuredUrlHelpersFold() throws Exception {
+        write(
+                "src/urls.service.ts",
+                """
+                import { HttpClient } from '@angular/common/http';
+                function switchBase(env: string) {
+                  switch (env) {
+                    case 'prod': return '/api/v1';
+                    default: return '/api/v1';
+                  }
+                }
+                function makeOptUrl({ base = '/api/v1', path }: { base?: string; path: string }) {
+                  return `${base}${path}`;
+                }
+                function ifBase(flag: boolean) {
+                  if (flag) { return '/api/v1'; }
+                  return '/api/v2';
+                }
+                export class UrlsService {
+                  constructor(private http: HttpClient) {}
+                  switchFn() { return this.http.get(`${switchBase('dev')}/switch-fn`); }
+                  optParam() { return this.http.get(makeOptUrl({ path: '/opt-param' })); }
+                  ifFn() { return this.http.get(`${ifBase(true)}/if-fn`); }
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/v1/if-fn src/urls.service.ts:19 ifFn",
+                        "GET /api/v1/opt-param src/urls.service.ts:18 optParam",
+                        "GET /api/v1/switch-fn src/urls.service.ts:17 switchFn",
+                        "GET /api/v2/if-fn src/urls.service.ts:19 ifFn"),
+                rows("src/urls.service.ts"));
+    }
+
+    @Test
+    void stringArrayAndUrlExpressionsFoldInRequests() throws Exception {
+        write(
+                "src/urls.service.ts",
+                """
+                import { HttpClient } from '@angular/common/http';
+                const CFG = { api: { base: '/api/v1' } };
+                const BASE = '/api/v1/';
+                export class UrlsService {
+                  constructor(private http: HttpClient) {}
+                  joinArr() { return this.http.get(['', 'api', 'v1', 'join-arr'].join('/')); }
+                  concatStr() { return this.http.get('/api/v1'.concat('/concat-str')); }
+                  normSlash() { return this.http.get(BASE.replace(/\\/$/, '') + '/norm-slash'); }
+                  bracket() { return this.http.get(`${CFG['api']['base']}/bracket`); }
+                  urlPath() { return this.http.get(new URL('/api/v1/url-ctor', 'http://localhost').pathname); }
+                  urlHref() { return this.http.get(new URL('/api/v1/url-href', 'http://localhost').href); }
+                  urlStr() { return this.http.get(new URL('/api/v1/url-str', 'http://localhost').toString()); }
+                  urlWhole() { return fetch(new URL('/api/v1/url-whole', 'http://localhost')); }
+                }
+                """);
+        assertEquals(
+                List.of(
+                        "GET /api/v1/bracket src/urls.service.ts:9 bracket",
+                        "GET /api/v1/concat-str src/urls.service.ts:7 concatStr",
+                        "GET /api/v1/join-arr src/urls.service.ts:6 joinArr",
+                        "GET /api/v1/norm-slash src/urls.service.ts:8 normSlash",
+                        "GET /api/v1/url-ctor src/urls.service.ts:10 urlPath",
+                        "GET /api/v1/url-href src/urls.service.ts:11 urlHref",
+                        "GET /api/v1/url-str src/urls.service.ts:12 urlStr",
+                        "GET /api/v1/url-whole src/urls.service.ts:13 urlWhole"),
+                rows("src/urls.service.ts"));
+    }
+
+    @Test
+    void anInterceptorUrlWithALiteralReplacementFolds() throws Exception {
+        String plain =
+                """
+                const BASE = '/api/v1/';
+                export const prefix = (req, next) =>
+                  next(req.clone({ url: BASE.replace(/\\/$/, '') + req.url }));
+                """;
+        assertEquals(served("/api/v1"), intercepted(plain, FUNCTIONAL));
     }
 
     @Test
@@ -451,6 +549,78 @@ class ClientsTest {
         assertEquals(
                 served(""),
                 intercepted(plain, "provideHttpClient(withInterceptors([prefix, ...more]))"));
+    }
+
+    @Test
+    void anInterceptorFollowsClonesDestructuringBranchesAndHelpers() throws Exception {
+        for (String plain :
+                List.of(
+                        """
+                        export const prefix = (req, next) => {
+                          const r = req.clone({ setHeaders: { 'X-Test': '1' } });
+                          return next(r.clone({ url: '/api' + r.url }));
+                        };
+                        """,
+                        """
+                        export const prefix = (req, next) => {
+                          const { url } = req;
+                          return next(req.clone({ url: '/api' + url }));
+                        };
+                        """,
+                        """
+                        export const prefix = (req, next) => {
+                          const { url: path } = req;
+                          return next(req.clone({ url: '/api' + path }));
+                        };
+                        """,
+                        """
+                        export const prefix = (req, next) => {
+                          if (req.url.startsWith('http')) {
+                            return next(req);
+                          } else {
+                            return next(req.clone({ url: '/api' + req.url }));
+                          }
+                        };
+                        """,
+                        """
+                        export const prefix = (req, next) =>
+                          next(req.clone({ url: req.url.startsWith('/') ? '/api' + req.url : '/api/' + req.url }));
+                        """,
+                        """
+                        function buildUrl(url: string) { return '/api' + url; }
+                        export const prefix = (req, next) =>
+                          next(req.clone({ url: buildUrl(req.url) }));
+                        """)) {
+            assertEquals(served("/api"), intercepted(plain, FUNCTIONAL), plain);
+        }
+        assertEquals(
+                served("/v2"),
+                intercepted(
+                        """
+                        export class Prefix implements HttpInterceptor {
+                          private base = '/v2';
+                          private buildUrl(url: string) { return this.base + url; }
+                          intercept(req: HttpRequest<unknown>, next: HttpHandler) {
+                            return next.handle(req.clone({ url: this.buildUrl(req.url) }));
+                          }
+                        }
+                        """,
+                        "{ provide: HTTP_INTERCEPTORS, useClass: Prefix, multi: true }"));
+    }
+
+    @Test
+    void anInterceptorThatSendsDifferentUrlsOnBranchesPutsBothPrefixes() throws Exception {
+        String plain =
+                """
+                export const prefix = (req, next) =>
+                  next(req.clone({ url: req.url.startsWith('/x') ? '/api' + req.url : '/v1' + req.url }));
+                """;
+        List<String> expected =
+                Stream.concat(served("/api").stream(), served("/v1").stream())
+                        .distinct()
+                        .sorted()
+                        .toList();
+        assertEquals(expected, intercepted(plain, FUNCTIONAL));
     }
 
     @Test
